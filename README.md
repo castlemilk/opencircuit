@@ -23,6 +23,16 @@ OpenCircuit combines a SPICE-grade Modified Nodal Analysis (MNA) physics engine,
   </tr>
   <tr>
     <td width="50%">
+      <img src="docs/images/breadboard-3d.png" alt="3D Solderless Breadboard Mode with 2.54mm Tie-Holes and Arched 3D Jumper Wires" />
+      <p align="center"><sub><b>Solderless Breadboard Mode</b> — Switch any circuit live to an 830-tie ivory ABS breadboard with central DIP trench, `+`/`-` power rails, `2.54mm` grid snap, and arched 3D color-coded jumper wires carrying live animated current pulses.</sub></p>
+    </td>
+    <td width="50%">
+      <img src="docs/images/perfboard-3d.png" alt="Phenolic Perfboard Mode with 2.54mm Copper Solder Donut Pads and Wire Bridges" />
+      <p align="center"><sub><b>Perfboard &amp; Kapton Flex FPC Modes</b> — Prototype on warm phenolic FR-2 protoboards with 2.54mm copper donut pads &amp; hookup bridges, or switch to ultra-thin 0.35mm polyimide Flex FPCs with ENIG ZIF edge fingers.</sub></p>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%">
       <img src="docs/images/shader-stipple.png" alt="Zen Canvas Monograph Stipple Halftone Mode" />
       <p align="center"><sub><b>Zen Canvas &amp; Monograph Stipple</b> — Collapse both sidebars (`Cmd+\` / `Cmd+.`) into a gallery-pure viewport with real-time 4×4 Bayer halftone dithering and floating Figma tool dock.</sub></p>
     </td>
@@ -49,6 +59,7 @@ OpenCircuit combines a SPICE-grade Modified Nodal Analysis (MNA) physics engine,
 
 | Domain | Capabilities |
 |---|---|
+| **Multi-Platform Hardware Substrates (`opencircuit-core`, `opencircuit-render`)** | Live 1-click switching (and full YAML round-trip via `board.style`) across **4-Layer FR4 PCB**, **830-Tie Solderless Breadboard** (sculpted ivory ABS housing, DIP channel valley, `+`/`-` power rails, 2.54mm tie-hole matrix, `2.54mm` grid snap, and 3D parabolic color-coded jumper wires with live current flow), **Phenolic FR-2 Perfboard** (2.54mm copper solder donut matrix, molten tin fillets & hookup bridges), and **0.35mm Kapton Flex FPC** (translucent polyimide film, ZIF tail stiffener & ENIG gold fingers) — synchronized across both 3D WebGPU and 2D views. |
 | **Figma × Swiss RPDC Spatial Studio (`web/`)** | 3-zone spatial CAD workspace: collapsible **Left Sidebar** (`Layers` with 7 PCB layer eye toggles, stackup explode slider, live Component & Net hierarchy trees + `Components` searchable primitive grid, hierarchical sub-circuit stamping, and KiCad/Altium file drop), **Infinite WebGPU/2D Canvas** with a floating **Figma Tool Dock** (`V` Probe, `M` Move, `R` 45° Route, `W` Wire, `Iso/Top/Optimize/DRC`) and hollow-numeral circuit rail, **Unified Context-Aware Right Inspector** (`Design`, `SI & FEM`, `DRC`, `Export` ↔ automatic **Component DSO & Signal Sampler**), Zen mode (`Cmd+\` / `Cmd+.`), and **`⌘K` Command Palette**. |
 | **Mixed-Signal, Thermal FEM, PDN & RF/SI (`opencircuit-sim`)** | Newton-Raphson nonlinear DC/Transient MNA solver with smooth $C^1$ MOSFETs, Shockley diodes/LEDs, NPN BJTs, Op-Amps, CMOS logic gates, switches, RLC elements, coupled RC junction thermal dynamics, **2D Finite-Element board thermal & PDN IR-drop PDE solver** (`36×24` mesh, `°C`, `mV`, `A/mm²`), **1 MHz–5 GHz S-Parameter ($S_{11}/S_{21}$/VSWR) VNA**, **50ps TDR impedance profiler**, **PRBS-7 High-Speed Eye Diagram + compliance mask**, AC Bode sweeps, DC parametric sweeps, and Monte Carlo tolerance analysis. |
 | **Component DSO & Signal Sampler (`web/dso.js`)** | Click any 3D/2D component to smoothly glide the camera, illuminate a vermilion focus reticle + connected copper current paths, and open a triggered Digital Storage Oscilloscope (`CH1 V`, `CH2 mA`, optional `CH3 Reference Net`), interactive hover/drag sample scrubber (`t`, `V`, `mA`, `mW`, `Δt`, `f`, `ΔV`), **live Hann-windowed FFT harmonic spectrum & THD % analyzer**, and adaptive device characteristic graphs (MOSFET/BJT I–V load line, LED Shockley curve, CMOS Logic Analyzer, Op-Amp Bode, RLC Lissajous, Resistor thermal derating). |

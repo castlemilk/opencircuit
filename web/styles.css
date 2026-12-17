@@ -888,7 +888,7 @@ html, body {
   border: 1px solid var(--line-strong);
   border-radius: 999px;
   padding: 4px 12px;
-  max-width: 380px;
+  max-width: 460px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -1597,6 +1597,47 @@ body[data-canvas-tone="dark"] .num-item.active { color: #ffffff; }
   font-size: 10.5px;
   color: var(--ink-2);
   line-height: 1.45;
+}
+
+.platform-seg {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 2px;
+  padding: 2px;
+  background: var(--paper-soft);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  margin-bottom: 9px;
+}
+
+.platform-seg button {
+  border: none;
+  background: transparent;
+  color: var(--ink-2);
+  font-family: var(--sans);
+  font-size: 10.5px;
+  font-weight: 500;
+  padding: 4.5px 2px;
+  border-radius: 4.5px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.platform-seg button:hover { color: var(--ink); }
+.platform-seg button.active {
+  background: var(--ink);
+  color: var(--paper);
+  font-weight: 600;
+}
+
+.proto-strip {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 8px;
+  border-radius: 6px;
+  background: var(--paper-soft);
+  border: 1px solid var(--line);
 }
 
 .swatch-row { display: flex; gap: 7px; }

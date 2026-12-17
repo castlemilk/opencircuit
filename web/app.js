@@ -295,6 +295,63 @@ function populateMaskSwatches() {
   }
 }
 
+function syncBoardPlatformUi() {
+  const b = state.circuit?.board || {};
+  const style = b.style || "pcb";
+  const labels = {
+    pcb: `${b.layer_count || 4}L PCB`,
+    breadboard: "Breadboard",
+    perfboard: "Perfboard",
+    flex_fpc: "Flex FPC",
+  };
+  if (el("board-dim-badge")) {
+    el("board-dim-badge").textContent = `${b.width_mm || 96}×${b.height_mm || 64}mm · ${labels[style] || "PCB"}`;
+  }
+  document.querySelectorAll("#board-style-group button").forEach((btn) => {
+    btn.classList.toggle("active", btn.dataset.style === style);
+  });
+  const isPcb = style === "pcb";
+  el("pcb-mask-wrap")?.classList.toggle("hidden", !isPcb);
+  el("proto-grid-wrap")?.classList.toggle("hidden", isPcb);
+  if (!isPcb) {
+    const spec =
+      style === "breadboard"
+        ? `830-tie · 2.54mm (0.1")`
+        : style === "perfboard"
+          ? `FR-2 Phenolic · 2.54mm Pads`
+          : `0.35mm Kapton · ENIG ZIF`;
+    if (el("proto-spec-text")) el("proto-spec-text").textContent = spec;
+    el("btn-snap-pitch")?.classList.toggle("hidden", style === "flex_fpc");
+  }
+  const topLbl = el("lbl-layer-top");
+  if (topLbl) {
+    topLbl.textContent =
+      style === "breadboard"
+        ? "3D Jumper Wires"
+        : style === "perfboard"
+          ? "Hookup Wire Bridges"
+          : style === "flex_fpc"
+            ? "ENIG Gold Microstrips"
+            : "L1 · Top Copper";
+  }
+}
+
+function applyBoardStyle(style) {
+  if (!state.engine) return;
+  state.circuit = JSON.parse(state.engine.set_board_style_json(style));
+  el("yaml-editor").value = state.engine.export_yaml();
+  syncBoardPlatformUi();
+  syncHistoryButtons();
+  renderSchematicSvg();
+  const names = {
+    pcb: "4-Layer FR4 PCB",
+    breadboard: "Solderless Breadboard (2.54mm pitch · 3D Jumper Wires)",
+    perfboard: "Phenolic Perfboard (2.54mm copper pads)",
+    flex_fpc: "Kapton Polyimide Flex FPC (ENIG ZIF)",
+  };
+  setWhisper(`Platform → ${names[style] || style}`);
+}
+
 function updateActiveMaskSwatch() {
   const active = state.circuit?.board?.solder_mask || "matte_obsidian";
   for (const btn of document.querySelectorAll("#mask-swatches .swatch")) {
@@ -319,10 +376,7 @@ function refreshCircuitState(warmup = false) {
   }
 
   el("circuit-title").textContent = state.circuit.name;
-  const b = state.circuit.board || {};
-  if (el("board-dim-badge")) {
-    el("board-dim-badge").textContent = `${b.width_mm || 96}×${b.height_mm || 64}mm · ${b.layer_count || 4}L`;
-  }
+  syncBoardPlatformUi();
   state.acSweep = JSON.parse(state.engine.run_ac_sweep_json());
   el("yaml-editor").value = state.engine.export_yaml();
   el("yaml-status").textContent = "Synced";
@@ -943,6 +997,18 @@ function bindEvents(canvas) {
     }
   });
 
+  // Board Platform Switcher (PCB | Breadboard | Perfboard | Flex FPC) & 2.54mm Pitch Snap
+  for (const btn of document.querySelectorAll("#board-style-group button")) {
+    btn.onclick = () => applyBoardStyle(btn.dataset.style);
+  }
+  el("btn-snap-pitch").onclick = () => {
+    state.circuit = JSON.parse(state.engine.snap_to_grid_json(2.54));
+    el("yaml-editor").value = state.engine.export_yaml();
+    refreshEngineeringReports();
+    renderSchematicSvg();
+    setWhisper(`Snapped to 2.54mm (0.1") grid & re-wired`);
+  };
+
   // Left & Right Sidebar Dock Toggles
   el("btn-toggle-left").onclick = () => setLeftOpen(el("stage").dataset.leftOpen !== "true");
   el("btn-toggle-right").onclick = () => setRightOpen(el("stage").dataset.rightOpen !== "true");
@@ -979,6 +1045,7 @@ function bindEvents(canvas) {
     el("yaml-editor").value = state.engine.export_yaml();
     state.layers.pour = Boolean(state.circuit?.board?.gnd_copper_pour);
     syncAllLayerEyes();
+    syncBoardPlatformUi();
     updateActiveMaskSwatch();
     refreshEngineeringReports();
     renderOutliner();
@@ -2678,13 +2745,66 @@ function renderSchematicSvg() {
     return "#52524e";
   };
 
-  let out = `<defs><pattern id="schgrid" width="5" height="5" patternUnits="userSpaceOnUse"><path d="M 5 0 L 0 0 0 5" fill="none" stroke="#efefec" stroke-width="0.25"/></pattern></defs>`;
+  const bStyle = state.circuit.board.style || "pcb";
+  const gridStep = bStyle === "breadboard" || bStyle === "perfboard" ? 2.54 : 5;
+  let out = `<defs><pattern id="schgrid" width="${gridStep}" height="${gridStep}" patternUnits="userSpaceOnUse"><path d="M ${gridStep} 0 L 0 0 0 ${gridStep}" fill="none" stroke="#efefec" stroke-width="0.22"/></pattern></defs>`;
   out += `<rect x="${-bw / 2 - pad}" y="${-bh / 2 - pad}" width="${bw + pad * 2}" height="${bh + pad * 2}" fill="url(#schgrid)"/>`;
-  out += `<rect x="${-bw / 2}" y="${-bh / 2}" width="${bw}" height="${bh}" rx="1.5" fill="rgba(255,255,255,0.8)" stroke="#d6d6d0" stroke-width="0.5" />`;
+
+  if (bStyle === "breadboard") {
+    // 2D Solderless Breadboard with power rails, central DIP channel & 2.54mm tie-holes
+    out += `<rect x="${-bw / 2 - 2}" y="${-bh / 2 - 2}" width="${bw + 4}" height="${bh + 4}" rx="2" fill="#faf9f4" stroke="#c8c6be" stroke-width="0.6" />`;
+    out += `<rect x="${-bw / 2 - 1.4}" y="-1.7" width="${bw + 2.8}" height="3.4" fill="#eceae2" stroke="#d5d3ca" stroke-width="0.3" />`;
+    const rOut = bh * 0.5 - 0.8;
+    const rIn = bh * 0.5 - 6.6;
+    out += `<line x1="${-bw / 2 + 2}" y1="${-rOut}" x2="${bw / 2 - 2}" y2="${-rOut}" stroke="#dc3826" stroke-width="0.55"/>`;
+    out += `<line x1="${-bw / 2 + 2}" y1="${-rIn}" x2="${bw / 2 - 2}" y2="${-rIn}" stroke="#1d4ed8" stroke-width="0.55"/>`;
+    out += `<line x1="${-bw / 2 + 2}" y1="${rIn}" x2="${bw / 2 - 2}" y2="${rIn}" stroke="#dc3826" stroke-width="0.55"/>`;
+    out += `<line x1="${-bw / 2 + 2}" y1="${rOut}" x2="${bw / 2 - 2}" y2="${rOut}" stroke="#1d4ed8" stroke-width="0.55"/>`;
+    const cols = Math.min(34, Math.floor((bw - 6) / 2.54));
+    const x0 = -((cols - 1) * 2.54) / 2;
+    for (let c = 0; c < cols; c++) {
+      const x = x0 + c * 2.54;
+      for (let r = 0; r < 5; r++) {
+        const y = 3.81 + r * 2.54;
+        if (y < rIn - 1.2) {
+          out += `<rect x="${(x - 0.32).toFixed(2)}" y="${(-y - 0.32).toFixed(2)}" width="0.64" height="0.64" fill="#3b3b38" opacity="0.55"/>`;
+          out += `<rect x="${(x - 0.32).toFixed(2)}" y="${(y - 0.32).toFixed(2)}" width="0.64" height="0.64" fill="#3b3b38" opacity="0.55"/>`;
+        }
+      }
+    }
+  } else if (bStyle === "perfboard") {
+    out += `<rect x="${-bw / 2}" y="${-bh / 2}" width="${bw}" height="${bh}" rx="1.5" fill="#f3e6cf" stroke="#b98a4c" stroke-width="0.6" />`;
+    const cols = Math.min(32, Math.floor((bw - 8) / 2.54));
+    const rows = Math.min(20, Math.floor((bh - 8) / 2.54));
+    const x0 = -((cols - 1) * 2.54) / 2;
+    const y0 = -((rows - 1) * 2.54) / 2;
+    for (let r = 0; r < rows; r++) {
+      for (let c = 0; c < cols; c++) {
+        out += `<circle cx="${(x0 + c * 2.54).toFixed(2)}" cy="${(y0 + r * 2.54).toFixed(2)}" r="0.62" fill="none" stroke="#c87b3c" stroke-width="0.28" opacity="0.65"/>`;
+      }
+    }
+  } else if (bStyle === "flex_fpc") {
+    out += `<rect x="${-bw / 2 - 9}" y="${-bh * 0.24}" width="10" height="${bh * 0.48}" rx="1" fill="#f7dca8" stroke="#c27a1e" stroke-width="0.5" />`;
+    out += `<rect x="${-bw / 2}" y="${-bh / 2}" width="${bw}" height="${bh}" rx="1.5" fill="#fdf1d6" stroke="#c98020" stroke-width="0.55" />`;
+    for (let i = 0; i < 10; i++) {
+      const fy = -bh * 0.2 + (i / 9) * (bh * 0.4);
+      out += `<line x1="${-bw / 2 - 8.2}" y1="${fy.toFixed(2)}" x2="${-bw / 2 - 1.2}" y2="${fy.toFixed(2)}" stroke="#ca8a04" stroke-width="0.75"/>`;
+    }
+  } else {
+    out += `<rect x="${-bw / 2}" y="${-bh / 2}" width="${bw}" height="${bh}" rx="1.5" fill="rgba(255,255,255,0.8)" stroke="#d6d6d0" stroke-width="0.5" />`;
+  }
 
   for (const tr of state.circuit.traces) {
-    const pts = tr.points_mm.map((p) => `${p.x.toFixed(2)},${p.y.toFixed(2)}`).join(" ");
-    out += `<polyline points="${pts}" fill="none" stroke="${wireColor(tr.net_name)}" stroke-width="${tr.layer === "bottom" ? 0.45 : 0.75}" stroke-dasharray="${tr.layer === "bottom" ? "1.2,0.8" : "none"}" stroke-linecap="round" stroke-linejoin="round" />`;
+    if (bStyle === "breadboard" && tr.points_mm.length >= 2) {
+      const p0 = tr.points_mm[0];
+      const p1 = tr.points_mm[tr.points_mm.length - 1];
+      const mx = (p0.x + p1.x) * 0.5;
+      const my = (p0.y + p1.y) * 0.5 - Math.min(8, Math.hypot(p1.x - p0.x, p1.y - p0.y) * 0.16);
+      out += `<path d="M ${p0.x.toFixed(2)} ${p0.y.toFixed(2)} Q ${mx.toFixed(2)} ${my.toFixed(2)} ${p1.x.toFixed(2)} ${p1.y.toFixed(2)}" fill="none" stroke="${wireColor(tr.net_name)}" stroke-width="0.85" stroke-linecap="round" opacity="0.88"/>`;
+    } else {
+      const pts = tr.points_mm.map((p) => `${p.x.toFixed(2)},${p.y.toFixed(2)}`).join(" ");
+      out += `<polyline points="${pts}" fill="none" stroke="${wireColor(tr.net_name)}" stroke-width="${tr.layer === "bottom" ? 0.45 : 0.75}" stroke-dasharray="${tr.layer === "bottom" ? "1.2,0.8" : "none"}" stroke-linecap="round" stroke-linejoin="round" />`;
+    }
   }
 
   for (const c of state.circuit.components) {
@@ -2832,8 +2952,43 @@ function buildCmdKCatalog() {
       run: () => openComponentDso(c.id),
     });
   }
-  // 2. Engineering Studio Actions
+  // 2. Engineering Studio Actions & Board Platforms
   items.push(
+    {
+      group: "Studio Actions",
+      title: "Switch to Solderless Breadboard",
+      sub: "830-tie ivory ABS board · 2.54mm pitch · 3D jumper wires",
+      badge: "PROTO",
+      run: () => applyBoardStyle("breadboard"),
+    },
+    {
+      group: "Studio Actions",
+      title: "Switch to Phenolic Perfboard",
+      sub: "FR-2 copper donut pad matrix & hookup bridges",
+      badge: "PERF",
+      run: () => applyBoardStyle("perfboard"),
+    },
+    {
+      group: "Studio Actions",
+      title: "Switch to Kapton Flex FPC",
+      sub: "0.35mm polyimide ribbon with ENIG ZIF edge fingers",
+      badge: "FLEX",
+      run: () => applyBoardStyle("flex_fpc"),
+    },
+    {
+      group: "Studio Actions",
+      title: "Switch to 4-Layer FR4 PCB",
+      sub: "Production solder mask & multi-layer copper traces",
+      badge: "PCB",
+      run: () => applyBoardStyle("pcb"),
+    },
+    {
+      group: "Studio Actions",
+      title: "Snap Components to 2.54mm Grid",
+      sub: "Align all parts onto 0.1\" breadboard/perfboard pitch",
+      badge: "GRID",
+      run: () => el("btn-snap-pitch").click(),
+    },
     {
       group: "Studio Actions",
       title: "Optimize PCB Placement",

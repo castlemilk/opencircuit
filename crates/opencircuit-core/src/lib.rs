@@ -46,7 +46,7 @@ pub use kicad::{import_kicad_pcb, sample_kicad_pcb};
 pub use layout::{
     component_courtyard_half, compute_hpwl_mm, compute_total_trace_length_mm,
     count_courtyard_overlaps, estimate_trace_resistance_ohms, optimize_placement,
-    scramble_placement, LayoutMetrics, PlacementStrategy,
+    scramble_placement, snap_components_to_pitch, LayoutMetrics, PlacementStrategy,
 };
 pub use library::{default_footprint_for, default_pins_for, format_si, make_component, parse_si_value};
 pub use model::*;

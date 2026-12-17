@@ -175,8 +175,8 @@
             <div class="layer-list">
               <div class="layer-row" data-layer-toggle="top">
                 <span class="layer-type-icon" data-layer-icon="top"></span>
-                <span class="layer-name">L1 · Top Copper</span>
-                <button class="eye-btn active" id="eye-layer-top" title="Toggle L1 Top Copper" aria-label="Toggle Top Copper"></button>
+                <span class="layer-name" id="lbl-layer-top">L1 · Top Copper</span>
+                <button class="eye-btn active" id="eye-layer-top" title="Toggle L1 Top Copper / Jumper Wires" aria-label="Toggle Top Copper"></button>
               </div>
               <div class="layer-row" data-layer-toggle="pour">
                 <span class="layer-type-icon" data-layer-icon="pour"></span>
@@ -360,10 +360,22 @@
             <div id="tool-layout" class="tool-pane active">
               <div class="prop-section">
                 <div class="prop-head">
-                  <span class="prop-title">PCB Substrate &amp; Finish</span>
-                  <span id="board-dim-badge" class="mono muted-xs">96×64mm · 4L</span>
+                  <span class="prop-title">Board Platform &amp; Finish</span>
+                  <span id="board-dim-badge" class="mono muted-xs">96×64mm · 4L PCB</span>
                 </div>
-                <div class="swatch-row" id="mask-swatches"></div>
+                <div class="platform-seg" id="board-style-group" role="radiogroup" aria-label="Board Platform">
+                  <button data-style="pcb" class="active">PCB</button>
+                  <button data-style="breadboard">Breadboard</button>
+                  <button data-style="perfboard">Perfboard</button>
+                  <button data-style="flex_fpc">Flex FPC</button>
+                </div>
+                <div id="pcb-mask-wrap">
+                  <div class="swatch-row" id="mask-swatches"></div>
+                </div>
+                <div id="proto-grid-wrap" class="proto-strip hidden">
+                  <span id="proto-spec-text" class="mono muted-xs">830-tie · 2.54mm (0.1")</span>
+                  <button id="btn-snap-pitch" class="mini-btn">Snap 2.54mm</button>
+                </div>
               </div>
 
               <div class="prop-section">

@@ -270,6 +270,34 @@ impl SolderMaskColor {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, Default)]
 #[serde(rename_all = "snake_case")]
+pub enum BoardStyle {
+    #[default]
+    Pcb,
+    Breadboard,
+    Perfboard,
+    FlexFpc,
+}
+
+impl BoardStyle {
+    pub fn display_name(self) -> &'static str {
+        match self {
+            Self::Pcb => "4-Layer FR4 PCB",
+            Self::Breadboard => "Solderless Breadboard",
+            Self::Perfboard => "Phenolic Perfboard",
+            Self::FlexFpc => "Kapton Flex FPC",
+        }
+    }
+
+    pub fn grid_pitch_mm(self) -> f64 {
+        match self {
+            Self::Breadboard | Self::Perfboard => 2.54,
+            Self::Pcb | Self::FlexFpc => 0.5,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, Default)]
+#[serde(rename_all = "snake_case")]
 pub enum CopperLayer {
     #[default]
     Top,
@@ -425,6 +453,20 @@ pub struct BoardConfig {
     pub silkscreen_title: String,
     #[serde(default)]
     pub gnd_copper_pour: bool,
+    #[serde(default)]
+    pub style: BoardStyle,
+}
+
+impl BoardConfig {
+    /// World Y coordinate (mm) of the top mounting surface where components & jumpers seat.
+    /// Keeps every platform cleanly above the studio floor grid (y = -1.6mm).
+    pub fn surface_y_mm(&self) -> f64 {
+        match self.style {
+            BoardStyle::Pcb | BoardStyle::Perfboard => self.thickness_mm * 0.5,
+            BoardStyle::Breadboard => 4.4,
+            BoardStyle::FlexFpc => 0.25,
+        }
+    }
 }
 
 impl Default for BoardConfig {
@@ -438,6 +480,7 @@ impl Default for BoardConfig {
             ambient_temp_c: 25.0,
             silkscreen_title: "OPENCIRCUIT REV 1.0".to_string(),
             gnd_copper_pour: false,
+            style: BoardStyle::Pcb,
         }
     }
 }

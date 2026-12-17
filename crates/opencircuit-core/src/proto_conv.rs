@@ -421,6 +421,7 @@ impl From<pb::Circuit> for Circuit {
                 },
                 silkscreen_title: b.silkscreen_title,
                 gnd_copper_pour: false,
+                style: BoardStyle::Pcb,
             })
             .unwrap_or_default();
 

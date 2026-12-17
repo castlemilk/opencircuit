@@ -481,3 +481,62 @@ pub fn optimize_placement(
         strategy,
     }
 }
+
+/// Snaps every component cleanly onto a standard prototyping grid pitch (e.g. 2.54mm / 0.1" imperial
+/// breadboard & perfboard pitch), nudging non-DIP components clear of the central breadboard IC valley
+/// and centering DIP/SOIC ICs to straddle the channel cleanly, then re-routes jumpers/traces.
+pub fn snap_components_to_pitch(circuit: &mut Circuit, pitch_mm: f64) {
+    let pitch = pitch_mm.clamp(0.5, 10.0);
+    let max_x = (circuit.board.width_mm * 0.5 - 6.0).max(5.0);
+    let max_y = (circuit.board.height_mm * 0.5 - 9.0).max(5.0);
+    let is_bb = circuit.board.style == BoardStyle::Breadboard;
+
+    for comp in &mut circuit.components {
+        let mut sx = (comp.position_mm.x / pitch).round() * pitch;
+        let mut sy = (comp.position_mm.y / pitch).round() * pitch;
+        sx = sx.clamp(-max_x, max_x);
+        sy = sy.clamp(-max_y, max_y);
+
+        if is_bb {
+            let is_ic = matches!(
+                comp.footprint,
+                PackageFootprint::Dip8 | PackageFootprint::Soic8 | PackageFootprint::Qfp32
+            );
+            if is_ic && sy.abs() < 6.0 {
+                // DIP / SOIC packages naturally straddle the central breadboard trench (y = 0)
+                sy = 0.0;
+            } else if !is_ic && sy.abs() < 2.6 {
+                // Keep discrete components out of the center valley
+                sy = if sy >= 0.0 { pitch * 2.0 } else { -pitch * 2.0 };
+            }
+        }
+
+        comp.position_mm.x = (sx * 100.0).round() / 100.0;
+        comp.position_mm.y = (sy * 100.0).round() / 100.0;
+    }
+
+    autoroute_board(circuit);
+}
+
+#[cfg(test)]
+mod board_style_tests {
+    use super::*;
+    use crate::presets::load_preset;
+    use crate::yaml_ir::{compile_yaml, export_yaml};
+
+    #[test]
+    fn board_style_roundtrips_yaml_and_snaps_to_2_54mm() {
+        let mut c = load_preset("mosfet_led_driver").expect("preset exists");
+        c.board.style = BoardStyle::Breadboard;
+        snap_components_to_pitch(&mut c, 2.54);
+        for comp in &c.components {
+            let rem_x = (comp.position_mm.x / 2.54).fract().abs();
+            assert!(rem_x < 0.02 || (1.0 - rem_x) < 0.02, "x not snapped: {}", comp.position_mm.x);
+        }
+        let yaml = export_yaml(&c).expect("export yaml");
+        assert!(yaml.contains("style: breadboard"), "yaml should serialize style: {yaml}");
+        let (rebuilt, _) = compile_yaml(&yaml).expect("compile yaml");
+        assert_eq!(rebuilt.board.style, BoardStyle::Breadboard);
+        assert!(rebuilt.board.surface_y_mm() > 4.0);
+    }
+}

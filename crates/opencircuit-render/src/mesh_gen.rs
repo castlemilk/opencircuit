@@ -345,6 +345,153 @@ impl MeshBuilder {
         self.indices
             .extend_from_slice(&[ir0, ir1, ir2, ir0, ir2, ir3]);
     }
+
+    /// Adds a smooth hexagonal/cylindrical 3D wire tube segment between `p0` and `p1` with arc-length flow!
+    #[allow(clippy::too_many_arguments)]
+    fn add_tube_segment(
+        &mut self,
+        p0: Vec3,
+        p1: Vec3,
+        radius: f32,
+        segments: u32,
+        arc0: f32,
+        arc1: f32,
+        color: [f32; 4],
+        emissive: [f32; 3],
+        material: [f32; 4],
+        current_a: f32,
+        voltage_v: f32,
+        sel_flag: f32,
+    ) {
+        let dir = p1 - p0;
+        let len = dir.length();
+        if len < 0.02 {
+            return;
+        }
+        let fwd = dir / len;
+        let up_ref = if fwd.y.abs() > 0.92 { Vec3::X } else { Vec3::Y };
+        let right = fwd.cross(up_ref).normalize_or_zero();
+        let up = right.cross(fwd).normalize_or_zero();
+
+        let f0 = [arc0, current_a, voltage_v, sel_flag];
+        let f1 = [arc1, current_a, voltage_v, sel_flag];
+
+        for i in 0..segments {
+            let a0 = (i as f32 / segments as f32) * 2.0 * PI;
+            let a1 = ((i + 1) as f32 / segments as f32) * 2.0 * PI;
+            let (s0, c0) = a0.sin_cos();
+            let (s1, c1) = a1.sin_cos();
+
+            let n0 = (right * c0 + up * s0).normalize_or_zero();
+            let n1 = (right * c1 + up * s1).normalize_or_zero();
+
+            let v00 = self.push_vertex(p0 + n0 * radius, n0, color, emissive, material, f0);
+            let v01 = self.push_vertex(p0 + n1 * radius, n1, color, emissive, material, f0);
+            let v11 = self.push_vertex(p1 + n1 * radius, n1, color, emissive, material, f1);
+            let v10 = self.push_vertex(p1 + n0 * radius, n0, color, emissive, material, f1);
+            self.indices
+                .extend_from_slice(&[v00, v10, v11, v00, v11, v01]);
+        }
+    }
+
+    /// Adds a sculpted 3D arched insulated breadboard/perfboard jumper wire with metallic pin ferrules!
+    #[allow(clippy::too_many_arguments)]
+    fn add_jumper_wire_arc(
+        &mut self,
+        start_xz: [f32; 2],
+        end_xz: [f32; 2],
+        surface_y: f32,
+        arch_height: f32,
+        radius: f32,
+        jacket_color: [f32; 4],
+        current_a: f32,
+        voltage_v: f32,
+        sel_flag: f32,
+        with_ferrules: bool,
+    ) {
+        let p0 = Vec3::new(start_xz[0], surface_y + 0.12, start_xz[1]);
+        let p3 = Vec3::new(end_xz[0], surface_y + 0.12, end_xz[1]);
+        let dist = p0.distance(p3);
+        if dist < 0.25 {
+            return;
+        }
+
+        // Cubic Bezier control points rise cleanly vertically out of breadboard tie-holes
+        let h = arch_height.max(1.2);
+        let inset = (dist * 0.10).min(2.2);
+        let horiz = (p3 - p0).normalize_or_zero();
+        let c1 = p0 + Vec3::Y * h + horiz * inset;
+        let c2 = p3 + Vec3::Y * h - horiz * inset;
+
+        let wire_mat = [0.08, 0.36, 0.0, 1.0]; // material_id 1 = animates live electron flow over the arch!
+        let ferrule_col = [0.14, 0.15, 0.17, 1.0];
+        let ferrule_mat = [0.12, 0.42, 0.0, 3.0];
+        let pin_col = [0.84, 0.86, 0.89, 1.0];
+        let pin_mat = [0.92, 0.20, 0.0, 2.0];
+
+        if with_ferrules {
+            for pt in [p0, p3] {
+                // Tinned insertion pin entering tie-hole
+                self.add_cylinder_y(pt - Vec3::Y * 0.35, 0.24, 0.24, 0.65, 8, pin_col, [0.0; 3], pin_mat, [0.0; 4]);
+                // Molded matte black DuPont pin sleeve collar
+                self.add_cylinder_y(pt + Vec3::Y * 0.25, radius * 1.38, radius * 1.24, 1.35, 8, ferrule_col, [0.0; 3], ferrule_mat, [0.0; 4]);
+            }
+        }
+
+        let steps = if dist > 26.0 { 12 } else { 9 };
+        let mut prev = p0 + Vec3::Y * if with_ferrules { 1.35 } else { 0.0 };
+        let mut arc = 0.0f32;
+        for s in 1..=steps {
+            let t = s as f32 / steps as f32;
+            let u = 1.0 - t;
+            let mut next = p0 * (u * u * u)
+                + c1 * (3.0 * u * u * t)
+                + c2 * (3.0 * u * t * t)
+                + p3 * (t * t * t);
+            if s == steps && with_ferrules {
+                next = p3 + Vec3::Y * 1.35;
+            }
+            let seg_len = prev.distance(next);
+            self.add_tube_segment(
+                prev,
+                next,
+                radius,
+                6,
+                arc,
+                arc + seg_len,
+                jacket_color,
+                [0.0; 3],
+                wire_mat,
+                current_a,
+                voltage_v,
+                sel_flag,
+            );
+            arc += seg_len;
+            prev = next;
+        }
+    }
+}
+
+/// Deterministic classic electronics hookup wire insulation color & vertical height stagger per net.
+fn jumper_wire_style(net_name: &str) -> ([f32; 4], f32) {
+    let up = net_name.to_ascii_uppercase();
+    if up == "GND" || up == "0" || up == "VSS" {
+        return ([0.11, 0.12, 0.14, 1.0], 0.0); // Matte Black GND wire (low profile)
+    }
+    if up.starts_with("VCC") || up.starts_with("VDD") || up.starts_with("VIN") || up.ends_with('V') {
+        return ([0.82, 0.14, 0.11, 1.0], 2.2); // Swiss Vermilion Red Power wire
+    }
+    let hash: usize = net_name.bytes().fold(17usize, |acc, b| acc.wrapping_mul(31).wrapping_add(b as usize));
+    let palette: [[f32; 4]; 6] = [
+        [0.14, 0.36, 0.78, 1.0], // Cobalt Blue
+        [0.88, 0.48, 0.08, 1.0], // Signal Amber
+        [0.11, 0.56, 0.28, 1.0], // Emerald Green
+        [0.84, 0.68, 0.10, 1.0], // Instrument Yellow
+        [0.44, 0.22, 0.68, 1.0], // Slate Violet
+        [0.08, 0.56, 0.60, 1.0], // Lab Teal
+    ];
+    let stagger = ((hash % 5) as f32) * 1.35 + 1.0;
+    (palette[hash % palette.len()], stagger)
 }
 
 /// Normalizes temperature (25°C..260°C) smoothly with soft compression so hot zones show rich Inferno gradients.
@@ -390,8 +537,13 @@ pub fn build_circuit_scene(
     let bw = circuit.board.width_mm as f32;
     let bh = circuit.board.height_mm as f32;
     let bt = circuit.board.thickness_mm as f32;
-    let top_y = bt * 0.5;
-    let explode = settings.layer_explode.clamp(0.0, 1.0);
+    let board_style = circuit.board.style;
+    let top_y = circuit.board.surface_y_mm() as f32;
+    let explode = if board_style == BoardStyle::Pcb {
+        settings.layer_explode.clamp(0.0, 1.0)
+    } else {
+        settings.layer_explode.clamp(0.0, 1.0) * 0.45
+    };
     let y_mask_off = explode * 2.6;
     let y_cu_off = explode * 5.8;
     let y_comp_off = explode * 11.2;
@@ -431,10 +583,10 @@ pub fn build_circuit_scene(
         }
     }
 
-    // 2. Sculpted Multi-Layer PCB Board (FR4 translucent fiberglass core + Solder Mask skins + Corner Mounts)
+    // 2. Sculpted Board Platform Substrate (FR4 PCB | Solderless Breadboard | Phenolic Perfboard | Kapton Flex FPC)
     let mask_rgb = circuit.board.solder_mask.albedo_rgb();
     let mask_color = [mask_rgb[0], mask_rgb[1], mask_rgb[2], 1.0];
-    let fr4_core_color = [0.24, 0.23, 0.14, 1.0]; // Warm olive-amber fiberglass core edge
+    let fr4_core_color = [0.24, 0.23, 0.14, 1.0];
     let fr4_mat = [0.04, 0.58, 0.0, 0.0];
     let core_mat = [0.04, 0.62, 0.0, 0.0];
     let gold_color = [0.92, 0.72, 0.24, 1.0];
@@ -448,173 +600,269 @@ pub fn build_circuit_scene(
     };
     let silk_mat = [0.02, 0.65, 0.0, 5.0];
 
-    // FR4 core slab
-    mb.add_box(
-        Vec3::ZERO,
-        Vec3::new(bw * 0.5, bt * 0.38, bh * 0.5),
-        0.0,
-        fr4_core_color,
-        [0.0; 3],
-        core_mat,
-        [0.0; 4],
-    );
-    // Internal L2 GND & L3 PWR copper reference planes visible during 3D Layer Stackup Explode!
-    if explode > 0.02 && circuit.board.layer_count >= 4 {
-        let gnd_plane_col = [0.76, 0.52, 0.24, 1.0];
-        let pwr_plane_col = [0.58, 0.36, 0.22, 1.0];
-        mb.add_box(
-            Vec3::new(0.0, bt * 0.25 + explode * 1.15, 0.0),
-            Vec3::new(bw * 0.465, 0.05, bh * 0.465),
-            0.0,
-            gnd_plane_col,
-            [0.0; 3],
-            [0.86, 0.34, 0.0, 2.0],
-            [0.0; 4],
-        );
-        mb.add_box(
-            Vec3::new(0.0, -bt * 0.25 - explode * 1.15, 0.0),
-            Vec3::new(bw * 0.465, 0.05, bh * 0.465),
-            0.0,
-            pwr_plane_col,
-            [0.0; 3],
-            [0.84, 0.36, 0.0, 2.0],
-            [0.0; 4],
-        );
-    }
-    // Top solder mask skin (lifts cleanly during 3D Stackup Explode)
-    mb.add_box(
-        Vec3::new(0.0, bt * 0.44 + y_mask_off, 0.0),
-        Vec3::new(bw * 0.496, bt * 0.07, bh * 0.496),
-        0.0,
-        mask_color,
-        [0.0; 3],
-        fr4_mat,
-        [0.0; 4],
-    );
-    // Bottom solder mask skin
-    mb.add_box(
-        Vec3::new(0.0, -bt * 0.44 - y_mask_off, 0.0),
-        Vec3::new(bw * 0.496, bt * 0.07, bh * 0.496),
-        0.0,
-        mask_color,
-        [0.0; 3],
-        fr4_mat,
-        [0.0; 4],
-    );
+    match board_style {
+        BoardStyle::Pcb => {
+            // FR4 core slab
+            mb.add_box(Vec3::ZERO, Vec3::new(bw * 0.5, bt * 0.38, bh * 0.5), 0.0, fr4_core_color, [0.0; 3], core_mat, [0.0; 4]);
+            if explode > 0.02 && circuit.board.layer_count >= 4 {
+                let gnd_plane_col = [0.76, 0.52, 0.24, 1.0];
+                let pwr_plane_col = [0.58, 0.36, 0.22, 1.0];
+                mb.add_box(Vec3::new(0.0, bt * 0.25 + explode * 1.15, 0.0), Vec3::new(bw * 0.465, 0.05, bh * 0.465), 0.0, gnd_plane_col, [0.0; 3], [0.86, 0.34, 0.0, 2.0], [0.0; 4]);
+                mb.add_box(Vec3::new(0.0, -bt * 0.25 - explode * 1.15, 0.0), Vec3::new(bw * 0.465, 0.05, bh * 0.465), 0.0, pwr_plane_col, [0.0; 3], [0.84, 0.36, 0.0, 2.0], [0.0; 4]);
+            }
+            mb.add_box(Vec3::new(0.0, bt * 0.44 + y_mask_off, 0.0), Vec3::new(bw * 0.496, bt * 0.07, bh * 0.496), 0.0, mask_color, [0.0; 3], fr4_mat, [0.0; 4]);
+            mb.add_box(Vec3::new(0.0, -bt * 0.44 - y_mask_off, 0.0), Vec3::new(bw * 0.496, bt * 0.07, bh * 0.496), 0.0, mask_color, [0.0; 3], fr4_mat, [0.0; 4]);
 
-    // Polygon GND Copper Pour Plane + Thermal Relief Spokes (when enabled on board!)
-    if circuit.board.gnd_copper_pour {
-        let pour_y = top_y + y_cu_off + 0.015;
-        let pour_col = [0.68, 0.39, 0.19, 1.0];
-        let pour_mat = [0.82, 0.36, 0.0, 2.0];
-        // Sculpted perimeter hatched copper frame + bottom solid GND pour plane
-        let edge_x = bw * 0.5 - 1.6;
-        let edge_z = bh * 0.5 - 1.6;
-        let rim_w = 1.6;
-        mb.add_box(Vec3::new(0.0, pour_y, -edge_z), Vec3::new(edge_x, 0.025, rim_w * 0.5), 0.0, pour_col, [0.0; 3], pour_mat, [0.0; 4]);
-        mb.add_box(Vec3::new(0.0, pour_y, edge_z), Vec3::new(edge_x, 0.025, rim_w * 0.5), 0.0, pour_col, [0.0; 3], pour_mat, [0.0; 4]);
-        mb.add_box(Vec3::new(-edge_x, pour_y, 0.0), Vec3::new(rim_w * 0.5, 0.025, edge_z), 0.0, pour_col, [0.0; 3], pour_mat, [0.0; 4]);
-        mb.add_box(Vec3::new(edge_x, pour_y, 0.0), Vec3::new(rim_w * 0.5, 0.025, edge_z), 0.0, pour_col, [0.0; 3], pour_mat, [0.0; 4]);
-        // Solid bottom GND copper pour slab (visible on underside & during Stackup Explode / X-Ray)
-        mb.add_box(
-            Vec3::new(0.0, -top_y - y_cu_off - 0.06, 0.0),
-            Vec3::new(bw * 0.475, 0.03, bh * 0.475),
-            0.0,
-            [0.64, 0.36, 0.18, 1.0],
-            [0.0; 3],
-            pour_mat,
-            [0.0; 4],
-        );
-        // Thermal relief 4-spoke crosses around every GND component pad
-        for comp in &circuit.components {
-            for pin in &comp.pins {
-                if !pin.net_name.eq_ignore_ascii_case("GND") {
-                    continue;
+            if circuit.board.gnd_copper_pour {
+                let pour_y = top_y + y_cu_off + 0.015;
+                let pour_col = [0.68, 0.39, 0.19, 1.0];
+                let pour_mat = [0.82, 0.36, 0.0, 2.0];
+                let edge_x = bw * 0.5 - 1.6;
+                let edge_z = bh * 0.5 - 1.6;
+                let rim_w = 1.6;
+                mb.add_box(Vec3::new(0.0, pour_y, -edge_z), Vec3::new(edge_x, 0.025, rim_w * 0.5), 0.0, pour_col, [0.0; 3], pour_mat, [0.0; 4]);
+                mb.add_box(Vec3::new(0.0, pour_y, edge_z), Vec3::new(edge_x, 0.025, rim_w * 0.5), 0.0, pour_col, [0.0; 3], pour_mat, [0.0; 4]);
+                mb.add_box(Vec3::new(-edge_x, pour_y, 0.0), Vec3::new(rim_w * 0.5, 0.025, edge_z), 0.0, pour_col, [0.0; 3], pour_mat, [0.0; 4]);
+                mb.add_box(Vec3::new(edge_x, pour_y, 0.0), Vec3::new(rim_w * 0.5, 0.025, edge_z), 0.0, pour_col, [0.0; 3], pour_mat, [0.0; 4]);
+                mb.add_box(Vec3::new(0.0, -top_y - y_cu_off - 0.06, 0.0), Vec3::new(bw * 0.475, 0.03, bh * 0.475), 0.0, [0.64, 0.36, 0.18, 1.0], [0.0; 3], pour_mat, [0.0; 4]);
+                for comp in &circuit.components {
+                    for pin in &comp.pins {
+                        if !pin.net_name.eq_ignore_ascii_case("GND") {
+                            continue;
+                        }
+                        let wp = pin.local_position_mm.rotate_deg(comp.rotation_deg).add(comp.position_mm);
+                        let py = top_y + y_cu_off + 0.04;
+                        mb.add_box(Vec3::new(wp.x as f32, py, wp.y as f32), Vec3::new(1.85, 0.03, 0.22), 0.0, pour_col, [0.0; 3], pour_mat, [0.0; 4]);
+                        mb.add_box(Vec3::new(wp.x as f32, py, wp.y as f32), Vec3::new(0.22, 0.03, 1.85), 0.0, pour_col, [0.0; 3], pour_mat, [0.0; 4]);
+                        mb.add_cylinder_y(Vec3::new(wp.x as f32, py - 0.01, wp.y as f32), 2.1, 2.1, 0.02, 16, [0.22, 0.16, 0.12, 1.0], [0.0; 3], fr4_mat, [0.0; 4]);
+                    }
                 }
-                let wp = pin
-                    .local_position_mm
-                    .rotate_deg(comp.rotation_deg)
-                    .add(comp.position_mm);
-                let py = top_y + y_cu_off + 0.04;
-                // 4 thermal relief spokes (+X, -X, +Z, -Z) + outer isolation ring
-                mb.add_box(Vec3::new(wp.x as f32, py, wp.y as f32), Vec3::new(1.85, 0.03, 0.22), 0.0, pour_col, [0.0; 3], pour_mat, [0.0; 4]);
-                mb.add_box(Vec3::new(wp.x as f32, py, wp.y as f32), Vec3::new(0.22, 0.03, 1.85), 0.0, pour_col, [0.0; 3], pour_mat, [0.0; 4]);
-                mb.add_cylinder_y(Vec3::new(wp.x as f32, py - 0.01, wp.y as f32), 2.1, 2.1, 0.02, 16, [0.22, 0.16, 0.12, 1.0], [0.0; 3], fr4_mat, [0.0; 4]);
+            }
+
+            if settings.show_silkscreen {
+                let inset_x = bw * 0.5 - 2.2;
+                let inset_z = bh * 0.5 - 2.2;
+                let line_w = 0.22;
+                let y_silk = top_y + y_mask_off + 0.03;
+                mb.add_box(Vec3::new(0.0, y_silk, -inset_z), Vec3::new(inset_x, 0.02, line_w * 0.5), 0.0, silk_color, [0.0; 3], silk_mat, [0.0; 4]);
+                mb.add_box(Vec3::new(0.0, y_silk, inset_z), Vec3::new(inset_x, 0.02, line_w * 0.5), 0.0, silk_color, [0.0; 3], silk_mat, [0.0; 4]);
+                mb.add_box(Vec3::new(-inset_x, y_silk, 0.0), Vec3::new(line_w * 0.5, 0.02, inset_z), 0.0, silk_color, [0.0; 3], silk_mat, [0.0; 4]);
+                mb.add_box(Vec3::new(inset_x, y_silk, 0.0), Vec3::new(line_w * 0.5, 0.02, inset_z), 0.0, silk_color, [0.0; 3], silk_mat, [0.0; 4]);
+            }
+
+            let mx = bw * 0.5 - 4.2;
+            let mz = bh * 0.5 - 4.2;
+            let barrel_h = bt + 0.12 + y_cu_off * 2.0;
+            for (sx, sz) in [(-mx, -mz), (mx, -mz), (mx, mz), (-mx, mz)] {
+                mb.add_cylinder_y(Vec3::new(sx, -top_y - y_cu_off - 0.06, sz), 2.3, 2.3, barrel_h, 16, gold_color, [0.0; 3], gold_mat, [0.0; 4]);
+                mb.add_cylinder_y(Vec3::new(sx, -top_y - y_cu_off - 0.10, sz), 1.25, 1.25, barrel_h + 0.08, 14, [0.03, 0.03, 0.04, 1.0], [0.0; 3], [0.1, 0.8, 0.0, 3.0], [0.0; 4]);
             }
         }
-    }
+        BoardStyle::Breadboard => {
+            // 830-Tie-Point Sculpted Matte-Ivory ABS Solderless Prototyping Breadboard (MB-102)!
+            let bb_w = bw + 6.0;
+            let bb_h = bh + 6.0;
+            let y_base = -1.52f32;
+            let abs_ivory = [0.87, 0.86, 0.82, 1.0];
+            let abs_trench = [0.76, 0.75, 0.71, 1.0];
+            let abs_mat = [0.02, 0.44, 0.0, 3.0]; // Smooth satin ABS (no FR4 fiberglass weave)
+            let backing_col = [0.70, 0.72, 0.75, 1.0];
+            let backing_mat = [0.85, 0.34, 0.0, 2.0];
 
-    // Subtle silkscreen border framing + corner fiducials
-    if settings.show_silkscreen {
-        let inset_x = bw * 0.5 - 2.2;
-        let inset_z = bh * 0.5 - 2.2;
-        let line_w = 0.22;
-        let y_silk = top_y + y_mask_off + 0.03;
-        mb.add_box(
-            Vec3::new(0.0, y_silk, -inset_z),
-            Vec3::new(inset_x, 0.02, line_w * 0.5),
-            0.0,
-            silk_color,
-            [0.0; 3],
-            silk_mat,
-            [0.0; 4],
-        );
-        mb.add_box(
-            Vec3::new(0.0, y_silk, inset_z),
-            Vec3::new(inset_x, 0.02, line_w * 0.5),
-            0.0,
-            silk_color,
-            [0.0; 3],
-            silk_mat,
-            [0.0; 4],
-        );
-        mb.add_box(
-            Vec3::new(-inset_x, y_silk, 0.0),
-            Vec3::new(line_w * 0.5, 0.02, inset_z),
-            0.0,
-            silk_color,
-            [0.0; 3],
-            silk_mat,
-            [0.0; 4],
-        );
-        mb.add_box(
-            Vec3::new(inset_x, y_silk, 0.0),
-            Vec3::new(line_w * 0.5, 0.02, inset_z),
-            0.0,
-            silk_color,
-            [0.0; 3],
-            silk_mat,
-            [0.0; 4],
-        );
-    }
+            // Brushed aluminum self-adhesive metal backing plate seated cleanly on floor
+            mb.add_box(Vec3::new(0.0, y_base + 0.18, 0.0), Vec3::new(bb_w * 0.495, 0.18, bb_h * 0.495), 0.0, backing_col, [0.0; 3], backing_mat, [0.0; 4]);
 
-    // 4 brass/ENIG corner mounting standoffs & holes (stretch cleanly across exploded stackup)
-    let mx = bw * 0.5 - 4.2;
-    let mz = bh * 0.5 - 4.2;
-    let barrel_h = bt + 0.12 + y_cu_off * 2.0;
-    for (sx, sz) in [(-mx, -mz), (mx, -mz), (mx, mz), (-mx, mz)] {
-        mb.add_cylinder_y(
-            Vec3::new(sx, -top_y - y_cu_off - 0.06, sz),
-            2.3,
-            2.3,
-            barrel_h,
-            16,
-            gold_color,
-            [0.0; 3],
-            gold_mat,
-            [0.0; 4],
-        );
-        mb.add_cylinder_y(
-            Vec3::new(sx, -top_y - y_cu_off - 0.10, sz),
-            1.25,
-            1.25,
-            barrel_h + 0.08,
-            14,
-            [0.03, 0.03, 0.04, 1.0],
-            [0.0; 3],
-            [0.1, 0.8, 0.0, 3.0],
-            [0.0; 4],
-        );
+            // Lower full-width ABS plinth beneath the central DIP valley floor
+            let trench_floor_y = top_y - 1.65;
+            let lower_mid = (y_base + 0.36 + trench_floor_y) * 0.5;
+            let lower_half = (trench_floor_y - (y_base + 0.36)) * 0.5;
+            mb.add_box(Vec3::new(0.0, lower_mid, 0.0), Vec3::new(bb_w * 0.5, lower_half, bb_h * 0.5), 0.0, abs_ivory, [0.0; 3], abs_mat, [0.0; 4]);
+
+            // Recessed central DIP IC valley trench floor accent
+            mb.add_box(Vec3::new(0.0, trench_floor_y + 0.03, 0.0), Vec3::new(bb_w * 0.485, 0.03, 1.85), 0.0, abs_trench, [0.0; 3], abs_mat, [0.0; 4]);
+
+            // Sculpted upper & lower terminal banks separated by the 3.7mm central DIP channel (z in -1.85..+1.85)
+            let bank_z_min = 1.85f32;
+            let bank_z_max = bb_h * 0.5;
+            let bank_cz = (bank_z_min + bank_z_max) * 0.5;
+            let bank_hz = (bank_z_max - bank_z_min) * 0.5;
+            let upper_mid = (trench_floor_y + top_y) * 0.5;
+            let upper_half = (top_y - trench_floor_y) * 0.5;
+            mb.add_box(Vec3::new(0.0, upper_mid, -bank_cz), Vec3::new(bb_w * 0.5, upper_half, bank_hz), 0.0, abs_ivory, [0.0; 3], abs_mat, [0.0; 4]);
+            mb.add_box(Vec3::new(0.0, upper_mid, bank_cz), Vec3::new(bb_w * 0.5, upper_half, bank_hz), 0.0, abs_ivory, [0.0; 3], abs_mat, [0.0; 4]);
+
+            // Subtle interlocking MB-102 dove-tail edge tabs along front/back & left/right flanks
+            let tab_y = (y_base + 0.5 + top_y - 0.5) * 0.5;
+            let tab_hy = (top_y - y_base - 1.2) * 0.44;
+            for tx in [-bb_w * 0.28, bb_w * 0.28] {
+                mb.add_box(Vec3::new(tx, tab_y, -bb_h * 0.5 - 0.75), Vec3::new(2.2, tab_hy, 0.75), 0.0, abs_ivory, [0.0; 3], abs_mat, [0.0; 4]);
+                mb.add_box(Vec3::new(tx, tab_y, bb_h * 0.5 + 0.75), Vec3::new(2.2, tab_hy, 0.75), 0.0, abs_ivory, [0.0; 3], abs_mat, [0.0; 4]);
+            }
+            for tz in [-bb_h * 0.24, bb_h * 0.24] {
+                mb.add_box(Vec3::new(bb_w * 0.5 + 0.75, tab_y, tz), Vec3::new(0.75, tab_hy, 2.2), 0.0, abs_ivory, [0.0; 3], abs_mat, [0.0; 4]);
+            }
+
+            // Iconic Swiss Vermilion (+) and Cobalt Blue (-) Power Rail Stripes on top & bottom bus edges
+            let stripe_y = top_y + 0.03;
+            let stripe_w = (bb_w * 0.5 - 4.2).max(12.0);
+            let red_rail = [0.84, 0.16, 0.14, 1.0];
+            let blue_rail = [0.14, 0.36, 0.78, 1.0];
+            let rail_outer = bb_h * 0.5 - 1.75;
+            let rail_inner = bb_h * 0.5 - 8.45;
+            // Top bus (+ red outer, - blue inner) & Bottom bus (+ red inner, - blue outer)
+            mb.add_box(Vec3::new(0.0, stripe_y, -rail_outer), Vec3::new(stripe_w, 0.025, 0.34), 0.0, red_rail, [0.0; 3], silk_mat, [0.0; 4]);
+            mb.add_box(Vec3::new(0.0, stripe_y, -rail_inner), Vec3::new(stripe_w, 0.025, 0.34), 0.0, blue_rail, [0.0; 3], silk_mat, [0.0; 4]);
+            mb.add_box(Vec3::new(0.0, stripe_y, rail_inner), Vec3::new(stripe_w, 0.025, 0.34), 0.0, red_rail, [0.0; 3], silk_mat, [0.0; 4]);
+            mb.add_box(Vec3::new(0.0, stripe_y, rail_outer), Vec3::new(stripe_w, 0.025, 0.34), 0.0, blue_rail, [0.0; 3], silk_mat, [0.0; 4]);
+
+            // Subtle separator grooves between power rails and main tie-point terminal matrix
+            let groove_z = rail_inner - 1.25;
+            mb.add_box(Vec3::new(0.0, top_y + 0.015, -groove_z), Vec3::new(bb_w * 0.49, 0.015, 0.16), 0.0, abs_trench, [0.0; 3], abs_mat, [0.0; 4]);
+            mb.add_box(Vec3::new(0.0, top_y + 0.015, groove_z), Vec3::new(bb_w * 0.49, 0.015, 0.16), 0.0, abs_trench, [0.0; 3], abs_mat, [0.0; 4]);
+
+            // Crisp 2.54mm (0.1") Pitch Recessed Tie-Point Socket Grid (dark charcoal socket quads)
+            let pitch = 2.54f32;
+            let cols = (((bb_w - 10.0) / pitch).floor() as i32).clamp(16, 36);
+            let x_start = -((cols - 1) as f32) * pitch * 0.5;
+            let hole_col = [0.10, 0.11, 0.12, 1.0];
+            let hole_mat = [0.05, 0.85, 0.0, 3.0];
+            let hs = 0.46f32; // 0.92mm square socket opening
+            let hy = top_y + 0.025;
+
+            let mut add_socket = |x: f32, z: f32| {
+                mb.add_quad(
+                    Vec3::new(x - hs, hy, z - hs),
+                    Vec3::new(x + hs, hy, z - hs),
+                    Vec3::new(x + hs, hy, z + hs),
+                    Vec3::new(x - hs, hy, z + hs),
+                    Vec3::Y,
+                    hole_col,
+                    [0.0; 3],
+                    hole_mat,
+                    [0.0; 4],
+                );
+            };
+
+            // Central 5-row upper (A-E) & 5-row lower (F-J) component tie-point banks
+            for c in 0..cols {
+                let x = x_start + c as f32 * pitch;
+                for r in 0..5 {
+                    let z_off = 3.81 + r as f32 * pitch;
+                    if z_off < groove_z - 0.8 {
+                        add_socket(x, -z_off);
+                        add_socket(x, z_off);
+                    }
+                }
+                // Power rail bus holes grouped in authentic 5-tie clusters (skip every 6th slot)
+                if c % 6 != 5 {
+                    let rz1 = (rail_outer + rail_inner) * 0.5 - 1.27;
+                    let rz2 = (rail_outer + rail_inner) * 0.5 + 1.27;
+                    add_socket(x, -rz1);
+                    add_socket(x, -rz2);
+                    add_socket(x, rz1);
+                    add_socket(x, rz2);
+                }
+            }
+        }
+        BoardStyle::Perfboard => {
+            // Classic Warm Phenolic FR-2 Prototyping Matrix Perfboard (2.54mm Copper Solder Donut Pads!)
+            let phen_col = [0.54, 0.35, 0.15, 1.0];
+            let phen_edge = [0.42, 0.25, 0.10, 1.0];
+            mb.add_box(Vec3::ZERO, Vec3::new(bw * 0.5, bt * 0.46, bh * 0.5), 0.0, phen_edge, [0.0; 3], core_mat, [0.0; 4]);
+            mb.add_box(Vec3::new(0.0, bt * 0.46, 0.0), Vec3::new(bw * 0.496, 0.06, bh * 0.496), 0.0, phen_col, [0.0; 3], fr4_mat, [0.0; 4]);
+            mb.add_box(Vec3::new(0.0, -bt * 0.46, 0.0), Vec3::new(bw * 0.496, 0.06, bh * 0.496), 0.0, phen_col, [0.0; 3], fr4_mat, [0.0; 4]);
+
+            // 2.54mm Pitch Copper Solder Pad Grid + Center Drill Holes
+            let pitch = 2.54f32;
+            let cols = (((bw - 10.0) / pitch).floor() as i32).clamp(16, 34);
+            let rows = (((bh - 10.0) / pitch).floor() as i32).clamp(12, 22);
+            let x0 = -((cols - 1) as f32) * pitch * 0.5;
+            let z0 = -((rows - 1) as f32) * pitch * 0.5;
+            let py = top_y + 0.03;
+            let pad_col = [0.84, 0.50, 0.22, 1.0];
+            let pad_mat = [0.86, 0.32, 0.0, 2.0];
+            let hole_col = [0.09, 0.07, 0.05, 1.0];
+            let hole_mat = [0.05, 0.85, 0.0, 3.0];
+
+            for r in 0..rows {
+                let z = z0 + r as f32 * pitch;
+                for c in 0..cols {
+                    let x = x0 + c as f32 * pitch;
+                    // Copper donut pad quad + centered drill hole quad
+                    let pr = 0.84f32;
+                    let hr = 0.38f32;
+                    mb.add_quad(
+                        Vec3::new(x - pr, py, z - pr),
+                        Vec3::new(x + pr, py, z - pr),
+                        Vec3::new(x + pr, py, z + pr),
+                        Vec3::new(x - pr, py, z + pr),
+                        Vec3::Y,
+                        pad_col,
+                        [0.0; 3],
+                        pad_mat,
+                        [0.0; 4],
+                    );
+                    mb.add_quad(
+                        Vec3::new(x - hr, py + 0.018, z - hr),
+                        Vec3::new(x + hr, py + 0.018, z - hr),
+                        Vec3::new(x + hr, py + 0.018, z + hr),
+                        Vec3::new(x - hr, py + 0.018, z + hr),
+                        Vec3::Y,
+                        hole_col,
+                        [0.0; 3],
+                        hole_mat,
+                        [0.0; 4],
+                    );
+                }
+            }
+
+            // 4 corner mounting holes (unplated dark drills)
+            let mx = bw * 0.5 - 3.6;
+            let mz = bh * 0.5 - 3.6;
+            for (sx, sz) in [(-mx, -mz), (mx, -mz), (mx, mz), (-mx, mz)] {
+                mb.add_cylinder_y(Vec3::new(sx, -top_y - 0.05, sz), 1.6, 1.6, bt + 0.10, 14, hole_col, [0.0; 3], hole_mat, [0.0; 4]);
+            }
+        }
+        BoardStyle::FlexFpc => {
+            // Ultra-Thin 0.35mm Translucent Warm Kapton Polyimide Flexible Printed Circuit + ENIG ZIF Fingers!
+            let kapton_col = [0.66, 0.33, 0.04, 0.94];
+            let kapton_mat = [0.08, 0.28, 0.0, 0.0];
+            let stiffener_col = [0.10, 0.11, 0.13, 1.0];
+            let stiffener_mat = [0.06, 0.55, 0.0, 3.0];
+
+            // Main ultra-thin flexible polyimide ribbon film
+            mb.add_box(Vec3::new(0.0, 0.07, 0.0), Vec3::new(bw * 0.5, 0.18, bh * 0.5), 0.0, kapton_col, [0.0; 3], kapton_mat, [0.0; 4]);
+            // ZIF Connector Tail Extension protruding along the left edge (-X)
+            let tail_len = 11.5f32;
+            let tail_hz = (bh * 0.26).clamp(10.0, 18.0);
+            mb.add_box(Vec3::new(-bw * 0.5 - tail_len * 0.5, 0.07, 0.0), Vec3::new(tail_len * 0.5, 0.18, tail_hz), 0.0, kapton_col, [0.0; 3], kapton_mat, [0.0; 4]);
+            // Blue-charcoal FR4 ZIF connector backing stiffener underneath the tail
+            mb.add_box(Vec3::new(-bw * 0.5 - tail_len * 0.52, -0.22, 0.0), Vec3::new(tail_len * 0.48, 0.14, tail_hz * 0.98), 0.0, stiffener_col, [0.0; 3], stiffener_mat, [0.0; 4]);
+
+            // 12 Gleaming ENIG Immersion-Gold ZIF Edge-Connector Fingers
+            let fingers = 12;
+            let f_span = tail_hz * 1.65;
+            for i in 0..fingers {
+                let fz = -f_span * 0.5 + (i as f32 / (fingers - 1) as f32) * f_span;
+                mb.add_box(
+                    Vec3::new(-bw * 0.5 - tail_len * 0.58, top_y + 0.03, fz),
+                    Vec3::new(tail_len * 0.36, 0.035, 0.42),
+                    0.0,
+                    gold_color,
+                    [0.0; 3],
+                    gold_mat,
+                    [0.0; 4],
+                );
+            }
+
+            // Crisp perimeter gold fiducial border on polyimide
+            let inset_x = bw * 0.5 - 1.8;
+            let inset_z = bh * 0.5 - 1.8;
+            let y_b = top_y + 0.025;
+            mb.add_box(Vec3::new(0.0, y_b, -inset_z), Vec3::new(inset_x, 0.02, 0.18), 0.0, gold_color, [0.0; 3], gold_mat, [0.0; 4]);
+            mb.add_box(Vec3::new(0.0, y_b, inset_z), Vec3::new(inset_x, 0.02, 0.18), 0.0, gold_color, [0.0; 3], gold_mat, [0.0; 4]);
+            mb.add_box(Vec3::new(inset_x, y_b, 0.0), Vec3::new(0.18, 0.02, inset_z), 0.0, gold_color, [0.0; 3], gold_mat, [0.0; 4]);
+        }
     }
 
     // 3. Build net current/voltage lookup for animated copper traces
@@ -642,15 +890,9 @@ pub fn build_circuit_scene(
         }
     }
 
-    // Copper traces with smooth continuous arc-length parameterization
+    // Copper traces / 3D Breadboard Jumper Wires / Perfboard Solder Bridges / Flex Gold Traces
     for trace in &circuit.traces {
         let is_top = trace.layer != CopperLayer::Bottom;
-        if is_top && !settings.show_top_copper {
-            continue;
-        }
-        if !is_top && !settings.show_bottom_copper {
-            continue;
-        }
         let (curr_a, volt_v) = flow_by_net
             .get(trace.net_name.as_str())
             .copied()
@@ -660,15 +902,89 @@ pub fn build_circuit_scene(
         } else {
             0.0f32
         };
+
+        if board_style == BoardStyle::Breadboard {
+            if !settings.show_top_copper {
+                continue;
+            }
+            if let (Some(first), Some(last)) = (trace.points_mm.first(), trace.points_mm.last()) {
+                let (wire_col, stagger) = jumper_wire_style(&trace.net_name);
+                let span = first.dist(*last) as f32;
+                let arch_h = (3.4 + span * 0.14 + stagger).clamp(4.0, 14.5);
+                let radius = if trace_sel > 0.2 { 0.56 } else { 0.42 };
+                mb.add_jumper_wire_arc(
+                    [first.x as f32, first.y as f32],
+                    [last.x as f32, last.y as f32],
+                    top_y + y_cu_off,
+                    arch_h,
+                    radius,
+                    wire_col,
+                    curr_a,
+                    volt_v,
+                    trace_sel,
+                    true,
+                );
+            }
+            continue;
+        }
+
+        if is_top && !settings.show_top_copper {
+            continue;
+        }
+        if !is_top && !settings.show_bottom_copper {
+            continue;
+        }
+
+        if board_style == BoardStyle::Perfboard && is_top {
+            if let (Some(first), Some(last)) = (trace.points_mm.first(), trace.points_mm.last()) {
+                let (wire_col, stagger) = jumper_wire_style(&trace.net_name);
+                let span = first.dist(*last) as f32;
+                let arch_h = (1.6 + span * 0.06 + stagger * 0.45).clamp(1.8, 6.0);
+                let radius = if trace_sel > 0.2 { 0.44 } else { 0.32 };
+                mb.add_jumper_wire_arc(
+                    [first.x as f32, first.y as f32],
+                    [last.x as f32, last.y as f32],
+                    top_y + y_cu_off,
+                    arch_h,
+                    radius,
+                    wire_col,
+                    curr_a,
+                    volt_v,
+                    trace_sel,
+                    false,
+                );
+            }
+            continue;
+        }
+
         let y = if is_top {
             top_y + 0.03 + y_cu_off
+        } else if board_style == BoardStyle::FlexFpc {
+            -0.14 - y_cu_off
         } else {
             -top_y - 0.11 - y_cu_off
         };
-        let trace_color = if is_top {
-            copper_color
+        let trace_color = match board_style {
+            BoardStyle::FlexFpc => {
+                if is_top {
+                    gold_color
+                } else {
+                    [0.78, 0.52, 0.18, 1.0]
+                }
+            }
+            BoardStyle::Perfboard => [0.80, 0.84, 0.88, 1.0], // Hand-soldered molten tin underside track
+            _ => {
+                if is_top {
+                    copper_color
+                } else {
+                    [0.35, 0.62, 0.85, 1.0]
+                }
+            }
+        };
+        let trace_mat = if board_style == BoardStyle::Perfboard {
+            [0.94, 0.22, 0.0, 1.0]
         } else {
-            [0.35, 0.62, 0.85, 1.0]
+            copper_mat
         };
         let w = (trace.width_mm as f32).clamp(0.32, 1.6) * if trace_sel > 0.2 { 1.35 } else { 1.0 };
         let mut arc = 0.0f32;
@@ -685,7 +1001,7 @@ pub fn build_circuit_scene(
                 arc + seg_len,
                 trace_color,
                 [0.0; 3],
-                copper_mat,
+                trace_mat,
                 curr_a,
                 volt_v,
                 trace_sel,
@@ -698,31 +1014,38 @@ pub fn build_circuit_scene(
                 8,
                 trace_color,
                 [0.0; 3],
-                copper_mat,
+                trace_mat,
                 [arc + seg_len, curr_a, volt_v, trace_sel],
             );
             arc += seg_len;
         }
     }
 
-    // Plated through-hole vias (stretch cleanly across exploded layers)
-    let via_h = bt + 0.10 + y_cu_off * 2.0;
-    for via in &circuit.vias {
-        let pos = Vec3::new(via.position_mm.x as f32, -top_y - y_cu_off - 0.05, via.position_mm.y as f32);
-        let r_out = (via.outer_diameter_mm as f32 * 0.5).max(0.5);
-        let r_in = (via.drill_diameter_mm as f32 * 0.5).max(0.25);
-        mb.add_cylinder_y(pos, r_out, r_out, via_h, 12, gold_color, [0.0; 3], gold_mat, [0.0; 4]);
-        mb.add_cylinder_y(
-            pos - Vec3::Y * 0.03,
-            r_in,
-            r_in,
-            via_h + 0.06,
-            10,
-            [0.03, 0.03, 0.04, 1.0],
-            [0.0; 3],
-            [0.1, 0.85, 0.0, 3.0],
-            [0.0; 4],
-        );
+    // Plated through-hole vias (only on PCB / Perfboard / Flex — omitted on solderless Breadboard)
+    if board_style != BoardStyle::Breadboard {
+        let via_bot = if board_style == BoardStyle::FlexFpc {
+            -0.16 - y_cu_off
+        } else {
+            -top_y - y_cu_off - 0.05
+        };
+        let via_h = (top_y + y_cu_off + 0.05) - via_bot;
+        for via in &circuit.vias {
+            let pos = Vec3::new(via.position_mm.x as f32, via_bot, via.position_mm.y as f32);
+            let r_out = (via.outer_diameter_mm as f32 * 0.5).max(0.5);
+            let r_in = (via.drill_diameter_mm as f32 * 0.5).max(0.25);
+            mb.add_cylinder_y(pos, r_out, r_out, via_h, 12, gold_color, [0.0; 3], gold_mat, [0.0; 4]);
+            mb.add_cylinder_y(
+                pos - Vec3::Y * 0.03,
+                r_in,
+                r_in,
+                via_h + 0.06,
+                10,
+                [0.03, 0.03, 0.04, 1.0],
+                [0.0; 3],
+                [0.1, 0.85, 0.0, 3.0],
+                [0.0; 4],
+            );
+        }
     }
 
     // 4. Sculpted 3D Electronic Components
@@ -742,7 +1065,7 @@ pub fn build_circuit_scene(
         let yaw = -(comp.rotation_deg as f32).to_radians();
         let base = Vec3::new(cx, comp_top_y, cz);
 
-        // ENIG Gold pads under every pin (always shown on top copper layer)
+        // Component landing pads (ENIG gold on PCB/Flex, molten tin solder fillets on Perfboard, nickel spring-clip sockets on Breadboard)
         if settings.show_top_copper {
             for pin in &comp.pins {
                 let wp = pin
@@ -751,15 +1074,19 @@ pub fn build_circuit_scene(
                     .add(comp.position_mm);
                 let pad_sel = if selected_nets.contains(pin.net_name.as_str()) { 0.6 } else { sel_flag };
                 let pad_pos = Vec3::new(wp.x as f32, top_y + y_cu_off + 0.06, wp.y as f32);
-                mb.add_box(
-                    pad_pos,
-                    Vec3::new(0.95, 0.07, 0.95),
-                    yaw,
-                    gold_color,
-                    [0.0; 3],
-                    [0.95, 0.18, temp_norm * 0.6, 2.0],
-                    [0.0, 0.0, 0.0, pad_sel],
-                );
+                match board_style {
+                    BoardStyle::Breadboard => {
+                        // Nickel-silver spring clip socket rim + vertical insertion pin
+                        mb.add_box(pad_pos, Vec3::new(0.68, 0.05, 0.68), 0.0, [0.78, 0.80, 0.84, 1.0], [0.0; 3], [0.92, 0.24, temp_norm * 0.4, 2.0], [0.0, 0.0, 0.0, pad_sel]);
+                    }
+                    BoardStyle::Perfboard => {
+                        // Molten silver-tin solder fillet ring around component lead
+                        mb.add_cylinder_y(pad_pos - Vec3::Y * 0.03, 1.05, 0.55, 0.32, 10, [0.84, 0.86, 0.90, 1.0], [0.0; 3], [0.94, 0.18, temp_norm * 0.5, 2.0], [0.0, 0.0, 0.0, pad_sel]);
+                    }
+                    _ => {
+                        mb.add_box(pad_pos, Vec3::new(0.95, 0.07, 0.95), yaw, gold_color, [0.0; 3], [0.95, 0.18, temp_norm * 0.6, 2.0], [0.0, 0.0, 0.0, pad_sel]);
+                    }
+                }
             }
         }
 
@@ -820,7 +1147,11 @@ pub fn build_circuit_scene(
         let enc = &settings.enclosure;
         let ew = enc.inner_width_mm as f32 * 0.5;
         let eh = enc.inner_height_mm as f32 * 0.5;
-        let y_bot = -top_y - enc.standoff_mm as f32;
+        let y_bot = if board_style == BoardStyle::Breadboard {
+            -1.6 - enc.standoff_mm as f32
+        } else {
+            -top_y - enc.standoff_mm as f32
+        };
         let headroom = (enc.inner_ceiling_mm - enc.standoff_mm - circuit.board.thickness_mm).max(1.0) as f32;
         let y_top = comp_top_y + headroom;
         let bar = 0.32f32;
@@ -1102,6 +1433,29 @@ fn add_component_geometry(
                 mb.add_box(base + rot * Vec3::new(0.0, 6.72, pz), Vec3::new(1.05, 0.08, 0.16), yaw, [0.15, 0.12, 0.06, 1.0], [0.0; 3], epoxy_mat, flow);
             }
             Vec3::new(3.8, 3.6, 5.2)
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn builds_valid_3d_scenes_for_all_board_styles() {
+        let mut circuit = load_preset("mosfet_led_driver").expect("preset exists");
+        let settings = RenderSettings::default();
+        for style in [
+            BoardStyle::Pcb,
+            BoardStyle::Breadboard,
+            BoardStyle::Perfboard,
+            BoardStyle::FlexFpc,
+        ] {
+            circuit.board.style = style;
+            let scene = build_circuit_scene(&circuit, None, None, &settings);
+            assert!(scene.vertices.len() > 500, "{style:?} vertex count too low");
+            assert!(scene.indices.len() > 1000, "{style:?} index count too low");
+            assert_eq!(scene.pick_boxes.len(), circuit.components.len());
         }
     }
 }

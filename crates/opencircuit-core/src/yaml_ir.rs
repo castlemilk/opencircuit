@@ -46,6 +46,8 @@ pub struct YamlBoard {
     pub thickness_mm: f64,
     #[serde(default)]
     pub solder_mask: SolderMaskColor,
+    #[serde(default)]
+    pub style: BoardStyle,
     #[serde(default = "default_layers")]
     pub layers: u32,
     #[serde(default = "default_ambient")]
@@ -77,6 +79,7 @@ impl Default for YamlBoard {
             height_mm: default_board_h(),
             thickness_mm: default_board_t(),
             solder_mask: SolderMaskColor::MatteObsidian,
+            style: BoardStyle::Pcb,
             layers: default_layers(),
             ambient_temp_c: default_ambient(),
             silkscreen: None,
@@ -184,6 +187,7 @@ pub fn compile_yaml(yaml_source: &str) -> Result<(Circuit, Vec<String>), YamlCom
             .silkscreen
             .unwrap_or_else(|| doc.name.to_ascii_uppercase()),
         gnd_copper_pour: false,
+        style: doc.board.style,
     };
 
     // Grid auto-placement fallback when position is omitted
@@ -442,6 +446,7 @@ pub fn export_yaml(circuit: &Circuit) -> Result<String, serde_yaml::Error> {
             height_mm: circuit.board.height_mm,
             thickness_mm: circuit.board.thickness_mm,
             solder_mask: circuit.board.solder_mask,
+            style: circuit.board.style,
             layers: circuit.board.layer_count,
             ambient_temp_c: circuit.board.ambient_temp_c,
             silkscreen: Some(circuit.board.silkscreen_title.clone()),

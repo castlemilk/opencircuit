@@ -389,6 +389,29 @@ mod browser {
             self.get_circuit_json()
         }
 
+        /// Switches physical hardware platform (pcb | breadboard | perfboard | flex_fpc).
+        pub fn set_board_style_json(&mut self, style_name: &str) -> String {
+            self.push_undo_internal();
+            let style = match style_name {
+                "breadboard" => BoardStyle::Breadboard,
+                "perfboard" => BoardStyle::Perfboard,
+                "flex_fpc" => BoardStyle::FlexFpc,
+                _ => BoardStyle::Pcb,
+            };
+            self.circuit.board.style = style;
+            self.mesh_dirty = true;
+            self.get_circuit_json()
+        }
+
+        /// Snaps all components to a standard prototyping pitch (e.g. 2.54mm for Breadboard/Perfboard) and re-routes.
+        pub fn snap_to_grid_json(&mut self, pitch_mm: f64) -> String {
+            self.push_undo_internal();
+            snap_components_to_pitch(&mut self.circuit, pitch_mm);
+            self.simulator.update_circuit(self.circuit.clone());
+            self.mesh_dirty = true;
+            self.get_circuit_json()
+        }
+
         pub fn push_undo_checkpoint(&mut self) {
             self.push_undo_internal();
         }
@@ -892,8 +915,9 @@ mod browser {
         ) -> Result<String, JsValue> {
             let hw = (self.circuit.board.width_mm * 0.5 - 4.0).max(5.0);
             let hh = (self.circuit.board.height_mm * 0.5 - 4.0).max(5.0);
-            let snapped_x = (x_mm.clamp(-hw, hw) * 2.0).round() * 0.5;
-            let snapped_y = (y_mm.clamp(-hh, hh) * 2.0).round() * 0.5;
+            let pitch = self.circuit.board.style.grid_pitch_mm();
+            let snapped_x = (x_mm.clamp(-hw, hw) / pitch).round() * pitch;
+            let snapped_y = (y_mm.clamp(-hh, hh) / pitch).round() * pitch;
             let comp = self
                 .circuit
                 .component_mut(id)
@@ -939,8 +963,9 @@ mod browser {
             let (w, h) = self.renderer.size();
             let aspect = w as f32 / h.max(1) as f32;
             let (orig, dir) = self.camera.screen_ray(uv_x, uv_y, aspect);
-            let plane_y = (self.circuit.board.thickness_mm as f32) * 0.5
-                + self.render_settings.layer_explode.clamp(0.0, 1.0) * 11.2;
+            let explode_scale = if self.circuit.board.style == BoardStyle::Pcb { 11.2 } else { 5.04 };
+            let plane_y = (self.circuit.board.surface_y_mm() as f32)
+                + self.render_settings.layer_explode.clamp(0.0, 1.0) * explode_scale;
             if dir.y.abs() < 1e-4 {
                 return "null".into();
             }
@@ -1129,13 +1154,16 @@ mod browser {
             if let Some(cid) = id {
                 if let Some(comp) = self.circuit.component(&cid) {
                     let mut goal = self.camera;
-                    goal.target = Vec3::new(comp.position_mm.x as f32, 2.2, comp.position_mm.y as f32);
+                    let surf_y = self.circuit.board.surface_y_mm() as f32;
+                    goal.target = Vec3::new(comp.position_mm.x as f32, surf_y + 1.6, comp.position_mm.y as f32);
                     goal.distance = 62.0;
                     goal.pitch = 0.62;
                     self.camera_goal = Some(goal);
                 }
             } else {
-                self.camera_goal = Some(OrbitCamera::preset_iso());
+                let mut iso = OrbitCamera::preset_iso();
+                iso.target.y = (self.circuit.board.surface_y_mm() as f32 - 0.8).max(0.0);
+                self.camera_goal = Some(iso);
             }
         }
 
@@ -1161,7 +1189,8 @@ mod browser {
             };
             let (w, h) = self.renderer.size();
             let aspect = w as f32 / h.max(1) as f32;
-            let world = Vec3::new(comp.position_mm.x as f32, 3.6, comp.position_mm.y as f32);
+            let surf_y = self.circuit.board.surface_y_mm() as f32;
+            let world = Vec3::new(comp.position_mm.x as f32, surf_y + 2.8, comp.position_mm.y as f32);
             if let Some((u, v)) = self.camera.project_to_uv(world, aspect) {
                 serde_json::json!({ "id": sel_id, "u": u, "v": v }).to_string()
             } else {
@@ -1182,7 +1211,8 @@ mod browser {
                 .components
                 .iter()
                 .filter_map(|comp| {
-                    let world = Vec3::new(comp.position_mm.x as f32, 6.4, comp.position_mm.y as f32);
+                    let surf_y = self.circuit.board.surface_y_mm() as f32;
+                    let world = Vec3::new(comp.position_mm.x as f32, surf_y + 5.6, comp.position_mm.y as f32);
                     let (u, v) = self.camera.project_to_uv(world, aspect)?;
                     if !(0.02..=0.98).contains(&u) || !(0.02..=0.98).contains(&v) {
                         return None;
@@ -1206,7 +1236,7 @@ mod browser {
         pub fn board_mm_to_uv_json(&self, x_mm: f32, y_mm: f32) -> String {
             let (w, h) = self.renderer.size();
             let aspect = w as f32 / h.max(1) as f32;
-            let plane_y = (self.circuit.board.thickness_mm as f32) * 0.5
+            let plane_y = (self.circuit.board.surface_y_mm() as f32)
                 + self.render_settings.layer_explode.clamp(0.0, 1.0) * 5.8
                 + 0.15;
             if let Some((u, v)) = self.camera.project_to_uv(Vec3::new(x_mm, plane_y, y_mm), aspect) {

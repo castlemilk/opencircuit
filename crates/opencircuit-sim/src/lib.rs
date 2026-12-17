@@ -1,5 +1,6 @@
 pub mod ac;
 pub mod analysis;
+pub mod eye_tdr;
 pub mod pdn_fem;
 pub mod solver;
 
@@ -7,6 +8,9 @@ pub use ac::run_ac_sweep;
 pub use analysis::{
     run_monte_carlo, run_parametric_sweep, MonteCarloResult, MonteCarloStat, ParametricPoint,
     ParametricSweepResult,
+};
+pub use eye_tdr::{
+    run_tdr_analysis, simulate_eye_diagram, EyeDiagramReport, TdrPoint, TdrReport,
 };
 pub use pdn_fem::{
     run_sparameter_sweep, solve_board_thermal_pdn_fem, SParamPoint, SParamSweepResult,
@@ -266,5 +270,13 @@ nets:
         assert_eq!(sp.points.len(), 56);
         assert!(sp.points[0].s21_db > sp.points[55].s21_db, "higher RF frequency should increase insertion loss");
         assert!(sp.worst_s11_db <= 0.0);
+
+        let tdr = run_tdr_analysis(&circuit, "DRAIN");
+        assert_eq!(tdr.points.len(), 72);
+        assert!(tdr.nominal_z0_ohms > 20.0);
+
+        let eye = simulate_eye_diagram(&circuit, "DRAIN", 1.25);
+        assert!(eye.traces_v.len() >= 16);
+        assert!(eye.eye_height_mv > 0.0 && eye.eye_width_ui > 0.0);
     }
 }

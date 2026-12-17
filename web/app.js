@@ -42,7 +42,12 @@ const state = {
   stackupAnalysis: null,
   femResult: null,
   femMode: "thermal",
+  rfMode: "sparam",
   sparamResult: null,
+  tdrResult: null,
+  eyeResult: null,
+  collabSource: null,
+  collabClientId: `eng-${Math.floor(Math.random() * 9000 + 1000)}`,
   sweepResult: null,
   mcResult: null,
 
@@ -331,7 +336,7 @@ function switchToolTab(name) {
   state.activeToolTab = name;
   document.querySelectorAll("#tools-tabs .tool-tab").forEach((t) => t.classList.toggle("active", t.dataset.tool === name));
   document.querySelectorAll(".tool-pane").forEach((p) => p.classList.toggle("active", p.id === `tool-${name}`));
-  if (name === "drc" || name === "bom" || name === "nets") refreshEngineeringReports();
+  if (name === "drc" || name === "bom" || name === "nets" || name === "parts") refreshEngineeringReports();
   if (name === "nets") {
     requestAnimationFrame(() => refreshFemAndSparam());
   }
@@ -441,6 +446,8 @@ function refreshEngineeringReports() {
   renderCamPanel();
   renderBomPanel();
   renderStackupAndNetsPanel();
+  renderEcoDiffPanel();
+  renderEnclosureFitPanel();
   syncHistoryButtons();
 }
 
@@ -811,7 +818,7 @@ function bindEvents(canvas) {
     setWhisper(e.target.checked ? "Enabled GND Polygon Copper Pour + Thermal Reliefs" : "Removed GND Copper Pour");
   };
 
-  // FEM Thermal / PDN Field & S-Parameter VNA Controls
+  // FEM Thermal / PDN Field & 3-Mode RF/SI Bench (S11/S21, TDR, Eye Diagram)
   for (const btn of document.querySelectorAll("#fem-mode-group button")) {
     btn.onclick = () => {
       document.querySelectorAll("#fem-mode-group button").forEach((b) => b.classList.remove("active"));
@@ -820,7 +827,108 @@ function bindEvents(canvas) {
       drawFemFieldCanvas();
     };
   }
+  for (const btn of document.querySelectorAll("#rf-mode-group button")) {
+    btn.onclick = () => {
+      document.querySelectorAll("#rf-mode-group button").forEach((b) => b.classList.remove("active"));
+      btn.classList.add("active");
+      state.rfMode = btn.dataset.rf;
+      drawRfSiCanvas();
+    };
+  }
   el("sparam-net-select").onchange = () => refreshFemAndSparam();
+
+  // 3D Mechanical Enclosure Fit Controls
+  const updateEnclosure = () => {
+    const enabled = el("chk-enclosure").checked;
+    const ceiling = parseFloat(el("rng-enc-ceiling").value) || 18.0;
+    el("enc-ceiling-val").textContent = `${ceiling.toFixed(1)}mm`;
+    const bw = (state.circuit?.board?.width_mm || 96) + 6;
+    const bh = (state.circuit?.board?.height_mm || 64) + 6;
+    const spec = {
+      enabled,
+      inner_width_mm: bw,
+      inner_height_mm: bh,
+      inner_ceiling_mm: ceiling,
+      wall_thickness_mm: 2.2,
+      standoff_mm: 3.0,
+    };
+    const rep = JSON.parse(state.engine.set_enclosure_spec_json(JSON.stringify(spec)));
+    renderEnclosureFitPanel(rep);
+  };
+  el("chk-enclosure").onchange = updateEnclosure;
+  el("rng-enc-ceiling").oninput = updateEnclosure;
+
+  // Hardware ECO Baseline / Revert
+  el("btn-eco-baseline").onclick = () => {
+    state.engine.set_eco_baseline();
+    renderEcoDiffPanel();
+    setWhisper("Updated Hardware ECO baseline snapshot");
+  };
+  el("btn-eco-revert").onclick = () => {
+    state.circuit = JSON.parse(state.engine.revert_to_eco_baseline_json());
+    el("yaml-editor").value = state.engine.export_yaml();
+    refreshEngineeringReports();
+    renderOutliner();
+    renderSchematicSvg();
+    setWhisper("Reverted board to ECO baseline");
+  };
+
+  // Live Collaborative Hardware Room (SSE via Connect-Go Gateway)
+  el("btn-collab-join").onclick = () => {
+    if (state.collabSource) {
+      state.collabSource.close();
+      state.collabSource = null;
+      el("btn-collab-join").textContent = "Join";
+      el("server-status").textContent = "Disconnected from collab room";
+      return;
+    }
+    const baseUrl = el("server-url").value.trim().replace(/\/$/, "");
+    const room = el("collab-room-input").value.trim() || "lab-bench-01";
+    try {
+      const es = new EventSource(`${baseUrl}/collab/stream?room=${encodeURIComponent(room)}&client_id=${state.collabClientId}`);
+      state.collabSource = es;
+      el("btn-collab-join").textContent = "Leave";
+      el("server-status").textContent = `Connecting to room '${room}'…`;
+      es.onmessage = (evt) => {
+        const msg = JSON.parse(evt.data);
+        if (msg.event_type === "connected") {
+          el("server-status").textContent = `Collab room '${msg.room}' live (${msg.peers} peer${msg.peers === 1 ? "" : "s"})`;
+        } else if (msg.client_id !== state.collabClientId && msg.yaml_src) {
+          state.engine.compile_yaml(msg.yaml_src);
+          refreshCircuitState(true);
+          setWhisper(`Synced update from ${msg.client_id} in '${msg.room}'`);
+        }
+      };
+      es.onerror = () => {
+        el("server-status").textContent = `Collab offline (restart Connect-Go server for SSE)`;
+      };
+    } catch (err) {
+      el("server-status").textContent = `Collab error: ${err}`;
+    }
+  };
+  el("btn-collab-push").onclick = async () => {
+    const baseUrl = el("server-url").value.trim().replace(/\/$/, "");
+    const room = el("collab-room-input").value.trim() || "lab-bench-01";
+    try {
+      const resp = await fetch(`${baseUrl}/collab/broadcast`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          room,
+          client_id: state.collabClientId,
+          user_name: "Engineer",
+          event_type: "sync",
+          yaml_src: state.engine.export_yaml(),
+        }),
+      });
+      if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+      const data = await resp.json();
+      el("server-status").textContent = `Broadcast to '${room}' (${data.delivered} peer${data.delivered === 1 ? "" : "s"})`;
+      setWhisper(`Broadcast live circuit to room '${room}'`);
+    } catch {
+      el("server-status").textContent = `Gateway offline — local WASM active`;
+    }
+  };
 
   // 1-Click Manufacturing Fab .ZIP, IPC-2581 .XML, STEP AP214 .STP & 3D .OBJ Exports
   el("btn-export-fab-zip").onclick = () => {
@@ -843,23 +951,26 @@ function bindEvents(canvas) {
     downloadText(`${state.circuit.id}_3d.obj`, state.engine.export_board_obj(), "text/plain");
   };
 
-  // KiCad 6/7/8 .kicad_pcb Importer
-  const loadKicadSource = (src) => {
+  // KiCad 6/7/8 & Altium ASCII Importers
+  const loadImportedCad = (src, forceAltium = false) => {
     try {
-      state.engine.import_kicad_pcb_str(src);
+      const isAltium = forceAltium || src.includes("|RECORD=");
+      if (isAltium) state.engine.import_altium_ascii_str(src);
+      else state.engine.import_kicad_pcb_str(src);
       closeComponentDso(false);
       refreshCircuitState(true);
-      setWhisper(`Imported KiCad PCB: ${state.circuit.name} (${state.circuit.components.length} parts)`);
+      setWhisper(`Imported ${isAltium ? "Altium ASCII" : "KiCad PCB"}: ${state.circuit.name} (${state.circuit.components.length} parts)`);
     } catch (err) {
-      setWhisper(`KiCad import error: ${err}`);
+      setWhisper(`CAD import error: ${err}`);
     }
   };
-  el("btn-kicad-sample").onclick = () => loadKicadSource(state.engine.sample_kicad_pcb_str());
+  el("btn-kicad-sample").onclick = () => loadImportedCad(state.engine.sample_kicad_pcb_str(), false);
+  el("btn-altium-sample").onclick = () => loadImportedCad(state.engine.sample_altium_ascii_str(), true);
   el("input-kicad-file").onchange = async (e) => {
     const file = e.target.files?.[0];
     if (!file) return;
     const text = await file.text();
-    loadKicadSource(text);
+    loadImportedCad(text, file.name.toLowerCase().endsWith(".pcbdoc"));
     e.target.value = "";
   };
 
@@ -1779,8 +1890,180 @@ function refreshFemAndSparam() {
   state.femResult = JSON.parse(state.engine.solve_thermal_pdn_fem_json());
   const net = el("sparam-net-select")?.value || state.circuit.nets[0]?.name || "VCC";
   state.sparamResult = JSON.parse(state.engine.run_sparameter_sweep_json(net, 50.0));
+  state.tdrResult = JSON.parse(state.engine.run_tdr_analysis_json(net));
+  state.eyeResult = JSON.parse(state.engine.simulate_eye_diagram_json(net, 1.25));
   drawFemFieldCanvas();
-  drawSParamCanvas();
+  drawRfSiCanvas();
+}
+
+function renderEnclosureFitPanel(repOverride = null) {
+  const box = el("enc-fit-box");
+  if (!box || !state.engine) return;
+  const rep = repOverride || JSON.parse(state.engine.get_enclosure_fit_json());
+  if (rep.passed) {
+    box.innerHTML = `<span class="badge-pass">FIT PASSED ✓</span> · Tallest: ${rep.tallest_component_id} (${rep.max_component_height_mm.toFixed(1)}mm)<br/>Ceiling headroom: +${rep.min_ceiling_clearance_mm.toFixed(1)}mm clearance`;
+  } else {
+    const first = rep.violations[0];
+    box.innerHTML = `<span class="badge-fail">COLLISION (${rep.violations.length})</span> · ${first.code}<br/>${first.message}`;
+  }
+}
+
+function renderEcoDiffPanel() {
+  const sum = el("eco-diff-summary");
+  const list = el("eco-diff-list");
+  if (!sum || !list || !state.engine) return;
+  const d = JSON.parse(state.engine.get_eco_diff_json());
+  if (d.total_changes === 0 && Math.abs(d.copper_delta_mm) < 0.2 && d.via_delta === 0) {
+    sum.textContent = "Clean — 0 changes vs ECO baseline snapshot.";
+    list.innerHTML = "";
+    return;
+  }
+  const cSign = d.copper_delta_mm >= 0 ? "+" : "";
+  const bSign = d.bom_cost_delta_usd >= 0 ? "+" : "";
+  sum.innerHTML = `<strong>${d.total_changes} ECO change${d.total_changes === 1 ? "" : "s"}</strong> (+${d.components_added} ~${d.components_modified} -${d.components_removed} parts)<br/>Copper: ${cSign}${d.copper_delta_mm.toFixed(1)}mm · Vias: ${d.via_delta >= 0 ? "+" : ""}${d.via_delta} · BOM: ${bSign}$${d.bom_cost_delta_usd.toFixed(2)}`;
+  list.innerHTML = d.changes
+    .slice(0, 12)
+    .map(
+      (c) => `<div class="drc-row ${c.kind}"><span class="drc-code">${c.kind === "added" ? "+" : c.kind === "removed" ? "-" : "~"} ${c.target}</span><span>${c.detail}</span></div>`,
+    )
+    .join("");
+}
+
+function drawRfSiCanvas() {
+  if (state.rfMode === "tdr") {
+    drawTdrCanvas();
+  } else if (state.rfMode === "eye") {
+    drawEyeCanvas();
+  } else {
+    drawSParamCanvas();
+  }
+}
+
+function drawTdrCanvas() {
+  const tdr = state.tdrResult;
+  const canvas = el("sparam-canvas");
+  if (!tdr || !canvas || !tdr.points?.length) return;
+  const rect = canvas.parentElement.getBoundingClientRect();
+  if (rect.width < 20) return;
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  canvas.width = Math.round(rect.width * dpr);
+  canvas.height = Math.round(rect.height * dpr);
+  const ctx = canvas.getContext("2d");
+  const w = canvas.width, h = canvas.height;
+  ctx.fillStyle = "#fbfbf9";
+  ctx.fillRect(0, 0, w, h);
+
+  const padL = 36 * dpr, padR = 12 * dpr, padT = 14 * dpr, padB = 20 * dpr;
+  const pw = w - padL - padR, ph = h - padT - padB;
+  const zMin = Math.max(10, Math.floor((tdr.min_z_ohms - 8) / 5) * 5);
+  const zMax = Math.ceil((tdr.max_z_ohms + 10) / 5) * 5;
+  const mapX = (i) => padL + (i / (tdr.points.length - 1)) * pw;
+  const mapZ = (z) => padT + ((zMax - z) / Math.max(1, zMax - zMin)) * ph;
+
+  ctx.strokeStyle = "#e8e8e3";
+  ctx.lineWidth = 1;
+  for (let i = 0; i <= 4; i++) {
+    const y = padT + (ph * i) / 4;
+    ctx.beginPath(); ctx.moveTo(padL, y); ctx.lineTo(padL + pw, y); ctx.stroke();
+  }
+
+  // 50 ohm reference line
+  if (50 >= zMin && 50 <= zMax) {
+    ctx.save();
+    ctx.setLineDash([4 * dpr, 3 * dpr]);
+    ctx.strokeStyle = "rgba(26,26,26,0.35)";
+    const y50 = mapZ(50);
+    ctx.beginPath(); ctx.moveTo(padL, y50); ctx.lineTo(padL + pw, y50); ctx.stroke();
+    ctx.restore();
+  }
+
+  ctx.strokeStyle = "#dc3826";
+  ctx.lineWidth = 1.9 * dpr;
+  ctx.beginPath();
+  tdr.points.forEach((p, i) => {
+    const x = mapX(i), y = mapZ(p.impedance_ohms);
+    if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+  });
+  ctx.stroke();
+
+  ctx.font = `${9 * dpr}px ui-monospace, monospace`;
+  ctx.fillStyle = "#787873";
+  ctx.fillText(`${zMax}Ω`, 4 * dpr, padT + 7 * dpr);
+  ctx.fillText(`${zMin}Ω`, 4 * dpr, padT + ph);
+  ctx.fillText("0mm", padL, h - 5 * dpr);
+  ctx.fillText(`${tdr.length_mm.toFixed(0)}mm`, padL + pw - 28 * dpr, h - 5 * dpr);
+
+  el("sparam-stats-line").textContent =
+    `TDR ${tdr.net_name}: Z₀=${tdr.nominal_z0_ohms.toFixed(1)}Ω · Range ${tdr.min_z_ohms.toFixed(1)}–${tdr.max_z_ohms.toFixed(1)}Ω · ${tdr.via_count} vias`;
+}
+
+function drawEyeCanvas() {
+  const eye = state.eyeResult;
+  const canvas = el("sparam-canvas");
+  if (!eye || !canvas || !eye.traces_v?.length) return;
+  const rect = canvas.parentElement.getBoundingClientRect();
+  if (rect.width < 20) return;
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  canvas.width = Math.round(rect.width * dpr);
+  canvas.height = Math.round(rect.height * dpr);
+  const ctx = canvas.getContext("2d");
+  const w = canvas.width, h = canvas.height;
+  ctx.fillStyle = "#fbfbf9";
+  ctx.fillRect(0, 0, w, h);
+
+  const padL = 36 * dpr, padR = 12 * dpr, padT = 14 * dpr, padB = 20 * dpr;
+  const pw = w - padL - padR, ph = h - padT - padB;
+  const mapY = (v) => padT + ((1.15 - v) / 1.3) * ph;
+
+  ctx.strokeStyle = "#e8e8e3";
+  ctx.lineWidth = 1;
+  for (let i = 0; i <= 4; i++) {
+    const y = padT + (ph * i) / 4;
+    ctx.beginPath(); ctx.moveTo(padL, y); ctx.lineTo(padL + pw, y); ctx.stroke();
+  }
+
+  // Overlaid PRBS-7 2-UI eye traces in translucent cobalt
+  ctx.strokeStyle = "rgba(29, 78, 216, 0.34)";
+  ctx.lineWidth = 1.2 * dpr;
+  for (const tr of eye.traces_v) {
+    ctx.beginPath();
+    for (let i = 0; i < tr.length; i++) {
+      const x = padL + (i / (tr.length - 1)) * pw;
+      const y = mapY(tr[i]);
+      if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+    }
+    ctx.stroke();
+  }
+
+  // Compliance Eye Mask Hexagon centered inside the primary UI opening
+  const mx = padL + pw * 0.26;
+  const my = mapY(0.5);
+  const rx = pw * 0.14;
+  const ry = ph * 0.16;
+  ctx.fillStyle = eye.mask_passed ? "rgba(21, 128, 61, 0.12)" : "rgba(220, 56, 38, 0.16)";
+  ctx.strokeStyle = eye.mask_passed ? "#15803d" : "#dc3826";
+  ctx.lineWidth = 1.4 * dpr;
+  ctx.beginPath();
+  ctx.moveTo(mx - rx, my);
+  ctx.lineTo(mx - rx * 0.5, my - ry);
+  ctx.lineTo(mx + rx * 0.5, my - ry);
+  ctx.lineTo(mx + rx, my);
+  ctx.lineTo(mx + rx * 0.5, my + ry);
+  ctx.lineTo(mx - rx * 0.5, my + ry);
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+
+  ctx.font = `${9 * dpr}px ui-monospace, monospace`;
+  ctx.fillStyle = "#787873";
+  ctx.fillText("1.0V", 4 * dpr, mapY(1.0) + 3 * dpr);
+  ctx.fillText("0.0V", 4 * dpr, mapY(0.0) + 3 * dpr);
+  ctx.fillText("0 UI", padL, h - 5 * dpr);
+  ctx.fillText("1.0 UI", padL + pw * 0.46, h - 5 * dpr);
+  ctx.fillText("2.0 UI", padL + pw - 28 * dpr, h - 5 * dpr);
+
+  el("sparam-stats-line").innerHTML =
+    `PRBS-7 @ ${eye.bit_rate_gbps.toFixed(2)}Gbps: Height ${eye.eye_height_mv.toFixed(0)}mV · Width ${eye.eye_width_ui.toFixed(2)}UI · Tr ${eye.rise_time_ps.toFixed(0)}ps · <strong class="${eye.mask_passed ? "badge-pass" : "badge-fail"}">${eye.mask_passed ? "MASK PASS ✓" : "MASK FAIL"}</strong>`;
 }
 
 function infernoColorCss(t) {

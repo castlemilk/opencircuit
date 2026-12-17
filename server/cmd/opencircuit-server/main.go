@@ -30,6 +30,9 @@ func main() {
 	mux.Handle(sPath, sHandler)
 	mux.Handle(rPath, rHandler)
 
+	collabHub := api.NewCollabHub()
+	collabHub.RegisterRoutes(mux)
+
 	mux.HandleFunc("/healthz", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		_ = json.NewEncoder(w).Encode(map[string]any{

@@ -13,7 +13,7 @@ mod browser {
     use opencircuit_render::{HardwareRenderer, OrbitCamera};
     use opencircuit_sim::{
         run_ac_sweep, run_monte_carlo, run_parametric_sweep, run_sparameter_sweep,
-        solve_board_thermal_pdn_fem, LiveSimulator,
+        run_tdr_analysis, simulate_eye_diagram, solve_board_thermal_pdn_fem, LiveSimulator,
     };
     use serde::{Deserialize, Serialize};
     use wasm_bindgen::prelude::*;
@@ -93,6 +93,7 @@ mod browser {
         backend_label: String,
 
         circuit: Circuit,
+        baseline_circuit: Circuit,
         simulator: LiveSimulator,
         sim_config: SimulationConfig,
         camera: OrbitCamera,
@@ -221,6 +222,7 @@ mod browser {
                 queue,
                 renderer,
                 backend_label,
+                baseline_circuit: circuit.clone(),
                 circuit,
                 simulator,
                 sim_config,
@@ -668,6 +670,63 @@ mod browser {
         pub fn run_sparameter_sweep_json(&self, net_name: &str, z_ref_ohms: f64) -> String {
             let sp = run_sparameter_sweep(&self.circuit, net_name, z_ref_ohms);
             serde_json::to_string(&sp).unwrap_or_else(|_| "{}".into())
+        }
+
+        /// Runs a 50ps-edge Time-Domain Reflectometry (TDR) impedance profile Z(x) along `net_name`.
+        pub fn run_tdr_analysis_json(&self, net_name: &str) -> String {
+            let tdr = run_tdr_analysis(&self.circuit, net_name);
+            serde_json::to_string(&tdr).unwrap_or_else(|_| "{}".into())
+        }
+
+        /// Simulates a PRBS-7 high-speed digital Eye Diagram with ISI, jitter, and compliance mask check.
+        pub fn simulate_eye_diagram_json(&self, net_name: &str, bit_rate_gbps: f64) -> String {
+            let eye = simulate_eye_diagram(&self.circuit, net_name, bit_rate_gbps);
+            serde_json::to_string(&eye).unwrap_or_else(|_| "{}".into())
+        }
+
+        /// Configures the 3D mechanical enclosure shell and runs real-time ceiling & wall interference checks.
+        pub fn set_enclosure_spec_json(&mut self, spec_json: &str) -> Result<String, JsValue> {
+            let spec: EnclosureSpec = serde_json::from_str(spec_json)
+                .map_err(|e| JsValue::from_str(&e.to_string()))?;
+            self.render_settings.enclosure = spec;
+            self.mesh_dirty = true;
+            Ok(self.get_enclosure_fit_json())
+        }
+
+        pub fn get_enclosure_fit_json(&self) -> String {
+            let rep = check_enclosure_fit(&self.circuit, &self.render_settings.enclosure);
+            serde_json::to_string(&rep).unwrap_or_else(|_| "{}".into())
+        }
+
+        /// Sets current circuit revision as the Hardware ECO baseline snapshot.
+        pub fn set_eco_baseline(&mut self) {
+            self.baseline_circuit = self.circuit.clone();
+        }
+
+        /// Reverts the active circuit cleanly back to the stored ECO baseline snapshot.
+        pub fn revert_to_eco_baseline_json(&mut self) -> String {
+            self.push_undo_internal();
+            self.circuit = self.baseline_circuit.clone();
+            self.simulator.update_circuit(self.circuit.clone());
+            self.mesh_dirty = true;
+            self.get_circuit_json()
+        }
+
+        /// Returns structural Hardware ECO Diff (components, nets, copper length, vias, BOM delta).
+        pub fn get_eco_diff_json(&self) -> String {
+            let diff = compute_circuit_eco_diff(&self.baseline_circuit, &self.circuit);
+            serde_json::to_string(&diff).unwrap_or_else(|_| "{}".into())
+        }
+
+        /// Imports an Altium Designer ASCII `.PcbDoc`/`.SchDoc` pipe-delimited file.
+        pub fn import_altium_ascii_str(&mut self, src: &str) -> Result<String, JsValue> {
+            let circuit = import_altium_ascii(src).map_err(|e| JsValue::from_str(&e))?;
+            self.set_circuit_internal(circuit);
+            Ok(self.get_circuit_json())
+        }
+
+        pub fn sample_altium_ascii_str(&self) -> String {
+            sample_altium_ascii().to_string()
         }
 
         /// Imports a KiCad 6/7/8 `.kicad_pcb` S-expression board file directly into the studio.
@@ -1171,6 +1230,7 @@ mod browser {
             self.undo_stack.clear();
             self.redo_stack.clear();
             self.camera_goal = Some(OrbitCamera::preset_iso());
+            self.baseline_circuit = circuit.clone();
             self.circuit = circuit;
             self.simulator = LiveSimulator::new(self.circuit.clone(), self.sim_config.clone());
             let _ = self.simulator.solve_dc_operating_point();

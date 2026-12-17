@@ -723,6 +723,8 @@ pub struct RenderSettings {
     pub show_components: bool,
     #[serde(default)]
     pub highlighted_net: Option<String>,
+    #[serde(default)]
+    pub enclosure: crate::enclosure::EnclosureSpec,
     pub show_thermal_overlay: bool,
     pub thermal_blend: f32,
     pub show_grid: bool,
@@ -746,6 +748,7 @@ impl Default for RenderSettings {
             show_bottom_copper: true,
             show_components: true,
             highlighted_net: None,
+            enclosure: crate::enclosure::EnclosureSpec::default(),
             show_thermal_overlay: false,
             thermal_blend: 0.72,
             show_grid: true,

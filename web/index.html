@@ -341,6 +341,15 @@
             </div>
 
             <div class="tool-section">
+              <div class="split-row">
+                <div class="tool-label" style="margin:0">3D Mechanical Enclosure Fit Check</div>
+                <label class="check-row" style="margin:0"><input id="chk-enclosure" type="checkbox" /><span>Show Cage</span></label>
+              </div>
+              <label class="range-row"><span>Lid Height (<span id="enc-ceiling-val" class="mono">18.0mm</span>)</span><input id="rng-enc-ceiling" type="range" min="10" max="28" step="0.5" value="18.0" /></label>
+              <div id="enc-fit-box" class="mono-box" style="margin-top:4px">Enable 3D enclosure cage to verify ceiling headroom &amp; wall clearances.</div>
+            </div>
+
+            <div class="tool-section">
               <div class="tool-label">PCB Substrate &amp; Render Controls</div>
               <div class="swatch-row" id="mask-swatches"></div>
               <label class="check-row"><input id="chk-flow" type="checkbox" checked /><span>Animated Current Streamlines</span></label>
@@ -394,10 +403,17 @@
 
             <div class="tool-section">
               <div class="split-row">
-                <div class="tool-label" style="margin:0">RF S-Parameters (S₁₁ / S₂₁ · 1MHz–5GHz)</div>
-                <select id="sparam-net-select" class="mini-select mono" title="Net for VNA S-Parameter Sweep"></select>
+                <div class="tool-label" style="margin:0">High-Speed SI · VNA / TDR / Eye</div>
+                <div class="inst-controls">
+                  <div class="mini-seg" id="rf-mode-group">
+                    <button data-rf="sparam" class="active">S₁₁/S₂₁</button>
+                    <button data-rf="tdr">TDR Ω</button>
+                    <button data-rf="eye">Eye</button>
+                  </div>
+                  <select id="sparam-net-select" class="mini-select mono" title="Net for RF/SI Analysis"></select>
+                </div>
               </div>
-              <div class="tool-chart-wrap" style="height:142px"><canvas id="sparam-canvas"></canvas></div>
+              <div class="tool-chart-wrap" style="height:148px"><canvas id="sparam-canvas"></canvas></div>
               <div id="sparam-stats-line" class="muted-sm mono" style="margin-top:5px"></div>
             </div>
 
@@ -540,17 +556,37 @@
 
             <div class="tool-section">
               <div class="split-row">
-                <div class="tool-label" style="margin:0">KiCad 6/7/8 (.kicad_pcb) Importer</div>
-                <button id="btn-kicad-sample" class="mini-btn">Load Sample KiCad</button>
+                <div class="tool-label" style="margin:0">KiCad &amp; Altium ASCII Importers</div>
+                <div class="inst-controls">
+                  <button id="btn-kicad-sample" class="mini-btn">KiCad 8</button>
+                  <button id="btn-altium-sample" class="mini-btn">Altium</button>
+                </div>
               </div>
-              <input id="input-kicad-file" type="file" accept=".kicad_pcb,.txt" class="swiss-input" style="padding:5px;font-size:11px" />
+              <input id="input-kicad-file" type="file" accept=".kicad_pcb,.PcbDoc,.pcbdoc,.txt" class="swiss-input" style="padding:5px;font-size:11px" />
             </div>
 
             <div class="tool-section">
-              <div class="tool-label">Connect-Go Hybrid Gateway</div>
+              <div class="split-row">
+                <div class="tool-label" style="margin:0">Hardware ECO Diff (vs Baseline)</div>
+                <div class="inst-controls">
+                  <button id="btn-eco-baseline" class="mini-btn">Set Base</button>
+                  <button id="btn-eco-revert" class="mini-btn">Revert</button>
+                </div>
+              </div>
+              <div id="eco-diff-summary" class="mono-box" style="margin-top:4px">No changes from baseline snapshot.</div>
+              <div id="eco-diff-list" class="drc-list mono" style="margin-top:6px"></div>
+            </div>
+
+            <div class="tool-section">
+              <div class="tool-label">Connect-Go Gateway &amp; Live Collab Room</div>
               <div class="sync-row">
                 <input id="server-url" class="swiss-input mono" value="http://127.0.0.1:8080" />
                 <button id="btn-sync" class="btn-solid">Sync</button>
+              </div>
+              <div class="sync-row" style="margin-top:6px">
+                <input id="collab-room-input" class="swiss-input mono" value="lab-bench-01" placeholder="Room ID…" />
+                <button id="btn-collab-join" class="btn-hairline">Join</button>
+                <button id="btn-collab-push" class="btn-hairline">Push</button>
               </div>
               <div id="server-status" class="muted-sm mono">Local WASM Engine active</div>
             </div>

@@ -1098,6 +1098,9 @@ body[data-canvas-tone="dark"] .num-item.active { color: #ffffff; }
 .drc-code { font-weight: 700; }
 .drc-row.error .drc-code { color: var(--vermilion); }
 .drc-row.warning .drc-code { color: var(--amber); }
+.drc-row.added .drc-code { color: var(--emerald); }
+.drc-row.removed .drc-code { color: var(--vermilion); }
+.drc-row.modified .drc-code { color: var(--cobalt); }
 
 .hs-grid {
   display: grid;

@@ -1,6 +1,9 @@
+pub mod altium;
 pub mod autorouter;
 pub mod cam;
 pub mod drc;
+pub mod eco;
+pub mod enclosure;
 pub mod export;
 pub mod hierarchy;
 pub mod ipc2581;
@@ -16,6 +19,7 @@ pub mod stackup;
 pub mod step_export;
 pub mod yaml_ir;
 
+pub use altium::{import_altium_ascii, sample_altium_ascii};
 pub use autorouter::autoroute_board;
 pub use cam::{
     build_fab_zip_bytes, export_board_obj, export_excellon_drill, export_gerber_copper,
@@ -26,6 +30,11 @@ pub use cam::{
 pub use drc::{
     run_drc_erc, run_drc_erc_with_rules, DesignRules, DrcErcReport, RuleCategory, RuleSeverity,
     RuleViolation,
+};
+pub use eco::{compute_circuit_eco_diff, EcoChange, EcoDiffReport};
+pub use enclosure::{
+    check_enclosure_fit, component_height_mm, EnclosureFitReport, EnclosureSpec,
+    EnclosureViolation,
 };
 pub use export::{export_bom_csv, export_spice_netlist, generate_bom, BomLine, BomSummary};
 pub use hierarchy::{
@@ -280,5 +289,41 @@ nets:
         let bom = generate_bom(&c);
         assert!(bom.estimated_100pc_unit_usd < bom.estimated_bom_cost_usd);
         assert!(bom.lines.iter().all(|l| l.lcsc_part.starts_with('C') && !l.digikey_part.is_empty()));
+    }
+
+    #[test]
+    fn test_sprint4_enclosure_eco_and_altium_importer() {
+        let base = load_preset("mosfet_led_driver").unwrap();
+        // 1. Tight enclosure ceiling triggers ENC-301 collision on tall TO-220 MOSFET (14.5mm)
+        let tight = EnclosureSpec {
+            enabled: true,
+            inner_ceiling_mm: 14.0,
+            ..EnclosureSpec::default()
+        };
+        let fit_fail = check_enclosure_fit(&base, &tight);
+        assert!(!fit_fail.passed);
+        assert!(fit_fail.violations.iter().any(|v| v.code == "ENC-301" && v.component_id == "Q1"));
+
+        let tall = EnclosureSpec {
+            enabled: true,
+            inner_ceiling_mm: 24.0,
+            ..EnclosureSpec::default()
+        };
+        assert!(check_enclosure_fit(&base, &tall).passed);
+
+        // 2. Structural Hardware ECO Diff
+        let mut edited = base.clone();
+        edited.components[0].position_mm.x += 4.0;
+        edited.board.gnd_copper_pour = true;
+        let eco = compute_circuit_eco_diff(&base, &edited);
+        assert!(eco.components_modified >= 1);
+        assert!(eco.total_changes >= 2);
+
+        // 3. Altium ASCII .PcbDoc Importer
+        let alt = import_altium_ascii(sample_altium_ascii()).expect("altium sample must import");
+        assert_eq!(alt.components.len(), 5);
+        assert_eq!(alt.traces.len(), 5);
+        assert_eq!(alt.vias.len(), 1);
+        assert!(alt.board.gnd_copper_pour);
     }
 }

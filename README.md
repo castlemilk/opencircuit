@@ -41,6 +41,16 @@ OpenCircuit combines a SPICE-grade Modified Nodal Analysis (MNA) physics engine,
       <p align="center"><sub><b>2D FEM Thermal / PDN PDE &amp; RF S-Parameters</b> — Steady-state board heat conduction, power-plane IR-drop contours, and 1 MHz–5 GHz S₁₁/S₂₁ VNA sweep.</sub></p>
     </td>
   </tr>
+  <tr>
+    <td width="50%">
+      <img src="docs/images/enclosure-fit.png" alt="3D Mechanical Enclosure Fit Check and Ceiling Collision Detection" />
+      <p align="center"><sub><b>3D Mechanical Enclosure Fit &amp; Collision Check</b> — Live enclosure cavity cage with ceiling headroom slider and vermilion interference markers on colliding components.</sub></p>
+    </td>
+    <td width="50%">
+      <img src="docs/images/eye-diagram.png" alt="High-Speed PRBS-7 Digital Eye Diagram and Compliance Mask" />
+      <p align="center"><sub><b>High-Speed Eye Diagram &amp; TDR Impedance</b> — 1.25 Gbps PRBS-7 eye opening with ISI, jitter, compliance mask hexagon, and 50ps TDR profile.</sub></p>
+    </td>
+  </tr>
 </table>
 
 ---
@@ -49,11 +59,11 @@ OpenCircuit combines a SPICE-grade Modified Nodal Analysis (MNA) physics engine,
 
 | Domain | Capabilities |
 |---|---|
-| **Mixed-Signal, Thermal FEM, PDN & RF (`opencircuit-sim`)** | Newton-Raphson nonlinear DC/Transient MNA solver with smooth $C^1$ MOSFETs, Shockley diodes/LEDs, NPN BJTs, Op-Amps, CMOS logic gates, switches, RLC elements, coupled RC junction thermal dynamics, **2D Finite-Element board thermal & PDN IR-drop PDE solver** (`36×24` mesh, `°C`, `mV`, `A/mm²`), **1 MHz–5 GHz lossy microstrip S-Parameter ($S_{11}/S_{21}$/VSWR) VNA analyzer**, AC Bode sweeps, DC parametric sweeps, and Monte Carlo tolerance analysis. |
+| **Mixed-Signal, Thermal FEM, PDN & RF/SI (`opencircuit-sim`)** | Newton-Raphson nonlinear DC/Transient MNA solver with smooth $C^1$ MOSFETs, Shockley diodes/LEDs, NPN BJTs, Op-Amps, CMOS logic gates, switches, RLC elements, coupled RC junction thermal dynamics, **2D Finite-Element board thermal & PDN IR-drop PDE solver** (`36×24` mesh, `°C`, `mV`, `A/mm²`), **1 MHz–5 GHz S-Parameter ($S_{11}/S_{21}$/VSWR) VNA**, **50ps TDR impedance profiler**, **PRBS-7 High-Speed Eye Diagram + compliance mask**, AC Bode sweeps, DC parametric sweeps, and Monte Carlo tolerance analysis. |
 | **Component DSO & Signal Sampler (`web/dso.js`)** | Click any 3D/2D component to smoothly glide the camera, illuminate a vermilion focus reticle + connected copper current paths, and open a triggered Digital Storage Oscilloscope (`CH1 V`, `CH2 mA`, optional `CH3 Reference Net`), interactive hover/drag sample scrubber (`t`, `V`, `mA`, `mW`, `Δt`, `f`, `ΔV`), **live Hann-windowed FFT harmonic spectrum & THD % analyzer**, and adaptive device characteristic graphs (MOSFET/BJT I–V load line, LED Shockley curve, CMOS Logic Analyzer, Op-Amp Bode, RLC Lissajous, Resistor thermal derating). |
 | **Stylized Multi-Pass `wgpu` Renderer (`opencircuit-render`)** | Shared native (Metal/Vulkan/DX12) and browser (WebGPU/WebGL2) HDR pipeline with 5 real-time shader modes: **Studio PBR**, **Monograph Stipple** (ordered 4×4 Bayer halftone + normal crease ink), **Thermal Vision** (FLIR Inferno + isotherms + Gaussian board heat diffusion), **X-Ray Copper**, and **Technical Blueprint**, plus animated directional current streamlines with real-time flow velocity & density controls and 3D Layer Stackup Explode. |
 | **PCB Layout, High-Speed Routing & DFM (`opencircuit-core`)** | Full **Undo/Redo history (`Cmd+Z` / `Cmd+Shift+Z`)**, interactive 3D component drag-and-move (`0.5mm` snap grid), **interactive 45° manual routing + mid-route via drop (`V`)**, **coupled 90Ω/100Ω differential pairs**, **45° serpentine length-matching meander trombones**, **push-and-shove clearance detour**, **Polygon GND Copper Pour + 4-spoke thermal reliefs**, interactive 2D schematic pin-to-pin wiring, 4 placement optimizers, **configurable Design Rule Constraint Matrix** (trace clearances, acid-trap `<85°`, mask slivers, annular rings, power net-class widths), Hammerstad $Z_0$, and IPC-2221 ampacity checks. |
-| **Manufacturing CAM, MCAD, SPICE & Hierarchy (`cam.rs`, `step_export.rs`, `ipc2581.rs`, `kicad.rs`, `spice_import.rs`, `hierarchy.rs`)** | **ISO-10303-21 STEP AP214 (`.step`)** solid BREP mechanical CAD export, **IPC-2581 Rev B unified fabrication XML**, 9-file Gerber/Drill/CPL + **1-click PKZIP Fab Bundle**, Wavefront `.obj` 3D export, **KiCad 6/7/8 `.kicad_pcb` importer**, **SPICE `.MODEL`/`.SUBCKT` vendor silicon importer**, **hierarchical reusable sub-circuit blocks**, **distributor BOM economics** (LCSC/DigiKey SKUs, stock & `1×/10×/100×` volume breaks), SPICE `.cir`, and YAML Circuit-as-Code. |
+| **Manufacturing CAM, MCAD, ECO & Interop (`opencircuit-core`, `server/`)** | **ISO-10303-21 STEP AP214 (`.step`)** solid BREP mechanical CAD export, **3D Mechanical Enclosure Fit & ceiling collision checker**, **IPC-2581 Rev B unified XML**, 9-file Gerber/Drill/CPL + **1-click PKZIP Fab Bundle**, Wavefront `.obj` export, **KiCad 6/7/8 `.kicad_pcb` & Altium ASCII `.PcbDoc` importers**, **SPICE `.MODEL`/`.SUBCKT` silicon importer**, **hierarchical sub-circuit blocks**, **Hardware ECO Diff & baseline revert**, **distributor BOM volume economics**, and **real-time SSE collaborative rooms** on Connect-Go. |
 | **APIs & Multi-Language SDKs** | Canonical Protobuf schema (`proto/opencircuit/v1/`) linted with **Buf**, served via **Connect-Go** (`HTTP/1.1`, `HTTP/2`, `gRPC`, `gRPC-Web`, `Connect JSON`) proxying to the Rust `tonic` gRPC core engine, with idiomatic SDKs in **YAML**, **TypeScript**, **Go**, and **Python**. |
 
 ---
@@ -246,8 +256,11 @@ opencircuit/
 - [x] ISO-10303-21 STEP AP214 (`.step`) solid BREP mechanical CAD export
 - [x] IPC-2581 Rev B unified single-file fabrication XML & distributor BOM volume economics (LCSC/DigiKey SKUs & `1×/10×/100×` breaks)
 - [x] 2D Finite-Element thermal & PDN IR-drop/current-density PDE solver + 1 MHz–5 GHz S-Parameter ($S_{11}/S_{21}$) RF VNA analyzer
-- [ ] Live cloud distributor API sync (DigiKey / Mouser / Octopart OAuth) & Altium binary `.PcbDoc`/`.SchDoc` importer
-- [ ] Full 3D STEP/GLTF vendor package importer & multiplayer collaborative schematic/PCB editing
+- [x] 50ps Time-Domain Reflectometry (TDR) impedance profiler & PRBS-7 high-speed digital Eye Diagram + compliance mask
+- [x] 3D Mechanical Enclosure co-design cage & live ceiling/wall interference collision checker
+- [x] Altium Designer ASCII `.PcbDoc`/`.SchDoc` importer, Hardware ECO structural diff & real-time SSE Collaborative Rooms
+- [ ] Live OAuth cloud distributor API pricing (DigiKey / Mouser / Octopart) & binary OLE2 Altium `.PcbDoc` reader
+- [ ] STEP/GLTF custom vendor 3D mechanical model import & full multi-user CRDT conflict resolution
 
 ---
 

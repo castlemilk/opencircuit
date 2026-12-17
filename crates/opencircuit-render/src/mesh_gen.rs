@@ -815,6 +815,52 @@ pub fn build_circuit_scene(
         });
     }
 
+    // 5. Optional 3D Mechanical Enclosure Wireframe Cage & Ceiling Interference Highlight!
+    if settings.enclosure.enabled {
+        let enc = &settings.enclosure;
+        let ew = enc.inner_width_mm as f32 * 0.5;
+        let eh = enc.inner_height_mm as f32 * 0.5;
+        let y_bot = -top_y - enc.standoff_mm as f32;
+        let headroom = (enc.inner_ceiling_mm - enc.standoff_mm - circuit.board.thickness_mm).max(1.0) as f32;
+        let y_top = comp_top_y + headroom;
+        let bar = 0.32f32;
+        let enc_col = [0.42, 0.45, 0.50, 1.0];
+        let enc_mat = [0.75, 0.35, 0.0, 2.0];
+
+        // 4 horizontal bottom rails + 4 horizontal lid rails + 4 vertical corner posts
+        for y in [y_bot, y_top] {
+            mb.add_box(Vec3::new(0.0, y, -eh), Vec3::new(ew, bar, bar), 0.0, enc_col, [0.0; 3], enc_mat, [0.0; 4]);
+            mb.add_box(Vec3::new(0.0, y, eh), Vec3::new(ew, bar, bar), 0.0, enc_col, [0.0; 3], enc_mat, [0.0; 4]);
+            mb.add_box(Vec3::new(-ew, y, 0.0), Vec3::new(bar, bar, eh), 0.0, enc_col, [0.0; 3], enc_mat, [0.0; 4]);
+            mb.add_box(Vec3::new(ew, y, 0.0), Vec3::new(bar, bar, eh), 0.0, enc_col, [0.0; 3], enc_mat, [0.0; 4]);
+        }
+        let post_h = (y_top - y_bot) * 0.5;
+        let post_y = (y_top + y_bot) * 0.5;
+        for (sx, sz) in [(-ew, -eh), (ew, -eh), (ew, eh), (-ew, eh)] {
+            mb.add_box(Vec3::new(sx, post_y, sz), Vec3::new(bar, post_h, bar), 0.0, enc_col, [0.0; 3], enc_mat, [0.0; 4]);
+        }
+
+        // Highlight any component that collides with the enclosure ceiling lid in vivid vermilion!
+        let clash_col = [0.96, 0.18, 0.12, 1.0];
+        let clash_em = [1.8, 0.25, 0.15];
+        let clash_mat = [0.0, 0.2, 0.0, 6.0];
+        for comp in &circuit.components {
+            let ch = component_height_mm(comp.footprint) as f32;
+            if ch > headroom {
+                let (hx, hz) = component_courtyard_half(comp);
+                mb.add_box(
+                    Vec3::new(comp.position_mm.x as f32, y_top, comp.position_mm.y as f32),
+                    Vec3::new((hx as f32).max(2.0), 0.22, (hz as f32).max(2.0)),
+                    0.0,
+                    clash_col,
+                    clash_em,
+                    clash_mat,
+                    [0.0, 0.0, 0.0, 1.0],
+                );
+            }
+        }
+    }
+
     BuiltScene {
         vertices: mb.vertices,
         indices: mb.indices,

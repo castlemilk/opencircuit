@@ -1225,6 +1225,30 @@ fn add_component_geometry(
     };
     let flow = [0.0, 0.0, 0.0, sel_flag];
 
+    // Sculpted Dieter Rams / Braun 3D Tactile Push/Toggle Switch with live physical ON/OFF depression & status ring!
+    if comp.kind == ComponentKind::Switch {
+        let rot = Mat3::from_rotation_y(yaw);
+        let is_on = comp.params.state_active;
+        // 4 gleaming gull-wing silver leads along left & right flanks
+        for (lx, lz) in [(-3.4f32, -2.0f32), (-3.4, 2.0), (3.4, -2.0), (3.4, 2.0)] {
+            mb.add_box(base + rot * Vec3::new(lx, 0.35, lz), Vec3::new(0.85, 0.22, 0.42), yaw, silver, [0.0; 3], silver_mat, flow);
+        }
+        // Matte obsidian thermoplastic switch housing
+        mb.add_box(base + Vec3::Y * 1.15, Vec3::new(3.1, 1.15, 3.1), yaw, epoxy_dark, hot_emissive, epoxy_mat, flow);
+        // Brushed stainless-steel top bezel plate
+        mb.add_box(base + Vec3::Y * 2.42, Vec3::new(3.05, 0.24, 3.05), yaw, [0.80, 0.82, 0.85, 1.0], [0.0; 3], [0.92, 0.24, temp_norm * 0.5, 2.0], flow);
+        // Illuminated emerald/dark status ring collar around actuator stem
+        let collar_col = if is_on { [0.12, 0.90, 0.42, 1.0] } else { [0.14, 0.14, 0.16, 1.0] };
+        let collar_em = if is_on { [0.18, 1.25, 0.55] } else { [0.0; 3] };
+        mb.add_cylinder_y(base + Vec3::Y * 2.66, 2.05, 2.05, 0.26, 20, collar_col, collar_em, [0.1, 0.35, 0.0, 4.0], flow);
+        // Physically depressed (ON) vs raised (OFF) Swiss Vermilion cylindrical actuator button cap!
+        let cap_h = if is_on { 0.95 } else { 2.35 };
+        let cap_col = if is_on { [0.16, 0.72, 0.38, 1.0] } else { [0.86, 0.19, 0.13, 1.0] };
+        let cap_em = if is_on { [0.05, 0.32, 0.15] } else { [0.0; 3] };
+        mb.add_cylinder_y(base + Vec3::Y * 2.86, 1.62, 1.56, cap_h, 22, cap_col, cap_em, [0.06, 0.32, temp_norm * 0.3, 3.0], flow);
+        return Vec3::new(3.8, 2.6, 3.8);
+    }
+
     match comp.footprint {
         PackageFootprint::Smd0603 | PackageFootprint::Smd0805 | PackageFootprint::Smd1206 => {
             let (hx, hy, hz) = match comp.footprint {

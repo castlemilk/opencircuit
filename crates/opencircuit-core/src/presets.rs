@@ -60,6 +60,18 @@ pub fn list_presets() -> Vec<PresetMetadata> {
             description: "Square-wave generator feeding a two-stage RC low-pass filter with an interactive load switch and voltage indicator LED.",
             category: "Signal Conditioning",
         },
+        PresetMetadata {
+            id: "h_bridge_switch_bench",
+            name: "Interactive 3-Switch Power & Direction Bench",
+            description: "12V power rail with live toggleable Master Enable, Channel A, and Channel B tactile switches driving dual MOSFET power stages and spectral load LEDs.",
+            category: "Interactive Controls",
+        },
+        PresetMetadata {
+            id: "breadboard_logic_switches",
+            name: "Breadboard 3-Switch CMOS Logic Lab",
+            description: "830-tie solderless breadboard with three live toggle switches (IN A, IN B, OVERRIDE) driving 74HC XOR, AND, and OR logic gates with live LED truth-table indicators.",
+            category: "Interactive Controls",
+        },
     ]
 }
 
@@ -73,6 +85,8 @@ pub fn load_preset(preset_id: &str) -> Option<Circuit> {
         "bjt_amplifier_stage" => Some(build_bjt_amplifier_stage()),
         "wheatstone_sensor_bridge" => Some(build_wheatstone_sensor_bridge()),
         "dual_rc_cascade" => Some(build_dual_rc_cascade()),
+        "h_bridge_switch_bench" => Some(build_h_bridge_switch_bench()),
+        "breadboard_logic_switches" => Some(build_breadboard_logic_switches()),
         _ => None,
     }
 }
@@ -799,6 +813,250 @@ pub fn build_dual_rc_cascade() -> Circuit {
     bind_pin(&mut led, "K", "GND");
 
     c.components = vec![clk, r1, c1, r2, c2, sw, led];
+    autoroute_board(&mut c);
+    c
+}
+
+/// Showcase #9: Interactive 3-Switch Dual-Channel Power & MOSFET Bench (Click switches live!)
+pub fn build_h_bridge_switch_bench() -> Circuit {
+    let mut c = Circuit::new("preset-h-bridge-switch-bench", "Interactive 3-Switch Power Bench");
+    c.description = "12V power bus gated by a live Master Enable switch plus independent Forward/Channel A and Reverse/Channel B tactile switches driving dual IRLZ44N MOSFET power stages, inductive choke, and status LEDs.".into();
+    c.board = BoardConfig {
+        width_mm: 96.0,
+        height_mm: 64.0,
+        thickness_mm: 1.6,
+        solder_mask: SolderMaskColor::MatteObsidian,
+        layer_count: 4,
+        ambient_temp_c: 25.0,
+        silkscreen_title: "OC-SW-09  DUAL-SWITCH POWER BENCH".into(),
+        gnd_copper_pour: false,
+        style: BoardStyle::Pcb,
+    };
+
+    let mut v1 = make_component("V1", ComponentKind::VoltageSource, Vec2::new(-38.0, -14.0));
+    v1.label = "12V SUPPLY".into();
+    v1.params.primary_value = 12.0;
+    v1.params.waveform = WaveformKind::Dc;
+    bind_pin(&mut v1, "+", "VIN_RAW");
+    bind_pin(&mut v1, "-", "GND");
+
+    let mut sw_pwr = make_component("SW1", ComponentKind::Switch, Vec2::new(-24.0, -14.0));
+    sw_pwr.label = "MASTER PWR".into();
+    sw_pwr.params.primary_value = 0.05;
+    sw_pwr.params.state_active = true;
+    bind_pin(&mut sw_pwr, "1", "VIN_RAW");
+    bind_pin(&mut sw_pwr, "2", "VCC_BUS");
+
+    let mut c_bus = make_component("C1", ComponentKind::Capacitor, Vec2::new(-24.0, 14.0));
+    c_bus.label = "470µF".into();
+    c_bus.params.primary_value = 470e-6;
+    bind_pin(&mut c_bus, "+", "VCC_BUS");
+    bind_pin(&mut c_bus, "-", "GND");
+
+    // Channel A tactile drive switch + pulldown + N-MOSFET + Emerald Forward LED
+    let mut sw_a = make_component("SW2", ComponentKind::Switch, Vec2::new(-8.0, -14.0));
+    sw_a.label = "FWD DRIVE".into();
+    sw_a.params.primary_value = 0.08;
+    sw_a.params.state_active = true;
+    bind_pin(&mut sw_a, "1", "VCC_BUS");
+    bind_pin(&mut sw_a, "2", "GATE_A");
+
+    let mut r_pda = make_component("R1", ComponentKind::Resistor, Vec2::new(-8.0, -2.0));
+    r_pda.label = "10kΩ PD".into();
+    r_pda.params.primary_value = 10_000.0;
+    bind_pin(&mut r_pda, "1", "GATE_A");
+    bind_pin(&mut r_pda, "2", "GND");
+
+    let mut q_a = make_component("Q1", ComponentKind::MosfetN, Vec2::new(10.0, -14.0));
+    q_a.label = "MOSFET FWD".into();
+    q_a.params.primary_value = 2.0;
+    q_a.params.gain = 0.65;
+    bind_pin(&mut q_a, "G", "GATE_A");
+    bind_pin(&mut q_a, "D", "DRAIN_A");
+    bind_pin(&mut q_a, "S", "GND");
+
+    let mut r_la = make_component("R2", ComponentKind::Resistor, Vec2::new(24.0, -16.0));
+    r_la.label = "180Ω".into();
+    r_la.params.primary_value = 180.0;
+    bind_pin(&mut r_la, "1", "VCC_BUS");
+    bind_pin(&mut r_la, "2", "LED_A_AN");
+
+    let mut led_a = make_component("LED1", ComponentKind::Led, Vec2::new(36.0, -16.0));
+    led_a.label = "FWD RUN".into();
+    led_a.params.primary_value = 2.2;
+    led_a.params.emission_color = ColorRgba::rgb(0.12, 0.96, 0.44);
+    bind_pin(&mut led_a, "A", "LED_A_AN");
+    bind_pin(&mut led_a, "K", "DRAIN_A");
+
+    // Channel B tactile drive switch (initially OFF so user can flip live!) + pulldown + N-MOSFET + Amber Reverse LED
+    let mut sw_b = make_component("SW3", ComponentKind::Switch, Vec2::new(-8.0, 14.0));
+    sw_b.label = "REV DRIVE".into();
+    sw_b.params.primary_value = 0.08;
+    sw_b.params.state_active = false;
+    bind_pin(&mut sw_b, "1", "VCC_BUS");
+    bind_pin(&mut sw_b, "2", "GATE_B");
+
+    let mut r_pdb = make_component("R3", ComponentKind::Resistor, Vec2::new(-8.0, 24.0));
+    r_pdb.label = "10kΩ PD".into();
+    r_pdb.params.primary_value = 10_000.0;
+    bind_pin(&mut r_pdb, "1", "GATE_B");
+    bind_pin(&mut r_pdb, "2", "GND");
+
+    let mut q_b = make_component("Q2", ComponentKind::MosfetN, Vec2::new(10.0, 14.0));
+    q_b.label = "MOSFET REV".into();
+    q_b.params.primary_value = 2.0;
+    q_b.params.gain = 0.65;
+    bind_pin(&mut q_b, "G", "GATE_B");
+    bind_pin(&mut q_b, "D", "DRAIN_B");
+    bind_pin(&mut q_b, "S", "GND");
+
+    let mut r_lb = make_component("R4", ComponentKind::Resistor, Vec2::new(24.0, 14.0));
+    r_lb.label = "180Ω".into();
+    r_lb.params.primary_value = 180.0;
+    bind_pin(&mut r_lb, "1", "VCC_BUS");
+    bind_pin(&mut r_lb, "2", "LED_B_AN");
+
+    let mut led_b = make_component("LED2", ComponentKind::Led, Vec2::new(36.0, 14.0));
+    led_b.label = "REV RUN".into();
+    led_b.params.primary_value = 2.1;
+    led_b.params.emission_color = ColorRgba::rgb(1.0, 0.56, 0.08);
+    bind_pin(&mut led_b, "A", "LED_B_AN");
+    bind_pin(&mut led_b, "K", "DRAIN_B");
+
+    // Bus Power OK LED indicator
+    let mut r_pwr = make_component("R5", ComponentKind::Resistor, Vec2::new(24.0, 0.0));
+    r_pwr.label = "470Ω".into();
+    r_pwr.params.primary_value = 470.0;
+    bind_pin(&mut r_pwr, "1", "VCC_BUS");
+    bind_pin(&mut r_pwr, "2", "PWR_OK_AN");
+
+    let mut led_pwr = make_component("LED3", ComponentKind::Led, Vec2::new(36.0, 0.0));
+    led_pwr.label = "BUS PWR".into();
+    led_pwr.params.primary_value = 2.0;
+    led_pwr.params.emission_color = ColorRgba::rgb(0.08, 0.86, 1.0);
+    bind_pin(&mut led_pwr, "A", "PWR_OK_AN");
+    bind_pin(&mut led_pwr, "K", "GND");
+
+    c.components = vec![
+        v1, sw_pwr, c_bus, sw_a, r_pda, q_a, r_la, led_a, sw_b, r_pdb, q_b, r_lb, led_b, r_pwr,
+        led_pwr,
+    ];
+    autoroute_board(&mut c);
+    c
+}
+
+/// Showcase #10: Breadboard 3-Switch Interactive CMOS Logic & Alarm Lab (Default Breadboard!)
+pub fn build_breadboard_logic_switches() -> Circuit {
+    let mut c = Circuit::new(
+        "preset-breadboard-logic-switches",
+        "Breadboard 3-Switch Logic Lab",
+    );
+    c.description = "Solderless 830-tie breadboard with three interactive tactile switches (IN A, IN B, OVERRIDE) driving 74HC CMOS XOR, AND, and OR gates with color-coded truth-table output LEDs and 3D arched jumper wires.".into();
+    c.board = BoardConfig {
+        width_mm: 96.0,
+        height_mm: 64.0,
+        thickness_mm: 1.6,
+        solder_mask: SolderMaskColor::ArcticWhite,
+        layer_count: 4,
+        ambient_temp_c: 25.0,
+        silkscreen_title: "OC-BB-10  BREADBOARD LOGIC LAB".into(),
+        gnd_copper_pour: false,
+        style: BoardStyle::Breadboard,
+    };
+
+    let mut v5 = make_component("V1", ComponentKind::VoltageSource, Vec2::new(-38.1, -15.24));
+    v5.label = "5V RAIL".into();
+    v5.params.primary_value = 5.0;
+    v5.params.waveform = WaveformKind::Dc;
+    bind_pin(&mut v5, "+", "VDD_5V");
+    bind_pin(&mut v5, "-", "GND");
+
+    // 3 Tactile Input Switches (SW1=IN A ON, SW2=IN B OFF, SW3=OVERRIDE OFF) + 10k pulldowns
+    let mut sw1 = make_component("SW1", ComponentKind::Switch, Vec2::new(-25.4, -15.24));
+    sw1.label = "IN A".into();
+    sw1.params.primary_value = 0.05;
+    sw1.params.state_active = true;
+    bind_pin(&mut sw1, "1", "VDD_5V");
+    bind_pin(&mut sw1, "2", "SIG_A");
+
+    let mut r_pda = make_component("R1", ComponentKind::Resistor, Vec2::new(-25.4, -7.62));
+    r_pda.label = "10kΩ PD".into();
+    r_pda.params.primary_value = 10_000.0;
+    bind_pin(&mut r_pda, "1", "SIG_A");
+    bind_pin(&mut r_pda, "2", "GND");
+
+    let mut sw2 = make_component("SW2", ComponentKind::Switch, Vec2::new(-25.4, 7.62));
+    sw2.label = "IN B".into();
+    sw2.params.primary_value = 0.05;
+    sw2.params.state_active = false;
+    bind_pin(&mut sw2, "1", "VDD_5V");
+    bind_pin(&mut sw2, "2", "SIG_B");
+
+    let mut r_pdb = make_component("R2", ComponentKind::Resistor, Vec2::new(-25.4, 15.24));
+    r_pdb.label = "10kΩ PD".into();
+    r_pdb.params.primary_value = 10_000.0;
+    bind_pin(&mut r_pdb, "1", "SIG_B");
+    bind_pin(&mut r_pdb, "2", "GND");
+
+    let mut sw3 = make_component("SW3", ComponentKind::Switch, Vec2::new(-38.1, 15.24));
+    sw3.label = "OVERRIDE".into();
+    sw3.params.primary_value = 0.05;
+    sw3.params.state_active = false;
+    bind_pin(&mut sw3, "1", "VDD_5V");
+    bind_pin(&mut sw3, "2", "SIG_OVR");
+
+    let mut r_pdo = make_component("R3", ComponentKind::Resistor, Vec2::new(-38.1, 7.62));
+    r_pdo.label = "10kΩ PD".into();
+    r_pdo.params.primary_value = 10_000.0;
+    bind_pin(&mut r_pdo, "1", "SIG_OVR");
+    bind_pin(&mut r_pdo, "2", "GND");
+
+    // CMOS Logic Gates straddling/mounted cleanly on the 2.54mm breadboard matrix
+    let mut u_xor = make_component("U1", ComponentKind::LogicXor, Vec2::new(-5.08, -10.16));
+    u_xor.label = "74HC86 XOR".into();
+    bind_pin(&mut u_xor, "A", "SIG_A");
+    bind_pin(&mut u_xor, "B", "SIG_B");
+    bind_pin(&mut u_xor, "Y", "OUT_XOR");
+
+    let mut u_and = make_component("U2", ComponentKind::LogicAnd, Vec2::new(-5.08, 0.0));
+    u_and.label = "74HC08 AND".into();
+    bind_pin(&mut u_and, "A", "SIG_A");
+    bind_pin(&mut u_and, "B", "SIG_B");
+    bind_pin(&mut u_and, "Y", "OUT_AND");
+
+    let mut u_or = make_component("U3", ComponentKind::LogicOr, Vec2::new(-5.08, 10.16));
+    u_or.label = "74HC32 OR".into();
+    bind_pin(&mut u_or, "A", "OUT_AND");
+    bind_pin(&mut u_or, "B", "SIG_OVR");
+    bind_pin(&mut u_or, "Y", "OUT_ALARM");
+
+    let mut comps = vec![v5, sw1, r_pda, sw2, r_pdb, sw3, r_pdo, u_xor, u_and, u_or];
+
+    let outs = [
+        ("R4", "LED1", "OUT_XOR", "L_XOR", -12.7, ColorRgba::rgb(0.08, 0.88, 1.0), "XOR"),
+        ("R5", "LED2", "OUT_AND", "L_AND", 5.08, ColorRgba::rgb(0.14, 0.96, 0.42), "AND"),
+        ("R6", "LED3", "OUT_ALARM", "L_ALM", 15.24, ColorRgba::rgb(1.0, 0.22, 0.16), "ALARM"),
+    ];
+
+    for (rid, lid, src, mid, y, col, tag) in outs {
+        let mut r = make_component(rid, ComponentKind::Resistor, Vec2::new(15.24, y));
+        r.label = "180Ω".into();
+        r.params.primary_value = 180.0;
+        bind_pin(&mut r, "1", src);
+        bind_pin(&mut r, "2", mid);
+
+        let mut led = make_component(lid, ComponentKind::Led, Vec2::new(30.48, y));
+        led.label = tag.into();
+        led.params.primary_value = 2.0;
+        led.params.emission_color = col;
+        bind_pin(&mut led, "A", mid);
+        bind_pin(&mut led, "K", "GND");
+
+        comps.push(r);
+        comps.push(led);
+    }
+
+    c.components = comps;
     autoroute_board(&mut c);
     c
 }

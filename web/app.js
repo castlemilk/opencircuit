@@ -7,6 +7,7 @@ import {
   layerTypeIcon,
   PRESET_SIGNATURE_PARTS,
 } from "./icons.js";
+import { initShadcnUi } from "./shadcn.js";
 import initWasm, { OpenCircuitBrowserEngine } from "./src/wasm/opencircuit_wasm.js";
 
 const PALETTE = [
@@ -139,6 +140,7 @@ async function boot() {
     });
     syncAllLayerEyes();
     bindEvents(canvas);
+    initShadcnUi();
     refreshCircuitState(true);
     requestAnimationFrame(loop);
   } catch (err) {
@@ -307,6 +309,9 @@ function syncBoardPlatformUi() {
   if (el("board-dim-badge")) {
     el("board-dim-badge").textContent = `${b.width_mm || 96}×${b.height_mm || 64}mm · ${labels[style] || "PCB"}`;
   }
+  if (el("board-w-in")) el("board-w-in").value = String(Math.round(b.width_mm || 96));
+  if (el("board-h-in")) el("board-h-in").value = String(Math.round(b.height_mm || 64));
+  if (el("board-layers-sel")) el("board-layers-sel").value = String(b.layer_count || 4);
   document.querySelectorAll("#board-style-group button").forEach((btn) => {
     btn.classList.toggle("active", btn.dataset.style === style);
   });
@@ -393,7 +398,55 @@ function refreshCircuitState(warmup = false) {
   refreshEngineeringReports();
   renderOutliner();
   renderNetTree();
+  renderSwitchBench();
   renderSchematicSvg();
+}
+
+function renderSwitchBench() {
+  const bench = el("switch-bench");
+  if (!bench || !state.circuit) return;
+  const switches = state.circuit.components.filter((c) => c.kind === "switch");
+  if (switches.length === 0) {
+    bench.classList.add("hidden");
+    bench.innerHTML = "";
+    return;
+  }
+  bench.classList.remove("hidden");
+  bench.innerHTML = switches
+    .map((sw) => {
+      const on = Boolean(sw.params.state_active);
+      return `<button type="button" class="sw-pill ${on ? "is-on" : ""}" data-live-sw="${sw.id}" title="Click to toggle ${sw.id} (${sw.label}) live">
+        <span class="sw-pill-id">${sw.id}</span>
+        <span class="sw-pill-lbl">${sw.label}</span>
+        <span class="sw-track" aria-hidden="true"></span>
+        <span class="sw-state-tag">${on ? "ON" : "OFF"}</span>
+      </button>`;
+    })
+    .join("");
+  for (const btn of bench.querySelectorAll("[data-live-sw]")) {
+    btn.onclick = (e) => {
+      e.stopPropagation();
+      toggleLiveSwitch(btn.dataset.liveSw);
+    };
+  }
+}
+
+function toggleLiveSwitch(compId) {
+  if (!state.engine) return;
+  const res = JSON.parse(state.engine.toggle_switch_json(compId));
+  state.circuit = res.circuit;
+  if (res.frame) ingestFrame(res.frame);
+  const comp = state.circuit.components.find((c) => c.id === compId);
+  el("yaml-editor").value = state.engine.export_yaml();
+  renderSwitchBench();
+  renderOutliner();
+  renderNetTree();
+  updateSidebarTelemetryInPlace();
+  renderSchematicSvg();
+  if (el("stage").dataset.inspecting === "true" && state.engine.selected_component() === compId) {
+    renderDsoPanel(true);
+  }
+  setWhisper(`${compId}${comp ? ` · ${comp.label}` : ""} → ${res.state_active ? "CLOSED (ON)" : "OPEN (OFF)"}`);
 }
 
 function setLeftOpen(open) {
@@ -912,6 +965,14 @@ function bindEvents(canvas) {
       else el("btn-undo").click();
       return;
     }
+    if (mod && !isInput && key === "d") {
+      const sel = state.engine?.selected_component();
+      if (sel) {
+        e.preventDefault();
+        el("btn-comp-dup")?.click();
+      }
+      return;
+    }
     if (!isInput && !mod && e.key === "/") {
       e.preventDefault();
       setLeftOpen(true);
@@ -1008,6 +1069,17 @@ function bindEvents(canvas) {
     renderSchematicSvg();
     setWhisper(`Snapped to 2.54mm (0.1") grid & re-wired`);
   };
+  el("btn-board-resize").onclick = () => {
+    const w = parseFloat(el("board-w-in").value) || 96;
+    const h = parseFloat(el("board-h-in").value) || 64;
+    const layers = parseInt(el("board-layers-sel").value, 10) || 4;
+    state.circuit = JSON.parse(state.engine.set_board_dimensions_json(w, h, layers));
+    el("yaml-editor").value = state.engine.export_yaml();
+    syncBoardPlatformUi();
+    refreshEngineeringReports();
+    renderSchematicSvg();
+    setWhisper(`Resized board to ${state.circuit.board.width_mm}×${state.circuit.board.height_mm}mm · ${state.circuit.board.layer_count}L`);
+  };
 
   // Left & Right Sidebar Dock Toggles
   el("btn-toggle-left").onclick = () => setLeftOpen(el("stage").dataset.leftOpen !== "true");
@@ -1050,6 +1122,7 @@ function bindEvents(canvas) {
     refreshEngineeringReports();
     renderOutliner();
     renderNetTree();
+    renderSwitchBench();
     renderSchematicSvg();
     if (el("stage").dataset.inspecting === "true") renderDsoPanel(true);
     setWhisper(label);
@@ -1457,6 +1530,21 @@ function bindEvents(canvas) {
     el("btn-dso-hold").textContent = state.dsoHeld ? "HELD" : "HOLD";
   };
 
+  el("btn-comp-dup").onclick = () => {
+    const sel = state.engine.selected_component();
+    if (!sel) return;
+    const res = JSON.parse(state.engine.duplicate_component_json(sel));
+    state.circuit = res.circuit;
+    el("yaml-editor").value = state.engine.export_yaml();
+    refreshEngineeringReports();
+    renderOutliner();
+    renderNetTree();
+    renderSwitchBench();
+    renderSchematicSvg();
+    openComponentDso(res.new_id);
+    setWhisper(`Duplicated ${sel} → ${res.new_id}`);
+  };
+
   el("btn-comp-rotate").onclick = () => {
     const sel = state.engine.selected_component();
     if (!sel) return;
@@ -1773,7 +1861,12 @@ function bindEvents(canvas) {
       }
       const hit = state.engine.pick_component(uvX, uvY);
       if (hit) {
-        openComponentDso(hit);
+        const hitComp = state.circuit?.components?.find((c) => c.id === hit);
+        if (hitComp?.kind === "switch" && e.shiftKey) {
+          toggleLiveSwitch(hit);
+        } else {
+          openComponentDso(hit);
+        }
       } else if (el("stage").dataset.inspecting === "true") {
         closeComponentDso(true);
       }
@@ -2068,10 +2161,7 @@ function renderDsoPanel(forceRebuild) {
   if (el("ed-freq")) el("ed-freq").onchange = (e) => applyComponentPatch(selId, { secondary_value: parseFloat(e.target.value) });
   if (el("ed-duty")) el("ed-duty").onchange = (e) => applyComponentPatch(selId, { duty_cycle: parseFloat(e.target.value) });
   if (el("ed-sw")) {
-    el("ed-sw").onclick = () => {
-      applyComponentPatch(selId, { state_active: !comp.params.state_active });
-      renderDsoPanel(true);
-    };
+    el("ed-sw").onclick = () => toggleLiveSwitch(selId);
   }
   if (el("ed-color")) {
     el("ed-color").oninput = (e) => {
@@ -2127,12 +2217,25 @@ function renderOutliner() {
     const row = document.createElement("div");
     row.className = `tree-item ${sel === comp.id ? "selected" : ""}`;
     row.dataset.compTreeId = comp.id;
+    const isSw = comp.kind === "switch";
+    const swOn = Boolean(comp.params?.state_active);
     row.innerHTML = `
       <span class="tree-item-icon">${deviceIconSvg(comp.kind)}</span>
       <span class="tree-item-id">${comp.id}</span>
       <span class="tree-item-label">${comp.label}</span>
-      <span class="tree-item-val" data-comp-val="${comp.id}">${st ? `${(Math.abs(st.current_a) * 1000).toFixed(0)}mA` : ""}</span>
+      ${
+        isSw
+          ? `<button type="button" class="tree-sw-toggle ${swOn ? "is-on" : ""}" data-tree-sw="${comp.id}" title="Toggle ${comp.id} live">${swOn ? "ON" : "OFF"}</button>`
+          : `<span class="tree-item-val" data-comp-val="${comp.id}">${st ? `${(Math.abs(st.current_a) * 1000).toFixed(0)}mA` : ""}</span>`
+      }
     `;
+    const swBtn = row.querySelector("[data-tree-sw]");
+    if (swBtn) {
+      swBtn.onclick = (e) => {
+        e.stopPropagation();
+        toggleLiveSwitch(comp.id);
+      };
+    }
     row.onclick = () => openComponentDso(comp.id);
     list.appendChild(row);
   }
@@ -2830,6 +2933,10 @@ function renderSchematicSvg() {
       sym = `<polygon points="${cx - 1.8},${cy - 1.7} ${cx - 1.8},${cy + 1.7} ${cx + 1.8},${cy}" fill="${fill}" stroke="${stroke}" stroke-width="${sw}"/><line x1="${cx + 1.8}" y1="${cy - 1.7}" x2="${cx + 1.8}" y2="${cy + 1.7}" stroke="${stroke}" stroke-width="${sw * 1.3}"/>`;
     } else if (c.kind === "op_amp") {
       sym = `<polygon points="${cx - 3.2},${cy - 3} ${cx - 3.2},${cy + 3} ${cx + 3.4},${cy}" fill="#ffffff" stroke="${stroke}" stroke-width="${sw}"/>`;
+    } else if (c.kind === "switch") {
+      const closed = Boolean(c.params.state_active);
+      const swCol = closed ? "#15803d" : "#dc3826";
+      sym = `<line x1="${cx - 3.2}" y1="${cy}" x2="${cx - 1.5}" y2="${cy}" stroke="${stroke}" stroke-width="${sw}"/><line x1="${cx + 1.5}" y1="${cy}" x2="${cx + 3.2}" y2="${cy}" stroke="${stroke}" stroke-width="${sw}"/><circle cx="${cx - 1.5}" cy="${cy}" r="0.55" fill="#ffffff" stroke="${swCol}" stroke-width="${sw}"/><circle cx="${cx + 1.5}" cy="${cy}" r="0.55" fill="#ffffff" stroke="${swCol}" stroke-width="${sw}"/><line x1="${cx - 1.2}" y1="${cy}" x2="${cx + 1.4}" y2="${closed ? cy : cy - 2.2}" stroke="${swCol}" stroke-width="${sw * 1.6}" stroke-linecap="round"/>`;
     } else if (c.kind === "voltage_source" || c.kind === "clock") {
       sym = `<circle cx="${cx}" cy="${cy}" r="3.0" fill="#ffffff" stroke="${stroke}" stroke-width="${sw}"/><text x="${cx}" y="${cy + 0.8}" text-anchor="middle" fill="${stroke}" font-size="1.9" font-family="monospace">${c.kind === "clock" ? "CLK" : "+/-"}</text>`;
     } else {
@@ -2942,7 +3049,18 @@ function closeCmdK() {
 
 function buildCmdKCatalog() {
   const items = [];
-  // 1. Current Board Components (instant DSO probe)
+  // 1. Live Switch Toggles (if active circuit has switches)
+  for (const sw of (state.circuit?.components || []).filter((c) => c.kind === "switch")) {
+    const on = Boolean(sw.params.state_active);
+    items.push({
+      group: "Live Switches",
+      title: `Toggle ${sw.id} · ${sw.label}`,
+      sub: on ? "Currently CLOSED (ON) → click to OPEN" : "Currently OPEN (OFF) → click to CLOSE",
+      badge: on ? "ON" : "OFF",
+      run: () => toggleLiveSwitch(sw.id),
+    });
+  }
+  // 2. Current Board Components (instant DSO probe)
   for (const c of state.circuit?.components || []) {
     items.push({
       group: "Inspect Component (DSO)",

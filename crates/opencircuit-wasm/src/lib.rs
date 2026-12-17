@@ -412,6 +412,94 @@ mod browser {
             self.get_circuit_json()
         }
 
+        /// Ultra-fast live switch toggle without re-routing copper, settling MNA & CMOS logic immediately.
+        pub fn toggle_switch_json(&mut self, comp_id: &str) -> Result<String, JsValue> {
+            let comp = self
+                .circuit
+                .component_mut(comp_id)
+                .ok_or_else(|| JsValue::from_str(&format!("switch '{comp_id}' not found")))?;
+            comp.params.state_active = !comp.params.state_active;
+            let active = comp.params.state_active;
+            self.simulator.update_circuit(self.circuit.clone());
+            let frame = self.simulator.solve_dc_operating_point();
+            self.mesh_dirty = true;
+            Ok(serde_json::json!({
+                "id": comp_id,
+                "state_active": active,
+                "circuit": &self.circuit,
+                "frame": frame,
+            })
+            .to_string())
+        }
+
+        /// Resizes the board dimensions and layer stackup live, clamping components inside board edges.
+        pub fn set_board_dimensions_json(
+            &mut self,
+            width_mm: f64,
+            height_mm: f64,
+            layer_count: u32,
+        ) -> String {
+            self.push_undo_internal();
+            self.circuit.board.width_mm = width_mm.clamp(50.0, 220.0);
+            self.circuit.board.height_mm = height_mm.clamp(40.0, 160.0);
+            self.circuit.board.layer_count = match layer_count {
+                2 | 4 | 6 => layer_count,
+                _ => 4,
+            };
+            let max_x = (self.circuit.board.width_mm * 0.5 - 5.0).max(5.0);
+            let max_y = (self.circuit.board.height_mm * 0.5 - 5.0).max(5.0);
+            for c in &mut self.circuit.components {
+                c.position_mm.x = c.position_mm.x.clamp(-max_x, max_x);
+                c.position_mm.y = c.position_mm.y.clamp(-max_y, max_y);
+            }
+            autoroute_board(&mut self.circuit);
+            self.simulator.update_circuit(self.circuit.clone());
+            self.mesh_dirty = true;
+            self.get_circuit_json()
+        }
+
+        /// Duplicates an existing component (Cmd+D) with auto-incremented designator & offset placement.
+        pub fn duplicate_component_json(&mut self, comp_id: &str) -> Result<String, JsValue> {
+            let orig = self
+                .circuit
+                .component(comp_id)
+                .cloned()
+                .ok_or_else(|| JsValue::from_str(&format!("component '{comp_id}' not found")))?;
+            self.push_undo_internal();
+            let prefix = orig.kind.designator_prefix();
+            let mut idx = 1usize;
+            while self.circuit.component(&format!("{prefix}{idx}")).is_some() {
+                idx += 1;
+            }
+            let new_id = format!("{prefix}{idx}");
+            let mut dup = orig;
+            dup.id = new_id.clone();
+            let pitch = self.circuit.board.style.grid_pitch_mm();
+            let step = if pitch > 1.0 { pitch * 3.0 } else { 6.0 };
+            let max_x = (self.circuit.board.width_mm * 0.5 - 5.0).max(5.0);
+            let max_y = (self.circuit.board.height_mm * 0.5 - 5.0).max(5.0);
+            dup.position_mm.x = (dup.position_mm.x + step).clamp(-max_x, max_x);
+            dup.position_mm.y = (dup.position_mm.y + step).clamp(-max_y, max_y);
+            for pin in &mut dup.pins {
+                if !pin.net_name.eq_ignore_ascii_case("GND")
+                    && !pin.net_name.to_ascii_uppercase().starts_with("VCC")
+                    && !pin.net_name.to_ascii_uppercase().starts_with("VDD")
+                {
+                    pin.net_name = format!("NC_{new_id}_{}", pin.name);
+                }
+            }
+            self.circuit.components.push(dup);
+            autoroute_board(&mut self.circuit);
+            self.simulator.update_circuit(self.circuit.clone());
+            self.selected_id = Some(new_id.clone());
+            self.mesh_dirty = true;
+            Ok(serde_json::json!({
+                "new_id": new_id,
+                "circuit": &self.circuit,
+            })
+            .to_string())
+        }
+
         pub fn push_undo_checkpoint(&mut self) {
             self.push_undo_internal();
         }

@@ -93,4 +93,6 @@ export const PRESET_SIGNATURE_PARTS = {
   bjt_amplifier_stage: ["bjt_npn", "resistor", "capacitor", "voltage_source"],
   wheatstone_sensor_bridge: ["resistor", "op_amp", "voltage_source", "led"],
   dual_rc_cascade: ["switch", "capacitor", "resistor", "clock"],
+  h_bridge_switch_bench: ["switch", "mosfet_n", "led", "capacitor"],
+  breadboard_logic_switches: ["switch", "logic_xor", "led", "voltage_source"],
 };

@@ -253,6 +253,25 @@ nets:
     }
 
     #[test]
+    fn test_interactive_switch_toggling_flips_logic_and_power() {
+        let mut c = load_preset("breadboard_logic_switches").expect("preset 10 exists");
+        assert_eq!(c.board.style, BoardStyle::Breadboard);
+        let mut sim = LiveSimulator::new(c.clone(), SimulationConfig::default());
+        let f1 = sim.solve_dc_operating_point();
+        // Initially SW1=ON, SW2=OFF -> XOR=HIGH, AND=LOW
+        assert!(f1.component_states["LED1"].luminance > 0.2, "XOR LED should be lit initially");
+        assert!(f1.component_states["LED2"].luminance < 0.05, "AND LED should be dark initially");
+
+        // Flip SW2 ON -> now A=1, B=1 -> XOR=LOW, AND=HIGH, ALARM=HIGH
+        c.component_mut("SW2").unwrap().params.state_active = true;
+        sim.update_circuit(c);
+        let f2 = sim.solve_dc_operating_point();
+        assert!(f2.component_states["LED1"].luminance < 0.05, "XOR LED should turn off when A=B=1");
+        assert!(f2.component_states["LED2"].luminance > 0.2, "AND LED should ignite when A=B=1");
+        assert!(f2.component_states["LED3"].luminance > 0.2, "ALARM LED should ignite via OR gate");
+    }
+
+    #[test]
     fn test_thermal_pdn_fem_and_sparameter_vna() {
         let circuit = load_preset("mosfet_led_driver").unwrap();
         let mut sim = LiveSimulator::new(circuit.clone(), SimulationConfig::default());

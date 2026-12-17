@@ -19,11 +19,11 @@
           </svg>
         </button>
 
-        <button id="btn-home" class="brand-mark" title="OpenCircuit — Open Circuit Library Index (01—08)">
+        <button id="btn-home" class="brand-mark" title="OpenCircuit — Open Circuit Library Index (01—10)">
           <img src="./assets/brand/opencircuit-mark.svg" class="brand-logo" alt="OpenCircuit" />
           <span id="active-index-num" class="brand-num">01</span>
           <span class="brand-slash">/</span>
-          <span id="total-index-num" class="brand-total">08</span>
+          <span id="total-index-num" class="brand-total">10</span>
         </button>
 
         <div class="title-block">
@@ -284,6 +284,9 @@
           <!-- Quiet Floating Status Whisper (auto-fades) -->
           <div id="toast-whisper" class="toast-whisper mono hidden"></div>
 
+          <!-- Live Interactive Hardware Switch Bench (Auto-appears when circuit has toggle switches!) -->
+          <div id="switch-bench" class="switch-bench hidden" role="group" aria-label="Live Hardware Switches"></div>
+
           <div id="boot-overlay" class="boot-overlay">
             <div class="boot-inner">
               <img src="./assets/brand/studio_emblem.png" class="boot-emblem" alt="OpenCircuit Studio" />
@@ -301,7 +304,7 @@
         <div class="canvas-bottom-bar">
           <!-- RPDC Circuit Index Pill & Hollow Outline Numerals 01..08 -->
           <div class="rail-left">
-            <button id="btn-index-pill" class="index-pill" title="Open Full Circuit Index">01—08</button>
+            <button id="btn-index-pill" class="index-pill" title="Open Full Circuit Index">01—10</button>
             <div id="circuit-num-rail" class="num-rail" aria-label="Circuit Index"></div>
           </div>
 
@@ -375,6 +378,17 @@
                 <div id="proto-grid-wrap" class="proto-strip hidden">
                   <span id="proto-spec-text" class="mono muted-xs">830-tie · 2.54mm (0.1")</span>
                   <button id="btn-snap-pitch" class="mini-btn">Snap 2.54mm</button>
+                </div>
+                <div class="board-dim-row">
+                  <input id="board-w-in" class="swiss-input mono" type="number" min="50" max="220" step="2" value="96" title="Board Width (mm)" />
+                  <span class="muted-xs">×</span>
+                  <input id="board-h-in" class="swiss-input mono" type="number" min="40" max="160" step="2" value="64" title="Board Height (mm)" />
+                  <select id="board-layers-sel" class="mini-select mono" title="Copper Layers">
+                    <option value="2">2L</option>
+                    <option value="4" selected>4L</option>
+                    <option value="6">6L</option>
+                  </select>
+                  <button id="btn-board-resize" class="btn-hairline">Resize</button>
                 </div>
               </div>
 
@@ -707,7 +721,10 @@
             <section class="instrument-block">
               <div class="inst-bar">
                 <span class="inst-title">Live Pins &amp; Parameters</span>
-                <button id="btn-comp-rotate" class="mini-btn">Rotate 90°</button>
+                <div class="inst-controls">
+                  <button id="btn-comp-dup" class="mini-btn" title="Duplicate Component (Cmd+D)">Duplicate</button>
+                  <button id="btn-comp-rotate" class="mini-btn">Rotate 90°</button>
+                </div>
               </div>
               <div id="dso-pins-row" class="dso-pins-row mono"></div>
               <div id="dso-params-form" class="dso-params-form"></div>
@@ -740,7 +757,7 @@
           <img src="./assets/brand/studio_emblem.png" class="library-emblem" alt="OpenCircuit Studio Emblem" />
           <div>
             <h1 class="library-h1">Circuit Index</h1>
-            <p class="library-sub">Eight real-world hardware topologies compiled and simulated locally in Rust/WASM.</p>
+            <p class="library-sub">Ten real-world hardware topologies compiled and simulated locally in Rust/WASM.</p>
           </div>
         </div>
         <button id="btn-library-close" class="icon-btn" aria-label="Close Library">

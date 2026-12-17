@@ -122,7 +122,7 @@ nets:
     #[test]
     fn test_all_presets_build_cleanly() {
         let presets = list_presets();
-        assert_eq!(presets.len(), 8);
+        assert_eq!(presets.len(), 10);
         for meta in presets {
             let c = load_preset(meta.id).expect("preset must load");
             assert!(!c.components.is_empty());

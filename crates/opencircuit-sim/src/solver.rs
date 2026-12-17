@@ -218,9 +218,26 @@ impl LiveSimulator {
         }
     }
 
-    /// Evaluates the DC operating point (steady state: caps open, inductors shorted to DCR).
+    /// Evaluates the DC operating point (steady state: caps open, inductors shorted to DCR),
+    /// settling multi-stage combinational CMOS logic chains cleanly.
     pub fn solve_dc_operating_point(&mut self) -> SimulationFrame {
-        self.solve_step_internal(0.0, true)
+        let mut frame = self.solve_step_internal(0.0, true);
+        let has_logic = self.circuit.components.iter().any(|c| {
+            matches!(
+                c.kind,
+                ComponentKind::LogicAnd
+                    | ComponentKind::LogicOr
+                    | ComponentKind::LogicNot
+                    | ComponentKind::LogicNand
+                    | ComponentKind::LogicXor
+            )
+        });
+        if has_logic {
+            for _ in 0..3 {
+                frame = self.solve_step_internal(0.0, true);
+            }
+        }
+        frame
     }
 
     /// Advances the mixed-signal + thermal transient simulation by `dt` seconds.

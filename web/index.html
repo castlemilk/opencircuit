@@ -3,22 +3,30 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>OpenCircuit — Hardware Engine &amp; Signal Sampler</title>
+  <title>OpenCircuit Studio — Hardware CAD &amp; Signal Sampler</title>
   <link rel="stylesheet" href="./styles.css" />
 </head>
 <body data-canvas-tone="light">
   <div id="app">
-    <!-- Minimal Floating Top Header (RPDC Swiss Monograph Style) -->
+    <!-- Quiet Figma × Swiss RPDC Top Studio Header (48px) -->
     <header class="header">
       <div class="header-left">
-        <button id="btn-home" class="brand-mark" title="Open Circuit Index">
+        <button id="btn-toggle-left" class="icon-btn active" title="Toggle Left Sidebar (Cmd+\)" aria-label="Toggle Left Sidebar">
+          <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4">
+            <rect x="2" y="2.5" width="12" height="11" rx="1.5"/>
+            <line x1="6" y1="2.5" x2="6" y2="13.5"/>
+          </svg>
+        </button>
+
+        <button id="btn-home" class="brand-mark" title="Open Circuit Library Index (01—08)">
           <span id="active-index-num" class="brand-num">01</span>
           <span class="brand-slash">/</span>
           <span id="total-index-num" class="brand-total">08</span>
         </button>
+
         <div class="title-block">
           <span id="circuit-title" class="circuit-title">MOSFET PWM LED Driver</span>
-          <span id="circuit-meta" class="circuit-meta mono">2.56W · 99.2°C · WebGPU</span>
+          <span id="circuit-meta" class="circuit-meta mono">0.24W · 96.8°C · WebGPU</span>
         </div>
       </div>
 
@@ -32,59 +40,61 @@
 
       <div class="header-right">
         <div class="view-switch" id="view-tab-group" aria-label="Viewport mode">
-          <button data-view="3d" class="view-btn active" title="3D Hardware View">3D</button>
+          <button data-view="3d" class="view-btn active" title="3D Hardware Stage">3D</button>
           <button data-view="2d" class="view-btn" title="2D IEEE Schematic">2D</button>
           <button data-view="split" class="view-btn" title="3D + 2D Split">Split</button>
         </div>
 
-        <button id="btn-undo" class="icon-btn" title="Undo (Cmd+Z)" aria-label="Undo" disabled>
-          <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5">
-            <path d="M4.5 6.5 H10.5 A3 3 0 0 1 10.5 12.5 H6"/>
-            <polyline points="6.5,4 4,6.5 6.5,9"/>
-          </svg>
-        </button>
+        <div class="icon-pair">
+          <button id="btn-undo" class="icon-btn" title="Undo (Cmd+Z)" aria-label="Undo" disabled>
+            <svg width="13.5" height="13.5" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5">
+              <path d="M4.5 6.5 H10.5 A3 3 0 0 1 10.5 12.5 H6"/>
+              <polyline points="6.5,4 4,6.5 6.5,9"/>
+            </svg>
+          </button>
+          <button id="btn-redo" class="icon-btn" title="Redo (Cmd+Shift+Z)" aria-label="Redo" disabled>
+            <svg width="13.5" height="13.5" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5">
+              <path d="M11.5 6.5 H5.5 A3 3 0 0 0 5.5 12.5 H10"/>
+              <polyline points="9.5,4 12,6.5 9.5,9"/>
+            </svg>
+          </button>
+        </div>
 
-        <button id="btn-redo" class="icon-btn" title="Redo (Cmd+Shift+Z)" aria-label="Redo" disabled>
-          <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5">
-            <path d="M11.5 6.5 H5.5 A3 3 0 0 0 5.5 12.5 H10"/>
-            <polyline points="9.5,4 12,6.5 9.5,9"/>
-          </svg>
-        </button>
-
-        <button id="btn-play" class="icon-btn" title="Pause / Run Live Simulation" aria-label="Play or Pause">
-          <svg id="icon-play-svg" width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5">
+        <button id="btn-play" class="icon-btn" title="Pause / Run Live Simulation (Space)" aria-label="Play or Pause">
+          <svg id="icon-play-svg" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5">
             <line x1="5.5" y1="3.5" x2="5.5" y2="12.5"/><line x1="10.5" y1="3.5" x2="10.5" y2="12.5"/>
           </svg>
         </button>
 
-        <button id="btn-flow-pop" class="pill-btn mono" title="Adjust Simulation Speed, Flow Velocity & Source Frequency">
-          <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5">
+        <button id="btn-flow-pop" class="pill-btn mono" title="Simulation Speed, Flow Velocity & Source Frequency">
+          <svg width="12.5" height="12.5" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5">
             <path d="M1.5 8 Q4 3.5 6.5 8 T11.5 8 T14.5 8"/>
           </svg>
-          <span id="flow-pop-label">1.0× · Flow</span>
+          <span id="flow-pop-label">1.0× · 3.0Hz</span>
         </button>
 
-        <button id="btn-tools" class="pill-btn" title="Open Engineering Workbench (Placement Optimizer, Nets & Stackup, DRC, Sweep, Fab & BOM, YAML)">
-          <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4">
-            <line x1="2.5" y1="4.5" x2="13.5" y2="4.5"/><circle cx="6" cy="4.5" r="1.5" fill="currentColor"/>
-            <line x1="2.5" y1="8" x2="13.5" y2="8"/><circle cx="10.5" cy="8" r="1.5" fill="currentColor"/>
-            <line x1="2.5" y1="11.5" x2="13.5" y2="11.5"/><circle cx="5" cy="11.5" r="1.5" fill="currentColor"/>
-          </svg>
-          <span>Tools</span>
-          <span id="drc-dot" class="status-dot" title="DRC Status"></span>
+        <button id="btn-cmdk" class="pill-btn mono" title="Quick Command Palette (Cmd+K)">
+          <span>⌘K</span>
         </button>
 
         <button id="btn-library" class="icon-btn" title="Circuit Library Index (01—08)" aria-label="Open Circuit Library">
-          <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.35">
+          <svg width="14.5" height="14.5" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.35">
             <rect x="2" y="2" width="3.2" height="3.2" rx="0.5"/><rect x="6.4" y="2" width="3.2" height="3.2" rx="0.5"/><rect x="10.8" y="2" width="3.2" height="3.2" rx="0.5"/>
             <rect x="2" y="6.4" width="3.2" height="3.2" rx="0.5"/><rect x="6.4" y="6.4" width="3.2" height="3.2" rx="0.5"/><rect x="10.8" y="6.4" width="3.2" height="3.2" rx="0.5"/>
             <rect x="2" y="10.8" width="3.2" height="3.2" rx="0.5"/><rect x="6.4" y="10.8" width="3.2" height="3.2" rx="0.5"/><rect x="10.8" y="10.8" width="3.2" height="3.2" rx="0.5"/>
           </svg>
         </button>
+
+        <button id="btn-toggle-right" class="icon-btn active" title="Toggle Inspector Panel (Cmd+.)" aria-label="Toggle Right Inspector">
+          <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4">
+            <rect x="2" y="2.5" width="12" height="11" rx="1.5"/>
+            <line x1="10" y1="2.5" x2="10" y2="13.5"/>
+          </svg>
+        </button>
       </div>
     </header>
 
-    <!-- Quiet Floating Signal, Frequency & Flow Speed Popover -->
+    <!-- Floating Signal, Frequency & Electron Flow Control Popover -->
     <div id="flow-popover" class="flow-popover hidden" aria-label="Signal and Flow Controls">
       <div class="pop-head">
         <span class="pop-title">Signal &amp; Flow Control</span>
@@ -135,9 +145,134 @@
       </div>
     </div>
 
-    <!-- Primary Stage: Full-Bleed Canvas + Contextual 50/50 Component DSO Split -->
-    <main class="stage" id="stage" data-split-open="false" data-tools-open="false">
-      <div class="canvas-pane" id="viewport-area" data-layout="3d">
+    <!-- 3-ZONE FIGMA × SWISS RPDC SPATIAL STUDIO -->
+    <main class="studio" id="stage" data-left-open="true" data-right-open="true" data-inspecting="false">
+      <!-- ZONE 1: LEFT SIDEBAR (FIGMA LAYERS + COMPONENT SEARCH / INSERT ASSETS) -->
+      <aside class="left-panel" id="left-panel" aria-label="Layers and Component Assets">
+        <div class="panel-tabs" id="left-tabs">
+          <button data-left-tab="layers" class="panel-tab active">Layers</button>
+          <button data-left-tab="insert" class="panel-tab">Components</button>
+        </div>
+
+        <div class="sidebar-search-wrap">
+          <svg class="search-icon" width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5">
+            <circle cx="7" cy="7" r="4.8"/><line x1="10.6" y1="10.6" x2="14" y2="14"/>
+          </svg>
+          <input id="sidebar-search" class="sidebar-search" type="search" placeholder="Search layers, parts, nets… (/)" />
+        </div>
+
+        <!-- TAB A: LAYERS (PCB Stackup Visibility + Components Tree + Nets Tree) -->
+        <div id="left-pane-layers" class="left-scroll active">
+          <!-- PCB Stackup & Layer Visibility Group -->
+          <section class="tree-group" data-group="stackup">
+            <div class="tree-group-head">
+              <span class="tree-group-title">PCB Layers &amp; Visibility</span>
+              <button id="btn-toggle-explode" class="mini-ghost mono" title="Peel apart 4-layer PCB in 3D">Explode</button>
+            </div>
+
+            <div class="layer-list">
+              <div class="layer-row" data-layer-toggle="top">
+                <span class="layer-swatch" style="background:#d97b3e"></span>
+                <span class="layer-name">L1 · Top Copper</span>
+                <button class="eye-btn active" id="eye-layer-top" title="Toggle L1 Top Copper" aria-label="Toggle Top Copper"></button>
+              </div>
+              <div class="layer-row" data-layer-toggle="pour">
+                <span class="layer-swatch" style="background:#ad6331"></span>
+                <span class="layer-name">GND Copper Pour</span>
+                <button class="eye-btn" id="eye-gnd-pour" title="Toggle GND Polygon Pour + Thermal Reliefs" aria-label="Toggle GND Pour"></button>
+              </div>
+              <div class="layer-row" data-layer-toggle="bot">
+                <span class="layer-swatch" style="background:#4b86c5"></span>
+                <span class="layer-name">L4 · Bottom Copper</span>
+                <button class="eye-btn active" id="eye-layer-bot" title="Toggle L4 Bottom Copper" aria-label="Toggle Bottom Copper"></button>
+              </div>
+              <div class="layer-row" data-layer-toggle="comp">
+                <span class="layer-swatch" style="background:#374151"></span>
+                <span class="layer-name">3D Components</span>
+                <button class="eye-btn active" id="eye-layer-comp" title="Toggle 3D Component Bodies" aria-label="Toggle 3D Components"></button>
+              </div>
+              <div class="layer-row" data-layer-toggle="flow">
+                <span class="layer-swatch" style="background:#0ea5e9"></span>
+                <span class="layer-name">Current Streamlines</span>
+                <button class="eye-btn active" id="eye-flow" title="Toggle Animated Current Flow" aria-label="Toggle Current Flow"></button>
+              </div>
+              <div class="layer-row" data-layer-toggle="enc">
+                <span class="layer-swatch" style="background:#6b7280"></span>
+                <span class="layer-name">3D Enclosure Cage</span>
+                <button class="eye-btn" id="eye-enclosure" title="Toggle 3D Mechanical Enclosure Cage" aria-label="Toggle Enclosure Cage"></button>
+              </div>
+              <div class="layer-row" data-layer-toggle="labels">
+                <span class="layer-swatch" style="background:#dc3826"></span>
+                <span class="layer-name">3D Ref Designators</span>
+                <button class="eye-btn" id="eye-labels" title="Toggle All 3D Reference Labels" aria-label="Toggle 3D Labels"></button>
+              </div>
+            </div>
+
+            <div class="compact-slider-row">
+              <span class="muted-xs">Stackup Explode</span>
+              <input id="rng-explode" type="range" min="0" max="1" step="0.02" value="0" />
+              <span id="explode-val" class="mono muted-xs">0%</span>
+            </div>
+          </section>
+
+          <!-- Board Components Hierarchy Tree -->
+          <section class="tree-group" data-group="components">
+            <div class="tree-group-head">
+              <span class="tree-group-title">Components <span id="comp-tree-count" class="count-pill mono">0</span></span>
+              <button id="btn-jump-insert" class="mini-ghost" title="Add Component">+ Add</button>
+            </div>
+            <div id="outliner-list" class="tree-items"></div>
+          </section>
+
+          <!-- Electrical Nets Hierarchy Tree -->
+          <section class="tree-group" data-group="nets">
+            <div class="tree-group-head">
+              <span class="tree-group-title">Nets <span id="net-tree-count" class="count-pill mono">0</span></span>
+              <button id="btn-clear-net-hl" class="mini-ghost">Clear</button>
+            </div>
+            <div id="net-tree-list" class="tree-items"></div>
+          </section>
+        </div>
+
+        <!-- TAB B: COMPONENTS / ASSETS (Figma-Style Searchable Part Library + Hierarchical Blocks + Importers) -->
+        <div id="left-pane-insert" class="left-scroll">
+          <section class="tree-group">
+            <div class="tree-group-head">
+              <span class="tree-group-title">Electronic Primitives</span>
+              <span class="muted-xs">Click to place</span>
+            </div>
+            <div id="palette-grid" class="asset-grid"></div>
+          </section>
+
+          <section class="tree-group">
+            <div class="tree-group-head">
+              <span class="tree-group-title">Sub-Circuit Blocks</span>
+              <span class="muted-xs">Hierarchical</span>
+            </div>
+            <div id="hier-blocks-cards" class="block-cards"></div>
+          </section>
+
+          <section class="tree-group">
+            <div class="tree-group-head">
+              <span class="tree-group-title">Import External CAD</span>
+            </div>
+            <div class="action-row-2" style="margin-top:0">
+              <button id="btn-kicad-sample" class="btn-hairline">KiCad 8 Sample</button>
+              <button id="btn-altium-sample" class="btn-hairline">Altium Sample</button>
+            </div>
+            <label class="file-drop-btn" for="input-kicad-file">
+              <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4">
+                <path d="M8 10.5V2.5M5 5.5L8 2.5L11 5.5M2.5 11.5V13A1 1 0 0 0 3.5 14H12.5A1 1 0 0 0 13.5 13V11.5"/>
+              </svg>
+              <span>Open .kicad_pcb / .PcbDoc…</span>
+            </label>
+            <input id="input-kicad-file" type="file" accept=".kicad_pcb,.PcbDoc,.pcbdoc,.txt" class="hidden" />
+          </section>
+        </div>
+      </aside>
+
+      <!-- ZONE 2: CENTER INFINITE HARDWARE CANVAS (3D WEBGPU + 2D SCHEMATIC + FLOATING FIGMA TOOL DOCK) -->
+      <section class="canvas-pane" id="viewport-area" data-layout="3d">
         <div class="viewport-3d-wrap">
           <canvas id="viewport-canvas"></canvas>
           <svg id="route-overlay-svg" class="probe-leader-svg"></svg>
@@ -146,11 +281,6 @@
 
           <!-- Quiet Floating Status Whisper (auto-fades) -->
           <div id="toast-whisper" class="toast-whisper mono hidden"></div>
-
-          <!-- Quiet Onboarding Hint (fades away once inspecting) -->
-          <div id="stage-hint" class="stage-hint">
-            Click any component to probe live DSO &amp; signal sampler · Drag to orbit
-          </div>
 
           <div id="boot-overlay" class="boot-overlay">
             <div class="boot-inner">
@@ -164,436 +294,424 @@
           <svg id="schematic-svg" class="schematic-svg"></svg>
         </div>
 
-        <!-- Bottom Minimal RPDC Index Rail & Quick Actions -->
-        <div class="bottom-rail">
+        <!-- Bottom Floating Figma Tool Dock + RPDC Circuit Index Rail -->
+        <div class="canvas-bottom-bar">
+          <!-- RPDC Circuit Index Pill & Hollow Outline Numerals 01..08 -->
           <div class="rail-left">
-            <button id="btn-index-pill" class="index-pill">Library 01—08</button>
+            <button id="btn-index-pill" class="index-pill" title="Open Full Circuit Index">01—08</button>
             <div id="circuit-num-rail" class="num-rail" aria-label="Circuit Index"></div>
           </div>
 
-          <div class="rail-right">
-            <div class="quiet-actions">
-              <button class="text-action" data-cam="iso">Iso</button>
-              <button class="text-action" data-cam="top">Top</button>
-              <button class="text-action" id="btn-move-mode" title="Drag components directly on the PCB with snap grid & auto-reroute">Move</button>
-              <button class="text-action" id="btn-route-mode" title="Interactive 45° manual trace router (Click pads, press V for via, Enter to commit)">Route</button>
-              <button class="text-action quick-secondary" id="btn-quick-optimize">Optimize</button>
-              <button class="text-action quick-secondary" id="btn-quick-drc">DRC</button>
-            </div>
-          </div>
-        </div>
-      </div>
-
-      <!-- Contextual Component DSO & Signal Sampler Drawer (Opens on Component Click!) -->
-      <aside class="dso-drawer" id="dso-drawer" aria-label="Component DSO and Signal Sampler">
-        <div class="dso-header">
-          <div class="dso-title-row">
-            <div class="dso-ident">
-              <span id="dso-comp-id" class="dso-monument">Q1</span>
-              <div class="dso-sub">
-                <div id="dso-comp-name" class="dso-name">N-MOSFET · IRLZ44N</div>
-                <div id="dso-comp-state" class="dso-state mono">CONDUCTING</div>
-              </div>
-            </div>
-            <button id="btn-dso-close" class="icon-btn" title="Close Probe (Esc)" aria-label="Close Component Sampler">
-              <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5">
-                <line x1="3.5" y1="3.5" x2="12.5" y2="12.5"/><line x1="12.5" y1="3.5" x2="3.5" y2="12.5"/>
+          <!-- Center Figma Tool Dock (Select / Move / Route / Wire 2D + Camera & Optimize) -->
+          <div class="figma-dock" role="toolbar" aria-label="Editor tools">
+            <button id="btn-tool-select" class="dock-btn active" title="Select & Probe Component DSO (V)">
+              <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.45">
+                <polygon points="3.5,2.2 12.8,8.4 8.2,9.4 6.2,13.6"/>
               </svg>
+              <span>Probe</span>
             </button>
+            <button id="btn-move-mode" class="dock-btn" title="Move Component on 0.5mm Grid (M)">
+              <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.45">
+                <path d="M8 2v12M2 8h12M6 4l2-2 2 2M6 12l2 2 2-2M4 6L2 8l2 2M12 6l2 2-2 2"/>
+              </svg>
+              <span>Move</span>
+            </button>
+            <button id="btn-route-mode" class="dock-btn" title="Manual 45° Copper Router · V=Via · Enter=Commit (R)">
+              <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.45">
+                <circle cx="3" cy="12.5" r="1.6"/><circle cx="13" cy="3.5" r="1.6"/>
+                <polyline points="4.3,11.5 7.5,8.5 7.5,5.5 11.6,4.2"/>
+              </svg>
+              <span>Route</span>
+            </button>
+            <button id="btn-wire-2d" class="dock-btn" title="2D Schematic Pin-to-Pin Wiring (W)">
+              <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.45">
+                <rect x="2" y="5.5" width="3.5" height="5" rx="0.6"/><rect x="10.5" y="5.5" width="3.5" height="5" rx="0.6"/>
+                <line x1="5.5" y1="8" x2="10.5" y2="8"/>
+              </svg>
+              <span>Wire</span>
+            </button>
+
+            <span class="dock-sep"></span>
+
+            <button class="dock-btn dock-compact" data-cam="iso" title="Isometric 3D View">Iso</button>
+            <button class="dock-btn dock-compact" data-cam="top" title="Top-Down PCB View">Top</button>
+            <button class="dock-btn dock-compact" id="btn-quick-optimize" title="Run Placement Optimizer">Optimize</button>
+            <button class="dock-btn dock-compact" id="btn-quick-drc" title="View DRC / DFM Violations">DRC</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- ZONE 3: UNIFIED CONTEXT-AWARE RIGHT INSPECTOR (Board Inspector ↔ Component DSO & Signal Sampler) -->
+      <aside class="right-panel" id="right-panel" aria-label="Inspector and Signal Sampler">
+        <!-- MODE A: BOARD / ENGINEERING INSPECTOR (Shown when no component is probed) -->
+        <div id="board-inspector" class="inspector-view active">
+          <div class="panel-tabs" id="tools-tabs">
+            <button data-tool="layout" class="panel-tab active">Design</button>
+            <button data-tool="nets" class="panel-tab">SI &amp; FEM</button>
+            <button data-tool="drc" class="panel-tab">DRC <span id="tools-drc-count" class="count-sup">0</span></button>
+            <button data-tool="bom" class="panel-tab">Export</button>
           </div>
 
-          <!-- DSO Live Metric Strip -->
-          <div class="dso-metrics mono" id="dso-metrics"></div>
-        </div>
-
-        <div class="dso-scroll">
-          <!-- Instrument 1: Triggered Dual-Trace Digital Storage Oscilloscope -->
-          <section class="instrument-block">
-            <div class="inst-bar inst-bar-dso">
-              <div class="inst-title-group inst-title-spread">
-                <div class="inst-title-group">
-                  <span class="inst-title">DSO Signal Sampler</span>
-                  <span class="ch-tag ch1">CH1 V</span>
-                  <span class="ch-tag ch2">CH2 mA</span>
-                  <span id="ch3-tag" class="ch-tag ch3 hidden">CH3</span>
+          <div class="inspector-scroll">
+            <!-- TAB 1: DESIGN (Board Substrate, Placement, High-Speed Routing, Enclosure, Shaders) -->
+            <div id="tool-layout" class="tool-pane active">
+              <div class="prop-section">
+                <div class="prop-head">
+                  <span class="prop-title">PCB Substrate &amp; Finish</span>
+                  <span id="board-dim-badge" class="mono muted-xs">96×64mm · 4L</span>
                 </div>
-                <select id="dso-ref-net" class="mini-select mono" title="Compare Reference Net (CH3)">
-                  <option value="">+ Compare Net</option>
+                <div class="swatch-row" id="mask-swatches"></div>
+              </div>
+
+              <div class="prop-section">
+                <div class="prop-head">
+                  <span class="prop-title">Placement Optimizer</span>
+                </div>
+                <select id="opt-strategy" class="swiss-select">
+                  <option value="signal_flow">Signal Flow (Left → Right)</option>
+                  <option value="min_wirelength">Minimum Wirelength (HPWL)</option>
+                  <option value="thermal_spread">Thermal Plume Spread</option>
+                  <option value="compact_grid">Compact Manufacturing Grid</option>
                 </select>
-              </div>
-              <div class="inst-controls">
-                <div class="mini-seg" id="dso-trigger-group" title="Trigger Mode">
-                  <button data-trig="auto" class="active">Auto</button>
-                  <button data-trig="rising">Rise ↗</button>
-                  <button data-trig="falling">Fall ↘</button>
+                <div class="action-row-3">
+                  <button id="btn-opt-run" class="btn-solid">Optimize</button>
+                  <button id="btn-opt-scramble" class="btn-hairline">Scramble</button>
+                  <button id="btn-autoroute" class="btn-hairline">Route</button>
                 </div>
-                <select id="dso-timebase" class="mini-select mono" title="Timebase">
-                  <option value="40">2 ms/div</option>
-                  <option value="80" selected>5 ms/div</option>
-                  <option value="150">10 ms/div</option>
-                  <option value="240">25 ms/div</option>
-                </select>
-                <button id="btn-dso-hold" class="mini-btn mono" title="Freeze / Hold Capture">HOLD</button>
-              </div>
-            </div>
-
-            <div class="dso-screen-wrap">
-              <canvas id="dso-canvas"></canvas>
-              <div id="dso-cursor-readout" class="dso-cursor-readout mono hidden"></div>
-            </div>
-            <div class="inst-footnote mono">
-              <span>Hover or drag across graticule to sample exact waveform points</span>
-              <span id="dso-trig-info">TRIG: AUTO</span>
-            </div>
-          </section>
-
-          <!-- Instrument 2: Component-Specific Characteristic Sampler OR Live FFT Spectrum Analyzer -->
-          <section class="instrument-block">
-            <div class="inst-bar">
-              <div class="inst-title-group">
-                <span id="char-title" class="inst-title">I–V Operating Trajectory</span>
-              </div>
-              <div class="inst-controls">
-                <span id="char-subtitle" class="mono muted-sm">Live load line</span>
-                <div class="mini-seg" id="char-mode-group" title="Characteristic Curve or FFT Spectrum">
-                  <button data-char="device" class="active">Device</button>
-                  <button data-char="fft">FFT</button>
+                <div id="layout-metrics-card" class="mono-box">
+                  Minimize HPWL wirelength and eliminate courtyard collisions.
                 </div>
               </div>
-            </div>
-            <div class="char-screen-wrap">
-              <canvas id="char-canvas"></canvas>
-            </div>
-          </section>
 
-          <!-- Pin Voltages & Live Tactile Parameter Tuning -->
-          <section class="instrument-block">
-            <div class="inst-bar">
-              <span class="inst-title">Live Pins &amp; Parameters</span>
-              <button id="btn-comp-rotate" class="mini-btn">Rotate 90°</button>
-            </div>
-            <div id="dso-pins-row" class="dso-pins-row mono"></div>
-            <div id="dso-params-form" class="dso-params-form"></div>
-          </section>
-        </div>
-      </aside>
+              <div class="prop-section">
+                <div class="prop-head">
+                  <span class="prop-title">High-Speed Routing</span>
+                  <span id="hs-route-status" class="mono muted-xs">Ready</span>
+                </div>
+                <div class="hs-grid">
+                  <select id="hs-tune-net" class="swiss-select mono" title="Net for Length Tuning"></select>
+                  <input id="hs-tune-target" class="swiss-input mono" type="number" step="2" value="65" title="Target Length (mm)" />
+                  <button id="btn-hs-tune" class="btn-solid">Tune</button>
+                </div>
+                <div class="hs-grid-4" style="margin-top:6px">
+                  <select id="hs-dp-p" class="swiss-select mono" title="Diff Pair Positive (+) Net"></select>
+                  <select id="hs-dp-n" class="swiss-select mono" title="Diff Pair Negative (-) Net"></select>
+                  <select id="hs-dp-z" class="swiss-select mono" title="Target Differential Impedance">
+                    <option value="90">90Ω</option>
+                    <option value="100">100Ω</option>
+                  </select>
+                  <button id="btn-hs-dp" class="btn-hairline">Diff</button>
+                </div>
+                <button id="btn-hs-shove" class="btn-hairline" style="width:100%;margin-top:6px">Shove Clear Obstacles</button>
+                <div id="hs-route-metrics" class="mono-box hidden"></div>
+              </div>
 
-      <!-- Collapsible Quiet Engineering Workbench Drawer (Tools) -->
-      <aside class="tools-drawer" id="tools-drawer" aria-label="Engineering Workbench">
-        <div class="tools-header">
-          <div class="tools-tabs" id="tools-tabs">
-            <button data-tool="layout" class="tool-tab active">Layout</button>
-            <button data-tool="nets" class="tool-tab">Nets</button>
-            <button data-tool="drc" class="tool-tab">DRC <span id="tools-drc-count" class="count-sup">0</span></button>
-            <button data-tool="analysis" class="tool-tab">Sweep</button>
-            <button data-tool="bom" class="tool-tab">Fab &amp; BOM</button>
-            <button data-tool="parts" class="tool-tab">YAML</button>
-          </div>
-          <button id="btn-tools-close" class="icon-btn" title="Close Tools" aria-label="Close Tools">
-            <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5">
-              <line x1="3.5" y1="3.5" x2="12.5" y2="12.5"/><line x1="12.5" y1="3.5" x2="3.5" y2="12.5"/>
-            </svg>
-          </button>
-        </div>
+              <div class="prop-section">
+                <div class="prop-head">
+                  <span class="prop-title">3D Mechanical Enclosure Fit</span>
+                  <label class="check-inline"><input id="chk-enclosure" type="checkbox" /><span>Show Cage</span></label>
+                </div>
+                <label class="range-row"><span>Lid Height (<span id="enc-ceiling-val" class="mono">18.0mm</span>)</span><input id="rng-enc-ceiling" type="range" min="10" max="28" step="0.5" value="18.0" /></label>
+                <div id="enc-fit-box" class="mono-box">Enable 3D enclosure cage to verify ceiling headroom.</div>
+              </div>
 
-        <div class="tools-body">
-          <!-- Layout & Placement Optimizer -->
-          <div id="tool-layout" class="tool-pane active">
-            <div class="tool-section">
-              <div class="tool-label">Placement Optimization Strategy</div>
-              <select id="opt-strategy" class="swiss-select">
-                <option value="signal_flow">Signal Flow (Left → Right)</option>
-                <option value="min_wirelength">Minimum Wirelength (HPWL)</option>
-                <option value="thermal_spread">Thermal Plume Spread</option>
-                <option value="compact_grid">Compact Manufacturing Grid</option>
-              </select>
-              <div class="action-row-3">
-                <button id="btn-opt-run" class="btn-solid">Optimize PCB</button>
-                <button id="btn-opt-scramble" class="btn-hairline">Scramble</button>
-                <button id="btn-autoroute" class="btn-hairline">Route Only</button>
-              </div>
-              <div id="layout-metrics-card" class="mono-box">
-                Run optimizer to minimize half-perimeter wirelength and eliminate courtyard collisions.
-              </div>
-            </div>
-
-            <div class="tool-section">
-              <div class="tool-label">High-Speed Routing (Diff Pairs · Meanders · Shove)</div>
-              <div class="hs-grid">
-                <select id="hs-tune-net" class="swiss-select mono" title="Net for Length Tuning"></select>
-                <input id="hs-tune-target" class="swiss-input mono" type="number" step="2" value="65" title="Target Length (mm)" />
-                <button id="btn-hs-tune" class="btn-solid">Tune mm</button>
-              </div>
-              <div class="hs-grid-4" style="margin-top:6px">
-                <select id="hs-dp-p" class="swiss-select mono" title="Diff Pair Positive (+) Net"></select>
-                <select id="hs-dp-n" class="swiss-select mono" title="Diff Pair Negative (-) Net"></select>
-                <select id="hs-dp-z" class="swiss-select mono" title="Target Differential Impedance">
-                  <option value="90">90Ω USB</option>
-                  <option value="100">100Ω LVDS</option>
-                </select>
-                <button id="btn-hs-dp" class="btn-hairline">Diff Pair</button>
-              </div>
-              <div class="action-row-2" style="margin-top:6px">
-                <button id="btn-hs-shove" class="btn-hairline">Shove Clear Obstacles</button>
-                <span id="hs-route-status" class="muted-sm mono" style="align-self:center;text-align:right">Ready</span>
-              </div>
-              <div id="hs-route-metrics" class="mono-box hidden"></div>
-            </div>
-
-            <div class="tool-section">
-              <div class="split-row">
-                <div class="tool-label" style="margin:0">3D Mechanical Enclosure Fit Check</div>
-                <label class="check-row" style="margin:0"><input id="chk-enclosure" type="checkbox" /><span>Show Cage</span></label>
-              </div>
-              <label class="range-row"><span>Lid Height (<span id="enc-ceiling-val" class="mono">18.0mm</span>)</span><input id="rng-enc-ceiling" type="range" min="10" max="28" step="0.5" value="18.0" /></label>
-              <div id="enc-fit-box" class="mono-box" style="margin-top:4px">Enable 3D enclosure cage to verify ceiling headroom &amp; wall clearances.</div>
-            </div>
-
-            <div class="tool-section">
-              <div class="tool-label">PCB Substrate &amp; Render Controls</div>
-              <div class="swatch-row" id="mask-swatches"></div>
-              <label class="check-row"><input id="chk-flow" type="checkbox" checked /><span>Animated Current Streamlines</span></label>
-              <label class="range-row"><span>Flow Intensity</span><input id="rng-flow" type="range" min="0" max="2.5" step="0.05" value="1.0" /></label>
-              <label class="check-row"><input id="chk-thermal" type="checkbox" /><span>Thermal Plume Overlay</span></label>
-              <label class="range-row"><span>Thermal Blend</span><input id="rng-thermal" type="range" min="0" max="1.0" step="0.05" value="0.72" /></label>
-              <label class="range-row"><span>Optical Bloom</span><input id="rng-bloom" type="range" min="0" max="2.0" step="0.05" value="0.75" /></label>
-              <label class="range-row"><span>Exposure</span><input id="rng-exposure" type="range" min="0.6" max="1.8" step="0.05" value="1.05" /></label>
-              <label class="check-row"><input id="chk-grid" type="checkbox" checked /><span>Studio Reference Grid</span></label>
-              <label class="check-row"><input id="chk-labels" type="checkbox" /><span>Always Show All 3D Designators</span></label>
-            </div>
-
-            <div class="tool-section">
-              <div class="tool-label">Simulation Speed &amp; Controls</div>
-              <label class="range-row"><span>Speed (<span id="speed-val" class="mono">1.0x</span>)</span><input id="speed-slider" type="range" min="0.1" max="3.0" step="0.1" value="1.0" /></label>
-              <div class="action-row-2">
-                <button id="btn-step" class="btn-hairline">Step Single Frame</button>
-                <button id="btn-reset" class="btn-hairline">Reset Simulation</button>
-              </div>
-            </div>
-          </div>
-
-          <!-- Nets, Signal Integrity & 3D PCB Layer Stackup -->
-          <div id="tool-nets" class="tool-pane">
-            <div class="tool-section">
-              <div class="split-row">
-                <div class="tool-label" style="margin:0">3D PCB Layer Stackup Peel-Apart</div>
-                <button id="btn-toggle-explode" class="mini-btn mono">Explode</button>
-              </div>
-              <label class="range-row"><span>Stackup Separation (<span id="explode-val" class="mono">0%</span>)</span><input id="rng-explode" type="range" min="0" max="1" step="0.02" value="0" /></label>
-              <div class="layer-toggles">
-                <label class="check-row"><input id="chk-layer-top" type="checkbox" checked /><span>L1 Top Cu</span></label>
-                <label class="check-row"><input id="chk-layer-bot" type="checkbox" checked /><span>L4 Bot Cu</span></label>
-                <label class="check-row"><input id="chk-layer-comp" type="checkbox" checked /><span>3D Parts</span></label>
-              </div>
-              <label class="check-row" style="margin-top:8px"><input id="chk-gnd-pour" type="checkbox" /><span>GND Polygon Copper Pour &amp; Thermal Reliefs</span></label>
-              <div id="stackup-layers-table" class="mono-table-wrap" style="margin-top:8px"></div>
-            </div>
-
-            <div class="tool-section">
-              <div class="split-row">
-                <div class="tool-label" style="margin:0">2D FEM Thermal &amp; PDN IR-Drop Field</div>
-                <div class="mini-seg" id="fem-mode-group">
-                  <button data-fem="thermal" class="active">Thermal °C</button>
-                  <button data-fem="pdn">PDN mV</button>
+              <div class="prop-section">
+                <div class="prop-head">
+                  <span class="prop-title">Studio Optics &amp; Simulation</span>
+                </div>
+                <label class="check-row"><input id="chk-thermal" type="checkbox" /><span>Thermal Plume Overlay</span></label>
+                <label class="range-row"><span>Thermal Blend</span><input id="rng-thermal" type="range" min="0" max="1.0" step="0.05" value="0.72" /></label>
+                <label class="range-row"><span>Optical Bloom</span><input id="rng-bloom" type="range" min="0" max="2.0" step="0.05" value="0.75" /></label>
+                <label class="range-row"><span>Exposure</span><input id="rng-exposure" type="range" min="0.6" max="1.8" step="0.05" value="1.05" /></label>
+                <label class="check-row"><input id="chk-grid" type="checkbox" checked /><span>Studio Reference Grid</span></label>
+                <div class="action-row-2">
+                  <button id="btn-step" class="btn-hairline">Step Frame</button>
+                  <button id="btn-reset" class="btn-hairline">Reset Sim</button>
                 </div>
               </div>
-              <div class="tool-chart-wrap" style="height:152px"><canvas id="fem-canvas"></canvas></div>
-              <div id="fem-stats-line" class="mono-box" style="margin-top:6px">Solving 2D PDE mesh…</div>
             </div>
 
-            <div class="tool-section">
-              <div class="split-row">
-                <div class="tool-label" style="margin:0">High-Speed SI · VNA / TDR / Eye</div>
-                <div class="inst-controls">
-                  <div class="mini-seg" id="rf-mode-group">
-                    <button data-rf="sparam" class="active">S₁₁/S₂₁</button>
-                    <button data-rf="tdr">TDR Ω</button>
-                    <button data-rf="eye">Eye</button>
+            <!-- TAB 2: SI & FEM (2D Thermal/PDN PDE, VNA/TDR/Eye, Parametric Sweep, Monte Carlo, Stackup) -->
+            <div id="tool-nets" class="tool-pane">
+              <div class="prop-section">
+                <div class="prop-head">
+                  <span class="prop-title">2D FEM Thermal &amp; PDN Field</span>
+                  <div class="mini-seg" id="fem-mode-group">
+                    <button data-fem="thermal" class="active">Thermal</button>
+                    <button data-fem="pdn">PDN mV</button>
                   </div>
+                </div>
+                <div class="tool-chart-wrap" style="height:142px"><canvas id="fem-canvas"></canvas></div>
+                <div id="fem-stats-line" class="mono-box">Solving 2D PDE mesh…</div>
+              </div>
+
+              <div class="prop-section">
+                <div class="prop-head">
+                  <span class="prop-title">Signal Integrity · VNA / TDR / Eye</span>
                   <select id="sparam-net-select" class="mini-select mono" title="Net for RF/SI Analysis"></select>
                 </div>
+                <div class="mini-seg" id="rf-mode-group" style="margin-bottom:8px">
+                  <button data-rf="sparam" class="active">S₁₁ / S₂₁</button>
+                  <button data-rf="tdr">TDR Ω</button>
+                  <button data-rf="eye">Eye Diagram</button>
+                </div>
+                <div class="tool-chart-wrap" style="height:142px"><canvas id="sparam-canvas"></canvas></div>
+                <div id="sparam-stats-line" class="muted-xs mono" style="margin-top:5px"></div>
               </div>
-              <div class="tool-chart-wrap" style="height:148px"><canvas id="sparam-canvas"></canvas></div>
-              <div id="sparam-stats-line" class="muted-sm mono" style="margin-top:5px"></div>
+
+              <div class="prop-section">
+                <div class="prop-head">
+                  <span class="prop-title">DC Parametric Sweep</span>
+                </div>
+                <div class="sweep-inputs">
+                  <select id="sweep-comp" class="swiss-select"></select>
+                  <div class="sweep-range">
+                    <input id="sweep-start" class="swiss-input mono" type="number" step="any" value="100" />
+                    <span class="muted-xs">→</span>
+                    <input id="sweep-stop" class="swiss-input mono" type="number" step="any" value="1000" />
+                    <button id="btn-run-sweep" class="btn-solid">Run</button>
+                  </div>
+                </div>
+                <div class="tool-chart-wrap" style="height:132px"><canvas id="sweep-canvas"></canvas></div>
+              </div>
+
+              <div class="prop-section">
+                <div class="prop-head">
+                  <span class="prop-title">Monte Carlo Tolerance (25×)</span>
+                  <button id="btn-run-mc" class="mini-btn">Run</button>
+                </div>
+                <div id="mc-table" class="mono-table-wrap"></div>
+              </div>
+
+              <div class="prop-section">
+                <div class="prop-head">
+                  <span class="prop-title">4-Layer Stackup &amp; IPC-2221 Nets</span>
+                </div>
+                <div id="stackup-layers-table" class="mono-table-wrap" style="margin-bottom:10px"></div>
+                <div id="net-integrity-table" class="mono-table-wrap"></div>
+              </div>
             </div>
 
-            <div class="tool-section">
-              <div class="split-row">
-                <div class="tool-label" style="margin:0">Net Inspector · IPC-2221 &amp; Microstrip Z₀</div>
-                <button id="btn-clear-net-hl" class="mini-btn">Clear HL</button>
-              </div>
-              <div class="muted-sm" style="margin-bottom:8px">Click any net to highlight its copper traces &amp; pads across 3D/2D.</div>
-              <div id="net-integrity-table" class="mono-table-wrap"></div>
-            </div>
-          </div>
-
-          <!-- DRC / ERC & Configurable Design Rule Constraint Matrix -->
-          <div id="tool-drc" class="tool-pane">
-            <div class="tool-section">
-              <div class="split-row">
-                <div class="tool-label" style="margin:0">Design Rule Constraint Matrix (DRC / DFM)</div>
-                <button id="btn-drc-apply" class="mini-btn">Apply Rules</button>
-              </div>
-              <div class="rules-grid">
-                <div class="param-field"><label>Min Width (mm)</label><input id="rule-min-w" class="swiss-input mono" type="number" step="0.05" value="0.15" /></div>
-                <div class="param-field"><label>Power Net W (mm)</label><input id="rule-pwr-w" class="swiss-input mono" type="number" step="0.1" value="0.60" /></div>
-                <div class="param-field"><label>Clearance (mm)</label><input id="rule-clr" class="swiss-input mono" type="number" step="0.05" value="0.20" /></div>
-                <div class="param-field"><label>Edge Margin (mm)</label><input id="rule-edge" class="swiss-input mono" type="number" step="0.2" value="1.50" /></div>
-                <div class="param-field"><label>Via Drill (mm)</label><input id="rule-drill" class="swiss-input mono" type="number" step="0.05" value="0.30" /></div>
-                <div class="param-field"><label>Annular Ring (mm)</label><input id="rule-ring" class="swiss-input mono" type="number" step="0.05" value="0.15" /></div>
-              </div>
-              <div class="layer-toggles" style="margin-top:8px">
-                <label class="check-row"><input id="rule-acid" type="checkbox" checked /><span>Acid-Trap &lt;85°</span></label>
-                <label class="check-row"><input id="rule-sliver" type="checkbox" checked /><span>Mask Slivers</span></label>
-              </div>
-            </div>
-
-            <div class="tool-section">
-              <div class="split-row">
-                <div id="drc-summary" class="mono">Running rules…</div>
-                <button id="btn-drc-refresh" class="mini-btn">Re-check</button>
-              </div>
-            </div>
-            <div id="drc-content" class="drc-list mono"></div>
-          </div>
-
-          <!-- Parametric Sweep & Monte Carlo -->
-          <div id="tool-analysis" class="tool-pane">
-            <div class="tool-section">
-              <div class="tool-label">DC Parametric Sweep</div>
-              <div class="sweep-inputs">
-                <select id="sweep-comp" class="swiss-select"></select>
-                <div class="sweep-range">
-                  <input id="sweep-start" class="swiss-input mono" type="number" step="any" value="100" />
-                  <span class="muted-sm">→</span>
-                  <input id="sweep-stop" class="swiss-input mono" type="number" step="any" value="1000" />
-                  <button id="btn-run-sweep" class="btn-solid">Run</button>
+            <!-- TAB 3: DRC / DFM CONSTRAINT MATRIX -->
+            <div id="tool-drc" class="tool-pane">
+              <div class="prop-section">
+                <div class="prop-head">
+                  <span class="prop-title">Design Rule Constraint Matrix</span>
+                  <button id="btn-drc-apply" class="mini-btn">Apply</button>
+                </div>
+                <div class="rules-grid">
+                  <div class="param-field"><label>Min W (mm)</label><input id="rule-min-w" class="swiss-input mono" type="number" step="0.05" value="0.15" /></div>
+                  <div class="param-field"><label>Power W</label><input id="rule-pwr-w" class="swiss-input mono" type="number" step="0.1" value="0.60" /></div>
+                  <div class="param-field"><label>Clearance</label><input id="rule-clr" class="swiss-input mono" type="number" step="0.05" value="0.20" /></div>
+                  <div class="param-field"><label>Edge (mm)</label><input id="rule-edge" class="swiss-input mono" type="number" step="0.2" value="1.50" /></div>
+                  <div class="param-field"><label>Via Drill</label><input id="rule-drill" class="swiss-input mono" type="number" step="0.05" value="0.30" /></div>
+                  <div class="param-field"><label>Annular</label><input id="rule-ring" class="swiss-input mono" type="number" step="0.05" value="0.15" /></div>
+                </div>
+                <div class="layer-toggles" style="margin-top:8px">
+                  <label class="check-row"><input id="rule-acid" type="checkbox" checked /><span>Acid-Trap &lt;85°</span></label>
+                  <label class="check-row"><input id="rule-sliver" type="checkbox" checked /><span>Mask Slivers</span></label>
                 </div>
               </div>
-              <div class="tool-chart-wrap"><canvas id="sweep-canvas"></canvas></div>
+
+              <div class="prop-section">
+                <div class="prop-head">
+                  <span id="drc-summary" class="mono prop-title">Running rules…</span>
+                  <button id="btn-drc-refresh" class="mini-btn">Re-check</button>
+                </div>
+                <div id="drc-content" class="drc-list mono"></div>
+              </div>
             </div>
 
-            <div class="tool-section">
-              <div class="split-row">
-                <div class="tool-label" style="margin:0">Monte Carlo Tolerance (25 Trials)</div>
-                <button id="btn-run-mc" class="btn-solid">Run Trials</button>
+            <!-- TAB 4: EXPORT, BOM, SPICE, ECO DIFF, YAML & COLLAB -->
+            <div id="tool-bom" class="tool-pane">
+              <div class="prop-section">
+                <div class="prop-head">
+                  <span class="prop-title">Fabrication CAM &amp; Mechanical CAD</span>
+                </div>
+                <div class="action-row-2" style="margin-top:0;margin-bottom:6px">
+                  <button id="btn-export-fab-zip" class="btn-solid">Fab .ZIP (9)</button>
+                  <button id="btn-export-ipc2581" class="btn-solid">IPC-2581 .XML</button>
+                </div>
+                <div class="action-row-2" style="margin-top:0;margin-bottom:8px">
+                  <button id="btn-export-step" class="btn-hairline">STEP AP214</button>
+                  <button id="btn-export-obj" class="btn-hairline">3D .OBJ</button>
+                </div>
+                <div id="cam-summary-box" class="mono-box" style="margin-top:0;margin-bottom:8px"></div>
+                <div id="cam-files-list" class="cam-files-list"></div>
+                <pre id="cam-preview-pre" class="cam-preview mono hidden"></pre>
               </div>
-              <div id="mc-table" class="mono-table-wrap"></div>
+
+              <div class="prop-section">
+                <div class="prop-head">
+                  <span class="prop-title">Distributor BOM &amp; Netlists</span>
+                </div>
+                <div class="action-row-3" style="margin-top:0">
+                  <button id="btn-export-bom" class="btn-hairline">BOM CSV</button>
+                  <button id="btn-export-spice" class="btn-hairline">SPICE .cir</button>
+                  <button id="btn-export-yaml" class="btn-hairline">YAML .oc</button>
+                </div>
+                <div id="bom-summary-line" class="mono-box"></div>
+                <div id="bom-content" class="mono-table-wrap" style="margin-top:8px"></div>
+              </div>
+
+              <div class="prop-section">
+                <div class="prop-head">
+                  <span class="prop-title">SPICE .MODEL Vendor Importer</span>
+                  <select id="spice-target-comp" class="mini-select mono"></select>
+                </div>
+                <div id="spice-preset-pills" class="cat-row" style="margin-bottom:6px"></div>
+                <textarea id="spice-model-input" class="yaml-area mono" style="height:58px" spellcheck="false" placeholder=".MODEL IRF540N NMOS(VTO=3.6 KP=14.2 RD=0.044)"></textarea>
+                <div class="prop-head" style="margin-top:6px;margin-bottom:0">
+                  <span id="spice-status" class="muted-xs mono">Pick or paste vendor model</span>
+                  <button id="btn-spice-apply" class="mini-btn">Apply Model</button>
+                </div>
+              </div>
+
+              <div class="prop-section">
+                <div class="prop-head">
+                  <span class="prop-title">Hardware ECO Diff (vs Baseline)</span>
+                  <div class="inst-controls">
+                    <button id="btn-eco-baseline" class="mini-btn">Set Base</button>
+                    <button id="btn-eco-revert" class="mini-btn">Revert</button>
+                  </div>
+                </div>
+                <div id="eco-diff-summary" class="mono-box" style="margin-top:0">Clean — 0 changes.</div>
+                <div id="eco-diff-list" class="drc-list mono" style="margin-top:6px"></div>
+              </div>
+
+              <div class="prop-section">
+                <div class="prop-head">
+                  <span class="prop-title">YAML Circuit-as-Code</span>
+                  <button id="btn-yaml-apply" class="mini-btn">Compile</button>
+                </div>
+                <textarea id="yaml-editor" class="yaml-area mono" spellcheck="false"></textarea>
+                <div id="yaml-status" class="muted-xs mono" style="margin-top:4px"></div>
+              </div>
+
+              <div class="prop-section">
+                <div class="prop-head">
+                  <span class="prop-title">Connect-Go Gateway &amp; Collab Room</span>
+                </div>
+                <div class="sync-row">
+                  <input id="server-url" class="swiss-input mono" value="http://127.0.0.1:8080" />
+                  <button id="btn-sync" class="btn-solid">Sync</button>
+                </div>
+                <div class="sync-row" style="margin-top:6px">
+                  <input id="collab-room-input" class="swiss-input mono" value="lab-bench-01" placeholder="Room ID…" />
+                  <button id="btn-collab-join" class="btn-hairline">Join</button>
+                  <button id="btn-collab-push" class="btn-hairline">Push</button>
+                </div>
+                <div id="server-status" class="muted-xs mono">Local WASM Engine active</div>
+              </div>
             </div>
           </div>
+        </div>
 
-          <!-- Manufacturing CAM Outputs (Gerber / IPC-2581 / STEP / CPL) & Distributor BOM -->
-          <div id="tool-bom" class="tool-pane">
-            <div class="tool-section">
-              <div class="tool-label">Manufacturing CAM &amp; Mechanical CAD Exports</div>
-              <div class="action-row-2" style="margin-top:0;margin-bottom:6px">
-                <button id="btn-export-fab-zip" class="btn-solid">Download Fab .ZIP</button>
-                <button id="btn-export-ipc2581" class="btn-solid">IPC-2581 .XML</button>
+        <!-- MODE B: CONTEXTUAL COMPONENT DSO & SIGNAL SAMPLER (Shown automatically when a component is probed!) -->
+        <div id="dso-drawer" class="inspector-view" aria-label="Component DSO and Signal Sampler">
+          <div class="dso-header">
+            <div class="dso-title-row">
+              <div class="dso-ident">
+                <span id="dso-comp-id" class="dso-monument">Q1</span>
+                <div class="dso-sub">
+                  <div id="dso-comp-name" class="dso-name">N-MOSFET · IRLZ44N</div>
+                  <div id="dso-comp-state" class="dso-state mono">CONDUCTING</div>
+                </div>
               </div>
-              <div class="action-row-2" style="margin-top:0;margin-bottom:8px">
-                <button id="btn-export-step" class="btn-hairline">STEP AP214 .STP</button>
-                <button id="btn-export-obj" class="btn-hairline">3D Assembly .OBJ</button>
-              </div>
-              <div id="cam-summary-box" class="mono-box" style="margin-top:0;margin-bottom:8px"></div>
-              <div id="cam-files-list" class="cam-files-list"></div>
-              <pre id="cam-preview-pre" class="cam-preview mono hidden"></pre>
+              <button id="btn-dso-close" class="pill-btn" title="Back to Board Inspector (Esc)">
+                <span>← Board</span>
+              </button>
             </div>
-
-            <div class="tool-section">
-              <div class="tool-label">Bill of Materials &amp; EDA Exports</div>
-              <div class="action-row-3">
-                <button id="btn-export-bom" class="btn-hairline">BOM CSV</button>
-                <button id="btn-export-spice" class="btn-hairline">SPICE .cir</button>
-                <button id="btn-export-yaml" class="btn-hairline">YAML .oc</button>
-              </div>
-              <div id="bom-summary-line" class="mono-box"></div>
-            </div>
-            <div id="bom-content" class="mono-table-wrap"></div>
+            <div class="dso-metrics mono" id="dso-metrics"></div>
           </div>
 
-          <!-- Parts Palette, Outliner, YAML & Connect-Go Sync -->
-          <div id="tool-parts" class="tool-pane">
-            <div class="tool-section">
-              <div class="tool-label">Place New Component</div>
-              <div class="palette-grid" id="palette-grid"></div>
-            </div>
-
-            <div class="tool-section">
-              <div class="tool-label">Board Outliner (Click to Probe DSO)</div>
-              <div id="outliner-list" class="outliner-compact mono"></div>
-            </div>
-
-            <div class="tool-section">
-              <div class="split-row">
-                <div class="tool-label" style="margin:0">YAML Circuit-as-Code</div>
-                <button id="btn-yaml-apply" class="btn-solid">Compile &amp; Apply</button>
-              </div>
-              <textarea id="yaml-editor" class="yaml-area mono" spellcheck="false"></textarea>
-              <div id="yaml-status" class="muted-sm mono"></div>
-            </div>
-
-            <div class="tool-section">
-              <div class="tool-label">Hierarchical Sub-Circuit Blocks (Multi-Sheet)</div>
-              <div class="sync-row">
-                <select id="hier-block-select" class="swiss-select"></select>
-                <button id="btn-hier-stamp" class="btn-solid">Stamp Block</button>
-              </div>
-              <div id="hier-block-desc" class="muted-sm" style="margin-top:4px"></div>
-            </div>
-
-            <div class="tool-section">
-              <div class="split-row">
-                <div class="tool-label" style="margin:0">SPICE .MODEL Vendor Importer</div>
-                <select id="spice-target-comp" class="mini-select mono" title="Target Component (Auto or explicit)"></select>
-              </div>
-              <div id="spice-preset-pills" class="cat-row" style="margin-bottom:6px"></div>
-              <textarea id="spice-model-input" class="yaml-area mono" style="height:64px" spellcheck="false" placeholder=".MODEL IRF540N NMOS(VTO=3.6 KP=14.2 RD=0.044)"></textarea>
-              <div class="split-row" style="margin-top:6px;margin-bottom:0">
-                <span id="spice-status" class="muted-sm mono">Paste or pick vendor silicon</span>
-                <button id="btn-spice-apply" class="btn-solid">Apply Model</button>
-              </div>
-            </div>
-
-            <div class="tool-section">
-              <div class="split-row">
-                <div class="tool-label" style="margin:0">KiCad &amp; Altium ASCII Importers</div>
+          <div class="dso-scroll">
+            <!-- Instrument 1: Triggered Dual-Trace + CH3 Reference Net DSO -->
+            <section class="instrument-block">
+              <div class="inst-bar inst-bar-dso">
+                <div class="inst-title-group inst-title-spread">
+                  <div class="inst-title-group">
+                    <span class="inst-title">DSO Signal Sampler</span>
+                    <span class="ch-tag ch1">CH1 V</span>
+                    <span class="ch-tag ch2">CH2 mA</span>
+                    <span id="ch3-tag" class="ch-tag ch3 hidden">CH3</span>
+                  </div>
+                  <select id="dso-ref-net" class="mini-select mono" title="Compare Reference Net (CH3)">
+                    <option value="">+ Compare Net</option>
+                  </select>
+                </div>
                 <div class="inst-controls">
-                  <button id="btn-kicad-sample" class="mini-btn">KiCad 8</button>
-                  <button id="btn-altium-sample" class="mini-btn">Altium</button>
+                  <div class="mini-seg" id="dso-trigger-group" title="Trigger Mode">
+                    <button data-trig="auto" class="active">Auto</button>
+                    <button data-trig="rising">Rise ↗</button>
+                    <button data-trig="falling">Fall ↘</button>
+                  </div>
+                  <select id="dso-timebase" class="mini-select mono" title="Timebase">
+                    <option value="40">2 ms/div</option>
+                    <option value="80" selected>5 ms/div</option>
+                    <option value="150">10 ms/div</option>
+                    <option value="240">25 ms/div</option>
+                  </select>
+                  <button id="btn-dso-hold" class="mini-btn mono" title="Freeze / Hold Capture">HOLD</button>
                 </div>
               </div>
-              <input id="input-kicad-file" type="file" accept=".kicad_pcb,.PcbDoc,.pcbdoc,.txt" class="swiss-input" style="padding:5px;font-size:11px" />
-            </div>
 
-            <div class="tool-section">
-              <div class="split-row">
-                <div class="tool-label" style="margin:0">Hardware ECO Diff (vs Baseline)</div>
+              <div class="dso-screen-wrap">
+                <canvas id="dso-canvas"></canvas>
+                <div id="dso-cursor-readout" class="dso-cursor-readout mono hidden"></div>
+              </div>
+              <div class="inst-footnote mono">
+                <span>Hover or drag graticule to sample exact waveform &amp; Δt/f</span>
+                <span id="dso-trig-info">TRIG: AUTO</span>
+              </div>
+            </section>
+
+            <!-- Instrument 2: Adaptive Characteristic Curve OR Live FFT Spectrum Analyzer -->
+            <section class="instrument-block">
+              <div class="inst-bar">
+                <div class="inst-title-group">
+                  <span id="char-title" class="inst-title">I–V Operating Trajectory</span>
+                </div>
                 <div class="inst-controls">
-                  <button id="btn-eco-baseline" class="mini-btn">Set Base</button>
-                  <button id="btn-eco-revert" class="mini-btn">Revert</button>
+                  <span id="char-subtitle" class="mono muted-xs">Live load line</span>
+                  <div class="mini-seg" id="char-mode-group">
+                    <button data-char="device" class="active">Device</button>
+                    <button data-char="fft">FFT</button>
+                  </div>
                 </div>
               </div>
-              <div id="eco-diff-summary" class="mono-box" style="margin-top:4px">No changes from baseline snapshot.</div>
-              <div id="eco-diff-list" class="drc-list mono" style="margin-top:6px"></div>
-            </div>
+              <div class="char-screen-wrap">
+                <canvas id="char-canvas"></canvas>
+              </div>
+            </section>
 
-            <div class="tool-section">
-              <div class="tool-label">Connect-Go Gateway &amp; Live Collab Room</div>
-              <div class="sync-row">
-                <input id="server-url" class="swiss-input mono" value="http://127.0.0.1:8080" />
-                <button id="btn-sync" class="btn-solid">Sync</button>
+            <!-- Live Pins & Tactile Parameters -->
+            <section class="instrument-block">
+              <div class="inst-bar">
+                <span class="inst-title">Live Pins &amp; Parameters</span>
+                <button id="btn-comp-rotate" class="mini-btn">Rotate 90°</button>
               </div>
-              <div class="sync-row" style="margin-top:6px">
-                <input id="collab-room-input" class="swiss-input mono" value="lab-bench-01" placeholder="Room ID…" />
-                <button id="btn-collab-join" class="btn-hairline">Join</button>
-                <button id="btn-collab-push" class="btn-hairline">Push</button>
-              </div>
-              <div id="server-status" class="muted-sm mono">Local WASM Engine active</div>
-            </div>
+              <div id="dso-pins-row" class="dso-pins-row mono"></div>
+              <div id="dso-params-form" class="dso-params-form"></div>
+            </section>
           </div>
         </div>
       </aside>
     </main>
+  </div>
+
+  <!-- Figma-Style Quick Command Palette (Cmd+K) -->
+  <div id="cmdk-modal" class="cmdk-backdrop hidden" aria-label="Command Palette">
+    <div class="cmdk-dialog">
+      <div class="cmdk-input-wrap">
+        <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5">
+          <circle cx="7" cy="7" r="4.8"/><line x1="10.6" y1="10.6" x2="14" y2="14"/>
+        </svg>
+        <input id="cmdk-input" type="text" placeholder="Search circuits, components, tools, or actions…" autocomplete="off" />
+        <span class="cmdk-kbd mono">ESC</span>
+      </div>
+      <div id="cmdk-list" class="cmdk-list"></div>
+    </div>
   </div>
 
   <!-- Full-Viewport Swiss Grid Circuit Library (RPDC Index View) -->

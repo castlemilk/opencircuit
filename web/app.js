@@ -2,19 +2,49 @@ import { computeDsoStats, drawCharacteristicGraph, drawComponentDso, drawFftSpec
 import initWasm, { OpenCircuitBrowserEngine } from "./src/wasm/opencircuit_wasm.js";
 
 const PALETTE = [
-  { kind: "resistor", label: "+ R" },
-  { kind: "capacitor", label: "+ C" },
-  { kind: "inductor", label: "+ L" },
-  { kind: "led", label: "+ LED" },
-  { kind: "diode", label: "+ D" },
-  { kind: "mosfet_n", label: "+ MOS" },
-  { kind: "bjt_npn", label: "+ BJT" },
-  { kind: "op_amp", label: "+ AMP" },
-  { kind: "voltage_source", label: "+ V" },
-  { kind: "clock", label: "+ CLK" },
-  { kind: "switch", label: "+ SW" },
-  { kind: "logic_xor", label: "+ XOR" },
+  { kind: "resistor", name: "Resistor", sub: "0603 · Ω", cat: "Passives" },
+  { kind: "capacitor", name: "Capacitor", sub: "MLCC · µF", cat: "Passives" },
+  { kind: "inductor", name: "Inductor", sub: "Choke · µH", cat: "Passives" },
+  { kind: "led", name: "LED", sub: "SMD Opto", cat: "Opto" },
+  { kind: "diode", name: "Diode", sub: "Schottky", cat: "Semis" },
+  { kind: "mosfet_n", name: "N-MOSFET", sub: "TO-220", cat: "Semis" },
+  { kind: "bjt_npn", name: "NPN BJT", sub: "SOT-23", cat: "Semis" },
+  { kind: "op_amp", name: "Op-Amp", sub: "SOIC-8", cat: "ICs" },
+  { kind: "voltage_source", name: "DC Source", sub: "Rail · V", cat: "Sources" },
+  { kind: "clock", name: "PWM Clock", sub: "Pulse · Hz", cat: "Sources" },
+  { kind: "switch", name: "Switch", sub: "SPST Tact", cat: "Control" },
+  { kind: "logic_xor", name: "XOR Gate", sub: "CMOS", cat: "Logic" },
 ];
+
+const EYE_OPEN_SVG = `<svg width="13.5" height="13.5" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M1.5 8s2.4-4.2 6.5-4.2S14.5 8 14.5 8s-2.4 4.2-6.5 4.2S1.5 8 1.5 8z"/><circle cx="8" cy="8" r="1.9"/></svg>`;
+const EYE_OFF_SVG = `<svg width="13.5" height="13.5" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M2.2 2.2l11.6 11.6M6.5 4.1A6.6 6.6 0 0 1 8 3.8c4.1 0 6.5 4.2 6.5 4.2a11.8 11.8 0 0 1-2.2 2.6M4.2 5.4A11.4 11.4 0 0 0 1.5 8s2.4 4.2 6.5 4.2c.9 0 1.7-.2 2.4-.5"/></svg>`;
+
+function deviceIconSvg(kind) {
+  switch (kind) {
+    case "resistor":
+      return `<svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.45" stroke-linejoin="round"><polyline points="1,8 3.2,8 4.4,5 6.4,11 8.4,5 10.4,11 11.8,8 15,8"/></svg>`;
+    case "capacitor":
+      return `<svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.45"><line x1="1.5" y1="8" x2="6.3" y2="8"/><line x1="9.7" y1="8" x2="14.5" y2="8"/><line x1="6.3" y1="3.5" x2="6.3" y2="12.5"/><line x1="9.7" y1="3.5" x2="9.7" y2="12.5"/></svg>`;
+    case "inductor":
+      return `<svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.45"><path d="M1.5 9.5h1.5a2 2 0 0 1 4 0 2 2 0 0 1 4 0 2 2 0 0 1 3.5 0"/></svg>`;
+    case "led":
+    case "diode":
+      return `<svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.45" stroke-linejoin="round"><line x1="1.5" y1="8" x2="5" y2="8"/><polygon points="5,4.5 5,11.5 10.5,8"/><line x1="10.8" y1="4.5" x2="10.8" y2="11.5"/><line x1="10.8" y1="8" x2="14.5" y2="8"/></svg>`;
+    case "mosfet_n":
+    case "mosfet_p":
+    case "bjt_npn":
+      return `<svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><line x1="2" y1="8" x2="5.5" y2="8"/><line x1="5.8" y1="4" x2="5.8" y2="12"/><line x1="8" y1="3.5" x2="8" y2="12.5"/><polyline points="8,5 12.5,5 12.5,2"/><polyline points="8,11 12.5,11 12.5,14"/></svg>`;
+    case "op_amp":
+      return `<svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"><polygon points="3.5,3 3.5,13 13,8"/><line x1="1.5" y1="6" x2="3.5" y2="6"/><line x1="1.5" y1="10" x2="3.5" y2="10"/><line x1="13" y1="8" x2="15" y2="8"/></svg>`;
+    case "voltage_source":
+    case "clock":
+      return `<svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><circle cx="8" cy="8" r="5.5"/><path d="${kind === "clock" ? "M5 9.5V6.5h3v3h3V6.5" : "M8 5.2v2.4M6.8 6.4h2.4M6.8 10.3h2.4"}"/></svg>`;
+    case "switch":
+      return `<svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.45"><circle cx="4" cy="9.5" r="1.4"/><circle cx="12" cy="9.5" r="1.4"/><line x1="5.2" y1="8.7" x2="11.2" y2="5.2"/></svg>`;
+    default:
+      return `<svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><rect x="4" y="4" width="8" height="8" rx="1.2"/><line x1="1.5" y1="6.5" x2="4" y2="6.5"/><line x1="1.5" y1="9.5" x2="4" y2="9.5"/><line x1="12" y1="6.5" x2="14.5" y2="6.5"/><line x1="12" y1="9.5" x2="14.5" y2="9.5"/></svg>`;
+  }
+}
 
 const MASKS = [
   { id: "matte_obsidian", name: "Matte Obsidian", css: "#1b2029" },
@@ -71,6 +101,7 @@ const state = {
   flowGlow: 1.0,
   layerExplode: 0.0,
   highlightedNet: null,
+  activeTool: "select",
   moveMode: false,
   routeMode: false,
   activeRoute: null, // { net, layer, segs: [{layer, width_mm, points}], vias: [{x,y}], cursorPt }
@@ -78,6 +109,12 @@ const state = {
   draggingCompId: null,
   animTime: 0,
   showAllLabels: false,
+  leftTab: "layers",
+  sidebarQuery: "",
+  layers: { top: true, pour: false, bot: true, comp: true, flow: true, enc: false, labels: false },
+  cmdkOpen: false,
+  cmdkItems: [],
+  cmdkIdx: 0,
   activeView: "3d",
   activeRenderMode: "studio_pbr",
   activeToolTab: "layout",
@@ -106,8 +143,11 @@ async function boot() {
     state.presets = JSON.parse(engine.list_presets_json());
     el("total-index-num").textContent = String(state.presets.length).padStart(2, "0");
 
-    // Set crisp gallery exposure defaults
+    // Set crisp gallery exposure defaults & balanced framing for 3-zone spatial canvas
     engine.set_render_settings_json(JSON.stringify({ exposure: 1.05, bloom_intensity: 0.75 }));
+    if (canvas.width / Math.max(1, canvas.height) < 1.08) {
+      engine.zoom(-2.4);
+    }
     el("boot-overlay").classList.add("hidden");
 
     renderCircuitRail();
@@ -116,6 +156,7 @@ async function boot() {
     populateMaskSwatches();
     populateHierarchicalBlocks();
     populateSpicePresets();
+    syncAllLayerEyes();
     bindEvents(canvas);
     refreshCircuitState(true);
     requestAnimationFrame(loop);
@@ -214,17 +255,30 @@ function loadPresetById(id) {
 
 function populatePalette() {
   const grid = el("palette-grid");
+  if (!grid) return;
+  const q = (state.sidebarQuery || "").trim().toLowerCase();
+  const items = PALETTE.filter((item) => !q || `${item.name} ${item.kind} ${item.sub} ${item.cat}`.toLowerCase().includes(q));
   grid.innerHTML = "";
-  for (const item of PALETTE) {
+  if (items.length === 0) {
+    grid.innerHTML = `<div class="tree-empty" style="grid-column:1/-1">No matching primitives</div>`;
+    return;
+  }
+  for (const item of items) {
     const btn = document.createElement("button");
-    btn.className = "palette-btn";
-    btn.textContent = item.label;
-    btn.title = `Place ${item.kind}`;
+    btn.className = "asset-card";
+    btn.title = `Place ${item.name} on PCB`;
+    btn.innerHTML = `
+      <span class="asset-icon">${deviceIconSvg(item.kind)}</span>
+      <span class="asset-meta">
+        <span class="asset-name">${item.name}</span>
+        <span class="asset-sub">${item.sub}</span>
+      </span>
+    `;
     btn.onclick = () => {
       const id = state.engine.add_component(item.kind);
       refreshCircuitState(false);
       openComponentDso(id);
-      setWhisper(`Placed ${id} & autorouted`);
+      setWhisper(`Placed ${id} (${item.name}) & autorouted`);
     };
     grid.appendChild(btn);
   }
@@ -272,11 +326,16 @@ function refreshCircuitState(warmup = false) {
   }
 
   el("circuit-title").textContent = state.circuit.name;
+  const b = state.circuit.board || {};
+  if (el("board-dim-badge")) {
+    el("board-dim-badge").textContent = `${b.width_mm || 96}×${b.height_mm || 64}mm · ${b.layer_count || 4}L`;
+  }
   state.acSweep = JSON.parse(state.engine.run_ac_sweep_json());
   el("yaml-editor").value = state.engine.export_yaml();
   el("yaml-status").textContent = "Synced";
   updateActiveMaskSwatch();
-  if (el("chk-gnd-pour")) el("chk-gnd-pour").checked = Boolean(state.circuit?.board?.gnd_copper_pour);
+  state.layers.pour = Boolean(state.circuit?.board?.gnd_copper_pour);
+  syncAllLayerEyes();
   syncHistoryButtons();
   populateSweepDropdown();
   populateHighSpeedDropdowns();
@@ -286,7 +345,82 @@ function refreshCircuitState(warmup = false) {
   updateFlowBadgeLabel();
   refreshEngineeringReports();
   renderOutliner();
+  renderNetTree();
   renderSchematicSvg();
+}
+
+function setLeftOpen(open) {
+  const stage = el("stage");
+  stage.dataset.leftOpen = open ? "true" : "false";
+  el("btn-toggle-left").classList.toggle("active", open);
+  requestAnimationFrame(() => syncCanvasSize(el("viewport-canvas")));
+  setTimeout(() => syncCanvasSize(el("viewport-canvas")), 280);
+}
+
+function setRightOpen(open) {
+  const stage = el("stage");
+  stage.dataset.rightOpen = open ? "true" : "false";
+  el("btn-toggle-right").classList.toggle("active", open);
+  requestAnimationFrame(() => syncCanvasSize(el("viewport-canvas")));
+  setTimeout(() => syncCanvasSize(el("viewport-canvas")), 280);
+}
+
+function switchLeftTab(tab) {
+  state.leftTab = tab;
+  document.querySelectorAll("#left-tabs .panel-tab").forEach((t) => t.classList.toggle("active", t.dataset.leftTab === tab));
+  el("left-pane-layers").classList.toggle("active", tab === "layers");
+  el("left-pane-insert").classList.toggle("active", tab === "insert");
+}
+
+function syncLayerEye(key) {
+  const map = {
+    top: "eye-layer-top",
+    pour: "eye-gnd-pour",
+    bot: "eye-layer-bot",
+    comp: "eye-layer-comp",
+    flow: "eye-flow",
+    enc: "eye-enclosure",
+    labels: "eye-labels",
+  };
+  const btn = el(map[key]);
+  if (!btn) return;
+  const on = Boolean(state.layers[key]);
+  btn.classList.toggle("active", on);
+  btn.innerHTML = on ? EYE_OPEN_SVG : EYE_OFF_SVG;
+  const row = btn.closest(".layer-row");
+  if (row) row.classList.toggle("is-off", !on);
+}
+
+function syncAllLayerEyes() {
+  for (const k of Object.keys(state.layers)) syncLayerEye(k);
+}
+
+function setActiveTool(tool) {
+  state.activeTool = tool;
+  state.moveMode = tool === "move";
+  state.routeMode = tool === "route";
+  if (!state.routeMode && state.activeRoute) {
+    state.activeRoute = null;
+    renderRouteOverlay();
+  }
+  const canvas = el("viewport-canvas");
+  canvas.classList.toggle("move-mode", state.moveMode);
+  canvas.classList.toggle("route-mode", state.routeMode);
+
+  el("btn-tool-select")?.classList.toggle("active", tool === "select");
+  el("btn-move-mode")?.classList.toggle("active", tool === "move");
+  el("btn-route-mode")?.classList.toggle("active", tool === "route");
+  el("btn-wire-2d")?.classList.toggle("active", tool === "wire");
+
+  if (tool === "wire" && state.activeView === "3d") {
+    state.activeView = "split";
+    el("viewport-area").dataset.layout = "split";
+    document.querySelectorAll("#view-tab-group .view-btn").forEach((b) => b.classList.toggle("active", b.dataset.view === "split"));
+    requestAnimationFrame(() => {
+      syncCanvasSize(canvas);
+      renderSchematicSvg();
+    });
+  }
 }
 
 function openComponentDso(compId) {
@@ -297,52 +431,57 @@ function openComponentDso(compId) {
   el("btn-dso-hold").classList.remove("held");
   el("btn-dso-hold").textContent = "HOLD";
 
-  el("stage").dataset.toolsOpen = "false";
-  el("btn-tools").classList.remove("active");
-  el("stage").dataset.splitOpen = "true";
+  const stage = el("stage");
+  stage.dataset.inspecting = "true";
+  stage.dataset.rightOpen = "true";
+  el("btn-toggle-right").classList.add("active");
 
   renderDsoPanel(true);
   renderOutliner();
   renderSchematicSvg();
   requestAnimationFrame(() => syncCanvasSize(el("viewport-canvas")));
-  setTimeout(() => syncCanvasSize(el("viewport-canvas")), 400);
+  setTimeout(() => syncCanvasSize(el("viewport-canvas")), 320);
 }
 
 function closeComponentDso(resetCam = true) {
   if (resetCam && state.engine) state.engine.select_component(null);
-  el("stage").dataset.splitOpen = "false";
+  el("stage").dataset.inspecting = "false";
   el("probe-leader-svg").innerHTML = "";
   state.dsoFormCompId = null;
   renderOutliner();
   renderSchematicSvg();
   requestAnimationFrame(() => syncCanvasSize(el("viewport-canvas")));
-  setTimeout(() => syncCanvasSize(el("viewport-canvas")), 400);
+  setTimeout(() => syncCanvasSize(el("viewport-canvas")), 320);
 }
 
-function toggleToolsDrawer(forceOpen = null, tabName = null) {
+function openBoardInspectorTab(tabName) {
   const stage = el("stage");
-  const isOpen = stage.dataset.toolsOpen === "true";
-  const next = forceOpen !== null ? forceOpen : !isOpen;
-  if (next) {
-    stage.dataset.splitOpen = "false";
+  if (stage.dataset.inspecting === "true") {
+    if (state.engine) state.engine.select_component(null);
+    stage.dataset.inspecting = "false";
     el("probe-leader-svg").innerHTML = "";
+    state.dsoFormCompId = null;
+    renderOutliner();
+    renderSchematicSvg();
   }
-  stage.dataset.toolsOpen = next ? "true" : "false";
-  el("btn-tools").classList.toggle("active", next);
+  stage.dataset.rightOpen = "true";
+  el("btn-toggle-right").classList.add("active");
   if (tabName) switchToolTab(tabName);
+  requestAnimationFrame(() => syncCanvasSize(el("viewport-canvas")));
+  setTimeout(() => syncCanvasSize(el("viewport-canvas")), 320);
 }
 
 function switchToolTab(name) {
   state.activeToolTab = name;
-  document.querySelectorAll("#tools-tabs .tool-tab").forEach((t) => t.classList.toggle("active", t.dataset.tool === name));
+  document.querySelectorAll("#tools-tabs .panel-tab").forEach((t) => t.classList.toggle("active", t.dataset.tool === name));
   document.querySelectorAll(".tool-pane").forEach((p) => p.classList.toggle("active", p.id === `tool-${name}`));
-  if (name === "drc" || name === "bom" || name === "nets" || name === "parts") refreshEngineeringReports();
+  if (name === "drc" || name === "bom" || name === "nets") refreshEngineeringReports();
   if (name === "nets") {
-    requestAnimationFrame(() => refreshFemAndSparam());
-  }
-  if (name === "analysis") {
-    if (!state.sweepResult) el("btn-run-sweep").click();
-    if (!state.mcResult) el("btn-run-mc").click();
+    requestAnimationFrame(() => {
+      refreshFemAndSparam();
+      if (!state.sweepResult) el("btn-run-sweep")?.click();
+      if (!state.mcResult) el("btn-run-mc")?.click();
+    });
   }
 }
 
@@ -389,21 +528,50 @@ function populateHighSpeedDropdowns() {
 }
 
 function populateHierarchicalBlocks() {
-  const sel = el("hier-block-select");
-  if (!sel || !state.engine) return;
-  const blocks = JSON.parse(state.engine.list_subcircuit_blocks_json());
-  state.hierBlocks = blocks;
-  sel.innerHTML = blocks
-    .map((b) => `<option value="${b.id}">${b.name} (${b.ports.join("/")})</option>`)
-    .join("");
-  const updateDesc = () => {
-    const cur = blocks.find((b) => b.id === sel.value);
-    if (cur && el("hier-block-desc")) {
-      el("hier-block-desc").textContent = `${cur.description} Ports: ${cur.ports.join(", ")}`;
-    }
-  };
-  sel.onchange = updateDesc;
-  updateDesc();
+  const box = el("hier-blocks-cards");
+  if (!box || !state.engine) return;
+  if (!state.hierBlocks) {
+    state.hierBlocks = JSON.parse(state.engine.list_subcircuit_blocks_json());
+  }
+  const q = (state.sidebarQuery || "").trim().toLowerCase();
+  const list = state.hierBlocks.filter((b) => !q || `${b.name} ${b.description} ${b.ports.join(" ")}`.toLowerCase().includes(q));
+  box.innerHTML = "";
+  if (list.length === 0) {
+    box.innerHTML = `<div class="tree-empty">No matching sub-circuits</div>`;
+    return;
+  }
+  for (const b of list) {
+    const card = document.createElement("div");
+    card.className = "block-card";
+    card.innerHTML = `
+      <div class="block-card-top">
+        <span class="block-card-title">${b.name}</span>
+        <button class="block-stamp-btn" data-stamp-id="${b.id}">Stamp</button>
+      </div>
+      <div class="block-card-desc">${b.description}</div>
+      <div class="muted-xs mono">Ports: ${b.ports.join(" · ")}</div>
+    `;
+    card.querySelector("[data-stamp-id]").onclick = () => stampHierarchicalBlock(b.id);
+    box.appendChild(card);
+  }
+}
+
+function stampHierarchicalBlock(blockId) {
+  try {
+    const rep = JSON.parse(state.engine.instantiate_block_json(blockId, "{}"));
+    state.circuit = JSON.parse(state.engine.get_circuit_json());
+    el("yaml-editor").value = state.engine.export_yaml();
+    populateHighSpeedDropdowns();
+    populateSpiceTargetDropdown();
+    populateDsoRefNetDropdown();
+    refreshEngineeringReports();
+    renderOutliner();
+    renderNetTree();
+    renderSchematicSvg();
+    setWhisper(`Stamped hierarchical block ${rep.instance_prefix} (+${rep.added_components.length} parts)`);
+  } catch (err) {
+    setWhisper(`Block error: ${err}`);
+  }
 }
 
 function populateSpicePresets() {
@@ -633,14 +801,80 @@ function bindEvents(canvas) {
   window.addEventListener("keydown", (e) => {
     const mod = e.metaKey || e.ctrlKey;
     const isInput = ["INPUT", "TEXTAREA", "SELECT"].includes(document.activeElement?.tagName);
-    if (mod && !isInput && e.key.toLowerCase() === "z") {
+    const key = e.key.toLowerCase();
+
+    // Global Figma-grade studio shortcuts
+    if (mod && key === "k") {
+      e.preventDefault();
+      if (state.cmdkOpen) closeCmdK();
+      else openCmdK();
+      return;
+    }
+    if (mod && e.key === "\\") {
+      e.preventDefault();
+      setLeftOpen(el("stage").dataset.leftOpen !== "true");
+      return;
+    }
+    if (mod && e.key === ".") {
+      e.preventDefault();
+      setRightOpen(el("stage").dataset.rightOpen !== "true");
+      return;
+    }
+    if (state.cmdkOpen) {
+      if (e.key === "ArrowDown") {
+        e.preventDefault();
+        if (state.cmdkItems.length) {
+          state.cmdkIdx = (state.cmdkIdx + 1) % state.cmdkItems.length;
+          highlightCmdKItem();
+        }
+        return;
+      }
+      if (e.key === "ArrowUp") {
+        e.preventDefault();
+        if (state.cmdkItems.length) {
+          state.cmdkIdx = (state.cmdkIdx - 1 + state.cmdkItems.length) % state.cmdkItems.length;
+          highlightCmdKItem();
+        }
+        return;
+      }
+      if (e.key === "Enter") {
+        e.preventDefault();
+        const item = state.cmdkItems[state.cmdkIdx];
+        if (item) {
+          closeCmdK();
+          item.run();
+        }
+        return;
+      }
+      if (e.key === "Escape") {
+        e.preventDefault();
+        closeCmdK();
+        return;
+      }
+      return;
+    }
+
+    if (mod && !isInput && key === "z") {
       e.preventDefault();
       if (e.shiftKey) el("btn-redo").click();
       else el("btn-undo").click();
       return;
     }
+    if (!isInput && !mod && e.key === "/") {
+      e.preventDefault();
+      setLeftOpen(true);
+      el("sidebar-search").focus();
+      el("sidebar-search").select();
+      return;
+    }
+    if (!isInput && !mod && e.key === " ") {
+      e.preventDefault();
+      el("btn-play").click();
+      return;
+    }
+
     if (state.routeMode && state.activeRoute) {
-      if (e.key.toLowerCase() === "v") {
+      if (key === "v") {
         e.preventDefault();
         const r = state.activeRoute;
         const curSeg = r.segs[r.segs.length - 1];
@@ -665,6 +899,31 @@ function bindEvents(canvas) {
         return;
       }
     }
+
+    // Single-key Figma tool switcher when not typing
+    if (!isInput && !mod) {
+      if (key === "v") {
+        setActiveTool("select");
+        setWhisper("Probe / Select mode");
+        return;
+      }
+      if (key === "m") {
+        setActiveTool(state.activeTool === "move" ? "select" : "move");
+        setWhisper(state.moveMode ? "Move mode — drag any component on 0.5mm grid" : "Probe / Select mode");
+        return;
+      }
+      if (key === "r") {
+        setActiveTool(state.activeTool === "route" ? "select" : "route");
+        setWhisper(state.routeMode ? "Route mode — click pad · V=Via · Enter=Commit" : "Probe / Select mode");
+        return;
+      }
+      if (key === "w") {
+        setActiveTool("wire");
+        setWhisper("2D Schematic Wiring — click source pin then destination pin");
+        return;
+      }
+    }
+
     if (e.key === "Escape") {
       if (state.activeRoute) {
         state.activeRoute = null;
@@ -678,24 +937,56 @@ function bindEvents(canvas) {
         el("btn-flow-pop").classList.remove("active");
       } else if (!el("library-modal").classList.contains("hidden")) {
         el("library-modal").classList.add("hidden");
-      } else if (el("stage").dataset.toolsOpen === "true") {
-        toggleToolsDrawer(false);
-      } else if (el("stage").dataset.splitOpen === "true") {
+      } else if (el("stage").dataset.inspecting === "true") {
         closeComponentDso(true);
+      } else if (state.activeTool !== "select") {
+        setActiveTool("select");
       }
     }
+  });
+
+  // Left & Right Sidebar Dock Toggles
+  el("btn-toggle-left").onclick = () => setLeftOpen(el("stage").dataset.leftOpen !== "true");
+  el("btn-toggle-right").onclick = () => setRightOpen(el("stage").dataset.rightOpen !== "true");
+
+  // Command Palette triggers
+  el("btn-cmdk").onclick = () => openCmdK();
+  el("cmdk-modal").onclick = (e) => {
+    if (e.target === el("cmdk-modal")) closeCmdK();
+  };
+  el("cmdk-input").addEventListener("input", () => {
+    state.cmdkIdx = 0;
+    renderCmdKList();
+  });
+
+  // Left Sidebar Tabs & Live Search
+  for (const tab of document.querySelectorAll("#left-tabs .panel-tab")) {
+    tab.onclick = () => switchLeftTab(tab.dataset.leftTab);
+  }
+  el("btn-jump-insert").onclick = () => {
+    switchLeftTab("insert");
+    el("sidebar-search").focus();
+  };
+  el("sidebar-search").addEventListener("input", (e) => {
+    state.sidebarQuery = e.target.value;
+    renderOutliner();
+    renderNetTree();
+    populatePalette();
+    populateHierarchicalBlocks();
   });
 
   // Undo / Redo buttons
   const applyHistoryChange = (jsonStr, label) => {
     state.circuit = JSON.parse(jsonStr);
     el("yaml-editor").value = state.engine.export_yaml();
-    if (el("chk-gnd-pour")) el("chk-gnd-pour").checked = Boolean(state.circuit?.board?.gnd_copper_pour);
+    state.layers.pour = Boolean(state.circuit?.board?.gnd_copper_pour);
+    syncAllLayerEyes();
     updateActiveMaskSwatch();
     refreshEngineeringReports();
     renderOutliner();
+    renderNetTree();
     renderSchematicSvg();
-    if (el("stage").dataset.splitOpen === "true") renderDsoPanel(true);
+    if (el("stage").dataset.inspecting === "true") renderDsoPanel(true);
     setWhisper(label);
   };
   el("btn-undo").onclick = () => applyHistoryChange(state.engine.undo_json(), "Undid last edit");
@@ -720,8 +1011,6 @@ function bindEvents(canvas) {
 
   const applySimSpeed = (val) => {
     state.speed = Math.max(0.05, Math.min(4.0, val));
-    el("speed-slider").value = String(Math.min(3.0, state.speed));
-    el("speed-val").textContent = `${state.speed.toFixed(2)}x`;
     el("pop-speed-slider").value = String(state.speed);
     el("pop-speed-val").textContent = `${state.speed.toFixed(2)}×`;
     document.querySelectorAll("#speed-presets button").forEach((b) => {
@@ -747,7 +1036,6 @@ function bindEvents(canvas) {
   el("pop-flow-glow").oninput = (e) => {
     state.flowGlow = parseFloat(e.target.value);
     el("pop-flow-glow-val").textContent = state.flowGlow.toFixed(2);
-    el("rng-flow").value = String(state.flowGlow);
     state.engine.set_render_settings_json(JSON.stringify({ current_flow_intensity: state.flowGlow }));
   };
   el("btn-flow-reset").onclick = () => {
@@ -761,44 +1049,32 @@ function bindEvents(canvas) {
     el("pop-flow-density-val").textContent = "1.0×";
     el("pop-flow-glow").value = "1.0";
     el("pop-flow-glow-val").textContent = "1.0";
-    el("rng-flow").value = "1.0";
     state.engine.set_render_settings_json(JSON.stringify({ flow_speed: 1.0, flow_density: 1.0, current_flow_intensity: 1.0 }));
   };
 
-  // Interactive 3D Component Drag-and-Move toggle
-  el("btn-move-mode").onclick = () => {
-    state.moveMode = !state.moveMode;
-    if (state.moveMode && state.routeMode) {
-      state.routeMode = false;
-      state.activeRoute = null;
-      renderRouteOverlay();
-      el("btn-route-mode").classList.remove("active");
-      canvas.classList.remove("route-mode");
-    }
-    el("btn-move-mode").classList.toggle("active", state.moveMode);
-    canvas.classList.toggle("move-mode", state.moveMode);
-    setWhisper(state.moveMode ? "Move mode — drag any component directly on the PCB" : "Orbit mode");
+  // Floating Figma Bottom Tool Dock
+  el("btn-tool-select").onclick = () => {
+    setActiveTool("select");
+    setWhisper("Probe / Select mode — click any component for DSO");
   };
-
-  // Interactive 45° Manual Trace Router toggle
+  el("btn-move-mode").onclick = () => {
+    const next = state.activeTool === "move" ? "select" : "move";
+    setActiveTool(next);
+    setWhisper(next === "move" ? "Move mode — drag any component on 0.5mm snap grid" : "Probe / Select mode");
+  };
   el("btn-route-mode").onclick = () => {
-    state.routeMode = !state.routeMode;
-    if (state.routeMode && state.moveMode) {
-      state.moveMode = false;
-      el("btn-move-mode").classList.remove("active");
-      canvas.classList.remove("move-mode");
-    }
-    if (!state.routeMode) {
-      state.activeRoute = null;
-      renderRouteOverlay();
-    }
-    el("btn-route-mode").classList.toggle("active", state.routeMode);
-    canvas.classList.toggle("route-mode", state.routeMode);
+    const next = state.activeTool === "route" ? "select" : "route";
+    setActiveTool(next);
     setWhisper(
-      state.routeMode
+      next === "route"
         ? "Route mode — click pad to start 45° trace · V = drop via · Enter = commit"
-        : "Orbit mode",
+        : "Probe / Select mode",
     );
+  };
+  el("btn-wire-2d").onclick = () => {
+    const next = state.activeTool === "wire" ? "select" : "wire";
+    setActiveTool(next);
+    setWhisper(next === "wire" ? "2D Schematic Wiring — click source pin then destination pin" : "Probe / Select mode");
   };
 
   // Characteristic / FFT Spectrum toggle inside Component DSO
@@ -809,14 +1085,6 @@ function bindEvents(canvas) {
       state.charMode = btn.dataset.char;
     };
   }
-
-  // Polygon GND Copper Pour toggle
-  el("chk-gnd-pour").onchange = (e) => {
-    state.circuit = JSON.parse(state.engine.set_gnd_copper_pour(e.target.checked));
-    refreshEngineeringReports();
-    refreshFemAndSparam();
-    setWhisper(e.target.checked ? "Enabled GND Polygon Copper Pour + Thermal Reliefs" : "Removed GND Copper Pour");
-  };
 
   // FEM Thermal / PDN Field & 3-Mode RF/SI Bench (S11/S21, TDR, Eye Diagram)
   for (const btn of document.querySelectorAll("#fem-mode-group button")) {
@@ -837,9 +1105,12 @@ function bindEvents(canvas) {
   }
   el("sparam-net-select").onchange = () => refreshFemAndSparam();
 
-  // 3D Mechanical Enclosure Fit Controls
-  const updateEnclosure = () => {
-    const enabled = el("chk-enclosure").checked;
+  // 3D Mechanical Enclosure Fit Controls (synced with Left Sidebar eye toggle)
+  const updateEnclosure = (overrideEnabled = null) => {
+    const enabled = overrideEnabled !== null ? overrideEnabled : el("chk-enclosure").checked;
+    el("chk-enclosure").checked = enabled;
+    state.layers.enc = enabled;
+    syncLayerEye("enc");
     const ceiling = parseFloat(el("rng-enc-ceiling").value) || 18.0;
     el("enc-ceiling-val").textContent = `${ceiling.toFixed(1)}mm`;
     const bw = (state.circuit?.board?.width_mm || 96) + 6;
@@ -855,8 +1126,36 @@ function bindEvents(canvas) {
     const rep = JSON.parse(state.engine.set_enclosure_spec_json(JSON.stringify(spec)));
     renderEnclosureFitPanel(rep);
   };
-  el("chk-enclosure").onchange = updateEnclosure;
-  el("rng-enc-ceiling").oninput = updateEnclosure;
+  el("chk-enclosure").onchange = () => updateEnclosure();
+  el("rng-enc-ceiling").oninput = () => updateEnclosure();
+
+  // Figma Left Sidebar PCB Layer Eye Toggles
+  const toggleLayerVisibility = (key) => {
+    const next = !state.layers[key];
+    state.layers[key] = next;
+    syncLayerEye(key);
+    if (key === "top") state.engine.set_render_settings_json(JSON.stringify({ show_top_copper: next }));
+    else if (key === "bot") state.engine.set_render_settings_json(JSON.stringify({ show_bottom_copper: next }));
+    else if (key === "comp") state.engine.set_render_settings_json(JSON.stringify({ show_components: next }));
+    else if (key === "flow") state.engine.set_render_settings_json(JSON.stringify({ show_current_flow: next }));
+    else if (key === "pour") {
+      state.circuit = JSON.parse(state.engine.set_gnd_copper_pour(next));
+      refreshEngineeringReports();
+      refreshFemAndSparam();
+      setWhisper(next ? "Enabled GND Polygon Copper Pour + Thermal Reliefs" : "Removed GND Copper Pour");
+    } else if (key === "enc") {
+      updateEnclosure(next);
+      setWhisper(next ? "3D Mechanical Enclosure Cage enabled" : "3D Enclosure Cage hidden");
+    } else if (key === "labels") {
+      state.showAllLabels = next;
+      if (!next) el("labels-overlay").innerHTML = "";
+    }
+  };
+  state.toggleLayerVisibility = toggleLayerVisibility;
+
+  for (const row of document.querySelectorAll(".layer-row[data-layer-toggle]")) {
+    row.onclick = () => toggleLayerVisibility(row.dataset.layerToggle);
+  }
 
   // Hardware ECO Baseline / Revert
   el("btn-eco-baseline").onclick = () => {
@@ -981,22 +1280,22 @@ function bindEvents(canvas) {
     if (state.dsoRefNet) el("ch3-tag").textContent = `CH3 ${state.dsoRefNet}`;
   };
 
-  // 3D Layer Stackup Explode & Layer Visibility Controls
+  // 3D Layer Stackup Explode & Net Highlight Clear
   const setExplode = (v) => {
     state.layerExplode = Math.max(0, Math.min(1, v));
     el("rng-explode").value = String(state.layerExplode);
     el("explode-val").textContent = `${Math.round(state.layerExplode * 100)}%`;
     el("btn-toggle-explode").textContent = state.layerExplode > 0.1 ? "Flatten" : "Explode";
+    el("btn-toggle-explode").classList.toggle("active", state.layerExplode > 0.1);
     state.engine.set_render_settings_json(JSON.stringify({ layer_explode: state.layerExplode }));
   };
+  state.setExplode = setExplode;
   el("rng-explode").oninput = (e) => setExplode(parseFloat(e.target.value));
   el("btn-toggle-explode").onclick = () => setExplode(state.layerExplode > 0.1 ? 0.0 : 0.85);
-  el("chk-layer-top").onchange = (e) => state.engine.set_render_settings_json(JSON.stringify({ show_top_copper: e.target.checked }));
-  el("chk-layer-bot").onchange = (e) => state.engine.set_render_settings_json(JSON.stringify({ show_bottom_copper: e.target.checked }));
-  el("chk-layer-comp").onchange = (e) => state.engine.set_render_settings_json(JSON.stringify({ show_components: e.target.checked }));
   el("btn-clear-net-hl").onclick = () => {
     state.highlightedNet = null;
     state.engine.set_render_settings_json(JSON.stringify({ highlighted_net: "" }));
+    renderNetTree();
     renderStackupAndNetsPanel();
   };
 
@@ -1011,11 +1310,9 @@ function bindEvents(canvas) {
   el("btn-library-close").onclick = () => el("library-modal").classList.add("hidden");
   el("library-search").addEventListener("input", populateLibraryModal);
 
-  // Tools drawer triggers
-  el("btn-tools").onclick = () => toggleToolsDrawer();
-  el("btn-tools-close").onclick = () => toggleToolsDrawer(false);
-  el("btn-quick-drc").onclick = () => toggleToolsDrawer(true, "drc");
-  for (const tab of document.querySelectorAll("#tools-tabs .tool-tab")) {
+  // Unified Right Board Inspector Tabs & Quick DRC jump
+  el("btn-quick-drc").onclick = () => openBoardInspectorTab("drc");
+  for (const tab of document.querySelectorAll("#tools-tabs .panel-tab")) {
     tab.onclick = () => switchToolTab(tab.dataset.tool);
   }
 
@@ -1042,8 +1339,6 @@ function bindEvents(canvas) {
     setWhisper("Simulation reset");
   };
 
-  el("speed-slider").oninput = (e) => applySimSpeed(parseFloat(e.target.value));
-
   // Render Modes (with light/dark surface tone switching)
   for (const btn of document.querySelectorAll("#render-mode-group .mode-btn")) {
     btn.onclick = () => {
@@ -1069,7 +1364,7 @@ function bindEvents(canvas) {
     };
   }
 
-  for (const btn of document.querySelectorAll(".text-action[data-cam]")) {
+  for (const btn of document.querySelectorAll("[data-cam]")) {
     btn.onclick = () => state.engine.set_camera_preset(btn.dataset.cam);
   }
 
@@ -1232,25 +1527,6 @@ function bindEvents(canvas) {
     setWhisper(`DRC/DFM updated: ${state.drcReport.error_count}E · ${state.drcReport.warning_count}W`);
   };
 
-  // Hierarchical Sub-Circuit Block Instancing
-  el("btn-hier-stamp").onclick = () => {
-    try {
-      const blockId = el("hier-block-select").value;
-      const rep = JSON.parse(state.engine.instantiate_block_json(blockId, "{}"));
-      state.circuit = JSON.parse(state.engine.get_circuit_json());
-      el("yaml-editor").value = state.engine.export_yaml();
-      populateHighSpeedDropdowns();
-      populateSpiceTargetDropdown();
-      populateDsoRefNetDropdown();
-      refreshEngineeringReports();
-      renderOutliner();
-      renderSchematicSvg();
-      setWhisper(`Stamped hierarchical block ${rep.instance_prefix} (+${rep.added_components.length} parts)`);
-    } catch (err) {
-      setWhisper(`Block error: ${err}`);
-    }
-  };
-
   // SPICE .MODEL Vendor Device Importer
   el("btn-spice-apply").onclick = () => {
     try {
@@ -1314,17 +1590,11 @@ function bindEvents(canvas) {
 
   // Shader controls
   const pushRender = (p) => state.engine.set_render_settings_json(JSON.stringify(p));
-  el("chk-flow").onchange = (e) => pushRender({ show_current_flow: e.target.checked });
-  el("rng-flow").oninput = (e) => pushRender({ current_flow_intensity: parseFloat(e.target.value) });
   el("chk-thermal").onchange = (e) => pushRender({ show_thermal_overlay: e.target.checked });
   el("rng-thermal").oninput = (e) => pushRender({ thermal_blend: parseFloat(e.target.value) });
   el("rng-bloom").oninput = (e) => pushRender({ bloom_intensity: parseFloat(e.target.value) });
   el("rng-exposure").oninput = (e) => pushRender({ exposure: parseFloat(e.target.value) });
   el("chk-grid").onchange = (e) => pushRender({ show_grid: e.target.checked });
-  el("chk-labels").onchange = (e) => {
-    state.showAllLabels = e.target.checked;
-    if (!state.showAllLabels) el("labels-overlay").innerHTML = "";
-  };
 
   el("btn-sync").onclick = syncWithConnectGateway;
 
@@ -1439,7 +1709,7 @@ function bindEvents(canvas) {
       const hit = state.engine.pick_component(uvX, uvY);
       if (hit) {
         openComponentDso(hit);
-      } else if (el("stage").dataset.splitOpen === "true") {
+      } else if (el("stage").dataset.inspecting === "true") {
         closeComponentDso(true);
       }
     }
@@ -1512,9 +1782,9 @@ function loop() {
   const peakT = frame.peak_temperature_c ?? 25;
   el("circuit-meta").textContent = `${(frame.total_power_w ?? 0).toFixed(2)}W · ${peakT.toFixed(1)}°C · ${state.engine.backend_info()}`;
 
-  // Update 3D probe leader line & live DSO sampler when split panel is open!
-  const splitOpen = el("stage").dataset.splitOpen === "true";
-  if (splitOpen) {
+  // Update 3D probe leader line & live DSO sampler when inspecting a component!
+  const inspecting = el("stage").dataset.inspecting === "true" && el("stage").dataset.rightOpen === "true";
+  if (inspecting) {
     drawProbeLeader();
     updateLiveDsoCanvases();
   }
@@ -1528,9 +1798,11 @@ function loop() {
 
   frameCounter++;
   if (frameCounter % 6 === 0) {
-    if (splitOpen) renderDsoPanel(false);
+    if (inspecting) renderDsoPanel(false);
     if (state.activeView !== "3d") renderSchematicSvg();
-    if (el("stage").dataset.toolsOpen === "true" && state.activeToolTab === "parts") renderOutliner();
+    if (el("stage").dataset.leftOpen === "true" && state.leftTab === "layers") {
+      updateSidebarTelemetryInPlace();
+    }
   }
 }
 
@@ -1769,14 +2041,79 @@ function renderOutliner() {
   if (!list || !state.circuit) return;
   const sel = state.engine.selected_component();
   const states = state.lastFrame?.component_states || {};
+  const q = (state.sidebarQuery || "").trim().toLowerCase();
+  const comps = state.circuit.components.filter(
+    (c) => !q || `${c.id} ${c.label} ${c.kind} ${c.part_number}`.toLowerCase().includes(q),
+  );
+  if (el("comp-tree-count")) el("comp-tree-count").textContent = String(comps.length);
   list.innerHTML = "";
-  for (const comp of state.circuit.components) {
+  if (comps.length === 0) {
+    list.innerHTML = `<div class="tree-empty">No matching components</div>`;
+    return;
+  }
+  for (const comp of comps) {
     const st = states[comp.id];
     const row = document.createElement("div");
-    row.className = `outliner-row ${sel === comp.id ? "selected" : ""}`;
-    row.innerHTML = `<span>${comp.id} · ${comp.label}</span><span>${st ? `${(Math.abs(st.current_a) * 1000).toFixed(1)}mA · ${st.temperature_c.toFixed(0)}°C` : ""}</span>`;
+    row.className = `tree-item ${sel === comp.id ? "selected" : ""}`;
+    row.dataset.compTreeId = comp.id;
+    row.innerHTML = `
+      <span class="tree-item-icon">${deviceIconSvg(comp.kind)}</span>
+      <span class="tree-item-id">${comp.id}</span>
+      <span class="tree-item-label">${comp.label}</span>
+      <span class="tree-item-val" data-comp-val="${comp.id}">${st ? `${(Math.abs(st.current_a) * 1000).toFixed(0)}mA` : ""}</span>
+    `;
     row.onclick = () => openComponentDso(comp.id);
     list.appendChild(row);
+  }
+}
+
+function renderNetTree() {
+  const list = el("net-tree-list");
+  if (!list || !state.circuit) return;
+  const volts = state.lastFrame?.node_voltages_v || {};
+  const q = (state.sidebarQuery || "").trim().toLowerCase();
+  const nets = state.circuit.nets.filter((n) => !q || n.name.toLowerCase().includes(q));
+  if (el("net-tree-count")) el("net-tree-count").textContent = String(nets.length);
+  list.innerHTML = "";
+  if (nets.length === 0) {
+    list.innerHTML = `<div class="tree-empty">No matching nets</div>`;
+    return;
+  }
+  for (const net of nets) {
+    const up = net.name.toUpperCase();
+    const dotCls = up === "GND" ? "gnd" : up.includes("VCC") || up.includes("VIN") || up.includes("VDD") || up.includes("5V") || up.includes("12V") ? "power" : "signal";
+    const v = volts[net.name] ?? 0;
+    const hl = state.highlightedNet === net.name;
+    const row = document.createElement("div");
+    row.className = `tree-item ${hl ? "selected" : ""}`;
+    row.dataset.netTreeName = net.name;
+    row.innerHTML = `
+      <span class="net-dot ${dotCls}"></span>
+      <span class="tree-item-id">${net.name}</span>
+      <span class="tree-item-label"></span>
+      <span class="tree-item-val" data-net-val="${net.name}">${v.toFixed(2)}V</span>
+    `;
+    row.onclick = () => {
+      state.highlightedNet = state.highlightedNet === net.name ? null : net.name;
+      state.engine.set_render_settings_json(JSON.stringify({ highlighted_net: state.highlightedNet || "" }));
+      renderNetTree();
+      renderStackupAndNetsPanel();
+      if (state.highlightedNet) setWhisper(`Highlighted net ${state.highlightedNet}`);
+    };
+    list.appendChild(row);
+  }
+}
+
+function updateSidebarTelemetryInPlace() {
+  const states = state.lastFrame?.component_states || {};
+  const volts = state.lastFrame?.node_voltages_v || {};
+  for (const span of document.querySelectorAll("[data-comp-val]")) {
+    const st = states[span.dataset.compVal];
+    if (st) span.textContent = `${(Math.abs(st.current_a) * 1000).toFixed(0)}mA`;
+  }
+  for (const span of document.querySelectorAll("[data-net-val]")) {
+    const v = volts[span.dataset.netVal];
+    if (v !== undefined) span.textContent = `${v.toFixed(2)}V`;
   }
 }
 
@@ -1784,10 +2121,16 @@ function renderDrcPanel() {
   const rep = state.drcReport;
   if (!rep) return;
   const issues = rep.error_count + rep.warning_count;
-  el("tools-drc-count").textContent = String(issues);
-  el("btn-quick-drc").textContent = rep.passed ? `DRC ✓` : `DRC ${rep.error_count}E`;
-  const dot = el("drc-dot");
-  dot.className = `status-dot ${rep.error_count > 0 ? "err" : rep.warning_count > 0 ? "warn" : ""}`;
+  const sup = el("tools-drc-count");
+  if (sup) {
+    sup.textContent = String(issues);
+    sup.classList.toggle("zero", issues === 0);
+  }
+  const qDrc = el("btn-quick-drc");
+  if (qDrc) {
+    qDrc.textContent = rep.passed ? `DRC ✓` : `DRC ${rep.error_count}E`;
+    qDrc.classList.toggle("has-err", !rep.passed);
+  }
   el("drc-summary").textContent = rep.passed
     ? `PASSED · 0 errors, ${rep.warning_count} warnings`
     : `FAILED · ${rep.error_count} errors, ${rep.warning_count} warnings`;
@@ -1879,6 +2222,7 @@ function renderStackupAndNetsPanel() {
       const name = row.dataset.netHl;
       state.highlightedNet = state.highlightedNet === name ? null : name;
       state.engine.set_render_settings_json(JSON.stringify({ highlighted_net: state.highlightedNet || "" }));
+      renderNetTree();
       renderStackupAndNetsPanel();
       if (state.highlightedNet) setWhisper(`Highlighted net ${state.highlightedNet}`);
     };
@@ -2455,6 +2799,217 @@ function setWhisper(msg) {
   node.classList.remove("hidden");
   clearTimeout(whisperTimer);
   whisperTimer = setTimeout(() => node.classList.add("hidden"), 3200);
+}
+
+// === FIGMA-STYLE CMD+K COMMAND PALETTE ===
+function openCmdK() {
+  state.cmdkOpen = true;
+  state.cmdkIdx = 0;
+  el("cmdk-modal").classList.remove("hidden");
+  el("cmdk-input").value = "";
+  renderCmdKList();
+  requestAnimationFrame(() => el("cmdk-input").focus());
+}
+
+function closeCmdK() {
+  state.cmdkOpen = false;
+  el("cmdk-modal").classList.add("hidden");
+}
+
+function buildCmdKCatalog() {
+  const items = [];
+  // 1. Current Board Components (instant DSO probe)
+  for (const c of state.circuit?.components || []) {
+    items.push({
+      group: "Inspect Component (DSO)",
+      title: `${c.id} · ${c.label}`,
+      sub: `${c.kind.replace("_", " ")} · ${c.part_number}`,
+      badge: "DSO",
+      run: () => openComponentDso(c.id),
+    });
+  }
+  // 2. Engineering Studio Actions
+  items.push(
+    {
+      group: "Studio Actions",
+      title: "Optimize PCB Placement",
+      sub: "Minimize HPWL wirelength & clear overlaps",
+      badge: "OPT",
+      run: () => el("btn-opt-run").click(),
+    },
+    {
+      group: "Studio Actions",
+      title: "Toggle 4-Layer Stackup Explode",
+      sub: "Peel copper layers apart in 3D",
+      badge: "3D",
+      run: () => state.setExplode?.(state.layerExplode > 0.1 ? 0.0 : 0.85),
+    },
+    {
+      group: "Studio Actions",
+      title: "Toggle GND Polygon Copper Pour",
+      sub: "4-spoke thermal reliefs & ground plane",
+      badge: "POUR",
+      run: () => state.toggleLayerVisibility?.("pour"),
+    },
+    {
+      group: "Studio Actions",
+      title: "Toggle 3D Mechanical Enclosure Cage",
+      sub: "Check component ceiling headroom",
+      badge: "ENC",
+      run: () => state.toggleLayerVisibility?.("enc"),
+    },
+    {
+      group: "Studio Actions",
+      title: "Toggle Zen Canvas (Hide Sidebars)",
+      sub: "Gallery-pure full-bleed viewport",
+      badge: "ZEN",
+      run: () => {
+        const bothOff = el("stage").dataset.leftOpen === "false" && el("stage").dataset.rightOpen === "false";
+        setLeftOpen(bothOff);
+        setRightOpen(bothOff);
+      },
+    },
+    {
+      group: "Studio Actions",
+      title: "Open SI & FEM Thermal / Eye Bench",
+      sub: "2D PDE field, S11/S21, TDR, PRBS-7 Eye",
+      badge: "FEM",
+      run: () => openBoardInspectorTab("nets"),
+    },
+    {
+      group: "Studio Actions",
+      title: "Open DRC / DFM Rules & Violations",
+      sub: "Constraint matrix & acid-trap check",
+      badge: "DRC",
+      run: () => openBoardInspectorTab("drc"),
+    },
+    {
+      group: "Studio Actions",
+      title: "Download Fab Gerbers (.ZIP)",
+      sub: "9-layer RS-274X + Excellon + Pick-and-Place",
+      badge: "CAM",
+      run: () => el("btn-export-fab-zip").click(),
+    },
+    {
+      group: "Studio Actions",
+      title: "Export STEP AP214 Mechanical CAD (.step)",
+      sub: "ISO-10303-21 solid BREP board & parts",
+      badge: "STEP",
+      run: () => el("btn-export-step").click(),
+    },
+    {
+      group: "Studio Actions",
+      title: "Export IPC-2581 Rev B Unified XML",
+      sub: "Complete fabrication & BOM package",
+      badge: "IPC",
+      run: () => el("btn-export-ipc2581").click(),
+    },
+    {
+      group: "Studio Actions",
+      title: "Load Sample KiCad 8 Board (.kicad_pcb)",
+      sub: "Import external S-expression PCB",
+      badge: "CAD",
+      run: () => el("btn-kicad-sample").click(),
+    },
+    {
+      group: "Studio Actions",
+      title: "Load Sample Altium Board (.PcbDoc)",
+      sub: "Import external Altium ASCII board",
+      badge: "CAD",
+      run: () => el("btn-altium-sample").click(),
+    },
+  );
+  // 3. Render Shader Modes
+  const modes = [
+    ["studio_pbr", "Studio PBR", "Gallery physical shading"],
+    ["monograph_stipple", "Monograph Stipple", "Archival Bayer dithering"],
+    ["thermal_vision", "Thermal Vision", "IR junction heat field"],
+    ["xray_copper", "X-Ray Copper", "Translucent internal routing"],
+    ["technical_blueprint", "Technical Blueprint", "Precision drafting cyanotype"],
+  ];
+  for (const [mId, name, sub] of modes) {
+    items.push({
+      group: "Render Shaders",
+      title: name,
+      sub,
+      badge: "GPU",
+      run: () => document.querySelector(`#render-mode-group [data-mode="${mId}"]`)?.click(),
+    });
+  }
+  // 4. All 8 Built-in Circuits
+  state.presets.forEach((p, idx) => {
+    const num = String(idx + 1).padStart(2, "0");
+    items.push({
+      group: "Circuit Library (01—08)",
+      title: `${num} · ${p.name}`,
+      sub: `${p.category} · ${p.component_count} parts`,
+      badge: num,
+      run: () => loadPresetById(p.id),
+    });
+  });
+  return items;
+}
+
+function renderCmdKList() {
+  const list = el("cmdk-list");
+  if (!list) return;
+  const q = (el("cmdk-input")?.value || "").trim().toLowerCase();
+  const all = buildCmdKCatalog();
+  let filtered;
+  if (q) {
+    filtered = all.filter((it) => `${it.title} ${it.sub} ${it.group} ${it.badge}`.toLowerCase().includes(q));
+  } else {
+    // Curated balanced overview across Actions, Components, Shaders, and Circuits
+    const actions = all.filter((it) => it.group === "Studio Actions").slice(0, 4);
+    const comps = all.filter((it) => it.group === "Inspect Component (DSO)").slice(0, 4);
+    const circuits = all.filter((it) => it.group === "Circuit Library (01—08)").slice(0, 4);
+    filtered = [...actions, ...comps, ...circuits];
+  }
+  state.cmdkItems = filtered;
+  if (state.cmdkIdx >= filtered.length) state.cmdkIdx = 0;
+
+  if (filtered.length === 0) {
+    list.innerHTML = `<div class="tree-empty" style="padding:20px">No matching commands or components</div>`;
+    return;
+  }
+
+  let html = "";
+  let lastGroup = "";
+  filtered.forEach((it, idx) => {
+    if (it.group !== lastGroup) {
+      html += `<div class="cmdk-group-label">${it.group}</div>`;
+      lastGroup = it.group;
+    }
+    html += `<div class="cmdk-item ${idx === state.cmdkIdx ? "active" : ""}" data-cmdk-idx="${idx}">
+      <div class="cmdk-item-left">
+        <span class="cmdk-item-title">${it.title}</span>
+        <span class="cmdk-item-sub">${it.sub}</span>
+      </div>
+      <span class="cmdk-item-badge">${it.badge}</span>
+    </div>`;
+  });
+  list.innerHTML = html;
+
+  for (const row of list.querySelectorAll("[data-cmdk-idx]")) {
+    const i = Number(row.dataset.cmdkIdx);
+    row.onmouseenter = () => {
+      state.cmdkIdx = i;
+      highlightCmdKItem(false);
+    };
+    row.onclick = () => {
+      closeCmdK();
+      state.cmdkItems[i]?.run();
+    };
+  }
+}
+
+function highlightCmdKItem(scroll = true) {
+  const rows = document.querySelectorAll("#cmdk-list [data-cmdk-idx]");
+  rows.forEach((r) => {
+    const active = Number(r.dataset.cmdkIdx) === state.cmdkIdx;
+    r.classList.toggle("active", active);
+    if (active && scroll) r.scrollIntoView({ block: "nearest" });
+  });
 }
 
 boot();

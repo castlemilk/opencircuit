@@ -7,48 +7,38 @@ OpenCircuit combines a SPICE-grade Modified Nodal Analysis (MNA) physics engine,
 ---
 
 <p align="center">
-  <img src="docs/images/studio-landing.png" alt="OpenCircuit Swiss Studio PBR 3D PCB View" width="100%" />
+  <img src="docs/images/studio-landing.png" alt="OpenCircuit Figma × Swiss RPDC 3-Zone Spatial Studio" width="100%" />
 </p>
 
 <table>
   <tr>
     <td width="50%">
-      <img src="docs/images/stipple-dso.png" alt="Monograph Stipple Halftone + Component DSO Focus" />
-      <p align="center"><sub><b>Monograph Stipple + Live Component DSO</b> — 4×4 Bayer halftone shader with vermilion focus reticle, probe leader, triggered DSO, and MOSFET I–V load-line trajectory.</sub></p>
+      <img src="docs/images/component-dso.png" alt="Spatial Studio + Live Component DSO & Signal Sampler" />
+      <p align="center"><sub><b>Contextual Component DSO &amp; Signal Sampler</b> — Click any component in 3D or the Layers tree to frame it with a vermilion focus reticle and switch the right inspector into a triggered CH1/CH2/CH3 oscilloscope + I–V / FFT analyzer.</sub></p>
     </td>
     <td width="50%">
-      <img src="docs/images/dso-ch3.png" alt="Dual-Trace DSO with CH3 Reference Net Comparison" />
-      <p align="center"><sub><b>Multi-Channel DSO &amp; Signal Sampler</b> — CH1 Voltage, CH2 Current, and CH3 Reference Net overlay with hover/drag Δt/f/ΔV sample cursor.</sub></p>
+      <img src="docs/images/figma-components-fem.png" alt="Searchable Component Library + 2D FEM Thermal and Eye Diagram" />
+      <p align="center"><sub><b>Searchable Components, Sub-Circuits &amp; SI/FEM Bench</b> — Instant `/` part &amp; block search, 1-click hierarchical sub-circuit stamping, 2D FEM thermal PDE field, and 1.25 Gbps PRBS-7 compliance eye diagram.</sub></p>
     </td>
   </tr>
   <tr>
+    <td width="50%">
+      <img src="docs/images/shader-stipple.png" alt="Zen Canvas Monograph Stipple Halftone Mode" />
+      <p align="center"><sub><b>Zen Canvas &amp; Monograph Stipple</b> — Collapse both sidebars (`Cmd+\` / `Cmd+.`) into a gallery-pure viewport with real-time 4×4 Bayer halftone dithering and floating Figma tool dock.</sub></p>
+    </td>
     <td width="50%">
       <img src="docs/images/stackup-explode.png" alt="3D Multi-Layer PCB Stackup Peel-Apart and Net Integrity Inspector" />
       <p align="center"><sub><b>3D Layer Stackup Peel-Apart &amp; Net Inspector</b> — Exploded 4-layer FR4 stackup revealing inner GND/PWR planes, plated via barrels, Hammerstad Z₀, and IPC-2221 ampacity.</sub></p>
     </td>
+  </tr>
+  <tr>
     <td width="50%">
       <img src="docs/images/meander-routing.png" alt="High-Speed Length-Matching Meander Trombones and Differential Pairs" />
       <p align="center"><sub><b>High-Speed PCB Routing</b> — 45° serpentine length-matching meander trombones (+193 ps), 90Ω/100Ω coupled differential pairs, and obstacle push-and-shove clearance.</sub></p>
     </td>
-  </tr>
-  <tr>
-    <td width="50%">
-      <img src="docs/images/fft-spectrum.png" alt="Live Hann-Windowed FFT Harmonic Spectrum and THD Analyzer" />
-      <p align="center"><sub><b>Live FFT Spectrum &amp; THD % Analyzer</b> — Switch any component's DSO between device I–V curves and real-time Hann-windowed harmonic spectra.</sub></p>
-    </td>
-    <td width="50%">
-      <img src="docs/images/fem-pdn-sparam.png" alt="2D FEM Thermal and PDN IR-Drop PDE Solver plus 1MHz-5GHz S-Parameter VNA" />
-      <p align="center"><sub><b>2D FEM Thermal / PDN PDE &amp; RF S-Parameters</b> — Steady-state board heat conduction, power-plane IR-drop contours, and 1 MHz–5 GHz S₁₁/S₂₁ VNA sweep.</sub></p>
-    </td>
-  </tr>
-  <tr>
     <td width="50%">
       <img src="docs/images/enclosure-fit.png" alt="3D Mechanical Enclosure Fit Check and Ceiling Collision Detection" />
       <p align="center"><sub><b>3D Mechanical Enclosure Fit &amp; Collision Check</b> — Live enclosure cavity cage with ceiling headroom slider and vermilion interference markers on colliding components.</sub></p>
-    </td>
-    <td width="50%">
-      <img src="docs/images/eye-diagram.png" alt="High-Speed PRBS-7 Digital Eye Diagram and Compliance Mask" />
-      <p align="center"><sub><b>High-Speed Eye Diagram &amp; TDR Impedance</b> — 1.25 Gbps PRBS-7 eye opening with ISI, jitter, compliance mask hexagon, and 50ps TDR profile.</sub></p>
     </td>
   </tr>
 </table>
@@ -59,6 +49,7 @@ OpenCircuit combines a SPICE-grade Modified Nodal Analysis (MNA) physics engine,
 
 | Domain | Capabilities |
 |---|---|
+| **Figma × Swiss RPDC Spatial Studio (`web/`)** | 3-zone spatial CAD workspace: collapsible **Left Sidebar** (`Layers` with 7 PCB layer eye toggles, stackup explode slider, live Component & Net hierarchy trees + `Components` searchable primitive grid, hierarchical sub-circuit stamping, and KiCad/Altium file drop), **Infinite WebGPU/2D Canvas** with a floating **Figma Tool Dock** (`V` Probe, `M` Move, `R` 45° Route, `W` Wire, `Iso/Top/Optimize/DRC`) and hollow-numeral circuit rail, **Unified Context-Aware Right Inspector** (`Design`, `SI & FEM`, `DRC`, `Export` ↔ automatic **Component DSO & Signal Sampler**), Zen mode (`Cmd+\` / `Cmd+.`), and **`⌘K` Command Palette**. |
 | **Mixed-Signal, Thermal FEM, PDN & RF/SI (`opencircuit-sim`)** | Newton-Raphson nonlinear DC/Transient MNA solver with smooth $C^1$ MOSFETs, Shockley diodes/LEDs, NPN BJTs, Op-Amps, CMOS logic gates, switches, RLC elements, coupled RC junction thermal dynamics, **2D Finite-Element board thermal & PDN IR-drop PDE solver** (`36×24` mesh, `°C`, `mV`, `A/mm²`), **1 MHz–5 GHz S-Parameter ($S_{11}/S_{21}$/VSWR) VNA**, **50ps TDR impedance profiler**, **PRBS-7 High-Speed Eye Diagram + compliance mask**, AC Bode sweeps, DC parametric sweeps, and Monte Carlo tolerance analysis. |
 | **Component DSO & Signal Sampler (`web/dso.js`)** | Click any 3D/2D component to smoothly glide the camera, illuminate a vermilion focus reticle + connected copper current paths, and open a triggered Digital Storage Oscilloscope (`CH1 V`, `CH2 mA`, optional `CH3 Reference Net`), interactive hover/drag sample scrubber (`t`, `V`, `mA`, `mW`, `Δt`, `f`, `ΔV`), **live Hann-windowed FFT harmonic spectrum & THD % analyzer**, and adaptive device characteristic graphs (MOSFET/BJT I–V load line, LED Shockley curve, CMOS Logic Analyzer, Op-Amp Bode, RLC Lissajous, Resistor thermal derating). |
 | **Stylized Multi-Pass `wgpu` Renderer (`opencircuit-render`)** | Shared native (Metal/Vulkan/DX12) and browser (WebGPU/WebGL2) HDR pipeline with 5 real-time shader modes: **Studio PBR**, **Monograph Stipple** (ordered 4×4 Bayer halftone + normal crease ink), **Thermal Vision** (FLIR Inferno + isotherms + Gaussian board heat diffusion), **X-Ray Copper**, and **Technical Blueprint**, plus animated directional current streamlines with real-time flow velocity & density controls and 3D Layer Stackup Explode. |

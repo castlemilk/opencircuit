@@ -18,8 +18,8 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: crates
-      - name: Install protobuf compiler
-        run: sudo apt-get update && sudo apt-get install -y protobuf-compiler
+      - name: Install system build dependencies
+        run: sudo apt-get update && sudo apt-get install -y protobuf-compiler libxkbcommon-dev libwayland-dev
       - name: Run Rust workspace tests
         run: cargo test --manifest-path crates/Cargo.toml
       - name: Check WASM browser engine compilation
@@ -62,4 +62,4 @@ jobs:
           python-version: "3.12"
       - name: Test Python SDK
         working-directory: sdks/python
-        run: pip install -e ".[dev]" && pytest
+        run: pip install -e . pytest && pytest

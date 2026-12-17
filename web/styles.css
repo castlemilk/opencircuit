@@ -1099,6 +1099,29 @@ body[data-canvas-tone="dark"] .num-item.active { color: #ffffff; }
 .drc-row.error .drc-code { color: var(--vermilion); }
 .drc-row.warning .drc-code { color: var(--amber); }
 
+.hs-grid {
+  display: grid;
+  grid-template-columns: 1.3fr 0.75fr auto;
+  gap: 5px;
+}
+
+.hs-grid-4 {
+  display: grid;
+  grid-template-columns: 1fr 1fr 0.95fr auto;
+  gap: 5px;
+}
+
+.rules-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 6px 8px;
+}
+
+.rules-grid .swiss-input {
+  padding: 5px 7px;
+  font-size: 11px;
+}
+
 .sweep-inputs { display: flex; flex-direction: column; gap: 6px; margin-bottom: 8px; }
 .sweep-range { display: flex; align-items: center; gap: 6px; }
 .tool-chart-wrap { height: 155px; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; background: #fbfbf9; }

@@ -2,12 +2,15 @@ pub mod autorouter;
 pub mod cam;
 pub mod drc;
 pub mod export;
+pub mod hierarchy;
 pub mod kicad;
 pub mod layout;
 pub mod library;
 pub mod model;
 pub mod presets;
 pub mod proto_conv;
+pub mod routing;
+pub mod spice_import;
 pub mod stackup;
 pub mod yaml_ir;
 
@@ -18,8 +21,15 @@ pub use cam::{
     export_gerber_soldermask, export_pick_and_place_csv, generate_cam_package, CamFile,
     CamPackage,
 };
-pub use drc::{run_drc_erc, DrcErcReport, RuleCategory, RuleSeverity, RuleViolation};
+pub use drc::{
+    run_drc_erc, run_drc_erc_with_rules, DesignRules, DrcErcReport, RuleCategory, RuleSeverity,
+    RuleViolation,
+};
 pub use export::{export_bom_csv, export_spice_netlist, generate_bom, BomLine, BomSummary};
+pub use hierarchy::{
+    instantiate_subcircuit_block, list_subcircuit_blocks, InstantiateBlockReport,
+    SubCircuitBlockMeta,
+};
 pub use kicad::{import_kicad_pcb, sample_kicad_pcb};
 pub use layout::{
     component_courtyard_half, compute_hpwl_mm, compute_total_trace_length_mm,
@@ -29,6 +39,14 @@ pub use layout::{
 pub use library::{default_footprint_for, default_pins_for, format_si, make_component, parse_si_value};
 pub use model::*;
 pub use presets::{list_presets, load_preset, PresetMetadata};
+pub use routing::{
+    apply_length_tuning_trombone, coupled_microstrip_zdiff, route_differential_pair,
+    shove_clear_trace_obstacles, total_net_length_mm, DiffPairReport, LengthTuneReport,
+    ShoveReport,
+};
+pub use spice_import::{
+    apply_spice_model_to_circuit, builtin_spice_model_presets, parse_spice_model, ParsedSpiceModel,
+};
 pub use stackup::{
     analyze_stackup_and_nets, build_default_stackup, ipc2221_ampacity, microstrip_impedance,
     NetIntegrityReport, StackupAnalysis, StackupLayer,
@@ -183,5 +201,59 @@ nets:
         assert!(circuit.board.gnd_copper_pour);
         assert!((circuit.board.width_mm - 80.0).abs() < 0.1);
         assert!((circuit.board.height_mm - 50.0).abs() < 0.1);
+    }
+
+    #[test]
+    fn test_sprint2_highspeed_routing_dfm_spice_and_hierarchy() {
+        let mut c = load_preset("mosfet_led_driver").unwrap();
+
+        // 1. Serpentine Length-Matching Meander Trombone
+        let before = total_net_length_mm(&c, "DRAIN");
+        let tune = apply_length_tuning_trombone(&mut c, "DRAIN", before + 14.0).unwrap();
+        assert!(tune.meanders_added >= 1);
+        assert!(tune.length_after_mm > before + 4.0);
+
+        // 2. Coupled Differential Pair Routing (90 ohm USB)
+        let dp = route_differential_pair(&mut c, "GATE", "DRAIN", 90.0).unwrap();
+        assert!(dp.coupled_zdiff_ohms > 60.0 && dp.coupled_zdiff_ohms < 120.0);
+        assert!(dp.length_p_mm > 5.0 && dp.length_n_mm > 5.0);
+
+        // 3. Push-and-Shove Clearance Detour
+        let _shove = shove_clear_trace_obstacles(&mut c, 0.25);
+
+        // 4. Custom Design Rules DFM check (acid trap + tight annular ring)
+        c.traces.push(TraceSegment {
+            net_name: "ACID_TEST".into(),
+            layer: CopperLayer::Top,
+            width_mm: 0.25,
+            points_mm: vec![Vec2::new(0.0, 0.0), Vec2::new(5.0, 0.0), Vec2::new(2.0, 1.5)],
+        });
+        let strict_rules = DesignRules {
+            min_annular_ring_mm: 0.40,
+            ..DesignRules::default()
+        };
+        let drc = run_drc_erc_with_rules(&c, None, &strict_rules);
+        assert!(drc.violations.iter().any(|v| v.code == "DFM-201"));
+        assert!(drc.violations.iter().any(|v| v.code == "DFM-203"));
+
+        // 5. SPICE .MODEL Vendor Device Importer
+        let (applied_id, parsed) = apply_spice_model_to_circuit(
+            &mut c,
+            ".MODEL IRF540N NMOS(VTO=3.6 KP=14.2 RD=0.044 RS=0.008)",
+            Some("Q1"),
+        )
+        .unwrap();
+        assert_eq!(applied_id, "Q1");
+        assert!((parsed.primary_value - 3.6).abs() < 1e-6);
+        assert_eq!(c.component("Q1").unwrap().part_number, "IRF540N");
+
+        // 6. Hierarchical Reusable Sub-Circuit Block Instancing
+        let before_count = c.components.len();
+        let mut ports = std::collections::BTreeMap::new();
+        ports.insert("SIG".into(), "VCC_12V".into());
+        ports.insert("GND".into(), "GND".into());
+        let rep = instantiate_subcircuit_block(&mut c, "led_indicator", &ports).unwrap();
+        assert_eq!(rep.added_components.len(), 2);
+        assert_eq!(c.components.len(), before_count + 2);
     }
 }

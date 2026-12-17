@@ -106,6 +106,8 @@ async function boot() {
     populateLibraryModal();
     populatePalette();
     populateMaskSwatches();
+    populateHierarchicalBlocks();
+    populateSpicePresets();
     bindEvents(canvas);
     refreshCircuitState(true);
     requestAnimationFrame(loop);
@@ -269,6 +271,8 @@ function refreshCircuitState(warmup = false) {
   if (el("chk-gnd-pour")) el("chk-gnd-pour").checked = Boolean(state.circuit?.board?.gnd_copper_pour);
   syncHistoryButtons();
   populateSweepDropdown();
+  populateHighSpeedDropdowns();
+  populateSpiceTargetDropdown();
   populateDsoRefNetDropdown();
   renderFlowSourcesPopover();
   updateFlowBadgeLabel();
@@ -350,6 +354,75 @@ function populateSweepDropdown() {
     el("sweep-start").value = (v * 0.25).toPrecision(3);
     el("sweep-stop").value = (v * 3.0).toPrecision(3);
   }
+}
+
+function populateHighSpeedDropdowns() {
+  if (!state.circuit) return;
+  const nets = state.circuit.nets.filter((n) => n.name.toUpperCase() !== "GND");
+  const fill = (id, defIdx = 0) => {
+    const s = el(id);
+    if (!s) return;
+    s.innerHTML = nets.map((n) => `<option value="${n.name}">${n.name}</option>`).join("");
+    if (nets[defIdx]) s.value = nets[defIdx].name;
+  };
+  fill("hs-tune-net", Math.min(1, nets.length - 1));
+  fill("hs-dp-p", 0);
+  fill("hs-dp-n", Math.min(1, nets.length - 1));
+  // Pre-fill target length slightly longer than current routed net length
+  const netName = el("hs-tune-net")?.value;
+  if (netName && state.stackupAnalysis) {
+    const info = state.stackupAnalysis.nets.find((n) => n.net_name === netName);
+    if (info) el("hs-tune-target").value = String(Math.round(info.total_length_mm + 16));
+  }
+}
+
+function populateHierarchicalBlocks() {
+  const sel = el("hier-block-select");
+  if (!sel || !state.engine) return;
+  const blocks = JSON.parse(state.engine.list_subcircuit_blocks_json());
+  state.hierBlocks = blocks;
+  sel.innerHTML = blocks
+    .map((b) => `<option value="${b.id}">${b.name} (${b.ports.join("/")})</option>`)
+    .join("");
+  const updateDesc = () => {
+    const cur = blocks.find((b) => b.id === sel.value);
+    if (cur && el("hier-block-desc")) {
+      el("hier-block-desc").textContent = `${cur.description} Ports: ${cur.ports.join(", ")}`;
+    }
+  };
+  sel.onchange = updateDesc;
+  updateDesc();
+}
+
+function populateSpicePresets() {
+  const box = el("spice-preset-pills");
+  if (!box || !state.engine) return;
+  const presets = JSON.parse(state.engine.list_spice_presets_json());
+  box.innerHTML = presets
+    .map(
+      (p, idx) =>
+        `<button class="cat-pill mono" style="font-size:10.5px;padding:2px 8px" data-sp-idx="${idx}" title="${p.description}">${p.name}</button>`,
+    )
+    .join("");
+  for (const btn of box.querySelectorAll("[data-sp-idx]")) {
+    btn.onclick = () => {
+      const p = presets[Number(btn.dataset.spIdx)];
+      el("spice-model-input").value = p.card;
+      el("spice-status").textContent = p.description;
+    };
+  }
+  if (presets[0]) el("spice-model-input").value = presets[0].card;
+}
+
+function populateSpiceTargetDropdown() {
+  const sel = el("spice-target-comp");
+  if (!sel || !state.circuit) return;
+  const active = state.circuit.components.filter((c) =>
+    ["mosfet_n", "mosfet_p", "bjt_npn", "diode", "led", "op_amp"].includes(c.kind),
+  );
+  sel.innerHTML =
+    `<option value="">Auto-Match Device</option>` +
+    active.map((c) => `<option value="${c.id}">${c.id} · ${c.part_number}</option>`).join("");
 }
 
 function refreshEngineeringReports() {
@@ -955,6 +1028,109 @@ function bindEvents(canvas) {
     refreshEngineeringReports();
     renderSchematicSvg();
     setWhisper(`Routed ${state.circuit.traces.length} traces`);
+  };
+
+  // High-Speed Routing Controls (Length Tuning Meanders, Differential Pairs, Push-and-Shove)
+  el("hs-tune-net").onchange = (e) => {
+    const info = state.stackupAnalysis?.nets?.find((n) => n.net_name === e.target.value);
+    if (info) el("hs-tune-target").value = String(Math.round(info.total_length_mm + 16));
+  };
+  el("btn-hs-tune").onclick = () => {
+    try {
+      const net = el("hs-tune-net").value;
+      const target = parseFloat(el("hs-tune-target").value) || 60;
+      const rep = JSON.parse(state.engine.tune_net_length_json(net, target));
+      state.circuit = JSON.parse(state.engine.get_circuit_json());
+      refreshEngineeringReports();
+      renderSchematicSvg();
+      const box = el("hs-route-metrics");
+      box.classList.remove("hidden");
+      box.innerHTML = `<strong>Length Tuned · ${rep.net_name}</strong><br/>${rep.length_before_mm.toFixed(1)} → ${rep.length_after_mm.toFixed(1)}mm (+${rep.delay_added_ps.toFixed(0)}ps · ${rep.meanders_added} meanders)`;
+      el("hs-route-status").textContent = `+${rep.delay_added_ps.toFixed(0)}ps tuned`;
+      setWhisper(`Inserted ${rep.meanders_added} meanders on ${rep.net_name} (${rep.length_after_mm.toFixed(1)}mm)`);
+    } catch (err) {
+      el("hs-route-status").textContent = String(err);
+    }
+  };
+  el("btn-hs-dp").onclick = () => {
+    try {
+      const np = el("hs-dp-p").value;
+      const nn = el("hs-dp-n").value;
+      const z = parseFloat(el("hs-dp-z").value) || 90;
+      const rep = JSON.parse(state.engine.route_diff_pair_json(np, nn, z));
+      state.circuit = JSON.parse(state.engine.get_circuit_json());
+      refreshEngineeringReports();
+      renderSchematicSvg();
+      const box = el("hs-route-metrics");
+      box.classList.remove("hidden");
+      box.innerHTML = `<strong>Diff Pair · ${rep.net_p} / ${rep.net_n}</strong><br/>Z_diff: ${rep.coupled_zdiff_ohms.toFixed(1)}Ω (w=${rep.trace_width_mm}mm, gap=${rep.pair_gap_mm}mm)<br/>Skew: ${rep.skew_mm.toFixed(2)}mm (${rep.skew_ps.toFixed(1)}ps)`;
+      el("hs-route-status").textContent = `${rep.coupled_zdiff_ohms.toFixed(0)}Ω · ${rep.skew_ps.toFixed(1)}ps skew`;
+      setWhisper(`Routed ${rep.coupled_zdiff_ohms.toFixed(0)}Ω diff pair ${rep.net_p}/${rep.net_n}`);
+    } catch (err) {
+      el("hs-route-status").textContent = String(err);
+    }
+  };
+  el("btn-hs-shove").onclick = () => {
+    const rep = JSON.parse(state.engine.shove_clear_traces_json());
+    state.circuit = JSON.parse(state.engine.get_circuit_json());
+    refreshEngineeringReports();
+    renderSchematicSvg();
+    el("hs-route-status").textContent = `Shoved ${rep.vertices_nudged} pts`;
+    setWhisper(`Push-and-Shove cleared ${rep.conflicts_resolved} obstacle conflicts (${rep.clearance_mm.toFixed(2)}mm rule)`);
+  };
+
+  // Design Rules Constraint Matrix Apply
+  el("btn-drc-apply").onclick = () => {
+    const rules = {
+      min_trace_width_mm: parseFloat(el("rule-min-w").value) || 0.15,
+      power_net_min_width_mm: parseFloat(el("rule-pwr-w").value) || 0.60,
+      min_clearance_mm: parseFloat(el("rule-clr").value) || 0.20,
+      min_edge_clearance_mm: parseFloat(el("rule-edge").value) || 1.50,
+      min_via_drill_mm: parseFloat(el("rule-drill").value) || 0.30,
+      min_annular_ring_mm: parseFloat(el("rule-ring").value) || 0.15,
+      check_acid_traps: el("rule-acid").checked,
+      check_mask_slivers: el("rule-sliver").checked,
+    };
+    state.drcReport = JSON.parse(state.engine.set_design_rules_json(JSON.stringify(rules)));
+    renderDrcPanel();
+    setWhisper(`DRC/DFM updated: ${state.drcReport.error_count}E · ${state.drcReport.warning_count}W`);
+  };
+
+  // Hierarchical Sub-Circuit Block Instancing
+  el("btn-hier-stamp").onclick = () => {
+    try {
+      const blockId = el("hier-block-select").value;
+      const rep = JSON.parse(state.engine.instantiate_block_json(blockId, "{}"));
+      state.circuit = JSON.parse(state.engine.get_circuit_json());
+      el("yaml-editor").value = state.engine.export_yaml();
+      populateHighSpeedDropdowns();
+      populateSpiceTargetDropdown();
+      populateDsoRefNetDropdown();
+      refreshEngineeringReports();
+      renderOutliner();
+      renderSchematicSvg();
+      setWhisper(`Stamped hierarchical block ${rep.instance_prefix} (+${rep.added_components.length} parts)`);
+    } catch (err) {
+      setWhisper(`Block error: ${err}`);
+    }
+  };
+
+  // SPICE .MODEL Vendor Device Importer
+  el("btn-spice-apply").onclick = () => {
+    try {
+      const card = el("spice-model-input").value.trim();
+      const target = el("spice-target-comp").value || null;
+      const res = JSON.parse(state.engine.apply_spice_model_json(card, target));
+      state.circuit = JSON.parse(state.engine.get_circuit_json());
+      el("yaml-editor").value = state.engine.export_yaml();
+      el("spice-status").textContent = `Applied to ${res.component_id}: ${res.model.summary}`;
+      refreshEngineeringReports();
+      renderOutliner();
+      openComponentDso(res.component_id);
+      setWhisper(`SPICE .MODEL applied to ${res.component_id} (${res.model.name})`);
+    } catch (err) {
+      el("spice-status").textContent = `Error: ${err}`;
+    }
   };
 
   // Engineering tools controls

@@ -318,6 +318,29 @@
             </div>
 
             <div class="tool-section">
+              <div class="tool-label">High-Speed Routing (Diff Pairs · Meanders · Shove)</div>
+              <div class="hs-grid">
+                <select id="hs-tune-net" class="swiss-select mono" title="Net for Length Tuning"></select>
+                <input id="hs-tune-target" class="swiss-input mono" type="number" step="2" value="65" title="Target Length (mm)" />
+                <button id="btn-hs-tune" class="btn-solid">Tune mm</button>
+              </div>
+              <div class="hs-grid-4" style="margin-top:6px">
+                <select id="hs-dp-p" class="swiss-select mono" title="Diff Pair Positive (+) Net"></select>
+                <select id="hs-dp-n" class="swiss-select mono" title="Diff Pair Negative (-) Net"></select>
+                <select id="hs-dp-z" class="swiss-select mono" title="Target Differential Impedance">
+                  <option value="90">90Ω USB</option>
+                  <option value="100">100Ω LVDS</option>
+                </select>
+                <button id="btn-hs-dp" class="btn-hairline">Diff Pair</button>
+              </div>
+              <div class="action-row-2" style="margin-top:6px">
+                <button id="btn-hs-shove" class="btn-hairline">Shove Clear Obstacles</button>
+                <span id="hs-route-status" class="muted-sm mono" style="align-self:center;text-align:right">Ready</span>
+              </div>
+              <div id="hs-route-metrics" class="mono-box hidden"></div>
+            </div>
+
+            <div class="tool-section">
               <div class="tool-label">PCB Substrate &amp; Render Controls</div>
               <div class="swatch-row" id="mask-swatches"></div>
               <label class="check-row"><input id="chk-flow" type="checkbox" checked /><span>Animated Current Streamlines</span></label>
@@ -367,8 +390,27 @@
             </div>
           </div>
 
-          <!-- DRC / ERC -->
+          <!-- DRC / ERC & Configurable Design Rule Constraint Matrix -->
           <div id="tool-drc" class="tool-pane">
+            <div class="tool-section">
+              <div class="split-row">
+                <div class="tool-label" style="margin:0">Design Rule Constraint Matrix (DRC / DFM)</div>
+                <button id="btn-drc-apply" class="mini-btn">Apply Rules</button>
+              </div>
+              <div class="rules-grid">
+                <div class="param-field"><label>Min Width (mm)</label><input id="rule-min-w" class="swiss-input mono" type="number" step="0.05" value="0.15" /></div>
+                <div class="param-field"><label>Power Net W (mm)</label><input id="rule-pwr-w" class="swiss-input mono" type="number" step="0.1" value="0.60" /></div>
+                <div class="param-field"><label>Clearance (mm)</label><input id="rule-clr" class="swiss-input mono" type="number" step="0.05" value="0.20" /></div>
+                <div class="param-field"><label>Edge Margin (mm)</label><input id="rule-edge" class="swiss-input mono" type="number" step="0.2" value="1.50" /></div>
+                <div class="param-field"><label>Via Drill (mm)</label><input id="rule-drill" class="swiss-input mono" type="number" step="0.05" value="0.30" /></div>
+                <div class="param-field"><label>Annular Ring (mm)</label><input id="rule-ring" class="swiss-input mono" type="number" step="0.05" value="0.15" /></div>
+              </div>
+              <div class="layer-toggles" style="margin-top:8px">
+                <label class="check-row"><input id="rule-acid" type="checkbox" checked /><span>Acid-Trap &lt;85°</span></label>
+                <label class="check-row"><input id="rule-sliver" type="checkbox" checked /><span>Mask Slivers</span></label>
+              </div>
+            </div>
+
             <div class="tool-section">
               <div class="split-row">
                 <div id="drc-summary" class="mono">Running rules…</div>
@@ -447,6 +489,28 @@
               </div>
               <textarea id="yaml-editor" class="yaml-area mono" spellcheck="false"></textarea>
               <div id="yaml-status" class="muted-sm mono"></div>
+            </div>
+
+            <div class="tool-section">
+              <div class="tool-label">Hierarchical Sub-Circuit Blocks (Multi-Sheet)</div>
+              <div class="sync-row">
+                <select id="hier-block-select" class="swiss-select"></select>
+                <button id="btn-hier-stamp" class="btn-solid">Stamp Block</button>
+              </div>
+              <div id="hier-block-desc" class="muted-sm" style="margin-top:4px"></div>
+            </div>
+
+            <div class="tool-section">
+              <div class="split-row">
+                <div class="tool-label" style="margin:0">SPICE .MODEL Vendor Importer</div>
+                <select id="spice-target-comp" class="mini-select mono" title="Target Component (Auto or explicit)"></select>
+              </div>
+              <div id="spice-preset-pills" class="cat-row" style="margin-bottom:6px"></div>
+              <textarea id="spice-model-input" class="yaml-area mono" style="height:64px" spellcheck="false" placeholder=".MODEL IRF540N NMOS(VTO=3.6 KP=14.2 RD=0.044)"></textarea>
+              <div class="split-row" style="margin-top:6px;margin-bottom:0">
+                <span id="spice-status" class="muted-sm mono">Paste or pick vendor silicon</span>
+                <button id="btn-spice-apply" class="btn-solid">Apply Model</button>
+              </div>
             </div>
 
             <div class="tool-section">

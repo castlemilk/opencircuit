@@ -16,6 +16,34 @@ pub enum RuleCategory {
     Drc,
     Erc,
     Thermal,
+    Dfm,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct DesignRules {
+    pub min_trace_width_mm: f64,
+    pub power_net_min_width_mm: f64,
+    pub min_clearance_mm: f64,
+    pub min_edge_clearance_mm: f64,
+    pub min_via_drill_mm: f64,
+    pub min_annular_ring_mm: f64,
+    pub check_acid_traps: bool,
+    pub check_mask_slivers: bool,
+}
+
+impl Default for DesignRules {
+    fn default() -> Self {
+        Self {
+            min_trace_width_mm: 0.15,
+            power_net_min_width_mm: 0.60,
+            min_clearance_mm: 0.20,
+            min_edge_clearance_mm: 1.50,
+            min_via_drill_mm: 0.30,
+            min_annular_ring_mm: 0.15,
+            check_acid_traps: true,
+            check_mask_slivers: true,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -38,8 +66,30 @@ pub struct DrcErcReport {
 }
 
 /// Runs full PCB Design Rule Checks (DRC), Electrical Rule Checks (ERC),
-/// and Thermal/Power Integrity verification against the board & latest simulation state.
+/// Manufacturing DFM checks, and Thermal/Power Integrity verification using default rules.
 pub fn run_drc_erc(circuit: &Circuit, sim_frame: Option<&SimulationFrame>) -> DrcErcReport {
+    run_drc_erc_with_rules(circuit, sim_frame, &DesignRules::default())
+}
+
+fn point_to_segment_dist(p: Vec2, a: Vec2, b: Vec2) -> f64 {
+    let vx = b.x - a.x;
+    let vy = b.y - a.y;
+    let len2 = vx * vx + vy * vy;
+    if len2 < 1e-9 {
+        return p.dist(a);
+    }
+    let t = (((p.x - a.x) * vx + (p.y - a.y) * vy) / len2).clamp(0.0, 1.0);
+    let proj = Vec2::new(a.x + t * vx, a.y + t * vy);
+    p.dist(proj)
+}
+
+/// Runs configurable Constraint Matrix DRC, ERC, DFM (Acid-Trap, Solder-Mask Sliver,
+/// Annular Ring, Power Net Class), and Thermal/Power Integrity verification.
+pub fn run_drc_erc_with_rules(
+    circuit: &Circuit,
+    sim_frame: Option<&SimulationFrame>,
+    rules: &DesignRules,
+) -> DrcErcReport {
     let mut violations = Vec::new();
 
     // --- ERC: Ground reference check ---
@@ -118,14 +168,20 @@ pub fn run_drc_erc(circuit: &Circuit, sim_frame: Option<&SimulationFrame>) -> Dr
     let mz = half_bh - 4.2;
     let mounts = [(-mx, -mz), (mx, -mz), (mx, mz), (-mx, mz)];
 
+    let edge_margin = rules.min_edge_clearance_mm.max(0.5);
     for comp in &circuit.components {
         let (cw, ch) = component_courtyard_half(comp);
-        if comp.position_mm.x.abs() + cw > half_bw - 1.5 || comp.position_mm.y.abs() + ch > half_bh - 1.5 {
+        if comp.position_mm.x.abs() + cw > half_bw - edge_margin
+            || comp.position_mm.y.abs() + ch > half_bh - edge_margin
+        {
             violations.push(RuleViolation {
                 code: "DRC-102".into(),
                 category: RuleCategory::Drc,
                 severity: RuleSeverity::Warning,
-                message: format!("Component {} encroaches within 1.5mm of PCB board edge", comp.id),
+                message: format!(
+                    "Component {} encroaches within {:.1}mm of PCB board edge",
+                    comp.id, edge_margin
+                ),
                 component_id: Some(comp.id.clone()),
                 net_name: None,
             });
@@ -146,17 +202,164 @@ pub fn run_drc_erc(circuit: &Circuit, sim_frame: Option<&SimulationFrame>) -> Dr
         }
     }
 
-    // --- DRC: Minimum trace width & high-current copper width check ---
+    // --- DRC / DFM: Minimum trace width, Power Net-Class width & Acid-Trap Acute Angle checks ---
+    let mut pad_world: Vec<(&str, &str, Vec2)> = Vec::new();
+    for comp in &circuit.components {
+        for pin in &comp.pins {
+            let wp = pin
+                .local_position_mm
+                .rotate_deg(comp.rotation_deg)
+                .add(comp.position_mm);
+            pad_world.push((comp.id.as_str(), pin.net_name.as_str(), wp));
+        }
+    }
+
     for trace in &circuit.traces {
-        if trace.width_mm < 0.15 {
+        if trace.width_mm < rules.min_trace_width_mm {
             violations.push(RuleViolation {
                 code: "DRC-104".into(),
                 category: RuleCategory::Drc,
                 severity: RuleSeverity::Error,
-                message: format!("Trace on net '{}' width {:.2}mm violates 0.15mm fab minimum", trace.net_name, trace.width_mm),
+                message: format!(
+                    "Trace on net '{}' width {:.2}mm violates {:.2}mm min width rule",
+                    trace.net_name, trace.width_mm, rules.min_trace_width_mm
+                ),
                 component_id: None,
                 net_name: Some(trace.net_name.clone()),
             });
+        }
+
+        // Power Net-Class minimum copper width rule (DFM-204)
+        let upper_net = trace.net_name.to_ascii_uppercase();
+        let is_power = upper_net == "GND"
+            || upper_net.starts_with("VCC")
+            || upper_net.starts_with("VDD")
+            || upper_net.contains("PWR")
+            || upper_net.contains("12V")
+            || upper_net.contains("24V");
+        if is_power && trace.width_mm + 1e-4 < rules.power_net_min_width_mm {
+            violations.push(RuleViolation {
+                code: "DFM-204".into(),
+                category: RuleCategory::Dfm,
+                severity: RuleSeverity::Warning,
+                message: format!(
+                    "Power net '{}' routed at {:.2}mm (< {:.2}mm Power Net-Class rule)",
+                    trace.net_name, trace.width_mm, rules.power_net_min_width_mm
+                ),
+                component_id: None,
+                net_name: Some(trace.net_name.clone()),
+            });
+        }
+
+        // Acid-trap acute angle check (<85° bend between consecutive trace segments, DFM-201)
+        if rules.check_acid_traps && trace.points_mm.len() >= 3 {
+            for win in trace.points_mm.windows(3) {
+                let v1 = Vec2::new(win[0].x - win[1].x, win[0].y - win[1].y);
+                let v2 = Vec2::new(win[2].x - win[1].x, win[2].y - win[1].y);
+                let l1 = v1.x.hypot(v1.y);
+                let l2 = v2.x.hypot(v2.y);
+                if l1 > 0.2 && l2 > 0.2 {
+                    let cos_a = ((v1.x * v2.x + v1.y * v2.y) / (l1 * l2)).clamp(-1.0, 1.0);
+                    let deg = cos_a.acos().to_degrees();
+                    if deg < 85.0 {
+                        violations.push(RuleViolation {
+                            code: "DFM-201".into(),
+                            category: RuleCategory::Dfm,
+                            severity: RuleSeverity::Warning,
+                            message: format!(
+                                "Acid-trap acute bend ({deg:.0}°) on net '{}' — prefer ≥90° / 135° miters",
+                                trace.net_name
+                            ),
+                            component_id: None,
+                            net_name: Some(trace.net_name.clone()),
+                        });
+                        break;
+                    }
+                }
+            }
+        }
+
+        // Trace-to-pad clearance violation against non-net pads on Top Copper (DRC-106)
+        if trace.layer == CopperLayer::Top {
+            let min_center_dist = 0.65 + trace.width_mm * 0.5 + rules.min_clearance_mm;
+            'seg_check: for seg in trace.points_mm.windows(2) {
+                for &(cid, pnet, ppos) in &pad_world {
+                    if pnet == trace.net_name {
+                        continue;
+                    }
+                    let d = point_to_segment_dist(ppos, seg[0], seg[1]);
+                    if d < min_center_dist {
+                        violations.push(RuleViolation {
+                            code: "DRC-106".into(),
+                            category: RuleCategory::Drc,
+                            severity: RuleSeverity::Warning,
+                            message: format!(
+                                "Trace '{}' passes within {:.2}mm of {} pad (rule {:.2}mm — try Shove Clear)",
+                                trace.net_name,
+                                (d - 0.65 - trace.width_mm * 0.5).max(0.0),
+                                cid,
+                                rules.min_clearance_mm
+                            ),
+                            component_id: Some(cid.to_string()),
+                            net_name: Some(trace.net_name.clone()),
+                        });
+                        break 'seg_check;
+                    }
+                }
+            }
+        }
+    }
+
+    // --- DFM-203: Via Annular Ring & Minimum Drill Check ---
+    for via in &circuit.vias {
+        let annular = (via.outer_diameter_mm - via.drill_diameter_mm) * 0.5;
+        if via.drill_diameter_mm + 1e-4 < rules.min_via_drill_mm
+            || annular + 1e-4 < rules.min_annular_ring_mm
+        {
+            violations.push(RuleViolation {
+                code: "DFM-203".into(),
+                category: RuleCategory::Dfm,
+                severity: RuleSeverity::Error,
+                message: format!(
+                    "Via on net '{}' (drill {:.2}mm, ring {:.2}mm) violates fab minimum ({:.2}mm / {:.2}mm)",
+                    via.net_name, via.drill_diameter_mm, annular, rules.min_via_drill_mm, rules.min_annular_ring_mm
+                ),
+                component_id: None,
+                net_name: Some(via.net_name.clone()),
+            });
+        }
+    }
+
+    // --- DFM-202: Inter-Component Solder-Mask Web / Sliver Check ---
+    if rules.check_mask_slivers {
+        let mut sliver_hits = 0usize;
+        for i in 0..pad_world.len() {
+            for j in (i + 1)..pad_world.len() {
+                if pad_world[i].0 == pad_world[j].0 || pad_world[i].1 == pad_world[j].1 {
+                    continue;
+                }
+                let center_d = pad_world[i].2.dist(pad_world[j].2);
+                if center_d < 1.35 {
+                    violations.push(RuleViolation {
+                        code: "DFM-202".into(),
+                        category: RuleCategory::Dfm,
+                        severity: RuleSeverity::Warning,
+                        message: format!(
+                            "Solder-mask bridge risk between {} and {} pads ({:.2}mm pitch)",
+                            pad_world[i].0, pad_world[j].0, center_d
+                        ),
+                        component_id: Some(pad_world[i].0.to_string()),
+                        net_name: None,
+                    });
+                    sliver_hits += 1;
+                    if sliver_hits >= 4 {
+                        break;
+                    }
+                }
+            }
+            if sliver_hits >= 4 {
+                break;
+            }
         }
     }
 

@@ -95,6 +95,7 @@ mod browser {
         camera: OrbitCamera,
         camera_goal: Option<OrbitCamera>,
         render_settings: RenderSettings,
+        design_rules: DesignRules,
         selected_id: Option<String>,
         mesh_dirty: bool,
         undo_stack: Vec<Circuit>,
@@ -223,6 +224,7 @@ mod browser {
                 camera: OrbitCamera::preset_iso(),
                 camera_goal: None,
                 render_settings,
+                design_rules: DesignRules::default(),
                 selected_id: None,
                 mesh_dirty: false,
                 undo_stack: Vec::new(),
@@ -510,8 +512,108 @@ mod browser {
         }
 
         pub fn run_drc_erc_json(&self) -> String {
-            let report = run_drc_erc(&self.circuit, Some(self.simulator.last_frame()));
+            let report =
+                run_drc_erc_with_rules(&self.circuit, Some(self.simulator.last_frame()), &self.design_rules);
             serde_json::to_string(&report).unwrap_or_else(|_| "{}".into())
+        }
+
+        pub fn get_design_rules_json(&self) -> String {
+            serde_json::to_string(&self.design_rules).unwrap_or_else(|_| "{}".into())
+        }
+
+        pub fn set_design_rules_json(&mut self, rules_json: &str) -> Result<String, JsValue> {
+            let rules: DesignRules = serde_json::from_str(rules_json)
+                .map_err(|e| JsValue::from_str(&e.to_string()))?;
+            self.design_rules = rules;
+            Ok(self.run_drc_erc_json())
+        }
+
+        /// Routes an edge-coupled differential pair (`net_p` / `net_n`) targeting `target_zdiff_ohms`.
+        pub fn route_diff_pair_json(
+            &mut self,
+            net_p: &str,
+            net_n: &str,
+            target_zdiff_ohms: f64,
+        ) -> Result<String, JsValue> {
+            self.push_undo_internal();
+            let rep = route_differential_pair(&mut self.circuit, net_p, net_n, target_zdiff_ohms)
+                .map_err(|e| JsValue::from_str(&e))?;
+            self.mesh_dirty = true;
+            serde_json::to_string(&rep).map_err(|e| JsValue::from_str(&e.to_string()))
+        }
+
+        /// Inserts 45° serpentine length-matching meander trombones on `net_name` to hit `target_mm`.
+        pub fn tune_net_length_json(
+            &mut self,
+            net_name: &str,
+            target_mm: f64,
+        ) -> Result<String, JsValue> {
+            self.push_undo_internal();
+            let rep = apply_length_tuning_trombone(&mut self.circuit, net_name, target_mm)
+                .map_err(|e| JsValue::from_str(&e))?;
+            self.mesh_dirty = true;
+            serde_json::to_string(&rep).map_err(|e| JsValue::from_str(&e.to_string()))
+        }
+
+        /// Runs obstacle-aware push-and-shove clearance detours across traces using active clearance rule.
+        pub fn shove_clear_traces_json(&mut self) -> String {
+            self.push_undo_internal();
+            let rep = shove_clear_trace_obstacles(&mut self.circuit, self.design_rules.min_clearance_mm);
+            self.mesh_dirty = true;
+            serde_json::to_string(&rep).unwrap_or_else(|_| "{}".into())
+        }
+
+        /// Lists built-in authentic vendor SPICE `.MODEL` cards for quick substitution.
+        pub fn list_spice_presets_json(&self) -> String {
+            let items: Vec<_> = builtin_spice_model_presets()
+                .into_iter()
+                .map(|(name, desc, card)| serde_json::json!({ "name": name, "description": desc, "card": card }))
+                .collect();
+            serde_json::to_string(&items).unwrap_or_else(|_| "[]".into())
+        }
+
+        /// Parses and applies a SPICE `.MODEL` / `.SUBCKT` card onto a circuit device and refreshes simulation.
+        pub fn apply_spice_model_json(
+            &mut self,
+            spice_src: &str,
+            target_comp_id: Option<String>,
+        ) -> Result<String, JsValue> {
+            self.push_undo_internal();
+            let (applied_id, parsed) = apply_spice_model_to_circuit(
+                &mut self.circuit,
+                spice_src,
+                target_comp_id.as_deref(),
+            )
+            .map_err(|e| JsValue::from_str(&e))?;
+            self.simulator.update_circuit(self.circuit.clone());
+            self.mesh_dirty = true;
+            Ok(serde_json::json!({
+                "component_id": applied_id,
+                "model": parsed,
+            })
+            .to_string())
+        }
+
+        /// Lists reusable hierarchical sub-circuit blocks (multi-sheet instancing).
+        pub fn list_subcircuit_blocks_json(&self) -> String {
+            let blocks = list_subcircuit_blocks();
+            serde_json::to_string(&blocks).unwrap_or_else(|_| "[]".into())
+        }
+
+        /// Stamps a reusable hierarchical sub-circuit block onto the board with port net bindings.
+        pub fn instantiate_block_json(
+            &mut self,
+            block_id: &str,
+            bindings_json: &str,
+        ) -> Result<String, JsValue> {
+            let bindings: std::collections::BTreeMap<String, String> =
+                serde_json::from_str(bindings_json).unwrap_or_default();
+            self.push_undo_internal();
+            let rep = instantiate_subcircuit_block(&mut self.circuit, block_id, &bindings)
+                .map_err(|e| JsValue::from_str(&e))?;
+            self.simulator.update_circuit(self.circuit.clone());
+            self.mesh_dirty = true;
+            serde_json::to_string(&rep).map_err(|e| JsValue::from_str(&e.to_string()))
         }
 
         pub fn get_bom_json(&self) -> String {

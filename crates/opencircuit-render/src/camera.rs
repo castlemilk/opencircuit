@@ -18,12 +18,16 @@ impl Default for OrbitCamera {
 }
 
 impl OrbitCamera {
+    pub const MIN_DISTANCE: f32 = 8.5;
+    pub const MAX_DISTANCE: f32 = 380.0;
+    pub const REF_DISTANCE: f32 = 98.0;
+
     pub fn from_state(state: CameraState) -> Self {
         Self {
             target: Vec3::new(state.target.x as f32, state.target.y as f32, state.target.z as f32),
             yaw: state.yaw_rad,
             pitch: state.pitch_rad.clamp(0.08, 1.54),
-            distance: state.distance.clamp(12.0, 340.0),
+            distance: state.distance.clamp(Self::MIN_DISTANCE, Self::MAX_DISTANCE),
             fov_deg: state.fov_deg.clamp(15.0, 75.0),
         }
     }
@@ -106,8 +110,66 @@ impl OrbitCamera {
         self.target += (-right * dx + up * dy) * scale;
     }
 
+    pub fn fit_board(width_mm: f32, height_mm: f32, aspect: f32, surface_y: f32) -> Self {
+        let mut cam = Self::preset_iso();
+        cam.target = Vec3::new(0.0, (surface_y - 0.5).max(0.0), 0.0);
+        let radius = (width_mm.hypot(height_mm) * 0.5).max(32.0);
+        let half_v = (cam.fov_deg * 0.5).to_radians();
+        let tan_v = half_v.tan().max(0.1);
+        let tan_h = (tan_v * aspect.clamp(0.45, 3.0)).max(0.1);
+        let dist_v = (radius * 0.78) / tan_v;
+        let dist_h = (radius * 1.04) / tan_h;
+        cam.distance = dist_v.max(dist_h).clamp(42.0, 280.0);
+        cam
+    }
+
+    pub fn zoom_percent(&self) -> u32 {
+        ((Self::REF_DISTANCE / self.distance.max(1.0)) * 100.0)
+            .round()
+            .clamp(10.0, 1600.0) as u32
+    }
+
     pub fn zoom(&mut self, delta: f32) {
-        self.distance = (self.distance * (1.0 - delta * 0.12)).clamp(14.0, 320.0);
+        // Symmetric multiplicative exponential zoom for crisp trackpad pinch & wheel speed
+        let clamped = delta.clamp(-6.0, 6.0);
+        self.distance =
+            (self.distance * (-clamped * 0.28).exp()).clamp(Self::MIN_DISTANCE, Self::MAX_DISTANCE);
+    }
+
+    /// Intersects a viewport UV ray with horizontal plane `y = plane_y` within board neighborhood.
+    pub fn intersect_plane(&self, uv_x: f32, uv_y: f32, aspect: f32, plane_y: f32) -> Option<Vec3> {
+        let (orig, dir) = self.screen_ray(uv_x, uv_y, aspect);
+        if dir.y >= -0.05 {
+            return None;
+        }
+        let t = (plane_y - orig.y) / dir.y;
+        if t <= 0.0 || t > 900.0 {
+            return None;
+        }
+        let hit = orig + dir * t;
+        let dx = hit.x - self.target.x;
+        let dz = hit.z - self.target.z;
+        if dx * dx + dz * dz > 220.0 * 220.0 {
+            return None;
+        }
+        Some(hit)
+    }
+
+    /// Figma/Blender-style cursor-anchored exponential zoom toward the exact board point under `(uv_x, uv_y)`.
+    pub fn zoom_at_uv(&mut self, delta: f32, uv_x: f32, uv_y: f32, aspect: f32, plane_y: f32) {
+        let before = self.intersect_plane(uv_x, uv_y, aspect, plane_y);
+        self.zoom(delta);
+        if let Some(p_before) = before {
+            if let Some(p_after) = self.intersect_plane(uv_x, uv_y, aspect, plane_y) {
+                let mut shift = Vec3::new(p_before.x - p_after.x, 0.0, p_before.z - p_after.z);
+                let len = shift.length();
+                if len > 48.0 {
+                    shift *= 48.0 / len;
+                }
+                self.target.x = (self.target.x + shift.x).clamp(-150.0, 150.0);
+                self.target.z = (self.target.z + shift.z).clamp(-150.0, 150.0);
+            }
+        }
     }
 
     /// Generates a world-space ray (origin, dir) from normalized viewport UV in [0, 1].
@@ -131,5 +193,44 @@ impl OrbitCamera {
             return None;
         }
         Some(((ndc.x + 1.0) * 0.5, (1.0 - ndc.y) * 0.5))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn exponential_zoom_is_symmetric_and_fast() {
+        let mut cam = OrbitCamera::preset_iso();
+        let d0 = cam.distance;
+        cam.zoom(2.0);
+        assert!(cam.distance < d0 * 0.65, "2.0 zoom-in delta should zoom fast");
+        cam.zoom(-2.0);
+        assert!((cam.distance - d0).abs() < 1e-3, "zoom in+out should be exact inverse");
+    }
+
+    #[test]
+    fn cursor_anchored_zoom_keeps_board_point_under_cursor() {
+        let mut cam = OrbitCamera::preset_iso();
+        let aspect = 1.5;
+        let uv_x = 0.72;
+        let uv_y = 0.38;
+        let plane_y = 1.6;
+        let before = cam.intersect_plane(uv_x, uv_y, aspect, plane_y).expect("hit");
+        cam.zoom_at_uv(1.5, uv_x, uv_y, aspect, plane_y);
+        let after = cam.intersect_plane(uv_x, uv_y, aspect, plane_y).expect("hit after");
+        assert!(
+            before.distance(after) < 0.05,
+            "board point under cursor should remain anchored (drift={})",
+            before.distance(after)
+        );
+    }
+
+    #[test]
+    fn fit_board_scales_distance_with_board_size() {
+        let small = OrbitCamera::fit_board(60.0, 40.0, 1.4, 1.6);
+        let large = OrbitCamera::fit_board(180.0, 120.0, 1.4, 1.6);
+        assert!(large.distance > small.distance * 2.0);
     }
 }

@@ -300,6 +300,27 @@
           <svg id="schematic-svg" class="schematic-svg"></svg>
         </div>
 
+        <!-- Floating Shadcn Zoom & Fit HUD (Works seamlessly across 3D WebGPU & 2D Schematic!) -->
+        <div id="zoom-hud" class="zoom-hud" role="group" aria-label="Viewport Zoom Controls">
+          <button id="btn-zoom-out" class="zoom-hud-btn" title="Zoom Out (-)" aria-label="Zoom Out">
+            <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6">
+              <line x1="3.5" y1="8" x2="12.5" y2="8"/>
+            </svg>
+          </button>
+          <button id="btn-zoom-pct" class="zoom-hud-pct mono" title="Click to Fit Board to Viewport (0)">100%</button>
+          <button id="btn-zoom-in" class="zoom-hud-btn" title="Zoom In (+)" aria-label="Zoom In">
+            <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6">
+              <line x1="8" y1="3.5" x2="8" y2="12.5"/><line x1="3.5" y1="8" x2="12.5" y2="8"/>
+            </svg>
+          </button>
+          <span class="zoom-hud-sep"></span>
+          <button id="btn-zoom-fit" class="zoom-hud-btn" title="Fit Board to View (0)" aria-label="Fit Board">
+            <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5">
+              <path d="M2.5 6V2.5H6M10 2.5H13.5V6M13.5 10V13.5H10M6 13.5H2.5V10"/>
+            </svg>
+          </button>
+        </div>
+
         <!-- Bottom Floating Figma Tool Dock + RPDC Circuit Index Rail -->
         <div class="canvas-bottom-bar">
           <!-- RPDC Circuit Index Pill & Hollow Outline Numerals 01..08 -->
@@ -328,6 +349,14 @@
                 <polyline points="4.3,11.5 7.5,8.5 7.5,5.5 11.6,4.2"/>
               </svg>
               <span>Route</span>
+            </button>
+            <button id="btn-measure-mode" class="dock-btn" title="3D Distance Caliper &amp; Differential Voltage Probe ΔV (L)">
+              <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.45">
+                <path d="M2.5 11.5L11.5 2.5L13.5 4.5L4.5 13.5Z"/>
+                <line x1="6.2" y1="7.8" x2="7.5" y2="9.1"/>
+                <line x1="8.7" y1="5.3" x2="10.0" y2="6.6"/>
+              </svg>
+              <span>Measure</span>
             </button>
             <button id="btn-wire-2d" class="dock-btn" title="2D Schematic Pin-to-Pin Wiring (W)">
               <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.45">
@@ -564,6 +593,10 @@
                 <div class="action-row-2" style="margin-top:0;margin-bottom:8px">
                   <button id="btn-export-step" class="btn-hairline">STEP AP214</button>
                   <button id="btn-export-obj" class="btn-hairline">3D .OBJ</button>
+                </div>
+                <div class="action-row-2" style="margin-top:0;margin-bottom:8px">
+                  <button id="btn-export-png" class="btn-hairline">Render .PNG</button>
+                  <button id="btn-copy-yaml" class="btn-hairline">Copy YAML</button>
                 </div>
                 <div id="cam-summary-box" class="mono-box" style="margin-top:0;margin-bottom:8px"></div>
                 <div id="cam-files-list" class="cam-files-list"></div>

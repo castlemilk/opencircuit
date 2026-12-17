@@ -83,6 +83,8 @@ const state = {
   activeTool: "select",
   moveMode: false,
   routeMode: false,
+  measureMode: false,
+  measureSpan: null, // { a: {x,y,pin}, b: {x,y,pin}, locked: bool }
   activeRoute: null, // { net, layer, segs: [{layer, width_mm, points}], vias: [{x,y}], cursorPt }
   wiringPin: null,   // { compId, pinName } for 2D schematic pin-to-pin wiring
   draggingCompId: null,
@@ -99,6 +101,17 @@ const state = {
   activeToolTab: "layout",
   libraryCategory: "All",
   scrambleSeed: 1,
+
+  // High-speed inertial zoom, pinch gesture & 2D schematic camera state
+  zoomVel: 0,
+  zoomFocus: { u: 0.5, v: 0.5 },
+  lastZoomPct: 100,
+  activePointers: new Map(),
+  pinchPrev: null,
+  gestureScale: 1,
+  schCam: { cx: 0, cy: 0, zoom: 1.0 },
+  schDrag: null,
+  pendingPngExport: false,
 
   dragging: null,
   dragMoved: false,
@@ -124,9 +137,7 @@ async function boot() {
 
     // Set crisp gallery exposure defaults & balanced framing for 3-zone spatial canvas
     engine.set_render_settings_json(JSON.stringify({ exposure: 1.05, bloom_intensity: 0.75 }));
-    if (canvas.width / Math.max(1, canvas.height) < 1.08) {
-      engine.zoom(-2.4);
-    }
+    engine.fit_to_board();
     el("boot-overlay").classList.add("hidden");
 
     renderCircuitRail();
@@ -372,6 +383,9 @@ function refreshCircuitState(warmup = false) {
   state.highlightedNet = null;
   state.dsoHeld = false;
   state.dsoHeldSamples = null;
+  state.measureSpan = null;
+  state.schCam = { cx: 0, cy: 0, zoom: 1.0 };
+  renderRouteOverlay();
   el("btn-dso-hold").classList.remove("held");
   el("btn-dso-hold").textContent = "HOLD";
 
@@ -499,17 +513,23 @@ function setActiveTool(tool) {
   state.activeTool = tool;
   state.moveMode = tool === "move";
   state.routeMode = tool === "route";
+  state.measureMode = tool === "measure";
   if (!state.routeMode && state.activeRoute) {
     state.activeRoute = null;
-    renderRouteOverlay();
   }
+  if (!state.measureMode && state.measureSpan) {
+    state.measureSpan = null;
+  }
+  renderRouteOverlay();
   const canvas = el("viewport-canvas");
   canvas.classList.toggle("move-mode", state.moveMode);
   canvas.classList.toggle("route-mode", state.routeMode);
+  canvas.classList.toggle("measure-mode", state.measureMode);
 
   el("btn-tool-select")?.classList.toggle("active", tool === "select");
   el("btn-move-mode")?.classList.toggle("active", tool === "move");
   el("btn-route-mode")?.classList.toggle("active", tool === "route");
+  el("btn-measure-mode")?.classList.toggle("active", tool === "measure");
   el("btn-wire-2d")?.classList.toggle("active", tool === "wire");
 
   if (tool === "wire" && state.activeView === "3d") {
@@ -743,11 +763,85 @@ function snap45Dogleg(p0, p1) {
   return [[p0.x, p0.y], mid, [p1.x, p1.y]];
 }
 
+function resolveBoardSnap(uvX, uvY) {
+  if (!state.engine || !state.circuit) return null;
+  const pt = JSON.parse(state.engine.screen_uv_to_board_mm_json(uvX, uvY));
+  if (!pt) return null;
+  const snapPin = JSON.parse(state.engine.nearest_pin_at_board_mm_json(pt.x, pt.y, 3.0));
+  if (snapPin) {
+    return { x: snapPin.x, y: snapPin.y, pin: snapPin };
+  }
+  const bStyle = state.circuit.board?.style || "pcb";
+  const pitch = bStyle === "breadboard" || bStyle === "perfboard" ? 2.54 : 0.5;
+  return {
+    x: Math.round(pt.x / pitch) * pitch,
+    y: Math.round(pt.y / pitch) * pitch,
+    pin: null,
+  };
+}
+
+function updateZoomHud(force = false) {
+  if (!state.engine) return;
+  const pct =
+    state.activeView === "2d"
+      ? Math.round(state.schCam.zoom * 100)
+      : state.engine.camera_zoom_pct();
+  if (force || pct !== state.lastZoomPct) {
+    state.lastZoomPct = pct;
+    const node = el("btn-zoom-pct");
+    if (node) node.textContent = `${pct}%`;
+  }
+}
+
+function applySchematicViewBox() {
+  const svg = el("schematic-svg");
+  if (!svg || !state.circuit) return;
+  const bw = state.circuit.board.width_mm || 92;
+  const bh = state.circuit.board.height_mm || 64;
+  const baseW = bw + 24;
+  const baseH = bh + 24;
+  const vw = baseW / state.schCam.zoom;
+  const vh = baseH / state.schCam.zoom;
+  const vx = state.schCam.cx - vw * 0.5;
+  const vy = state.schCam.cy - vh * 0.5;
+  svg.setAttribute("viewBox", `${vx.toFixed(2)} ${vy.toFixed(2)} ${vw.toFixed(2)} ${vh.toFixed(2)}`);
+}
+
+function resetSchematicCamera() {
+  state.schCam = { cx: 0, cy: 0, zoom: 1.0 };
+  applySchematicViewBox();
+}
+
+function triggerSmoothZoom(delta, uvX = 0.5, uvY = 0.5) {
+  if (!state.engine) return;
+  if (state.activeView === "2d") {
+    const nextZoom = Math.max(0.45, Math.min(14.0, state.schCam.zoom * Math.exp(delta * 0.28)));
+    state.schCam.zoom = nextZoom;
+    applySchematicViewBox();
+    updateZoomHud(true);
+    return;
+  }
+  state.zoomFocus = { u: uvX, v: uvY };
+  state.engine.zoom_at(delta * 0.45, uvX, uvY);
+  state.zoomVel += delta * 0.55;
+  updateZoomHud(true);
+}
+
+function fitViewportToBoard() {
+  if (!state.engine) return;
+  state.zoomVel = 0;
+  state.engine.fit_to_board();
+  resetSchematicCamera();
+  updateZoomHud(true);
+  setWhisper("Fitted board to viewport");
+}
+
 function renderRouteOverlay() {
   const svg = el("route-overlay-svg");
-  if (!svg) return;
+  if (!svg || !state.engine) return;
   const r = state.activeRoute;
-  if (!r || !state.routeMode) {
+  const m = state.measureSpan;
+  if ((!r || !state.routeMode) && !m) {
     svg.innerHTML = "";
     return;
   }
@@ -757,23 +851,84 @@ function renderRouteOverlay() {
     return uv ? [uv.u * rect.width, uv.v * rect.height] : null;
   };
   let html = "";
-  for (const seg of r.segs) {
-    const col = seg.layer === "bottom" ? "#1d4ed8" : "#dc3826";
-    const pts = seg.points.map(proj).filter(Boolean).map((p) => `${p[0].toFixed(1)},${p[1].toFixed(1)}`).join(" ");
-    if (pts) html += `<polyline points="${pts}" fill="none" stroke="${col}" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>`;
+  if (r && state.routeMode) {
+    for (const seg of r.segs) {
+      const col = seg.layer === "bottom" ? "#1d4ed8" : "#dc3826";
+      const pts = seg.points.map(proj).filter(Boolean).map((p) => `${p[0].toFixed(1)},${p[1].toFixed(1)}`).join(" ");
+      if (pts) html += `<polyline points="${pts}" fill="none" stroke="${col}" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>`;
+    }
+    const curSeg = r.segs[r.segs.length - 1];
+    if (curSeg && curSeg.points.length > 0 && r.cursorPt) {
+      const last = curSeg.points[curSeg.points.length - 1];
+      const dog = snap45Dogleg({ x: last[0], y: last[1] }, r.cursorPt);
+      const col = r.layer === "bottom" ? "#1d4ed8" : "#dc3826";
+      const pts = dog.map(proj).filter(Boolean).map((p) => `${p[0].toFixed(1)},${p[1].toFixed(1)}`).join(" ");
+      if (pts) html += `<polyline points="${pts}" fill="none" stroke="${col}" stroke-width="2.2" stroke-dasharray="5,3" stroke-linecap="round"/>`;
+    }
+    for (const v of r.vias) {
+      const p = proj([v.x, v.y]);
+      if (p) html += `<circle cx="${p[0].toFixed(1)}" cy="${p[1].toFixed(1)}" r="5" fill="#ffffff" stroke="#b45309" stroke-width="2"/>`;
+    }
   }
-  // Live 45° dogleg preview from last committed point to cursorPt
-  const curSeg = r.segs[r.segs.length - 1];
-  if (curSeg && curSeg.points.length > 0 && r.cursorPt) {
-    const last = curSeg.points[curSeg.points.length - 1];
-    const dog = snap45Dogleg({ x: last[0], y: last[1] }, r.cursorPt);
-    const col = r.layer === "bottom" ? "#1d4ed8" : "#dc3826";
-    const pts = dog.map(proj).filter(Boolean).map((p) => `${p[0].toFixed(1)},${p[1].toFixed(1)}`).join(" ");
-    if (pts) html += `<polyline points="${pts}" fill="none" stroke="${col}" stroke-width="2.2" stroke-dasharray="5,3" stroke-linecap="round"/>`;
-  }
-  for (const v of r.vias) {
-    const p = proj([v.x, v.y]);
-    if (p) html += `<circle cx="${p[0].toFixed(1)}" cy="${p[1].toFixed(1)}" r="5" fill="#ffffff" stroke="#b45309" stroke-width="2"/>`;
+
+  // Swiss Architectural 3D Distance Caliper & Live Differential Voltage Probe (ΔV)
+  if (m && m.a && m.b && state.activeView !== "2d") {
+    const pA = proj([m.a.x, m.a.y]);
+    const pB = proj([m.b.x, m.b.y]);
+    const pCorner = proj([m.b.x, m.a.y]);
+    if (pA && pB) {
+      const dxMm = m.b.x - m.a.x;
+      const dyMm = m.b.y - m.a.y;
+      const distMm = Math.hypot(dxMm, dyMm);
+      const mil = Math.round(distMm * 39.3701);
+      const volts = state.lastFrame?.node_voltages_v || {};
+      const netA = m.a.pin?.net_name || null;
+      const netB = m.b.pin?.net_name || null;
+      let dvTag = "";
+      if (netA && netB) {
+        const vA = volts[netA] ?? 0;
+        const vB = volts[netB] ?? 0;
+        const dv = vB - vA;
+        dvTag = ` · ΔV ${dv >= 0 ? "+" : ""}${dv.toFixed(2)}V`;
+      } else if (netA) {
+        dvTag = ` · ${netA} ${(volts[netA] ?? 0).toFixed(2)}V`;
+      } else if (netB) {
+        dvTag = ` · ${netB} ${(volts[netB] ?? 0).toFixed(2)}V`;
+      }
+
+      // Dashed ΔX / ΔY right-angle guides
+      if (pCorner && distMm > 1.2) {
+        html += `<polyline points="${pA[0].toFixed(1)},${pA[1].toFixed(1)} ${pCorner[0].toFixed(1)},${pCorner[1].toFixed(1)} ${pB[0].toFixed(1)},${pB[1].toFixed(1)}" fill="none" stroke="rgba(220,56,38,0.35)" stroke-width="1.1" stroke-dasharray="3,3"/>`;
+      }
+
+      // Primary caliper vector + orthogonal end ticks
+      const vx = pB[0] - pA[0];
+      const vy = pB[1] - pA[1];
+      const vLen = Math.max(1, Math.hypot(vx, vy));
+      const nx = (-vy / vLen) * 6.5;
+      const ny = (vx / vLen) * 6.5;
+      html += `<line x1="${pA[0].toFixed(1)}" y1="${pA[1].toFixed(1)}" x2="${pB[0].toFixed(1)}" y2="${pB[1].toFixed(1)}" stroke="#dc3826" stroke-width="1.8"/>`;
+      html += `<line x1="${(pA[0] - nx).toFixed(1)}" y1="${(pA[1] - ny).toFixed(1)}" x2="${(pA[0] + nx).toFixed(1)}" y2="${(pA[1] + ny).toFixed(1)}" stroke="#dc3826" stroke-width="1.5"/>`;
+      html += `<line x1="${(pB[0] - nx).toFixed(1)}" y1="${(pB[1] - ny).toFixed(1)}" x2="${(pB[0] + nx).toFixed(1)}" y2="${(pB[1] + ny).toFixed(1)}" stroke="#dc3826" stroke-width="1.5"/>`;
+
+      // Endpoint snap anchors (emerald ring when locked to a real electrical pin)
+      html += `<circle cx="${pA[0].toFixed(1)}" cy="${pA[1].toFixed(1)}" r="${m.a.pin ? 5.5 : 3.5}" fill="#ffffff" stroke="${m.a.pin ? "#15803d" : "#dc3826"}" stroke-width="1.8"/>`;
+      html += `<circle cx="${pB[0].toFixed(1)}" cy="${pB[1].toFixed(1)}" r="${m.b.pin ? 5.5 : 3.5}" fill="#ffffff" stroke="${m.b.pin ? "#15803d" : "#dc3826"}" stroke-width="1.8"/>`;
+
+      // Floating centered mono readout pill
+      const midX = (pA[0] + pB[0]) * 0.5;
+      const midY = Math.max(26, (pA[1] + pB[1]) * 0.5 - 16);
+      const label =
+        distMm < 0.05 && m.a.pin
+          ? `${m.a.pin.comp_id}.${m.a.pin.pin_name} (${netA}) ${(volts[netA] ?? 0).toFixed(2)}V`
+          : `${distMm.toFixed(2)}mm (${mil}mil) · ΔX ${Math.abs(dxMm).toFixed(1)} ΔY ${Math.abs(dyMm).toFixed(1)}${dvTag}`;
+      const pillW = Math.min(rect.width - 24, Math.max(120, label.length * 6.5 + 18));
+      const px = Math.max(12, Math.min(rect.width - pillW - 12, midX - pillW * 0.5));
+      html += `<g>
+        <rect x="${px.toFixed(1)}" y="${(midY - 12).toFixed(1)}" width="${pillW.toFixed(1)}" height="22" rx="6" fill="rgba(17,17,17,0.92)" stroke="rgba(255,255,255,0.16)" stroke-width="1"/>
+        <text x="${(px + pillW * 0.5).toFixed(1)}" y="${(midY + 2.5).toFixed(1)}" text-anchor="middle" fill="#ffffff" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10.5" font-weight="600">${label}</text>
+      </g>`;
+    }
   }
   svg.innerHTML = html;
 }
@@ -1013,7 +1168,7 @@ function bindEvents(canvas) {
       }
     }
 
-    // Single-key Figma tool switcher when not typing
+    // Single-key Figma tool switcher, viewport zoom & arrow-key nudging when not typing
     if (!isInput && !mod) {
       if (key === "v") {
         setActiveTool("select");
@@ -1022,7 +1177,7 @@ function bindEvents(canvas) {
       }
       if (key === "m") {
         setActiveTool(state.activeTool === "move" ? "select" : "move");
-        setWhisper(state.moveMode ? "Move mode — drag any component on 0.5mm grid" : "Probe / Select mode");
+        setWhisper(state.moveMode ? "Move mode — drag any component on grid" : "Probe / Select mode");
         return;
       }
       if (key === "r") {
@@ -1030,9 +1185,64 @@ function bindEvents(canvas) {
         setWhisper(state.routeMode ? "Route mode — click pad · V=Via · Enter=Commit" : "Probe / Select mode");
         return;
       }
+      if (key === "l") {
+        setActiveTool(state.activeTool === "measure" ? "select" : "measure");
+        setWhisper(state.measureMode ? "Caliper & ΔV Probe — click two points or pins to measure" : "Probe / Select mode");
+        return;
+      }
       if (key === "w") {
         setActiveTool("wire");
         setWhisper("2D Schematic Wiring — click source pin then destination pin");
+        return;
+      }
+      if (e.key === "=" || e.key === "+") {
+        e.preventDefault();
+        triggerSmoothZoom(1.45);
+        return;
+      }
+      if (e.key === "-" || e.key === "_") {
+        e.preventDefault();
+        triggerSmoothZoom(-1.45);
+        return;
+      }
+      if (e.key === "0") {
+        e.preventDefault();
+        fitViewportToBoard();
+        return;
+      }
+      if (e.key === "1") {
+        state.engine?.set_camera_preset("iso");
+        return;
+      }
+      if (e.key === "2") {
+        state.engine?.set_camera_preset("top");
+        return;
+      }
+      // Precision Arrow-Key Component Nudge (1× grid pitch, Shift = 5×) & Delete/Backspace
+      const sel = state.engine?.selected_component();
+      if (sel && ["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"].includes(e.key)) {
+        e.preventDefault();
+        const bStyle = state.circuit?.board?.style || "pcb";
+        const basePitch = bStyle === "breadboard" || bStyle === "perfboard" ? 2.54 : 0.5;
+        const step = e.shiftKey ? basePitch * 5 : basePitch;
+        const dx = e.key === "ArrowRight" ? step : e.key === "ArrowLeft" ? -step : 0;
+        const dy = e.key === "ArrowDown" ? step : e.key === "ArrowUp" ? -step : 0;
+        state.circuit = JSON.parse(state.engine.nudge_component_json(sel, dx, dy));
+        const moved = state.circuit.components.find((c) => c.id === sel);
+        el("yaml-editor").value = state.engine.export_yaml();
+        if (el("ed-x") && moved) el("ed-x").value = moved.position_mm.x.toFixed(1);
+        if (el("ed-y") && moved) el("ed-y").value = moved.position_mm.y.toFixed(1);
+        refreshEngineeringReports();
+        renderSchematicSvg();
+        if (moved) setWhisper(`Nudged ${sel} → (${moved.position_mm.x.toFixed(1)}, ${moved.position_mm.y.toFixed(1)})mm`);
+        return;
+      }
+      if (sel && (e.key === "Backspace" || e.key === "Delete")) {
+        e.preventDefault();
+        state.engine.remove_component(sel);
+        closeComponentDso(false);
+        refreshCircuitState(false);
+        setWhisper(`Removed ${sel} (⌘Z to undo)`);
         return;
       }
     }
@@ -1042,6 +1252,10 @@ function bindEvents(canvas) {
         state.activeRoute = null;
         renderRouteOverlay();
         setWhisper("Route cancelled");
+      } else if (state.measureSpan) {
+        state.measureSpan = null;
+        renderRouteOverlay();
+        setWhisper("Cleared caliper measurement");
       } else if (state.wiringPin) {
         state.wiringPin = null;
         renderSchematicSvg();
@@ -1074,6 +1288,8 @@ function bindEvents(canvas) {
     const h = parseFloat(el("board-h-in").value) || 64;
     const layers = parseInt(el("board-layers-sel").value, 10) || 4;
     state.circuit = JSON.parse(state.engine.set_board_dimensions_json(w, h, layers));
+    state.engine.fit_to_board();
+    resetSchematicCamera();
     el("yaml-editor").value = state.engine.export_yaml();
     syncBoardPlatformUi();
     refreshEngineeringReports();
@@ -1209,11 +1425,26 @@ function bindEvents(canvas) {
         : "Probe / Select mode",
     );
   };
+  el("btn-measure-mode").onclick = () => {
+    const next = state.activeTool === "measure" ? "select" : "measure";
+    setActiveTool(next);
+    setWhisper(
+      next === "measure"
+        ? "3D Caliper & ΔV Probe — click any two pads or board coordinates"
+        : "Probe / Select mode",
+    );
+  };
   el("btn-wire-2d").onclick = () => {
     const next = state.activeTool === "wire" ? "select" : "wire";
     setActiveTool(next);
     setWhisper(next === "wire" ? "2D Schematic Wiring — click source pin then destination pin" : "Probe / Select mode");
   };
+
+  // Floating Zoom HUD Pill (- | 100% | + | Fit)
+  el("btn-zoom-in").onclick = () => triggerSmoothZoom(1.45);
+  el("btn-zoom-out").onclick = () => triggerSmoothZoom(-1.45);
+  el("btn-zoom-pct").onclick = () => fitViewportToBoard();
+  el("btn-zoom-fit").onclick = () => fitViewportToBoard();
 
   // Characteristic / FFT Spectrum toggle inside Component DSO
   for (const btn of document.querySelectorAll("#char-mode-group button")) {
@@ -1387,6 +1618,18 @@ function bindEvents(canvas) {
   el("btn-export-obj").onclick = () => {
     downloadText(`${state.circuit.id}_3d.obj`, state.engine.export_board_obj(), "text/plain");
   };
+  el("btn-export-png").onclick = () => {
+    state.pendingPngExport = true;
+  };
+  el("btn-copy-yaml").onclick = async () => {
+    const yaml = state.engine.export_yaml();
+    try {
+      await navigator.clipboard.writeText(yaml);
+      setWhisper(`Copied ${state.circuit.id}.oc.yaml to clipboard`);
+    } catch {
+      downloadText(`${state.circuit.id}.oc.yaml`, yaml, "text/yaml");
+    }
+  };
 
   // KiCad 6/7/8 & Altium ASCII Importers
   const loadImportedCad = (src, forceAltium = false) => {
@@ -1498,6 +1741,7 @@ function bindEvents(canvas) {
       requestAnimationFrame(() => {
         syncCanvasSize(canvas);
         renderSchematicSvg();
+        updateZoomHud(true);
       });
     };
   }
@@ -1751,10 +1995,22 @@ function bindEvents(canvas) {
 
   el("btn-sync").onclick = syncWithConnectGateway;
 
-  // 3D Viewport Gestures + Interactive PCB Drag-Move + Click-to-Probe Component DSO!
+  // 3D Viewport Gestures: Fast Pinch-to-Zoom, Cursor-Anchored Wheel, 2-Finger Touch, Caliper & DSO Probe
   canvas.addEventListener("contextmenu", (e) => e.preventDefault());
   canvas.addEventListener("pointerdown", (e) => {
     canvas.setPointerCapture(e.pointerId);
+    state.activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (state.activePointers.size === 2) {
+      const [p1, p2] = [...state.activePointers.values()];
+      state.pinchPrev = {
+        dist: Math.max(8, Math.hypot(p2.x - p1.x, p2.y - p1.y)),
+        midX: (p1.x + p2.x) * 0.5,
+        midY: (p1.y + p2.y) * 0.5,
+      };
+      state.dragging = "pinch";
+      state.dragMoved = true;
+      return;
+    }
     state.dragMoved = false;
     state.lastPointer = { x: e.clientX, y: e.clientY };
     if (state.moveMode && e.button === 0) {
@@ -1766,13 +2022,48 @@ function bindEvents(canvas) {
         state.engine.push_undo_checkpoint();
         state.dragging = "move_comp";
         state.draggingCompId = hit;
-        setWhisper(`Dragging ${hit} (0.5mm snap grid)…`);
+        const bStyle = state.circuit?.board?.style || "pcb";
+        const pitchTxt = bStyle === "breadboard" || bStyle === "perfboard" ? "2.54mm" : "0.5mm";
+        setWhisper(`Dragging ${hit} (${pitchTxt} snap grid)…`);
         return;
       }
     }
     state.dragging = e.button === 2 || e.button === 1 || e.shiftKey ? "pan" : "orbit";
   });
   canvas.addEventListener("pointermove", (e) => {
+    if (state.activePointers.has(e.pointerId)) {
+      state.activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    }
+    // Native 2-finger touch / trackpad multi-pointer pinch-zoom & pan
+    if (state.activePointers.size === 2 && state.pinchPrev) {
+      const [p1, p2] = [...state.activePointers.values()];
+      const dist = Math.max(8, Math.hypot(p2.x - p1.x, p2.y - p1.y));
+      const midX = (p1.x + p2.x) * 0.5;
+      const midY = (p1.y + p2.y) * 0.5;
+      const rect = canvas.getBoundingClientRect();
+      const uvX = Math.max(0.02, Math.min(0.98, (midX - rect.left) / Math.max(rect.width, 1)));
+      const uvY = Math.max(0.02, Math.min(0.98, (midY - rect.top) / Math.max(rect.height, 1)));
+      const ratio = dist / state.pinchPrev.dist;
+      if (Math.abs(ratio - 1.0) > 0.002) {
+        const delta = (Math.log(ratio) / 0.28) * 1.35;
+        state.engine.zoom_at(delta, uvX, uvY);
+      }
+      state.engine.pan(midX - state.pinchPrev.midX, midY - state.pinchPrev.midY);
+      state.pinchPrev = { dist, midX, midY };
+      updateZoomHud();
+      return;
+    }
+    if (state.measureMode && state.measureSpan && !state.measureSpan.locked && !state.dragging) {
+      const rect = canvas.getBoundingClientRect();
+      const uvX = (e.clientX - rect.left) / Math.max(rect.width, 1);
+      const uvY = (e.clientY - rect.top) / Math.max(rect.height, 1);
+      const snapped = resolveBoardSnap(uvX, uvY);
+      if (snapped) {
+        state.measureSpan.b = snapped;
+        renderRouteOverlay();
+      }
+      return;
+    }
     if (state.routeMode && state.activeRoute && !state.dragging) {
       const rect = canvas.getBoundingClientRect();
       const uvX = (e.clientX - rect.left) / Math.max(rect.width, 1);
@@ -1787,7 +2078,7 @@ function bindEvents(canvas) {
       }
       return;
     }
-    if (!state.dragging) return;
+    if (!state.dragging || state.dragging === "pinch") return;
     const dx = e.clientX - state.lastPointer.x;
     const dy = e.clientY - state.lastPointer.y;
     if (Math.abs(dx) + Math.abs(dy) > 2) state.dragMoved = true;
@@ -1806,7 +2097,21 @@ function bindEvents(canvas) {
     if (state.dragging === "orbit") state.engine.orbit(dx, dy);
     else state.engine.pan(dx, dy);
   });
+  const releaseCanvasPointer = (e) => {
+    state.activePointers.delete(e.pointerId);
+    if (state.activePointers.size < 2) state.pinchPrev = null;
+  };
+  canvas.addEventListener("pointercancel", (e) => {
+    releaseCanvasPointer(e);
+    state.dragging = null;
+  });
   canvas.addEventListener("pointerup", (e) => {
+    const wasPinch = state.dragging === "pinch";
+    releaseCanvasPointer(e);
+    if (wasPinch) {
+      if (state.activePointers.size === 0) state.dragging = null;
+      return;
+    }
     if (state.dragging === "move_comp" && state.draggingCompId) {
       const cid = state.draggingCompId;
       const comp = state.circuit.components.find((c) => c.id === cid);
@@ -1827,6 +2132,29 @@ function bindEvents(canvas) {
       const rect = canvas.getBoundingClientRect();
       const uvX = (e.clientX - rect.left) / Math.max(rect.width, 1);
       const uvY = (e.clientY - rect.top) / Math.max(rect.height, 1);
+      if (state.measureMode) {
+        const snapped = resolveBoardSnap(uvX, uvY);
+        if (snapped) {
+          if (!state.measureSpan || state.measureSpan.locked) {
+            state.measureSpan = { a: snapped, b: snapped, locked: false };
+            const tagA = snapped.pin ? `${snapped.pin.comp_id}.${snapped.pin.pin_name} (${snapped.pin.net_name})` : `(${snapped.x.toFixed(1)}, ${snapped.y.toFixed(1)})mm`;
+            setWhisper(`Caliper A = ${tagA} — click Point B to measure`);
+          } else {
+            state.measureSpan.b = snapped;
+            state.measureSpan.locked = true;
+            const dMm = Math.hypot(snapped.x - state.measureSpan.a.x, snapped.y - state.measureSpan.a.y);
+            const mil = Math.round(dMm * 39.3701);
+            const volts = state.lastFrame?.node_voltages_v || {};
+            const nA = state.measureSpan.a.pin?.net_name;
+            const nB = snapped.pin?.net_name;
+            const dvTxt = nA && nB ? ` · ΔV = ${((volts[nB] ?? 0) - (volts[nA] ?? 0)).toFixed(2)}V` : "";
+            setWhisper(`Measured ${dMm.toFixed(2)}mm (${mil}mil)${dvTxt}`);
+          }
+          renderRouteOverlay();
+        }
+        state.dragging = null;
+        return;
+      }
       if (state.routeMode) {
         const pt = JSON.parse(state.engine.screen_uv_to_board_mm_json(uvX, uvY));
         if (pt) {
@@ -1873,14 +2201,138 @@ function bindEvents(canvas) {
     }
     state.dragging = null;
   });
+
+  // High-Speed Cursor-Anchored Trackpad Pinch + Mouse Wheel Zoom on 3D Canvas
   canvas.addEventListener(
     "wheel",
     (e) => {
       e.preventDefault();
-      state.engine.zoom(-e.deltaY * 0.008);
+      const rect = canvas.getBoundingClientRect();
+      const uvX = Math.max(0.02, Math.min(0.98, (e.clientX - rect.left) / Math.max(rect.width, 1)));
+      const uvY = Math.max(0.02, Math.min(0.98, (e.clientY - rect.top) / Math.max(rect.height, 1)));
+      const scale = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? 120 : 1;
+      const dy = e.deltaY * scale;
+      const dx = e.deltaX * scale;
+
+      // Shift + Scroll = smooth 2D pan across board
+      if (e.shiftKey && !e.ctrlKey) {
+        state.engine.pan(-dx - dy * 0.5, 0);
+        return;
+      }
+
+      state.zoomFocus = { u: uvX, v: uvY };
+      if (e.ctrlKey) {
+        // macOS Chrome / Firefox / Edge trackpad pinch-to-zoom: zero-lag, high-leverage 1:1 tracking
+        const delta = Math.max(-3.8, Math.min(3.8, -dy * 0.068));
+        state.zoomVel = 0;
+        state.engine.zoom_at(delta, uvX, uvY);
+      } else {
+        // Mouse scroll wheel or trackpad two-finger scroll: instant response + silky inertial follow-through
+        const impulse = Math.max(-3.0, Math.min(3.0, -dy * 0.015));
+        state.engine.zoom_at(impulse * 0.55, uvX, uvY);
+        state.zoomVel = Math.max(-4.5, Math.min(4.5, state.zoomVel + impulse * 0.45));
+      }
+      updateZoomHud();
     },
     { passive: false },
   );
+
+  // Safari macOS native trackpad pinch gestures on 3D canvas
+  canvas.addEventListener("gesturestart", (e) => {
+    e.preventDefault();
+    state.gestureScale = e.scale || 1;
+  });
+  canvas.addEventListener("gesturechange", (e) => {
+    e.preventDefault();
+    const cur = e.scale || 1;
+    const ratio = cur / Math.max(0.05, state.gestureScale);
+    state.gestureScale = cur;
+    const rect = canvas.getBoundingClientRect();
+    const uvX = Math.max(0.02, Math.min(0.98, ((e.clientX || rect.left + rect.width * 0.5) - rect.left) / Math.max(rect.width, 1)));
+    const uvY = Math.max(0.02, Math.min(0.98, ((e.clientY || rect.top + rect.height * 0.5) - rect.top) / Math.max(rect.height, 1)));
+    const delta = (Math.log(ratio) / 0.28) * 1.25;
+    state.engine.zoom_at(delta, uvX, uvY);
+    updateZoomHud();
+  });
+
+  // 2D Schematic SVG Cursor-Anchored Pinch/Wheel Zoom & Drag Pan!
+  const schSvg = el("schematic-svg");
+  schSvg.addEventListener(
+    "wheel",
+    (e) => {
+      e.preventDefault();
+      if (!state.circuit) return;
+      const rect = schSvg.getBoundingClientRect();
+      const uvX = (e.clientX - rect.left) / Math.max(rect.width, 1);
+      const uvY = (e.clientY - rect.top) / Math.max(rect.height, 1);
+      const scale = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? 120 : 1;
+      const dy = e.deltaY * scale;
+      const gain = e.ctrlKey ? 0.068 : 0.015;
+      const delta = Math.max(-3.2, Math.min(3.2, -dy * gain));
+
+      const bw = state.circuit.board.width_mm || 92;
+      const bh = state.circuit.board.height_mm || 64;
+      const baseW = bw + 24;
+      const baseH = bh + 24;
+      const oldW = baseW / state.schCam.zoom;
+      const oldH = baseH / state.schCam.zoom;
+      const worldX = state.schCam.cx + (uvX - 0.5) * oldW;
+      const worldY = state.schCam.cy + (uvY - 0.5) * oldH;
+
+      const nextZoom = Math.max(0.45, Math.min(14.0, state.schCam.zoom * Math.exp(delta * 0.28)));
+      const newW = baseW / nextZoom;
+      const newH = baseH / nextZoom;
+      state.schCam.zoom = nextZoom;
+      state.schCam.cx = worldX - (uvX - 0.5) * newW;
+      state.schCam.cy = worldY - (uvY - 0.5) * newH;
+      applySchematicViewBox();
+      updateZoomHud(true);
+    },
+    { passive: false },
+  );
+  schSvg.addEventListener("pointerdown", (e) => {
+    if (e.target.closest("circle[data-pin-comp]")) return;
+    if (e.button === 0 || e.button === 1 || e.button === 2) {
+      state.schDrag = { x: e.clientX, y: e.clientY, moved: false };
+    }
+  });
+  window.addEventListener("pointermove", (e) => {
+    if (!state.schDrag || !state.circuit) return;
+    const dx = e.clientX - state.schDrag.x;
+    const dy = e.clientY - state.schDrag.y;
+    if (Math.abs(dx) + Math.abs(dy) > 3) state.schDrag.moved = true;
+    if (!state.schDrag.moved) return;
+    const rect = schSvg.getBoundingClientRect();
+    const bw = (state.circuit.board.width_mm || 92) + 24;
+    const bh = (state.circuit.board.height_mm || 64) + 24;
+    const vw = bw / state.schCam.zoom;
+    const vh = bh / state.schCam.zoom;
+    state.schCam.cx -= (dx / Math.max(1, rect.width)) * vw;
+    state.schCam.cy -= (dy / Math.max(1, rect.height)) * vh;
+    state.schDrag.x = e.clientX;
+    state.schDrag.y = e.clientY;
+    applySchematicViewBox();
+  });
+  window.addEventListener("pointerup", () => {
+    if (state.schDrag?.moved) {
+      state.schDidDrag = true;
+      setTimeout(() => { state.schDidDrag = false; }, 0);
+    }
+    state.schDrag = null;
+  });
+  schSvg.addEventListener("gesturestart", (e) => {
+    e.preventDefault();
+    state.gestureScale = e.scale || 1;
+  });
+  schSvg.addEventListener("gesturechange", (e) => {
+    e.preventDefault();
+    const cur = e.scale || 1;
+    const ratio = cur / Math.max(0.05, state.gestureScale);
+    state.gestureScale = cur;
+    state.schCam.zoom = Math.max(0.45, Math.min(14.0, state.schCam.zoom * ratio));
+    applySchematicViewBox();
+    updateZoomHud(true);
+  });
 }
 
 function applyComponentPatch(compId, patch) {
@@ -1931,14 +2383,40 @@ function loop() {
   requestAnimationFrame(loop);
   if (!state.engine) return;
 
+  // Silky inertial zoom momentum decay (anchored at cursor / pinch focus)
+  if (Math.abs(state.zoomVel) > 0.008) {
+    const step = state.zoomVel * 0.36;
+    state.zoomVel *= 0.64;
+    state.engine.zoom_at(step, state.zoomFocus.u, state.zoomFocus.v);
+  } else {
+    state.zoomVel = 0;
+  }
+
   if (state.running) state.animTime += (1 / 60) * state.speed;
   const raw = state.engine.step_and_render(0.004 * state.speed, state.animTime, state.running);
+
+  // Capture crisp WebGPU/WebGL2 render frame synchronously immediately after present
+  if (state.pendingPngExport) {
+    state.pendingPngExport = false;
+    try {
+      const url = el("viewport-canvas").toDataURL("image/png");
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `${state.circuit?.id || "opencircuit"}_render.png`;
+      a.click();
+      setWhisper(`Exported ${state.circuit?.id || "opencircuit"}_render.png`);
+    } catch (err) {
+      setWhisper(`PNG capture unavailable: ${err}`);
+    }
+  }
+
   const frame = JSON.parse(raw);
   if (state.running || !state.lastFrame) ingestFrame(frame);
 
-  // Quiet top telemetry line
+  // Quiet top telemetry line & live Zoom % HUD
   const peakT = frame.peak_temperature_c ?? 25;
   el("circuit-meta").textContent = `${(frame.total_power_w ?? 0).toFixed(2)}W · ${peakT.toFixed(1)}°C · ${state.engine.backend_info()}`;
+  updateZoomHud();
 
   // Update 3D probe leader line & live DSO sampler when inspecting a component!
   const inspecting = el("stage").dataset.inspecting === "true" && el("stage").dataset.rightOpen === "true";
@@ -1946,7 +2424,7 @@ function loop() {
     drawProbeLeader();
     updateLiveDsoCanvases();
   }
-  if (state.routeMode && state.activeRoute) {
+  if ((state.routeMode && state.activeRoute) || state.measureSpan) {
     renderRouteOverlay();
   }
 
@@ -2834,7 +3312,7 @@ function renderSchematicSvg() {
   const bw = state.circuit.board.width_mm || 92;
   const bh = state.circuit.board.height_mm || 64;
   const pad = 12;
-  svg.setAttribute("viewBox", `${-bw / 2 - pad} ${-bh / 2 - pad} ${bw + pad * 2} ${bh + pad * 2}`);
+  applySchematicViewBox();
 
   const volts = state.lastFrame?.node_voltages_v || {};
   const states = state.lastFrame?.component_states || {};
@@ -2851,7 +3329,7 @@ function renderSchematicSvg() {
   const bStyle = state.circuit.board.style || "pcb";
   const gridStep = bStyle === "breadboard" || bStyle === "perfboard" ? 2.54 : 5;
   let out = `<defs><pattern id="schgrid" width="${gridStep}" height="${gridStep}" patternUnits="userSpaceOnUse"><path d="M ${gridStep} 0 L 0 0 0 ${gridStep}" fill="none" stroke="#efefec" stroke-width="0.22"/></pattern></defs>`;
-  out += `<rect x="${-bw / 2 - pad}" y="${-bh / 2 - pad}" width="${bw + pad * 2}" height="${bh + pad * 2}" fill="url(#schgrid)"/>`;
+  out += `<rect x="${-bw * 3}" y="${-bh * 3}" width="${bw * 6}" height="${bh * 6}" fill="url(#schgrid)"/>`;
 
   if (bStyle === "breadboard") {
     // 2D Solderless Breadboard with power rails, central DIP channel & 2.54mm tie-holes
@@ -2961,7 +3439,10 @@ function renderSchematicSvg() {
 
   svg.innerHTML = out;
   for (const g of svg.querySelectorAll("g[data-comp]")) {
-    g.onclick = () => openComponentDso(g.dataset.comp);
+    g.onclick = () => {
+      if (state.schDidDrag) return;
+      openComponentDso(g.dataset.comp);
+    };
   }
   for (const dot of svg.querySelectorAll("circle[data-pin-comp]")) {
     dot.onclick = (e) => {
@@ -3072,6 +3553,27 @@ function buildCmdKCatalog() {
   }
   // 2. Engineering Studio Actions & Board Platforms
   items.push(
+    {
+      group: "Studio Actions",
+      title: "3D Distance Caliper & ΔV Probe (L)",
+      sub: "Measure mm / mil clearance and live pin-to-pin voltage ΔV",
+      badge: "CALIPER",
+      run: () => setActiveTool("measure"),
+    },
+    {
+      group: "Studio Actions",
+      title: "Fit Board to Viewport (0)",
+      sub: "Reset 3D camera & 2D schematic pan/zoom",
+      badge: "FIT",
+      run: () => fitViewportToBoard(),
+    },
+    {
+      group: "Studio Actions",
+      title: "Capture High-Res Render (.PNG)",
+      sub: "Download current 3D WebGPU studio viewport snapshot",
+      badge: "PNG",
+      run: () => { state.pendingPngExport = true; },
+    },
     {
       group: "Studio Actions",
       title: "Switch to Solderless Breadboard",
@@ -3213,11 +3715,11 @@ function buildCmdKCatalog() {
       run: () => document.querySelector(`#render-mode-group [data-mode="${mId}"]`)?.click(),
     });
   }
-  // 4. All 8 Built-in Circuits
+  // 4. All Built-in Circuits
   state.presets.forEach((p, idx) => {
     const num = String(idx + 1).padStart(2, "0");
     items.push({
-      group: "Circuit Library (01—08)",
+      group: "Circuit Library (01—10)",
       title: `${num} · ${p.name}`,
       sub: `${p.category} · ${p.component_count} parts`,
       badge: num,
@@ -3239,7 +3741,7 @@ function renderCmdKList() {
     // Curated balanced overview across Actions, Components, Shaders, and Circuits
     const actions = all.filter((it) => it.group === "Studio Actions").slice(0, 4);
     const comps = all.filter((it) => it.group === "Inspect Component (DSO)").slice(0, 4);
-    const circuits = all.filter((it) => it.group === "Circuit Library (01—08)").slice(0, 4);
+    const circuits = all.filter((it) => it.group === "Circuit Library (01—10)").slice(0, 4);
     filtered = [...actions, ...comps, ...circuits];
   }
   state.cmdkItems = filtered;

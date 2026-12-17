@@ -993,6 +993,32 @@ mod browser {
             serde_json::to_string(&report).unwrap_or_else(|_| "{}".into())
         }
 
+        /// Nudges a selected component by `(dx_mm, dy_mm)` snapped to the board's grid pitch with Undo + autoroute.
+        pub fn nudge_component_json(
+            &mut self,
+            id: &str,
+            dx_mm: f64,
+            dy_mm: f64,
+        ) -> Result<String, JsValue> {
+            let hw = (self.circuit.board.width_mm * 0.5 - 4.0).max(5.0);
+            let hh = (self.circuit.board.height_mm * 0.5 - 4.0).max(5.0);
+            let pitch = self.circuit.board.style.grid_pitch_mm();
+            if self.circuit.component(id).is_none() {
+                return Err(JsValue::from_str(&format!("component '{id}' not found")));
+            }
+            self.push_undo_internal();
+            if let Some(comp) = self.circuit.component_mut(id) {
+                let nx = (comp.position_mm.x + dx_mm).clamp(-hw, hw);
+                let ny = (comp.position_mm.y + dy_mm).clamp(-hh, hh);
+                comp.position_mm.x = (nx / pitch).round() * pitch;
+                comp.position_mm.y = (ny / pitch).round() * pitch;
+            }
+            autoroute_board(&mut self.circuit);
+            self.simulator.update_circuit(self.circuit.clone());
+            self.mesh_dirty = true;
+            Ok(self.get_circuit_json())
+        }
+
         /// Live-moves a component during interactive 3D/2D drag; set `autoroute_now=true` on release.
         pub fn move_component_live(
             &mut self,
@@ -1158,7 +1184,7 @@ mod browser {
         pub fn step_and_render(&mut self, dt_sim: f64, anim_time_s: f32, running: bool) -> String {
             // Smooth exponential ease-out camera focus glide
             if let Some(goal) = self.camera_goal {
-                let k = 0.14f32;
+                let k = 0.18f32;
                 self.camera.target = self.camera.target.lerp(goal.target, k);
                 self.camera.distance += (goal.distance - self.camera.distance) * k;
                 self.camera.pitch += (goal.pitch - self.camera.pitch) * k;
@@ -1222,16 +1248,81 @@ mod browser {
             self.camera.pan(dx, dy);
         }
 
-        pub fn zoom(&mut self, delta: f32) {
+        fn fit_reference_distance(&self) -> f32 {
+            let (w, h) = self.renderer.size();
+            let aspect = w as f32 / h.max(1) as f32;
+            OrbitCamera::fit_board(
+                self.circuit.board.width_mm as f32,
+                self.circuit.board.height_mm as f32,
+                aspect,
+                self.circuit.board.surface_y_mm() as f32,
+            )
+            .distance
+        }
+
+        pub fn zoom(&mut self, delta: f32) -> u32 {
             self.camera_goal = None;
             self.camera.zoom(delta);
+            self.camera_zoom_pct()
+        }
+
+        /// Cursor-anchored exponential zoom (for macOS pinch-to-zoom, mouse wheel & touch pinch).
+        pub fn zoom_at(&mut self, delta: f32, uv_x: f32, uv_y: f32) -> u32 {
+            self.camera_goal = None;
+            let (w, h) = self.renderer.size();
+            let aspect = w as f32 / h.max(1) as f32;
+            let explode_scale = if self.circuit.board.style == BoardStyle::Pcb { 11.2 } else { 5.04 };
+            let plane_y = (self.circuit.board.surface_y_mm() as f32)
+                + self.render_settings.layer_explode.clamp(0.0, 1.0) * explode_scale;
+            self.camera.zoom_at_uv(delta, uv_x, uv_y, aspect, plane_y);
+            self.camera_zoom_pct()
+        }
+
+        /// Relative viewport zoom percentage where 100% equals the current board's fitted view.
+        pub fn camera_zoom_pct(&self) -> u32 {
+            let ref_d = self.fit_reference_distance();
+            ((ref_d / self.camera.distance.max(1.0)) * 100.0)
+                .round()
+                .clamp(15.0, 2400.0) as u32
+        }
+
+        /// Smoothly fits the active board cleanly within the current canvas aspect ratio.
+        pub fn fit_to_board(&mut self) -> u32 {
+            let (w, h) = self.renderer.size();
+            let aspect = w as f32 / h.max(1) as f32;
+            let goal = OrbitCamera::fit_board(
+                self.circuit.board.width_mm as f32,
+                self.circuit.board.height_mm as f32,
+                aspect,
+                self.circuit.board.surface_y_mm() as f32,
+            );
+            self.camera_goal = Some(goal);
+            100
         }
 
         pub fn set_camera_preset(&mut self, name: &str) {
+            let (w, h) = self.renderer.size();
+            let aspect = w as f32 / h.max(1) as f32;
+            let surf_y = self.circuit.board.surface_y_mm() as f32;
             self.camera_goal = Some(match name {
-                "top" => OrbitCamera::preset_top(),
+                "top" => {
+                    let mut top = OrbitCamera::preset_top();
+                    let fit = OrbitCamera::fit_board(
+                        self.circuit.board.width_mm as f32,
+                        self.circuit.board.height_mm as f32,
+                        aspect,
+                        surf_y,
+                    );
+                    top.distance = (fit.distance * 1.08).clamp(52.0, 300.0);
+                    top
+                }
                 "hero" => OrbitCamera::preset_low_hero(),
-                _ => OrbitCamera::preset_iso(),
+                _ => OrbitCamera::fit_board(
+                    self.circuit.board.width_mm as f32,
+                    self.circuit.board.height_mm as f32,
+                    aspect,
+                    surf_y,
+                ),
             });
         }
 
@@ -1347,7 +1438,14 @@ mod browser {
             self.render_settings.highlighted_net = None;
             self.undo_stack.clear();
             self.redo_stack.clear();
-            self.camera_goal = Some(OrbitCamera::preset_iso());
+            let (w, h) = self.renderer.size();
+            let aspect = w as f32 / h.max(1) as f32;
+            self.camera_goal = Some(OrbitCamera::fit_board(
+                circuit.board.width_mm as f32,
+                circuit.board.height_mm as f32,
+                aspect,
+                circuit.board.surface_y_mm() as f32,
+            ));
             self.baseline_circuit = circuit.clone();
             self.circuit = circuit;
             self.simulator = LiveSimulator::new(self.circuit.clone(), self.sim_config.clone());

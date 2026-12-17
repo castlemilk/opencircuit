@@ -831,13 +831,16 @@ html, body {
 .canvas-pane[data-layout="split"] .viewport-3d-wrap { flex: 1.1; }
 .canvas-pane[data-layout="split"] .viewport-2d-wrap { display: block; flex: 1; }
 
-#viewport-canvas { width: 100%; height: 100%; display: block; cursor: grab; }
+#viewport-canvas { width: 100%; height: 100%; display: block; cursor: grab; touch-action: none; }
 #viewport-canvas:active { cursor: grabbing; }
 #viewport-canvas.move-mode { cursor: move; }
 #viewport-canvas.move-mode:active { cursor: move; }
-#viewport-canvas.route-mode { cursor: crosshair; }
-#viewport-canvas.route-mode:active { cursor: crosshair; }
-.schematic-svg { width: 100%; height: 100%; display: block; }
+#viewport-canvas.route-mode,
+#viewport-canvas.measure-mode { cursor: crosshair; }
+#viewport-canvas.route-mode:active,
+#viewport-canvas.measure-mode:active { cursor: crosshair; }
+.schematic-svg { width: 100%; height: 100%; display: block; cursor: grab; touch-action: none; }
+.schematic-svg:active { cursor: grabbing; }
 
 .probe-leader-svg {
   position: absolute;
@@ -1027,11 +1030,11 @@ html, body {
 }
 
 /* Container-adaptive dock so zero overlap occurs even with 10 circuits or wide DSO inspector */
-@container (max-width: 880px) {
+@container (max-width: 960px) {
   .dock-btn span { display: none; }
   .dock-btn:not(.dock-compact) { padding: 0 7px; }
 }
-@container (max-width: 690px) {
+@container (max-width: 720px) {
   .num-rail { display: none; }
 }
 
@@ -2385,4 +2388,75 @@ body[data-canvas-tone="dark"] .sw-pill {
 body[data-canvas-tone="dark"] .sw-pill-lbl { color: #cbd5e1; }
 body[data-canvas-tone="dark"] .sw-pill.is-on { border-color: rgba(34, 197, 94, 0.6); }
 body[data-canvas-tone="dark"] .sw-pill.is-on .sw-state-tag { color: #4ade80; }
+
+/* Floating Shadcn Zoom & Fit HUD Pill (Top-Right of Canvas, Zero Overlap) */
+.zoom-hud {
+  position: absolute;
+  top: 12px;
+  right: 14px;
+  height: 32px;
+  padding: 2px;
+  border-radius: 8px;
+  border: 1px solid var(--sh-border);
+  background: rgba(255, 255, 255, 0.94);
+  backdrop-filter: blur(10px);
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.06);
+  display: inline-flex;
+  align-items: center;
+  gap: 1px;
+  z-index: 10;
+  pointer-events: auto;
+}
+.zoom-hud-btn {
+  width: 26px;
+  height: 26px;
+  border: none;
+  border-radius: 5.5px;
+  background: transparent;
+  color: var(--ink-2);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: background 0.12s, color 0.12s;
+}
+.zoom-hud-btn:hover { background: var(--sh-muted); color: var(--sh-fg); }
+.zoom-hud-btn:active { transform: scale(0.95); }
+
+.zoom-hud-pct {
+  min-width: 44px;
+  height: 26px;
+  padding: 0 5px;
+  border: none;
+  border-radius: 5.5px;
+  background: transparent;
+  color: var(--sh-fg);
+  font-size: 10.5px;
+  font-weight: 600;
+  cursor: pointer;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+  transition: background 0.12s;
+}
+.zoom-hud-pct:hover { background: var(--sh-muted); }
+
+.zoom-hud-sep {
+  width: 1px;
+  height: 15px;
+  background: var(--sh-border);
+  margin: 0 2px;
+}
+
+body[data-canvas-tone="dark"] .zoom-hud {
+  background: rgba(14, 18, 28, 0.86);
+  border-color: rgba(255, 255, 255, 0.20);
+}
+body[data-canvas-tone="dark"] .zoom-hud-btn { color: #cbd5e1; }
+body[data-canvas-tone="dark"] .zoom-hud-btn:hover { background: rgba(255, 255, 255, 0.12); color: #ffffff; }
+body[data-canvas-tone="dark"] .zoom-hud-pct { color: #f4f4f5; }
+body[data-canvas-tone="dark"] .zoom-hud-pct:hover { background: rgba(255, 255, 255, 0.12); }
+body[data-canvas-tone="dark"] .zoom-hud-sep { background: rgba(255, 255, 255, 0.16); }
+
+/* Keep Switch Bench clear of top-right Zoom HUD on narrow canvases */
+.switch-bench { max-width: calc(100% - 178px); }
 

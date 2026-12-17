@@ -40,10 +40,10 @@ OpenCircuit combines a SPICE-grade Modified Nodal Analysis (MNA) physics engine,
 | Domain | Capabilities |
 |---|---|
 | **Mixed-Signal & Thermal MNA Physics (`opencircuit-sim`)** | Newton-Raphson nonlinear DC/Transient MNA solver with smooth $C^1$ MOSFETs, Shockley diodes/LEDs (with photometric flux), NPN BJTs, Op-Amps, CMOS logic gates (`AND`, `OR`, `XOR`, `NAND`, `NOT`), switches, RLC reactive elements, coupled RC junction thermal dynamics, small-signal AC Bode sweeps, DC parametric sweeps, and Monte Carlo tolerance analysis. |
-| **Component DSO & Signal Sampler (`web/dso.js`)** | Click any 3D/2D component to smoothly glide the camera, illuminate a vermilion focus reticle + connected copper current paths, and open a triggered Digital Storage Oscilloscope (`CH1 V`, `CH2 mA`, optional `CH3 Reference Net`), interactive hover/drag sample scrubber (`t`, `V`, `mA`, `mW`, `Δt`, `f`, `ΔV`), and adaptive device characteristic graphs (MOSFET/BJT I–V load line, LED Shockley curve, CMOS Logic Analyzer, Op-Amp Bode, RLC Lissajous, Resistor thermal derating). |
+| **Component DSO & Signal Sampler (`web/dso.js`)** | Click any 3D/2D component to smoothly glide the camera, illuminate a vermilion focus reticle + connected copper current paths, and open a triggered Digital Storage Oscilloscope (`CH1 V`, `CH2 mA`, optional `CH3 Reference Net`), interactive hover/drag sample scrubber (`t`, `V`, `mA`, `mW`, `Δt`, `f`, `ΔV`), **live Hann-windowed FFT harmonic spectrum & THD % analyzer**, and adaptive device characteristic graphs (MOSFET/BJT I–V load line, LED Shockley curve, CMOS Logic Analyzer, Op-Amp Bode, RLC Lissajous, Resistor thermal derating). |
 | **Stylized Multi-Pass `wgpu` Renderer (`opencircuit-render`)** | Shared native (Metal/Vulkan/DX12) and browser (WebGPU/WebGL2) HDR pipeline with 5 real-time shader modes: **Studio PBR**, **Monograph Stipple** (ordered 4×4 Bayer halftone + normal crease ink), **Thermal Vision** (FLIR Inferno + isotherms + Gaussian board heat diffusion), **X-Ray Copper**, and **Technical Blueprint**, plus animated directional current streamlines with real-time flow velocity & density controls and 3D Layer Stackup Explode. |
-| **PCB Layout, Optimization & SI (`opencircuit-core`)** | Interactive 3D component drag-and-move (`0.5mm` snap grid + auto-reroute), 4 force-directed + overlap-legalization placement optimization strategies (`SignalFlow`, `MinWirelength`, `ThermalSpread`, `CompactGrid`), octilinear multi-layer autorouter, DRC/ERC/Thermal checker, 4-layer stackup model, Hammerstad-Jensen microstrip $Z_0$, DC IR drop, propagation delay, and IPC-2221 trace ampacity checks. |
-| **Manufacturing CAM & EDA Exports (`cam.rs`, `export.rs`)** | Standards-compliant **RS-274X Gerbers** (`.gtl`, `.gbl`, `.gko`), **Excellon NC Drill** (`.drl`), **SMT Pick-and-Place Centroid** (`.cpl.csv`), **BOM CSV**, **SPICE `.cir`**, and **YAML Circuit-as-Code (`.oc.yaml`)**. |
+| **PCB Layout, Routing, Optimization & SI (`opencircuit-core`)** | Full **Undo/Redo history (`Cmd+Z` / `Cmd+Shift+Z`)**, interactive 3D component drag-and-move (`0.5mm` snap grid + auto-reroute), **interactive 45° manual trace routing with mid-route via drop (`V`)**, **interactive 2D schematic pin-to-pin wiring**, **Polygon GND Copper Pour with 4-spoke thermal reliefs**, 4 placement optimization strategies (`SignalFlow`, `MinWirelength`, `ThermalSpread`, `CompactGrid`), octilinear multi-layer autorouter, DRC/ERC/Thermal checker, 4-layer stackup model, Hammerstad-Jensen microstrip $Z_0$, DC IR drop, propagation delay, and IPC-2221 trace ampacity checks. |
+| **Manufacturing CAM & Interop (`cam.rs`, `kicad.rs`, `export.rs`)** | Complete 9-file fabrication suite + **1-click PKZIP Fab Bundle**: RS-274X Gerbers (`.gtl`, `.gbl`, `.gts`, `.gbs`, `.gto`, `.gtp`, `.gko`), **Excellon NC Drill** (`.drl`), **SMT Pick-and-Place Centroid** (`.cpl.csv`), **Wavefront `.obj` 3D mechanical export**, **KiCad 6/7/8 `.kicad_pcb` S-expression importer**, BOM CSV, SPICE `.cir`, and YAML Circuit-as-Code (`.oc.yaml`). |
 | **APIs & Multi-Language SDKs** | Canonical Protobuf schema (`proto/opencircuit/v1/`) linted with **Buf**, served via **Connect-Go** (`HTTP/1.1`, `HTTP/2`, `gRPC`, `gRPC-Web`, `Connect JSON`) proxying to the Rust `tonic` gRPC core engine, with idiomatic SDKs in **YAML**, **TypeScript**, **Go**, and **Python**. |
 
 ---
@@ -223,13 +223,13 @@ opencircuit/
 - [x] Live Sim Speed, Electron Flow Velocity/Density, and Source Frequency/Duty controls
 - [x] Force-directed + overlap-legalization PCB Placement Optimizer + interactive 3D drag-and-move
 - [x] Multi-layer 3D Stackup Peel-Apart + Hammerstad $Z_0$ + IPC-2221 ampacity Net Inspector
-- [x] RS-274X Gerber (`.gtl`/`.gbl`/`.gko`), Excellon NC Drill (`.drl`), and Pick-and-Place (`.cpl.csv`) CAM exports
-- [ ] **Undo / Redo command history (`Cmd+Z` / `Cmd+Shift+Z`)** *(in progress)*
-- [ ] **Interactive manual 45° trace routing + mid-route via drop (`V`) + live ratsnest airwires** *(in progress)*
-- [ ] **Polygon GND Copper Pour + thermal relief spokes** *(in progress)*
-- [ ] **Live FFT Spectrum Analyzer & THD % inside Component DSO** *(in progress)*
-- [ ] **Full 8-layer Fabrication `.zip` Bundle (`.gts`/`.gbs`/`.gto`/`.gtp`), Wavefront `.obj` 3D mechanical export & KiCad `.kicad_pcb` importer** *(in progress)*
-- [ ] **Interactive 2D Schematic pin-to-pin wiring** *(in progress)*
+- [x] RS-274X Gerber (`.gtl`/`.gbl`/`.gts`/`.gbs`/`.gto`/`.gtp`/`.gko`), Excellon NC Drill (`.drl`), Pick-and-Place (`.cpl.csv`) & 1-click Fabrication `.zip` Bundle
+- [x] Undo / Redo command history (`Cmd+Z` / `Cmd+Shift+Z`)
+- [x] Interactive manual 45° trace routing + mid-route via drop (`V`)
+- [x] Polygon GND Copper Pour + 4-spoke thermal reliefs (3D + RS-274X `G36/G37`)
+- [x] Live Hann-windowed FFT Harmonic Spectrum & THD % inside Component DSO
+- [x] Wavefront `.obj` 3D mechanical assembly export & KiCad 6/7/8 `.kicad_pcb` importer
+- [x] Interactive 2D Schematic pin-to-pin wiring
 - [ ] Differential pair routing, length-tuning meander trombones & push-and-shove router
 - [ ] Subcircuit SPICE `.MODEL`/`.SUBCKT` import & STEP mechanical CAD export
 - [ ] Multi-sheet hierarchical schematics, ECO sync & live distributor BOM pricing

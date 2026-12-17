@@ -502,6 +502,48 @@ pub fn build_circuit_scene(
         [0.0; 4],
     );
 
+    // Polygon GND Copper Pour Plane + Thermal Relief Spokes (when enabled on board!)
+    if circuit.board.gnd_copper_pour {
+        let pour_y = top_y + y_cu_off + 0.015;
+        let pour_col = [0.68, 0.39, 0.19, 1.0];
+        let pour_mat = [0.82, 0.36, 0.0, 2.0];
+        // Sculpted perimeter hatched copper frame + bottom solid GND pour plane
+        let edge_x = bw * 0.5 - 1.6;
+        let edge_z = bh * 0.5 - 1.6;
+        let rim_w = 1.6;
+        mb.add_box(Vec3::new(0.0, pour_y, -edge_z), Vec3::new(edge_x, 0.025, rim_w * 0.5), 0.0, pour_col, [0.0; 3], pour_mat, [0.0; 4]);
+        mb.add_box(Vec3::new(0.0, pour_y, edge_z), Vec3::new(edge_x, 0.025, rim_w * 0.5), 0.0, pour_col, [0.0; 3], pour_mat, [0.0; 4]);
+        mb.add_box(Vec3::new(-edge_x, pour_y, 0.0), Vec3::new(rim_w * 0.5, 0.025, edge_z), 0.0, pour_col, [0.0; 3], pour_mat, [0.0; 4]);
+        mb.add_box(Vec3::new(edge_x, pour_y, 0.0), Vec3::new(rim_w * 0.5, 0.025, edge_z), 0.0, pour_col, [0.0; 3], pour_mat, [0.0; 4]);
+        // Solid bottom GND copper pour slab (visible on underside & during Stackup Explode / X-Ray)
+        mb.add_box(
+            Vec3::new(0.0, -top_y - y_cu_off - 0.06, 0.0),
+            Vec3::new(bw * 0.475, 0.03, bh * 0.475),
+            0.0,
+            [0.64, 0.36, 0.18, 1.0],
+            [0.0; 3],
+            pour_mat,
+            [0.0; 4],
+        );
+        // Thermal relief 4-spoke crosses around every GND component pad
+        for comp in &circuit.components {
+            for pin in &comp.pins {
+                if !pin.net_name.eq_ignore_ascii_case("GND") {
+                    continue;
+                }
+                let wp = pin
+                    .local_position_mm
+                    .rotate_deg(comp.rotation_deg)
+                    .add(comp.position_mm);
+                let py = top_y + y_cu_off + 0.04;
+                // 4 thermal relief spokes (+X, -X, +Z, -Z) + outer isolation ring
+                mb.add_box(Vec3::new(wp.x as f32, py, wp.y as f32), Vec3::new(1.85, 0.03, 0.22), 0.0, pour_col, [0.0; 3], pour_mat, [0.0; 4]);
+                mb.add_box(Vec3::new(wp.x as f32, py, wp.y as f32), Vec3::new(0.22, 0.03, 1.85), 0.0, pour_col, [0.0; 3], pour_mat, [0.0; 4]);
+                mb.add_cylinder_y(Vec3::new(wp.x as f32, py - 0.01, wp.y as f32), 2.1, 2.1, 0.02, 16, [0.22, 0.16, 0.12, 1.0], [0.0; 3], fr4_mat, [0.0; 4]);
+            }
+        }
+    }
+
     // Subtle silkscreen border framing + corner fiducials
     if settings.show_silkscreen {
         let inset_x = bw * 0.5 - 2.2;

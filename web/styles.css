@@ -182,6 +182,11 @@ html, body {
   border-color: var(--ink);
   background: var(--paper-soft);
 }
+.icon-btn:disabled {
+  opacity: 0.34;
+  cursor: default;
+  pointer-events: none;
+}
 
 .pill-btn {
   height: 32px;
@@ -256,6 +261,8 @@ html, body {
 #viewport-canvas:active { cursor: grabbing; }
 #viewport-canvas.move-mode { cursor: move; }
 #viewport-canvas.move-mode:active { cursor: move; }
+#viewport-canvas.route-mode { cursor: crosshair; }
+#viewport-canvas.route-mode:active { cursor: crosshair; }
 .schematic-svg { width: 100%; height: 100%; display: block; }
 
 /* Live SVG Probe Leader Line from 3D Component to DSO Panel */

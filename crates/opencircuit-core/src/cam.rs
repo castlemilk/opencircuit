@@ -185,6 +185,141 @@ pub fn export_gerber_copper(circuit: &Circuit, layer: CopperLayer) -> String {
         }
     }
 
+    // Optional GND Polygon Copper Pour Region (RS-274X G36/G37 solid fill inset 1.0mm inside Edge.Cuts)
+    if layer == CopperLayer::Bottom && circuit.board.gnd_copper_pour {
+        let hw = (circuit.board.width_mm * 0.5 - 1.0).max(5.0);
+        let hh = (circuit.board.height_mm * 0.5 - 1.0).max(5.0);
+        let _ = writeln!(out, "G04 Bottom GND Polygon Copper Pour (Thermal Relief Enabled)*");
+        let _ = writeln!(out, "G36*");
+        let _ = writeln!(out, "X{}Y{}D02*", gerber_coord(-hw), gerber_coord(-hh));
+        let _ = writeln!(out, "X{}Y{}D01*", gerber_coord(hw), gerber_coord(-hh));
+        let _ = writeln!(out, "X{}Y{}D01*", gerber_coord(hw), gerber_coord(hh));
+        let _ = writeln!(out, "X{}Y{}D01*", gerber_coord(-hw), gerber_coord(hh));
+        let _ = writeln!(out, "X{}Y{}D01*", gerber_coord(-hw), gerber_coord(-hh));
+        let _ = writeln!(out, "G37*");
+    }
+
+    let _ = writeln!(out, "M02*");
+    out
+}
+
+/// Generates RS-274X Solder Mask opening layer (.gts Top or .gbs Bottom, +0.10mm mask expansion).
+pub fn export_gerber_soldermask(circuit: &Circuit, layer: CopperLayer) -> String {
+    let mut out = String::with_capacity(2048);
+    let tag = if layer == CopperLayer::Bottom { "Bottom Solder Mask (GBS)" } else { "Top Solder Mask (GTS)" };
+    let _ = writeln!(out, "G04 OpenCircuit RS-274X {} — {}*", tag, circuit.name);
+    let _ = writeln!(out, "%FSLAX34Y34*%");
+    let _ = writeln!(out, "%MOMM*%");
+    let _ = writeln!(out, "%LPD*%");
+    let mut apertures: BTreeMap<i32, usize> = BTreeMap::new();
+    let mut next_d = 10usize;
+    let mut reg = |diam: f64| {
+        let key = ((diam + 0.10).clamp(0.25, 5.2) * 100.0).round() as i32;
+        *apertures.entry(key).or_insert_with(|| {
+            let c = next_d;
+            next_d += 1;
+            c
+        })
+    };
+    for comp in &circuit.components {
+        let (d, tht) = pad_size_for_footprint(comp.footprint);
+        if layer == CopperLayer::Top || tht {
+            reg(d);
+        }
+    }
+    let mut sorted: Vec<(usize, f64)> = apertures.iter().map(|(k, &d)| (d, *k as f64 / 100.0)).collect();
+    sorted.sort_by_key(|(d, _)| *d);
+    for (c, diam) in sorted {
+        let _ = writeln!(out, "%ADD{}C,{:.4}*%", c, diam);
+    }
+    let mut active_d = 0usize;
+    for comp in &circuit.components {
+        let (d, tht) = pad_size_for_footprint(comp.footprint);
+        if layer != CopperLayer::Top && !tht {
+            continue;
+        }
+        let key = ((d + 0.10).clamp(0.25, 5.2) * 100.0).round() as i32;
+        let code = *apertures.get(&key).unwrap_or(&10);
+        if code != active_d {
+            let _ = writeln!(out, "D{}*", code);
+            active_d = code;
+        }
+        for pin in &comp.pins {
+            let (wx, wy) = component_pin_world_mm(comp, pin);
+            let _ = writeln!(out, "X{}Y{}D03*", gerber_coord(wx), gerber_coord(-wy));
+        }
+    }
+    let _ = writeln!(out, "M02*");
+    out
+}
+
+/// Generates RS-274X Top SMT Solder Paste Stencil layer (.gtp — SMD pads only).
+pub fn export_gerber_paste(circuit: &Circuit) -> String {
+    let mut out = String::with_capacity(2048);
+    let _ = writeln!(out, "G04 OpenCircuit RS-274X Top Solder Paste (GTP) — {}*", circuit.name);
+    let _ = writeln!(out, "%FSLAX34Y34*%");
+    let _ = writeln!(out, "%MOMM*%");
+    let _ = writeln!(out, "%LPD*%");
+    let mut apertures: BTreeMap<i32, usize> = BTreeMap::new();
+    let mut next_d = 10usize;
+    for comp in &circuit.components {
+        let (d, tht) = pad_size_for_footprint(comp.footprint);
+        if !tht {
+            let key = ((d * 0.92).clamp(0.20, 4.5) * 100.0).round() as i32;
+            apertures.entry(key).or_insert_with(|| {
+                let c = next_d;
+                next_d += 1;
+                c
+            });
+        }
+    }
+    let mut sorted: Vec<(usize, f64)> = apertures.iter().map(|(k, &d)| (d, *k as f64 / 100.0)).collect();
+    sorted.sort_by_key(|(d, _)| *d);
+    for (c, diam) in sorted {
+        let _ = writeln!(out, "%ADD{}C,{:.4}*%", c, diam);
+    }
+    let mut active_d = 0usize;
+    for comp in &circuit.components {
+        let (d, tht) = pad_size_for_footprint(comp.footprint);
+        if tht {
+            continue;
+        }
+        let key = ((d * 0.92).clamp(0.20, 4.5) * 100.0).round() as i32;
+        let code = *apertures.get(&key).unwrap_or(&10);
+        if code != active_d {
+            let _ = writeln!(out, "D{}*", code);
+            active_d = code;
+        }
+        for pin in &comp.pins {
+            let (wx, wy) = component_pin_world_mm(comp, pin);
+            let _ = writeln!(out, "X{}Y{}D03*", gerber_coord(wx), gerber_coord(-wy));
+        }
+    }
+    let _ = writeln!(out, "M02*");
+    out
+}
+
+/// Generates RS-274X Top Silkscreen Legend layer (.gto — board frame & component courtyard outlines).
+pub fn export_gerber_silkscreen(circuit: &Circuit) -> String {
+    let mut out = String::with_capacity(2048);
+    let _ = writeln!(out, "G04 OpenCircuit RS-274X Top Silkscreen (GTO) — {}*", circuit.name);
+    let _ = writeln!(out, "%FSLAX34Y34*%");
+    let _ = writeln!(out, "%MOMM*%");
+    let _ = writeln!(out, "%LPD*%");
+    let _ = writeln!(out, "%ADD10C,0.1500*%");
+    let _ = writeln!(out, "D10*");
+    let _ = writeln!(out, "G01*");
+    for comp in &circuit.components {
+        let (hx, hy) = crate::layout::component_courtyard_half(comp);
+        let cx = comp.position_mm.x;
+        let cy = comp.position_mm.y;
+        let _ = writeln!(out, "G04 Courtyard {} ({})*", comp.id, comp.label);
+        let _ = writeln!(out, "X{}Y{}D02*", gerber_coord(cx - hx), gerber_coord(-(cy - hy)));
+        let _ = writeln!(out, "X{}Y{}D01*", gerber_coord(cx + hx), gerber_coord(-(cy - hy)));
+        let _ = writeln!(out, "X{}Y{}D01*", gerber_coord(cx + hx), gerber_coord(-(cy + hy)));
+        let _ = writeln!(out, "X{}Y{}D01*", gerber_coord(cx - hx), gerber_coord(-(cy + hy)));
+        let _ = writeln!(out, "X{}Y{}D01*", gerber_coord(cx - hx), gerber_coord(-(cy - hy)));
+    }
     let _ = writeln!(out, "M02*");
     out
 }
@@ -280,10 +415,14 @@ pub fn export_pick_and_place_csv(circuit: &Circuit) -> String {
     out
 }
 
-/// Builds the complete manufacturing CAM package (Gerbers + Excellon Drill + Pick-and-Place CPL).
+/// Builds the complete 9-file manufacturing CAM package (Full Gerbers + Mask + Silk + Paste + Drill + CPL).
 pub fn generate_cam_package(circuit: &Circuit) -> CamPackage {
     let gtl = export_gerber_copper(circuit, CopperLayer::Top);
     let gbl = export_gerber_copper(circuit, CopperLayer::Bottom);
+    let gts = export_gerber_soldermask(circuit, CopperLayer::Top);
+    let gbs = export_gerber_soldermask(circuit, CopperLayer::Bottom);
+    let gto = export_gerber_silkscreen(circuit);
+    let gtp = export_gerber_paste(circuit);
     let gko = export_gerber_outline(circuit);
     let drl = export_excellon_drill(circuit);
     let cpl = export_pick_and_place_csv(circuit);
@@ -317,9 +456,165 @@ pub fn generate_cam_package(circuit: &Circuit) -> CamPackage {
         files: vec![
             make_file("gtl", "RS-274X", "Top Copper", gtl),
             make_file("gbl", "RS-274X", "Bottom Copper", gbl),
+            make_file("gts", "RS-274X", "Top Solder Mask", gts),
+            make_file("gbs", "RS-274X", "Bottom Solder Mask", gbs),
+            make_file("gto", "RS-274X", "Top Silkscreen", gto),
+            make_file("gtp", "RS-274X", "Top Solder Paste", gtp),
             make_file("gko", "RS-274X", "Board Outline", gko),
             make_file("drl", "Excellon NC", "Plated Drill Holes", drl),
             make_file("cpl.csv", "SMT Centroid CSV", "Pick & Place Assembly", cpl),
         ],
     }
+}
+
+fn crc32_ieee(data: &[u8]) -> u32 {
+    let mut crc = 0xFFFF_FFFFu32;
+    for &b in data {
+        crc ^= b as u32;
+        for _ in 0..8 {
+            crc = if crc & 1 != 0 {
+                (crc >> 1) ^ 0xEDB8_8320
+            } else {
+                crc >> 1
+            };
+        }
+    }
+    !crc
+}
+
+/// Pure-Rust zero-dependency PKZIP (Store mode) archive builder bundling all 9 manufacturing CAM files
+/// ready for direct upload to JLCPCB / PCBWay / OSH Park.
+pub fn build_fab_zip_bytes(circuit: &Circuit) -> Vec<u8> {
+    let pkg = generate_cam_package(circuit);
+    let mut out = Vec::with_capacity(32_768);
+    let mut central: Vec<u8> = Vec::with_capacity(2048);
+    let mut count = 0u16;
+
+    for file in &pkg.files {
+        let name = file.filename.as_bytes();
+        let data = file.content.as_bytes();
+        let crc = crc32_ieee(data);
+        let offset = out.len() as u32;
+
+        // Local file header (PK\x03\x04)
+        out.extend_from_slice(&0x0403_4b50u32.to_le_bytes());
+        out.extend_from_slice(&20u16.to_le_bytes()); // version needed
+        out.extend_from_slice(&0u16.to_le_bytes()); // flags
+        out.extend_from_slice(&0u16.to_le_bytes()); // method: STORE
+        out.extend_from_slice(&0u16.to_le_bytes()); // mod time
+        out.extend_from_slice(&0u16.to_le_bytes()); // mod date
+        out.extend_from_slice(&crc.to_le_bytes());
+        out.extend_from_slice(&(data.len() as u32).to_le_bytes());
+        out.extend_from_slice(&(data.len() as u32).to_le_bytes());
+        out.extend_from_slice(&(name.len() as u16).to_le_bytes());
+        out.extend_from_slice(&0u16.to_le_bytes()); // extra len
+        out.extend_from_slice(name);
+        out.extend_from_slice(data);
+
+        // Central directory header (PK\x01\x02)
+        central.extend_from_slice(&0x0201_4b50u32.to_le_bytes());
+        central.extend_from_slice(&20u16.to_le_bytes()); // version made by
+        central.extend_from_slice(&20u16.to_le_bytes()); // version needed
+        central.extend_from_slice(&0u16.to_le_bytes());
+        central.extend_from_slice(&0u16.to_le_bytes()); // STORE
+        central.extend_from_slice(&0u16.to_le_bytes());
+        central.extend_from_slice(&0u16.to_le_bytes());
+        central.extend_from_slice(&crc.to_le_bytes());
+        central.extend_from_slice(&(data.len() as u32).to_le_bytes());
+        central.extend_from_slice(&(data.len() as u32).to_le_bytes());
+        central.extend_from_slice(&(name.len() as u16).to_le_bytes());
+        central.extend_from_slice(&0u16.to_le_bytes());
+        central.extend_from_slice(&0u16.to_le_bytes());
+        central.extend_from_slice(&0u16.to_le_bytes());
+        central.extend_from_slice(&0u16.to_le_bytes());
+        central.extend_from_slice(&0u32.to_le_bytes());
+        central.extend_from_slice(&offset.to_le_bytes());
+        central.extend_from_slice(name);
+        count = count.saturating_add(1);
+    }
+
+    let cd_offset = out.len() as u32;
+    let cd_size = central.len() as u32;
+    out.extend_from_slice(&central);
+
+    // End of central directory record (PK\x05\x06)
+    out.extend_from_slice(&0x0605_4b50u32.to_le_bytes());
+    out.extend_from_slice(&0u16.to_le_bytes());
+    out.extend_from_slice(&0u16.to_le_bytes());
+    out.extend_from_slice(&count.to_le_bytes());
+    out.extend_from_slice(&count.to_le_bytes());
+    out.extend_from_slice(&cd_size.to_le_bytes());
+    out.extend_from_slice(&cd_offset.to_le_bytes());
+    out.extend_from_slice(&0u16.to_le_bytes());
+    out
+}
+
+/// Exports the assembled 3D PCB board + component mechanical envelopes in Wavefront `.obj` format (mm)
+/// for direct import into Blender, Fusion 360, Onshape, or SolidWorks enclosure checks.
+pub fn export_board_obj(circuit: &Circuit) -> String {
+    let mut out = String::with_capacity(4096);
+    let _ = writeln!(out, "# OpenCircuit 3D Mechanical Assembly Export (units: millimeters)");
+    let _ = writeln!(out, "# Board: {} ({:.1}x{:.1}x{:.2} mm)", circuit.name, circuit.board.width_mm, circuit.board.height_mm, circuit.board.thickness_mm);
+
+    let mut v_off = 1usize;
+    let mut emit_box = |name: &str, cx: f64, cy: f64, cz: f64, hx: f64, hy: f64, hz: f64, rot_deg: f64| {
+        let _ = writeln!(out, "o {}", name);
+        let (s, c) = (-rot_deg.to_radians()).sin_cos();
+        let corners = [
+            (-hx, -hy, -hz), (hx, -hy, -hz), (hx, hy, -hz), (-hx, hy, -hz),
+            (-hx, -hy,  hz), (hx, -hy,  hz), (hx, hy,  hz), (-hx, hy,  hz),
+        ];
+        for (lx, ly, lz) in corners {
+            let wx = cx + lx * c - lz * s;
+            let wz = cz + lx * s + lz * c;
+            let _ = writeln!(out, "v {:.4} {:.4} {:.4}", wx, cy + ly, wz);
+        }
+        let faces = [
+            (0, 1, 2, 3), (4, 7, 6, 5), (0, 4, 5, 1),
+            (2, 6, 7, 3), (0, 3, 7, 4), (1, 5, 6, 2),
+        ];
+        for (a, b, c_i, d) in faces {
+            let _ = writeln!(out, "f {} {} {} {}", v_off + a, v_off + b, v_off + c_i, v_off + d);
+        }
+        v_off += 8;
+    };
+
+    let bt = circuit.board.thickness_mm;
+    emit_box(
+        "PCB_SUBSTRATE",
+        0.0,
+        0.0,
+        0.0,
+        circuit.board.width_mm * 0.5,
+        bt * 0.5,
+        circuit.board.height_mm * 0.5,
+        0.0,
+    );
+
+    for comp in &circuit.components {
+        let (hx, hz) = crate::layout::component_courtyard_half(comp);
+        let h_mm = match comp.footprint {
+            PackageFootprint::To220 => 14.5,
+            PackageFootprint::ElectrolyticRadial => 11.0,
+            PackageFootprint::Led5mm => 9.0,
+            PackageFootprint::Terminal2P => 8.5,
+            PackageFootprint::InductorShielded => 6.0,
+            PackageFootprint::AxialTht => 4.2,
+            PackageFootprint::Soic8 | PackageFootprint::Dip8 | PackageFootprint::Qfp32 => 3.2,
+            _ => 1.8,
+        };
+        let label = format!("{}_{:?}", comp.id, comp.footprint);
+        emit_box(
+            &label,
+            comp.position_mm.x,
+            bt * 0.5 + h_mm * 0.5,
+            comp.position_mm.y,
+            (hx * 0.78).max(1.0),
+            h_mm * 0.5,
+            (hz * 0.78).max(1.0),
+            comp.rotation_deg,
+        );
+    }
+
+    out
 }

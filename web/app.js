@@ -1,4 +1,4 @@
-import { computeDsoStats, drawCharacteristicGraph, drawComponentDso } from "./dso.js";
+import { computeDsoStats, drawCharacteristicGraph, drawComponentDso, drawFftSpectrum } from "./dso.js";
 import initWasm, { OpenCircuitBrowserEngine } from "./src/wasm/opencircuit_wasm.js";
 
 const PALETTE = [
@@ -54,6 +54,7 @@ const state = {
   dsoCursorU: null,
   dsoDragStartU: null,
   dsoFormCompId: null,
+  charMode: "device",
 
   running: true,
   speed: 1.0,
@@ -63,6 +64,9 @@ const state = {
   layerExplode: 0.0,
   highlightedNet: null,
   moveMode: false,
+  routeMode: false,
+  activeRoute: null, // { net, layer, segs: [{layer, width_mm, points}], vias: [{x,y}], cursorPt }
+  wiringPin: null,   // { compId, pinName } for 2D schematic pin-to-pin wiring
   draggingCompId: null,
   animTime: 0,
   showAllLabels: false,
@@ -262,6 +266,8 @@ function refreshCircuitState(warmup = false) {
   el("yaml-editor").value = state.engine.export_yaml();
   el("yaml-status").textContent = "Synced";
   updateActiveMaskSwatch();
+  if (el("chk-gnd-pour")) el("chk-gnd-pour").checked = Boolean(state.circuit?.board?.gnd_copper_pour);
+  syncHistoryButtons();
   populateSweepDropdown();
   populateDsoRefNetDropdown();
   renderFlowSourcesPopover();
@@ -355,6 +361,78 @@ function refreshEngineeringReports() {
   renderCamPanel();
   renderBomPanel();
   renderStackupAndNetsPanel();
+  syncHistoryButtons();
+}
+
+function syncHistoryButtons() {
+  if (!state.engine) return;
+  const h = JSON.parse(state.engine.history_state_json());
+  if (el("btn-undo")) el("btn-undo").disabled = !h.can_undo;
+  if (el("btn-redo")) el("btn-redo").disabled = !h.can_redo;
+}
+
+function snap45Dogleg(p0, p1) {
+  const dx = p1.x - p0.x;
+  const dy = p1.y - p0.y;
+  const ax = Math.abs(dx), ay = Math.abs(dy);
+  const diag = Math.min(ax, ay);
+  if (diag < 0.4) return [[p0.x, p0.y], [p1.x, p1.y]];
+  const mid = ax >= ay
+    ? [p0.x + Math.sign(dx) * (ax - diag), p0.y]
+    : [p0.x, p0.y + Math.sign(dy) * (ay - diag)];
+  return [[p0.x, p0.y], mid, [p1.x, p1.y]];
+}
+
+function renderRouteOverlay() {
+  const svg = el("route-overlay-svg");
+  if (!svg) return;
+  const r = state.activeRoute;
+  if (!r || !state.routeMode) {
+    svg.innerHTML = "";
+    return;
+  }
+  const rect = svg.getBoundingClientRect();
+  const proj = (pt) => {
+    const uv = JSON.parse(state.engine.board_mm_to_uv_json(pt[0], pt[1]));
+    return uv ? [uv.u * rect.width, uv.v * rect.height] : null;
+  };
+  let html = "";
+  for (const seg of r.segs) {
+    const col = seg.layer === "bottom" ? "#1d4ed8" : "#dc3826";
+    const pts = seg.points.map(proj).filter(Boolean).map((p) => `${p[0].toFixed(1)},${p[1].toFixed(1)}`).join(" ");
+    if (pts) html += `<polyline points="${pts}" fill="none" stroke="${col}" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>`;
+  }
+  // Live 45° dogleg preview from last committed point to cursorPt
+  const curSeg = r.segs[r.segs.length - 1];
+  if (curSeg && curSeg.points.length > 0 && r.cursorPt) {
+    const last = curSeg.points[curSeg.points.length - 1];
+    const dog = snap45Dogleg({ x: last[0], y: last[1] }, r.cursorPt);
+    const col = r.layer === "bottom" ? "#1d4ed8" : "#dc3826";
+    const pts = dog.map(proj).filter(Boolean).map((p) => `${p[0].toFixed(1)},${p[1].toFixed(1)}`).join(" ");
+    if (pts) html += `<polyline points="${pts}" fill="none" stroke="${col}" stroke-width="2.2" stroke-dasharray="5,3" stroke-linecap="round"/>`;
+  }
+  for (const v of r.vias) {
+    const p = proj([v.x, v.y]);
+    if (p) html += `<circle cx="${p[0].toFixed(1)}" cy="${p[1].toFixed(1)}" r="5" fill="#ffffff" stroke="#b45309" stroke-width="2"/>`;
+  }
+  svg.innerHTML = html;
+}
+
+function commitActiveRoute() {
+  const r = state.activeRoute;
+  if (!r) return;
+  const nonEmpty = r.segs.filter((s) => s.points.length >= 2);
+  if (nonEmpty.length > 0) {
+    state.circuit = JSON.parse(
+      state.engine.add_manual_trace_json(r.net || "MANUAL", JSON.stringify(nonEmpty), JSON.stringify(r.vias)),
+    );
+    el("yaml-editor").value = state.engine.export_yaml();
+    refreshEngineeringReports();
+    renderSchematicSvg();
+    setWhisper(`Routed ${r.net} (${r.vias.length} via${r.vias.length === 1 ? "" : "s"})`);
+  }
+  state.activeRoute = null;
+  renderRouteOverlay();
 }
 
 function populateDsoRefNetDropdown() {
@@ -466,8 +544,49 @@ function bindEvents(canvas) {
   ro.observe(canvas.parentElement);
 
   window.addEventListener("keydown", (e) => {
+    const mod = e.metaKey || e.ctrlKey;
+    const isInput = ["INPUT", "TEXTAREA", "SELECT"].includes(document.activeElement?.tagName);
+    if (mod && !isInput && e.key.toLowerCase() === "z") {
+      e.preventDefault();
+      if (e.shiftKey) el("btn-redo").click();
+      else el("btn-undo").click();
+      return;
+    }
+    if (state.routeMode && state.activeRoute) {
+      if (e.key.toLowerCase() === "v") {
+        e.preventDefault();
+        const r = state.activeRoute;
+        const curSeg = r.segs[r.segs.length - 1];
+        const viaPt = r.cursorPt || (curSeg?.points?.length ? { x: curSeg.points[curSeg.points.length - 1][0], y: curSeg.points[curSeg.points.length - 1][1] } : null);
+        if (viaPt) {
+          if (curSeg && curSeg.points.length > 0) {
+            const last = curSeg.points[curSeg.points.length - 1];
+            const dog = snap45Dogleg({ x: last[0], y: last[1] }, viaPt);
+            curSeg.points.push(...dog.slice(1));
+          }
+          r.vias.push({ x: viaPt.x, y: viaPt.y });
+          r.layer = r.layer === "top" ? "bottom" : "top";
+          r.segs.push({ layer: r.layer, width_mm: 0.55, points: [[viaPt.x, viaPt.y]] });
+          renderRouteOverlay();
+          setWhisper(`Dropped via -> switched to ${r.layer === "top" ? "L1 Top Cu" : "L4 Bottom Cu"}`);
+        }
+        return;
+      }
+      if (e.key === "Enter") {
+        e.preventDefault();
+        commitActiveRoute();
+        return;
+      }
+    }
     if (e.key === "Escape") {
-      if (!el("flow-popover").classList.contains("hidden")) {
+      if (state.activeRoute) {
+        state.activeRoute = null;
+        renderRouteOverlay();
+        setWhisper("Route cancelled");
+      } else if (state.wiringPin) {
+        state.wiringPin = null;
+        renderSchematicSvg();
+      } else if (!el("flow-popover").classList.contains("hidden")) {
         el("flow-popover").classList.add("hidden");
         el("btn-flow-pop").classList.remove("active");
       } else if (!el("library-modal").classList.contains("hidden")) {
@@ -479,6 +598,21 @@ function bindEvents(canvas) {
       }
     }
   });
+
+  // Undo / Redo buttons
+  const applyHistoryChange = (jsonStr, label) => {
+    state.circuit = JSON.parse(jsonStr);
+    el("yaml-editor").value = state.engine.export_yaml();
+    if (el("chk-gnd-pour")) el("chk-gnd-pour").checked = Boolean(state.circuit?.board?.gnd_copper_pour);
+    updateActiveMaskSwatch();
+    refreshEngineeringReports();
+    renderOutliner();
+    renderSchematicSvg();
+    if (el("stage").dataset.splitOpen === "true") renderDsoPanel(true);
+    setWhisper(label);
+  };
+  el("btn-undo").onclick = () => applyHistoryChange(state.engine.undo_json(), "Undid last edit");
+  el("btn-redo").onclick = () => applyHistoryChange(state.engine.redo_json(), "Redid edit");
 
   // Floating Signal, Frequency & Flow Velocity Popover
   el("btn-flow-pop").onclick = (e) => {
@@ -547,9 +681,88 @@ function bindEvents(canvas) {
   // Interactive 3D Component Drag-and-Move toggle
   el("btn-move-mode").onclick = () => {
     state.moveMode = !state.moveMode;
+    if (state.moveMode && state.routeMode) {
+      state.routeMode = false;
+      state.activeRoute = null;
+      renderRouteOverlay();
+      el("btn-route-mode").classList.remove("active");
+      canvas.classList.remove("route-mode");
+    }
     el("btn-move-mode").classList.toggle("active", state.moveMode);
     canvas.classList.toggle("move-mode", state.moveMode);
     setWhisper(state.moveMode ? "Move mode — drag any component directly on the PCB" : "Orbit mode");
+  };
+
+  // Interactive 45° Manual Trace Router toggle
+  el("btn-route-mode").onclick = () => {
+    state.routeMode = !state.routeMode;
+    if (state.routeMode && state.moveMode) {
+      state.moveMode = false;
+      el("btn-move-mode").classList.remove("active");
+      canvas.classList.remove("move-mode");
+    }
+    if (!state.routeMode) {
+      state.activeRoute = null;
+      renderRouteOverlay();
+    }
+    el("btn-route-mode").classList.toggle("active", state.routeMode);
+    canvas.classList.toggle("route-mode", state.routeMode);
+    setWhisper(
+      state.routeMode
+        ? "Route mode — click pad to start 45° trace · V = drop via · Enter = commit"
+        : "Orbit mode",
+    );
+  };
+
+  // Characteristic / FFT Spectrum toggle inside Component DSO
+  for (const btn of document.querySelectorAll("#char-mode-group button")) {
+    btn.onclick = () => {
+      document.querySelectorAll("#char-mode-group button").forEach((b) => b.classList.remove("active"));
+      btn.classList.add("active");
+      state.charMode = btn.dataset.char;
+    };
+  }
+
+  // Polygon GND Copper Pour toggle
+  el("chk-gnd-pour").onchange = (e) => {
+    state.circuit = JSON.parse(state.engine.set_gnd_copper_pour(e.target.checked));
+    refreshEngineeringReports();
+    setWhisper(e.target.checked ? "Enabled GND Polygon Copper Pour + Thermal Reliefs" : "Removed GND Copper Pour");
+  };
+
+  // 1-Click Manufacturing Fab .ZIP & 3D .OBJ Exports
+  el("btn-export-fab-zip").onclick = () => {
+    const bytes = state.engine.export_fab_zip_bytes();
+    const blob = new Blob([bytes], { type: "application/zip" });
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = `${state.circuit.id}_fab_gerbers.zip`;
+    a.click();
+    URL.revokeObjectURL(a.href);
+    setWhisper(`Exported ${state.circuit.id}_fab_gerbers.zip (9 CAM files)`);
+  };
+  el("btn-export-obj").onclick = () => {
+    downloadText(`${state.circuit.id}_3d.obj`, state.engine.export_board_obj(), "text/plain");
+  };
+
+  // KiCad 6/7/8 .kicad_pcb Importer
+  const loadKicadSource = (src) => {
+    try {
+      state.engine.import_kicad_pcb_str(src);
+      closeComponentDso(false);
+      refreshCircuitState(true);
+      setWhisper(`Imported KiCad PCB: ${state.circuit.name} (${state.circuit.components.length} parts)`);
+    } catch (err) {
+      setWhisper(`KiCad import error: ${err}`);
+    }
+  };
+  el("btn-kicad-sample").onclick = () => loadKicadSource(state.engine.sample_kicad_pcb_str());
+  el("input-kicad-file").onchange = async (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const text = await file.text();
+    loadKicadSource(text);
+    e.target.value = "";
   };
 
   // CH3 Reference Net Comparison Selector inside DSO
@@ -815,6 +1028,7 @@ function bindEvents(canvas) {
       const uvY = (e.clientY - rect.top) / Math.max(rect.height, 1);
       const hit = state.engine.hit_test_component(uvX, uvY);
       if (hit) {
+        state.engine.push_undo_checkpoint();
         state.dragging = "move_comp";
         state.draggingCompId = hit;
         setWhisper(`Dragging ${hit} (0.5mm snap grid)…`);
@@ -824,6 +1038,20 @@ function bindEvents(canvas) {
     state.dragging = e.button === 2 || e.button === 1 || e.shiftKey ? "pan" : "orbit";
   });
   canvas.addEventListener("pointermove", (e) => {
+    if (state.routeMode && state.activeRoute && !state.dragging) {
+      const rect = canvas.getBoundingClientRect();
+      const uvX = (e.clientX - rect.left) / Math.max(rect.width, 1);
+      const uvY = (e.clientY - rect.top) / Math.max(rect.height, 1);
+      const pt = JSON.parse(state.engine.screen_uv_to_board_mm_json(uvX, uvY));
+      if (pt) {
+        const snapPin = JSON.parse(state.engine.nearest_pin_at_board_mm_json(pt.x, pt.y, 2.8));
+        state.activeRoute.cursorPt = snapPin
+          ? { x: snapPin.x, y: snapPin.y }
+          : { x: Math.round(pt.x * 2) / 2, y: Math.round(pt.y * 2) / 2 };
+        renderRouteOverlay();
+      }
+      return;
+    }
     if (!state.dragging) return;
     const dx = e.clientX - state.lastPointer.x;
     const dy = e.clientY - state.lastPointer.y;
@@ -864,6 +1092,38 @@ function bindEvents(canvas) {
       const rect = canvas.getBoundingClientRect();
       const uvX = (e.clientX - rect.left) / Math.max(rect.width, 1);
       const uvY = (e.clientY - rect.top) / Math.max(rect.height, 1);
+      if (state.routeMode) {
+        const pt = JSON.parse(state.engine.screen_uv_to_board_mm_json(uvX, uvY));
+        if (pt) {
+          const snapPin = JSON.parse(state.engine.nearest_pin_at_board_mm_json(pt.x, pt.y, 3.2));
+          const target = snapPin
+            ? { x: snapPin.x, y: snapPin.y }
+            : { x: Math.round(pt.x * 2) / 2, y: Math.round(pt.y * 2) / 2 };
+          if (!state.activeRoute) {
+            const net = snapPin?.net_name || `MANUAL_${state.circuit.traces.length + 1}`;
+            state.activeRoute = {
+              net,
+              layer: "top",
+              segs: [{ layer: "top", width_mm: 0.55, points: [[target.x, target.y]] }],
+              vias: [],
+              cursorPt: target,
+            };
+            setWhisper(`Routing ${net} (L1 Top) — click to route, V = via, Enter = commit`);
+          } else {
+            const r = state.activeRoute;
+            const curSeg = r.segs[r.segs.length - 1];
+            const last = curSeg.points[curSeg.points.length - 1];
+            const dog = snap45Dogleg({ x: last[0], y: last[1] }, target);
+            curSeg.points.push(...dog.slice(1));
+            if (snapPin) {
+              commitActiveRoute();
+            }
+          }
+          renderRouteOverlay();
+        }
+        state.dragging = null;
+        return;
+      }
       const hit = state.engine.pick_component(uvX, uvY);
       if (hit) {
         openComponentDso(hit);
@@ -946,6 +1206,9 @@ function loop() {
     drawProbeLeader();
     updateLiveDsoCanvases();
   }
+  if (state.routeMode && state.activeRoute) {
+    renderRouteOverlay();
+  }
 
   if (state.showAllLabels && state.activeView !== "2d") {
     render3DLabels();
@@ -1019,7 +1282,9 @@ function updateLiveDsoCanvases() {
     readout.classList.add("hidden");
   }
 
-  const charMeta = drawCharacteristicGraph(el("char-canvas"), comp, samples, state.acSweep, state.lastFrame);
+  const charMeta = state.charMode === "fft"
+    ? drawFftSpectrum(el("char-canvas"), samples)
+    : drawCharacteristicGraph(el("char-canvas"), comp, samples, state.acSweep, state.lastFrame);
   if (charMeta) {
     el("char-title").textContent = charMeta.title;
     el("char-subtitle").textContent = charMeta.subtitle;
@@ -1446,12 +1711,47 @@ function renderSchematicSvg() {
 
     const selRing = isSel ? `<circle cx="${cx}" cy="${cy}" r="5.2" fill="none" stroke="#dc3826" stroke-width="0.45" stroke-dasharray="1.2,0.8"/>` : "";
     const currTxt = st ? `${(Math.abs(st.current_a) * 1000).toFixed(0)}mA` : "";
-    out += `<g data-comp="${c.id}" style="cursor:pointer">${selRing}${sym}<text x="${cx}" y="${cy - 4.0}" text-anchor="middle" fill="${isSel ? "#dc3826" : "#1a1a1a"}" font-size="2.05" font-family="monospace">${c.id}</text><text x="${cx}" y="${cy + 5.2}" text-anchor="middle" fill="#787873" font-size="1.7" font-family="monospace">${currTxt}</text></g>`;
+    // Interactive pin pads for 2D Schematic Pin-to-Pin Wiring
+    const rad = (c.rotation_deg * Math.PI) / 180;
+    const cs = Math.cos(rad), sn = Math.sin(rad);
+    const pinDots = c.pins
+      .map((p) => {
+        const px = cx + p.local_position_mm.x * cs - p.local_position_mm.y * sn;
+        const py = cy + p.local_position_mm.x * sn + p.local_position_mm.y * cs;
+        const isWiringSrc = state.wiringPin && state.wiringPin.compId === c.id && state.wiringPin.pinName === p.name;
+        return `<circle class="sch-pin" data-pin-comp="${c.id}" data-pin-name="${p.name}" cx="${px.toFixed(2)}" cy="${py.toFixed(2)}" r="${isWiringSrc ? 1.25 : 0.85}" fill="${isWiringSrc ? "#dc3826" : "#ffffff"}" stroke="${isWiringSrc ? "#dc3826" : "#1a1a1a"}" stroke-width="0.38" style="cursor:crosshair"><title>Wire ${c.id}.${p.name} (${p.net_name || "unconnected"})</title></circle>`;
+      })
+      .join("");
+    out += `<g data-comp="${c.id}" style="cursor:pointer">${selRing}${sym}<text x="${cx}" y="${cy - 4.0}" text-anchor="middle" fill="${isSel ? "#dc3826" : "#1a1a1a"}" font-size="2.05" font-family="monospace">${c.id}</text><text x="${cx}" y="${cy + 5.2}" text-anchor="middle" fill="#787873" font-size="1.7" font-family="monospace">${currTxt}</text></g>${pinDots}`;
   }
 
   svg.innerHTML = out;
   for (const g of svg.querySelectorAll("g[data-comp]")) {
     g.onclick = () => openComponentDso(g.dataset.comp);
+  }
+  for (const dot of svg.querySelectorAll("circle[data-pin-comp]")) {
+    dot.onclick = (e) => {
+      e.stopPropagation();
+      const cid = dot.dataset.pinComp;
+      const pname = dot.dataset.pinName;
+      if (!state.wiringPin) {
+        state.wiringPin = { compId: cid, pinName: pname };
+        renderSchematicSvg();
+        setWhisper(`Wiring from ${cid}.${pname} — click destination pin to connect`);
+      } else {
+        const src = state.wiringPin;
+        state.wiringPin = null;
+        if (src.compId !== cid || src.pinName !== pname) {
+          state.circuit = JSON.parse(state.engine.connect_pins_json(src.compId, src.pinName, cid, pname));
+          el("yaml-editor").value = state.engine.export_yaml();
+          refreshEngineeringReports();
+          renderSchematicSvg();
+          setWhisper(`Wired ${src.compId}.${src.pinName} ↔ ${cid}.${pname} & autorouted`);
+        } else {
+          renderSchematicSvg();
+        }
+      }
+    };
   }
 }
 

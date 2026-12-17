@@ -183,6 +183,7 @@ pub fn compile_yaml(yaml_source: &str) -> Result<(Circuit, Vec<String>), YamlCom
             .board
             .silkscreen
             .unwrap_or_else(|| doc.name.to_ascii_uppercase()),
+        gnd_copper_pour: false,
     };
 
     // Grid auto-placement fallback when position is omitted

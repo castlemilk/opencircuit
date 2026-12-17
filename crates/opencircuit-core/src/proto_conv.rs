@@ -420,6 +420,7 @@ impl From<pb::Circuit> for Circuit {
                     25.0
                 },
                 silkscreen_title: b.silkscreen_title,
+                gnd_copper_pour: false,
             })
             .unwrap_or_default();
 

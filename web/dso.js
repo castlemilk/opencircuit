@@ -611,3 +611,125 @@ export function drawCharacteristicGraph(canvas, comp, samples, acSweep, frame) {
     subtitle: `Rated ${(comp.params.thermal?.rated_power_w ?? 0.25).toFixed(2)}W · Max ${maxT.toFixed(0)}°C`,
   };
 }
+
+/**
+ * Live Hann-Windowed FFT Harmonic Spectrum & Total Harmonic Distortion (THD %) Analyzer
+ * rendered in crisp Swiss precision dBV scale inside the Component DSO drawer!
+ */
+export function drawFftSpectrum(canvas, allSamples) {
+  const { ctx, w, h, dpr } = prepCanvas(canvas);
+  ctx.fillStyle = PAPER;
+  ctx.fillRect(0, 0, w, h);
+
+  const padL = 42 * dpr, padR = 16 * dpr, padT = 16 * dpr, padB = 22 * dpr;
+  const pw = w - padL - padR, ph = h - padT - padB;
+
+  // Grid & dBV axes (0 dBV down to -60 dBV)
+  ctx.strokeStyle = GRID;
+  ctx.lineWidth = 1;
+  for (let i = 0; i <= 4; i++) {
+    const y = padT + (ph * i) / 4;
+    ctx.beginPath(); ctx.moveTo(padL, y); ctx.lineTo(padL + pw, y); ctx.stroke();
+  }
+  for (let i = 0; i <= 6; i++) {
+    const x = padL + (pw * i) / 6;
+    ctx.beginPath(); ctx.moveTo(x, padT); ctx.lineTo(x, padT + ph); ctx.stroke();
+  }
+  ctx.strokeStyle = GRID_MAJOR;
+  ctx.beginPath();
+  ctx.moveTo(padL, padT); ctx.lineTo(padL, padT + ph); ctx.lineTo(padL + pw, padT + ph);
+  ctx.stroke();
+
+  const N = Math.min(128, Math.pow(2, Math.floor(Math.log2(Math.max(16, allSamples.length)))));
+  if (allSamples.length < 16) {
+    return { title: "FFT Harmonic Spectrum", subtitle: "Collecting samples…" };
+  }
+  const seg = allSamples.slice(-N);
+  const dtAvg = Math.max(1e-5, (seg[seg.length - 1].t - seg[0].t) / (seg.length - 1));
+  const fs = 1 / dtAvg;
+
+  let mean = 0;
+  for (const s of seg) mean += s.v;
+  mean /= N;
+
+  // Compute Hann-windowed real DFT magnitude for bins 1..N/2
+  const half = N >> 1;
+  const mags = new Float64Array(half);
+  let maxMag = 1e-6;
+  let peakBin = 1;
+
+  for (let k = 1; k < half; k++) {
+    let re = 0, im = 0;
+    const wStep = (2 * Math.PI * k) / N;
+    for (let n = 0; n < N; n++) {
+      const hann = 0.5 * (1 - Math.cos((2 * Math.PI * n) / (N - 1)));
+      const x = (seg[n].v - mean) * hann;
+      const ang = wStep * n;
+      re += x * Math.cos(ang);
+      im -= x * Math.sin(ang);
+    }
+    const mag = (2 * Math.hypot(re, im)) / (N * 0.5); // compensated for Hann coherent gain
+    mags[k] = mag;
+    if (mag > maxMag) {
+      maxMag = mag;
+      peakBin = k;
+    }
+  }
+
+  const fFund = (peakBin * fs) / N;
+  const fNyq = fs * 0.5;
+  // Total Harmonic Distortion (THD) relative to fundamental peak bin
+  let harmEnergy = 0;
+  for (let hIdx = 2; hIdx <= 6; hIdx++) {
+    const b = peakBin * hIdx;
+    if (b < half) {
+      const m = Math.max(mags[b], b > 1 ? mags[b - 1] : 0, b + 1 < half ? mags[b + 1] : 0);
+      harmEnergy += m * m;
+    }
+  }
+  const thdPct = maxMag > 0.02 ? (Math.sqrt(harmEnergy) / maxMag) * 100 : 0;
+
+  const dbMin = -60, dbMax = 12;
+  const mapDb = (v) => {
+    const db = 20 * Math.log10(Math.max(v, 1e-4));
+    const norm = Math.min(1, Math.max(0, (db - dbMin) / (dbMax - dbMin)));
+    return padT + (1 - norm) * ph;
+  };
+
+  // Draw crisp vertical spectral bars + continuous envelope
+  const barW = Math.max(1.5 * dpr, (pw / half) * 0.65);
+  ctx.beginPath();
+  for (let k = 1; k < half; k++) {
+    const x = padL + ((k - 1) / Math.max(1, half - 2)) * pw;
+    const y = mapDb(mags[k]);
+    ctx.fillStyle = k === peakBin ? VERMILION : "rgba(29, 78, 216, 0.28)";
+    ctx.fillRect(x - barW * 0.5, y, barW, padT + ph - y);
+    if (k === 1) ctx.moveTo(x, y);
+    else ctx.lineTo(x, y);
+  }
+  ctx.strokeStyle = INK;
+  ctx.lineWidth = 1.2 * dpr;
+  ctx.stroke();
+
+  // Annotate fundamental peak
+  const pxPeak = padL + ((peakBin - 1) / Math.max(1, half - 2)) * pw;
+  const pyPeak = mapDb(mags[peakBin]);
+  ctx.fillStyle = VERMILION;
+  ctx.beginPath(); ctx.arc(pxPeak, pyPeak, 3.6 * dpr, 0, Math.PI * 2); ctx.fill();
+
+  ctx.font = `${9.5 * dpr}px ui-monospace, monospace`;
+  ctx.fillStyle = INK_MUTED;
+  ctx.fillText(`+12dB`, 3 * dpr, padT + 8 * dpr);
+  ctx.fillText(`-60dB`, 3 * dpr, padT + ph);
+  ctx.fillText(`0Hz`, padL, h - 5 * dpr);
+  ctx.fillText(`${(fNyq * 0.5).toFixed(0)}Hz`, padL + pw * 0.45, h - 5 * dpr);
+  ctx.fillText(`${fNyq.toFixed(0)}Hz`, padL + pw - 32 * dpr, h - 5 * dpr);
+
+  ctx.fillStyle = VERMILION;
+  ctx.fillText(`f₁ ${fFund.toFixed(1)}Hz`, Math.min(padL + pw - 68 * dpr, pxPeak + 6 * dpr), Math.max(padT + 10 * dpr, pyPeak - 3 * dpr));
+
+  return {
+    title: "FFT Harmonic Spectrum (Hann)",
+    subtitle: `f₁ ${fFund.toFixed(1)}Hz · THD ${thdPct.toFixed(1)}% · N=${N}`,
+  };
+}

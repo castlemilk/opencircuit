@@ -423,6 +423,8 @@ pub struct BoardConfig {
     pub layer_count: u32,
     pub ambient_temp_c: f64,
     pub silkscreen_title: String,
+    #[serde(default)]
+    pub gnd_copper_pour: bool,
 }
 
 impl Default for BoardConfig {
@@ -435,6 +437,7 @@ impl Default for BoardConfig {
             layer_count: 4,
             ambient_temp_c: 25.0,
             silkscreen_title: "OPENCIRCUIT REV 1.0".to_string(),
+            gnd_copper_pour: false,
         }
     }
 }

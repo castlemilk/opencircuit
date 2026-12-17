@@ -97,6 +97,8 @@ mod browser {
         render_settings: RenderSettings,
         selected_id: Option<String>,
         mesh_dirty: bool,
+        undo_stack: Vec<Circuit>,
+        redo_stack: Vec<Circuit>,
     }
 
     #[wasm_bindgen]
@@ -223,6 +225,8 @@ mod browser {
                 render_settings,
                 selected_id: None,
                 mesh_dirty: false,
+                undo_stack: Vec::new(),
+                redo_stack: Vec::new(),
             })
         }
 
@@ -358,6 +362,7 @@ mod browser {
         }
 
         pub fn set_solder_mask(&mut self, mask_name: &str) {
+            self.push_undo_internal();
             let mask = match mask_name {
                 "emerald" => SolderMaskColor::Emerald,
                 "cobalt" => SolderMaskColor::Cobalt,
@@ -370,7 +375,49 @@ mod browser {
             self.mesh_dirty = true;
         }
 
+        pub fn set_gnd_copper_pour(&mut self, enabled: bool) -> String {
+            self.push_undo_internal();
+            self.circuit.board.gnd_copper_pour = enabled;
+            self.mesh_dirty = true;
+            self.get_circuit_json()
+        }
+
+        pub fn push_undo_checkpoint(&mut self) {
+            self.push_undo_internal();
+        }
+
+        pub fn history_state_json(&self) -> String {
+            serde_json::json!({
+                "can_undo": !self.undo_stack.is_empty(),
+                "can_redo": !self.redo_stack.is_empty(),
+                "undo_count": self.undo_stack.len(),
+                "redo_count": self.redo_stack.len(),
+            })
+            .to_string()
+        }
+
+        pub fn undo_json(&mut self) -> String {
+            if let Some(prev) = self.undo_stack.pop() {
+                self.redo_stack.push(self.circuit.clone());
+                self.circuit = prev;
+                self.simulator.update_circuit(self.circuit.clone());
+                self.mesh_dirty = true;
+            }
+            self.get_circuit_json()
+        }
+
+        pub fn redo_json(&mut self) -> String {
+            if let Some(next) = self.redo_stack.pop() {
+                self.undo_stack.push(self.circuit.clone());
+                self.circuit = next;
+                self.simulator.update_circuit(self.circuit.clone());
+                self.mesh_dirty = true;
+            }
+            self.get_circuit_json()
+        }
+
         pub fn update_component_json(&mut self, id: &str, patch_json: &str) -> Result<String, JsValue> {
+            self.push_undo_internal();
             let patch: ComponentPatch = serde_json::from_str(patch_json)
                 .map_err(|e| JsValue::from_str(&e.to_string()))?;
             let comp = self
@@ -435,6 +482,7 @@ mod browser {
         }
 
         pub fn optimize_placement_json(&mut self, strategy_name: &str) -> String {
+            self.push_undo_internal();
             let strategy = match strategy_name {
                 "min_wirelength" => PlacementStrategy::MinWirelength,
                 "thermal_spread" => PlacementStrategy::ThermalSpread,
@@ -449,6 +497,7 @@ mod browser {
         }
 
         pub fn scramble_placement_json(&mut self, seed: u32) -> String {
+            self.push_undo_internal();
             scramble_placement(&mut self.circuit, seed as u64);
             self.simulator.update_circuit(self.circuit.clone());
             self.mesh_dirty = true;
@@ -482,6 +531,163 @@ mod browser {
         pub fn get_cam_package_json(&self) -> String {
             let pkg = generate_cam_package(&self.circuit);
             serde_json::to_string(&pkg).unwrap_or_else(|_| "{}".into())
+        }
+
+        /// Returns a ready-to-upload PKZIP fabrication archive bundling all 9 Gerber/Drill/CPL files.
+        pub fn export_fab_zip_bytes(&self) -> Vec<u8> {
+            build_fab_zip_bytes(&self.circuit)
+        }
+
+        /// Exports the 3D PCB + component mechanical assembly as Wavefront `.obj` (millimeters).
+        pub fn export_board_obj(&self) -> String {
+            export_board_obj(&self.circuit)
+        }
+
+        /// Imports a KiCad 6/7/8 `.kicad_pcb` S-expression board file directly into the studio.
+        pub fn import_kicad_pcb_str(&mut self, kicad_src: &str) -> Result<String, JsValue> {
+            let circuit = import_kicad_pcb(kicad_src)
+                .map_err(|e| JsValue::from_str(&e))?;
+            self.set_circuit_internal(circuit);
+            Ok(self.get_circuit_json())
+        }
+
+        /// Returns a built-in KiCad 8 `.kicad_pcb` board string for instant import testing.
+        pub fn sample_kicad_pcb_str(&self) -> String {
+            sample_kicad_pcb().to_string()
+        }
+
+        /// Finds the nearest component pin pad within `max_dist_mm` of `(x_mm, y_mm)` on the board.
+        pub fn nearest_pin_at_board_mm_json(&self, x_mm: f64, y_mm: f64, max_dist_mm: f64) -> String {
+            let target = Vec2::new(x_mm, y_mm);
+            let mut best: Option<(f64, &Component, &Pin, Vec2)> = None;
+            for comp in &self.circuit.components {
+                for pin in &comp.pins {
+                    let wp = pin
+                        .local_position_mm
+                        .rotate_deg(comp.rotation_deg)
+                        .add(comp.position_mm);
+                    let d = wp.dist(target);
+                    if d <= max_dist_mm && best.as_ref().map(|b| d < b.0).unwrap_or(true) {
+                        best = Some((d, comp, pin, wp));
+                    }
+                }
+            }
+            if let Some((_, comp, pin, wp)) = best {
+                serde_json::json!({
+                    "comp_id": comp.id,
+                    "pin_name": pin.name,
+                    "net_name": pin.net_name,
+                    "x": wp.x,
+                    "y": wp.y,
+                })
+                .to_string()
+            } else {
+                "null".into()
+            }
+        }
+
+        /// Commits a manually routed 45° copper trace + optional mid-route vias onto the PCB.
+        pub fn add_manual_trace_json(
+            &mut self,
+            net_name: &str,
+            segments_json: &str,
+            vias_json: &str,
+        ) -> Result<String, JsValue> {
+            #[derive(Deserialize)]
+            struct ManualSeg {
+                layer: String,
+                width_mm: f64,
+                points: Vec<[f64; 2]>,
+            }
+            #[derive(Deserialize)]
+            struct ManualVia {
+                x: f64,
+                y: f64,
+            }
+            let segs: Vec<ManualSeg> = serde_json::from_str(segments_json)
+                .map_err(|e| JsValue::from_str(&e.to_string()))?;
+            let vias: Vec<ManualVia> = serde_json::from_str(vias_json)
+                .map_err(|e| JsValue::from_str(&e.to_string()))?;
+            if segs.is_empty() {
+                return Ok(self.get_circuit_json());
+            }
+            self.push_undo_internal();
+            for s in segs {
+                if s.points.len() < 2 {
+                    continue;
+                }
+                let layer = if s.layer == "bottom" {
+                    CopperLayer::Bottom
+                } else {
+                    CopperLayer::Top
+                };
+                self.circuit.traces.push(TraceSegment {
+                    net_name: net_name.to_string(),
+                    layer,
+                    width_mm: s.width_mm.clamp(0.25, 2.0),
+                    points_mm: s.points.into_iter().map(|p| Vec2::new(p[0], p[1])).collect(),
+                });
+            }
+            for v in vias {
+                self.circuit.vias.push(Via {
+                    net_name: net_name.to_string(),
+                    position_mm: Vec2::new(v.x, v.y),
+                    outer_diameter_mm: 0.9,
+                    drill_diameter_mm: 0.35,
+                });
+            }
+            self.mesh_dirty = true;
+            Ok(self.get_circuit_json())
+        }
+
+        /// Connects two schematic/PCB pins onto a shared net and autoroutes the updated copper.
+        pub fn connect_pins_json(
+            &mut self,
+            comp_a: &str,
+            pin_a: &str,
+            comp_b: &str,
+            pin_b: &str,
+        ) -> Result<String, JsValue> {
+            if comp_a == comp_b && pin_a == pin_b {
+                return Ok(self.get_circuit_json());
+            }
+            let net_a = self
+                .circuit
+                .component(comp_a)
+                .and_then(|c| c.pins.iter().find(|p| p.name == pin_a))
+                .map(|p| p.net_name.clone())
+                .ok_or_else(|| JsValue::from_str("pin A not found"))?;
+            let net_b = self
+                .circuit
+                .component(comp_b)
+                .and_then(|c| c.pins.iter().find(|p| p.name == pin_b))
+                .map(|p| p.net_name.clone())
+                .ok_or_else(|| JsValue::from_str("pin B not found"))?;
+
+            let target_net = if !net_a.is_empty() && !net_a.starts_with("NC_") {
+                net_a
+            } else if !net_b.is_empty() && !net_b.starts_with("NC_") {
+                net_b
+            } else {
+                format!("NET_{}", self.circuit.nets.len() + 1)
+            };
+
+            self.push_undo_internal();
+            if let Some(c) = self.circuit.component_mut(comp_a) {
+                if let Some(p) = c.pins.iter_mut().find(|p| p.name == pin_a) {
+                    p.net_name = target_net.clone();
+                }
+            }
+            if let Some(c) = self.circuit.component_mut(comp_b) {
+                if let Some(p) = c.pins.iter_mut().find(|p| p.name == pin_b) {
+                    p.net_name = target_net;
+                }
+            }
+            self.circuit.rebuild_nets_from_pins();
+            autoroute_board(&mut self.circuit);
+            self.simulator.update_circuit(self.circuit.clone());
+            self.mesh_dirty = true;
+            Ok(self.get_circuit_json())
         }
 
         /// Returns multi-layer PCB stackup & per-net IPC-2221 ampacity / microstrip Z0 / IR drop analysis.
@@ -599,6 +805,7 @@ mod browser {
         }
 
         pub fn add_component(&mut self, kind_name: &str) -> Result<String, JsValue> {
+            self.push_undo_internal();
             let kind: ComponentKind = serde_json::from_str(&format!("\"{kind_name}\""))
                 .map_err(|e| JsValue::from_str(&format!("invalid kind '{kind_name}': {e}")))?;
             let prefix = kind.designator_prefix();
@@ -619,6 +826,7 @@ mod browser {
         }
 
         pub fn remove_component(&mut self, id: &str) {
+            self.push_undo_internal();
             self.circuit.components.retain(|c| c.id != id);
             if self.selected_id.as_deref() == Some(id) {
                 self.selected_id = None;
@@ -808,9 +1016,33 @@ mod browser {
             serde_json::to_string(&labels).unwrap_or_else(|_| "[]".into())
         }
 
+        /// Projects a 2D board coordinate `(x_mm, y_mm)` into normalized viewport UV for route preview overlay.
+        pub fn board_mm_to_uv_json(&self, x_mm: f32, y_mm: f32) -> String {
+            let (w, h) = self.renderer.size();
+            let aspect = w as f32 / h.max(1) as f32;
+            let plane_y = (self.circuit.board.thickness_mm as f32) * 0.5
+                + self.render_settings.layer_explode.clamp(0.0, 1.0) * 5.8
+                + 0.15;
+            if let Some((u, v)) = self.camera.project_to_uv(Vec3::new(x_mm, plane_y, y_mm), aspect) {
+                serde_json::json!({ "u": u, "v": v }).to_string()
+            } else {
+                "null".into()
+            }
+        }
+
+        fn push_undo_internal(&mut self) {
+            self.undo_stack.push(self.circuit.clone());
+            if self.undo_stack.len() > 40 {
+                self.undo_stack.remove(0);
+            }
+            self.redo_stack.clear();
+        }
+
         fn set_circuit_internal(&mut self, circuit: Circuit) {
             self.selected_id = None;
             self.render_settings.highlighted_net = None;
+            self.undo_stack.clear();
+            self.redo_stack.clear();
             self.camera_goal = Some(OrbitCamera::preset_iso());
             self.circuit = circuit;
             self.simulator = LiveSimulator::new(self.circuit.clone(), self.sim_config.clone());

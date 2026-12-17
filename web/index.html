@@ -37,6 +37,20 @@
           <button data-view="split" class="view-btn" title="3D + 2D Split">Split</button>
         </div>
 
+        <button id="btn-undo" class="icon-btn" title="Undo (Cmd+Z)" aria-label="Undo" disabled>
+          <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5">
+            <path d="M4.5 6.5 H10.5 A3 3 0 0 1 10.5 12.5 H6"/>
+            <polyline points="6.5,4 4,6.5 6.5,9"/>
+          </svg>
+        </button>
+
+        <button id="btn-redo" class="icon-btn" title="Redo (Cmd+Shift+Z)" aria-label="Redo" disabled>
+          <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5">
+            <path d="M11.5 6.5 H5.5 A3 3 0 0 0 5.5 12.5 H10"/>
+            <polyline points="9.5,4 12,6.5 9.5,9"/>
+          </svg>
+        </button>
+
         <button id="btn-play" class="icon-btn" title="Pause / Run Live Simulation" aria-label="Play or Pause">
           <svg id="icon-play-svg" width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5">
             <line x1="5.5" y1="3.5" x2="5.5" y2="12.5"/><line x1="10.5" y1="3.5" x2="10.5" y2="12.5"/>
@@ -126,6 +140,7 @@
       <div class="canvas-pane" id="viewport-area" data-layout="3d">
         <div class="viewport-3d-wrap">
           <canvas id="viewport-canvas"></canvas>
+          <svg id="route-overlay-svg" class="probe-leader-svg"></svg>
           <svg id="probe-leader-svg" class="probe-leader-svg"></svg>
           <div id="labels-overlay" class="labels-overlay"></div>
 
@@ -161,6 +176,7 @@
               <button class="text-action" data-cam="iso">Iso</button>
               <button class="text-action" data-cam="top">Top</button>
               <button class="text-action" id="btn-move-mode" title="Drag components directly on the PCB with snap grid & auto-reroute">Move</button>
+              <button class="text-action" id="btn-route-mode" title="Interactive 45° manual trace router (Click pads, press V for via, Enter to commit)">Route</button>
               <button class="text-action quick-secondary" id="btn-quick-optimize">Optimize</button>
               <button class="text-action quick-secondary" id="btn-quick-drc">DRC</button>
             </div>
@@ -231,13 +247,19 @@
             </div>
           </section>
 
-          <!-- Instrument 2: Component-Specific Characteristic Sampler (I-V / Logic / Thermal / Bode) -->
+          <!-- Instrument 2: Component-Specific Characteristic Sampler OR Live FFT Spectrum Analyzer -->
           <section class="instrument-block">
             <div class="inst-bar">
               <div class="inst-title-group">
                 <span id="char-title" class="inst-title">I–V Operating Trajectory</span>
               </div>
-              <span id="char-subtitle" class="mono muted-sm">Live load line</span>
+              <div class="inst-controls">
+                <span id="char-subtitle" class="mono muted-sm">Live load line</span>
+                <div class="mini-seg" id="char-mode-group" title="Characteristic Curve or FFT Spectrum">
+                  <button data-char="device" class="active">Device</button>
+                  <button data-char="fft">FFT</button>
+                </div>
+              </div>
             </div>
             <div class="char-screen-wrap">
               <canvas id="char-canvas"></canvas>
@@ -331,6 +353,7 @@
                 <label class="check-row"><input id="chk-layer-bot" type="checkbox" checked /><span>L4 Bot Cu</span></label>
                 <label class="check-row"><input id="chk-layer-comp" type="checkbox" checked /><span>3D Parts</span></label>
               </div>
+              <label class="check-row" style="margin-top:8px"><input id="chk-gnd-pour" type="checkbox" /><span>GND Polygon Copper Pour &amp; Thermal Reliefs</span></label>
               <div id="stackup-layers-table" class="mono-table-wrap" style="margin-top:8px"></div>
             </div>
 
@@ -383,7 +406,11 @@
           <!-- Manufacturing CAM Outputs (Gerber / Excellon / CPL) & BOM -->
           <div id="tool-bom" class="tool-pane">
             <div class="tool-section">
-              <div class="tool-label">Manufacturing CAM Outputs (RS-274X · Excellon · CPL)</div>
+              <div class="tool-label">Manufacturing CAM Outputs (9-File Fab Suite)</div>
+              <div class="action-row-2" style="margin-top:0;margin-bottom:8px">
+                <button id="btn-export-fab-zip" class="btn-solid">Download Fab .ZIP</button>
+                <button id="btn-export-obj" class="btn-hairline">3D Assembly .OBJ</button>
+              </div>
               <div id="cam-summary-box" class="mono-box" style="margin-top:0;margin-bottom:8px"></div>
               <div id="cam-files-list" class="cam-files-list"></div>
               <pre id="cam-preview-pre" class="cam-preview mono hidden"></pre>
@@ -420,6 +447,14 @@
               </div>
               <textarea id="yaml-editor" class="yaml-area mono" spellcheck="false"></textarea>
               <div id="yaml-status" class="muted-sm mono"></div>
+            </div>
+
+            <div class="tool-section">
+              <div class="split-row">
+                <div class="tool-label" style="margin:0">KiCad 6/7/8 (.kicad_pcb) Importer</div>
+                <button id="btn-kicad-sample" class="mini-btn">Load Sample KiCad</button>
+              </div>
+              <input id="input-kicad-file" type="file" accept=".kicad_pcb,.txt" class="swiss-input" style="padding:5px;font-size:11px" />
             </div>
 
             <div class="tool-section">

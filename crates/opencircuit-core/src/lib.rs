@@ -2,6 +2,7 @@ pub mod autorouter;
 pub mod cam;
 pub mod drc;
 pub mod export;
+pub mod kicad;
 pub mod layout;
 pub mod library;
 pub mod model;
@@ -12,11 +13,14 @@ pub mod yaml_ir;
 
 pub use autorouter::autoroute_board;
 pub use cam::{
-    export_excellon_drill, export_gerber_copper, export_gerber_outline, export_pick_and_place_csv,
-    generate_cam_package, CamFile, CamPackage,
+    build_fab_zip_bytes, export_board_obj, export_excellon_drill, export_gerber_copper,
+    export_gerber_outline, export_gerber_paste, export_gerber_silkscreen,
+    export_gerber_soldermask, export_pick_and_place_csv, generate_cam_package, CamFile,
+    CamPackage,
 };
 pub use drc::{run_drc_erc, DrcErcReport, RuleCategory, RuleSeverity, RuleViolation};
 pub use export::{export_bom_csv, export_spice_netlist, generate_bom, BomLine, BomSummary};
+pub use kicad::{import_kicad_pcb, sample_kicad_pcb};
 pub use layout::{
     component_courtyard_half, compute_hpwl_mm, compute_total_trace_length_mm,
     count_courtyard_overlaps, estimate_trace_resistance_ohms, optimize_placement,
@@ -136,18 +140,29 @@ nets:
 
     #[test]
     fn test_cam_gerber_drill_cpl_and_stackup_integrity() {
-        let c = load_preset("mosfet_led_driver").unwrap();
+        let mut c = load_preset("mosfet_led_driver").unwrap();
+        c.board.gnd_copper_pour = true;
         let pkg = generate_cam_package(&c);
-        assert_eq!(pkg.files.len(), 5);
+        assert_eq!(pkg.files.len(), 9);
         let gtl = pkg.files.iter().find(|f| f.filename.ends_with(".gtl")).unwrap();
         assert!(gtl.content.contains("%FSLAX34Y34*%"));
         assert!(gtl.content.contains("D03*"));
         assert!(gtl.content.contains("M02*"));
+        let gbl = pkg.files.iter().find(|f| f.filename.ends_with(".gbl")).unwrap();
+        assert!(gbl.content.contains("G36*"));
         let drl = pkg.files.iter().find(|f| f.filename.ends_with(".drl")).unwrap();
         assert!(drl.content.contains("M48"));
         assert!(drl.content.contains("M30"));
         let cpl = pkg.files.iter().find(|f| f.filename.ends_with(".cpl.csv")).unwrap();
         assert!(cpl.content.starts_with("Designator,Val,Package,Mid X(mm)"));
+
+        let zip = build_fab_zip_bytes(&c);
+        assert_eq!(&zip[0..4], b"PK\x03\x04");
+        assert!(zip.len() > 1000);
+
+        let obj = export_board_obj(&c);
+        assert!(obj.contains("o PCB_SUBSTRATE"));
+        assert!(obj.contains("v "));
 
         let si = analyze_stackup_and_nets(&c, None);
         assert_eq!(si.layers.len(), 7);
@@ -156,5 +171,17 @@ nets:
             assert!(net.microstrip_z0_ohms > 20.0 && net.microstrip_z0_ohms < 160.0);
             assert!(net.ipc2221_ampacity_a > 0.2);
         }
+    }
+
+    #[test]
+    fn test_kicad_pcb_importer() {
+        let circuit = import_kicad_pcb(sample_kicad_pcb()).expect("sample kicad_pcb must import");
+        assert_eq!(circuit.name, "KiCad 8 · 5V Dual LED Status Board");
+        assert_eq!(circuit.components.len(), 5);
+        assert_eq!(circuit.traces.len(), 7);
+        assert_eq!(circuit.vias.len(), 1);
+        assert!(circuit.board.gnd_copper_pour);
+        assert!((circuit.board.width_mm - 80.0).abs() < 0.1);
+        assert!((circuit.board.height_mm - 50.0).abs() < 0.1);
     }
 }

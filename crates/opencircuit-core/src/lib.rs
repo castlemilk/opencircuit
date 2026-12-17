@@ -3,6 +3,7 @@ pub mod cam;
 pub mod drc;
 pub mod export;
 pub mod hierarchy;
+pub mod ipc2581;
 pub mod kicad;
 pub mod layout;
 pub mod library;
@@ -12,6 +13,7 @@ pub mod proto_conv;
 pub mod routing;
 pub mod spice_import;
 pub mod stackup;
+pub mod step_export;
 pub mod yaml_ir;
 
 pub use autorouter::autoroute_board;
@@ -30,6 +32,7 @@ pub use hierarchy::{
     instantiate_subcircuit_block, list_subcircuit_blocks, InstantiateBlockReport,
     SubCircuitBlockMeta,
 };
+pub use ipc2581::export_ipc2581_xml;
 pub use kicad::{import_kicad_pcb, sample_kicad_pcb};
 pub use layout::{
     component_courtyard_half, compute_hpwl_mm, compute_total_trace_length_mm,
@@ -51,6 +54,7 @@ pub use stackup::{
     analyze_stackup_and_nets, build_default_stackup, ipc2221_ampacity, microstrip_impedance,
     NetIntegrityReport, StackupAnalysis, StackupLayer,
 };
+pub use step_export::export_board_step_ap214;
 pub use yaml_ir::{compile_yaml, export_yaml, YamlCompileError};
 
 #[cfg(test)]
@@ -255,5 +259,26 @@ nets:
         let rep = instantiate_subcircuit_block(&mut c, "led_indicator", &ports).unwrap();
         assert_eq!(rep.added_components.len(), 2);
         assert_eq!(c.components.len(), before_count + 2);
+    }
+
+    #[test]
+    fn test_sprint3_step_ap214_ipc2581_and_distributor_bom() {
+        let c = load_preset("mosfet_led_driver").unwrap();
+
+        let step = export_board_step_ap214(&c);
+        assert!(step.starts_with("ISO-10303-21;"));
+        assert!(step.contains("AUTOMOTIVE_DESIGN"));
+        assert!(step.contains("MANIFOLD_SOLID_BREP('PCB_SUBSTRATE'"));
+        assert!(step.contains("END-ISO-10303-21;"));
+
+        let ipc = export_ipc2581_xml(&c);
+        assert!(ipc.contains(r#"<IPC-2581 revision="B""#));
+        assert!(ipc.contains("<Stackup name=\"PRIMARY_STACKUP\""));
+        assert!(ipc.contains("<LogicalNet"));
+        assert!(ipc.contains("</IPC-2581>"));
+
+        let bom = generate_bom(&c);
+        assert!(bom.estimated_100pc_unit_usd < bom.estimated_bom_cost_usd);
+        assert!(bom.lines.iter().all(|l| l.lcsc_part.starts_with('C') && !l.digikey_part.is_empty()));
     }
 }

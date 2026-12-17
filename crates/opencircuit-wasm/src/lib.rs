@@ -11,7 +11,10 @@ mod browser {
     use glam::Vec3;
     use opencircuit_core::*;
     use opencircuit_render::{HardwareRenderer, OrbitCamera};
-    use opencircuit_sim::{run_ac_sweep, run_monte_carlo, run_parametric_sweep, LiveSimulator};
+    use opencircuit_sim::{
+        run_ac_sweep, run_monte_carlo, run_parametric_sweep, run_sparameter_sweep,
+        solve_board_thermal_pdn_fem, LiveSimulator,
+    };
     use serde::{Deserialize, Serialize};
     use wasm_bindgen::prelude::*;
     use web_sys::HtmlCanvasElement;
@@ -643,6 +646,28 @@ mod browser {
         /// Exports the 3D PCB + component mechanical assembly as Wavefront `.obj` (millimeters).
         pub fn export_board_obj(&self) -> String {
             export_board_obj(&self.circuit)
+        }
+
+        /// Exports the 3D PCB + component mechanical assembly as ISO-10303-21 STEP AP214 `.step`.
+        pub fn export_board_step_ap214(&self) -> String {
+            export_board_step_ap214(&self.circuit)
+        }
+
+        /// Exports the unified IPC-2581 Rev B single-file fabrication & assembly XML.
+        pub fn export_ipc2581_xml(&self) -> String {
+            export_ipc2581_xml(&self.circuit)
+        }
+
+        /// Solves 2D steady-state board FEM thermal conduction and PDN power-plane IR-drop PDEs.
+        pub fn solve_thermal_pdn_fem_json(&self) -> String {
+            let fem = solve_board_thermal_pdn_fem(&self.circuit, self.simulator.last_frame());
+            serde_json::to_string(&fem).unwrap_or_else(|_| "{}".into())
+        }
+
+        /// Runs a 1 MHz–5 GHz lossy microstrip 2-port S-parameter (S11/S21/VSWR) sweep on `net_name`.
+        pub fn run_sparameter_sweep_json(&self, net_name: &str, z_ref_ohms: f64) -> String {
+            let sp = run_sparameter_sweep(&self.circuit, net_name, z_ref_ohms);
+            serde_json::to_string(&sp).unwrap_or_else(|_| "{}".into())
         }
 
         /// Imports a KiCad 6/7/8 `.kicad_pcb` S-expression board file directly into the studio.

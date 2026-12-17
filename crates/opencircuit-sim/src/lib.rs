@@ -1,11 +1,16 @@
 pub mod ac;
 pub mod analysis;
+pub mod pdn_fem;
 pub mod solver;
 
 pub use ac::run_ac_sweep;
 pub use analysis::{
     run_monte_carlo, run_parametric_sweep, MonteCarloResult, MonteCarloStat, ParametricPoint,
     ParametricSweepResult,
+};
+pub use pdn_fem::{
+    run_sparameter_sweep, solve_board_thermal_pdn_fem, SParamPoint, SParamSweepResult,
+    ThermalPdnFemResult,
 };
 pub use solver::LiveSimulator;
 
@@ -241,5 +246,25 @@ nets:
                 meta.id
             );
         }
+    }
+
+    #[test]
+    fn test_thermal_pdn_fem_and_sparameter_vna() {
+        let circuit = load_preset("mosfet_led_driver").unwrap();
+        let mut sim = LiveSimulator::new(circuit.clone(), SimulationConfig::default());
+        let _ = sim.solve_dc_operating_point();
+        let frame = sim.step(0.01);
+
+        let fem = solve_board_thermal_pdn_fem(&circuit, &frame);
+        assert_eq!(fem.temp_grid_c.len(), fem.nx * fem.ny);
+        assert_eq!(fem.ir_drop_grid_mv.len(), fem.nx * fem.ny);
+        assert!(fem.max_temp_c > circuit.board.ambient_temp_c + 1.0);
+        assert!(fem.max_ir_drop_mv > 0.001);
+        assert!(fem.max_current_density_a_mm2 > 0.0);
+
+        let sp = run_sparameter_sweep(&circuit, "DRAIN", 50.0);
+        assert_eq!(sp.points.len(), 56);
+        assert!(sp.points[0].s21_db > sp.points[55].s21_db, "higher RF frequency should increase insertion loss");
+        assert!(sp.worst_s11_db <= 0.0);
     }
 }

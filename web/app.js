@@ -40,6 +40,9 @@ const state = {
   bom: null,
   camPackage: null,
   stackupAnalysis: null,
+  femResult: null,
+  femMode: "thermal",
+  sparamResult: null,
   sweepResult: null,
   mcResult: null,
 
@@ -329,6 +332,9 @@ function switchToolTab(name) {
   document.querySelectorAll("#tools-tabs .tool-tab").forEach((t) => t.classList.toggle("active", t.dataset.tool === name));
   document.querySelectorAll(".tool-pane").forEach((p) => p.classList.toggle("active", p.id === `tool-${name}`));
   if (name === "drc" || name === "bom" || name === "nets") refreshEngineeringReports();
+  if (name === "nets") {
+    requestAnimationFrame(() => refreshFemAndSparam());
+  }
   if (name === "analysis") {
     if (!state.sweepResult) el("btn-run-sweep").click();
     if (!state.mcResult) el("btn-run-mc").click();
@@ -368,6 +374,7 @@ function populateHighSpeedDropdowns() {
   fill("hs-tune-net", Math.min(1, nets.length - 1));
   fill("hs-dp-p", 0);
   fill("hs-dp-n", Math.min(1, nets.length - 1));
+  fill("sparam-net-select", Math.min(1, nets.length - 1));
   // Pre-fill target length slightly longer than current routed net length
   const netName = el("hs-tune-net")?.value;
   if (netName && state.stackupAnalysis) {
@@ -800,10 +807,22 @@ function bindEvents(canvas) {
   el("chk-gnd-pour").onchange = (e) => {
     state.circuit = JSON.parse(state.engine.set_gnd_copper_pour(e.target.checked));
     refreshEngineeringReports();
+    refreshFemAndSparam();
     setWhisper(e.target.checked ? "Enabled GND Polygon Copper Pour + Thermal Reliefs" : "Removed GND Copper Pour");
   };
 
-  // 1-Click Manufacturing Fab .ZIP & 3D .OBJ Exports
+  // FEM Thermal / PDN Field & S-Parameter VNA Controls
+  for (const btn of document.querySelectorAll("#fem-mode-group button")) {
+    btn.onclick = () => {
+      document.querySelectorAll("#fem-mode-group button").forEach((b) => b.classList.remove("active"));
+      btn.classList.add("active");
+      state.femMode = btn.dataset.fem;
+      drawFemFieldCanvas();
+    };
+  }
+  el("sparam-net-select").onchange = () => refreshFemAndSparam();
+
+  // 1-Click Manufacturing Fab .ZIP, IPC-2581 .XML, STEP AP214 .STP & 3D .OBJ Exports
   el("btn-export-fab-zip").onclick = () => {
     const bytes = state.engine.export_fab_zip_bytes();
     const blob = new Blob([bytes], { type: "application/zip" });
@@ -813,6 +832,12 @@ function bindEvents(canvas) {
     a.click();
     URL.revokeObjectURL(a.href);
     setWhisper(`Exported ${state.circuit.id}_fab_gerbers.zip (9 CAM files)`);
+  };
+  el("btn-export-ipc2581").onclick = () => {
+    downloadText(`${state.circuit.id}_ipc2581.xml`, state.engine.export_ipc2581_xml(), "application/xml");
+  };
+  el("btn-export-step").onclick = () => {
+    downloadText(`${state.circuit.id}_ap214.step`, state.engine.export_board_step_ap214(), "application/step");
   };
   el("btn-export-obj").onclick = () => {
     downloadText(`${state.circuit.id}_3d.obj`, state.engine.export_board_obj(), "text/plain");
@@ -1749,16 +1774,191 @@ function renderStackupAndNetsPanel() {
   }
 }
 
+function refreshFemAndSparam() {
+  if (!state.engine || !state.circuit) return;
+  state.femResult = JSON.parse(state.engine.solve_thermal_pdn_fem_json());
+  const net = el("sparam-net-select")?.value || state.circuit.nets[0]?.name || "VCC";
+  state.sparamResult = JSON.parse(state.engine.run_sparameter_sweep_json(net, 50.0));
+  drawFemFieldCanvas();
+  drawSParamCanvas();
+}
+
+function infernoColorCss(t) {
+  const x = Math.min(1, Math.max(0, t));
+  const stops = [
+    [247, 247, 245], // Swiss archival light base
+    [253, 212, 158],
+    [239, 101, 72],
+    [215, 48, 31],
+    [127, 0, 0],
+  ];
+  const f = x * (stops.length - 1);
+  const i = Math.min(stops.length - 2, Math.floor(f));
+  const u = f - i;
+  const r = Math.round(stops[i][0] + (stops[i + 1][0] - stops[i][0]) * u);
+  const g = Math.round(stops[i][1] + (stops[i + 1][1] - stops[i][1]) * u);
+  const b = Math.round(stops[i][2] + (stops[i + 1][2] - stops[i][2]) * u);
+  return `rgb(${r},${g},${b})`;
+}
+
+function pdnColorCss(t) {
+  const x = Math.min(1, Math.max(0, t));
+  const stops = [
+    [245, 249, 255],
+    [147, 197, 253],
+    [37, 99, 235],
+    [124, 58, 237],
+    [220, 56, 38],
+  ];
+  const f = x * (stops.length - 1);
+  const i = Math.min(stops.length - 2, Math.floor(f));
+  const u = f - i;
+  const r = Math.round(stops[i][0] + (stops[i + 1][0] - stops[i][0]) * u);
+  const g = Math.round(stops[i][1] + (stops[i + 1][1] - stops[i][1]) * u);
+  const b = Math.round(stops[i][2] + (stops[i + 1][2] - stops[i][2]) * u);
+  return `rgb(${r},${g},${b})`;
+}
+
+function drawFemFieldCanvas() {
+  const fem = state.femResult;
+  const canvas = el("fem-canvas");
+  if (!fem || !canvas) return;
+  const rect = canvas.parentElement.getBoundingClientRect();
+  if (rect.width < 20) return;
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  canvas.width = Math.round(rect.width * dpr);
+  canvas.height = Math.round(rect.height * dpr);
+  const ctx = canvas.getContext("2d");
+  const w = canvas.width, h = canvas.height;
+
+  ctx.fillStyle = "#fbfbf9";
+  ctx.fillRect(0, 0, w, h);
+
+  const isPdn = state.femMode === "pdn";
+  const grid = isPdn ? fem.ir_drop_grid_mv : fem.temp_grid_c;
+  const vMin = isPdn ? 0 : fem.min_temp_c;
+  const vMax = Math.max(vMin + 1e-4, isPdn ? fem.max_ir_drop_mv : fem.max_temp_c);
+
+  const pad = 10 * dpr;
+  const gw = w - pad * 2;
+  const gh = h - pad * 2;
+  const cw = gw / fem.nx;
+  const ch = gh / fem.ny;
+
+  for (let y = 0; y < fem.ny; y++) {
+    for (let x = 0; x < fem.nx; x++) {
+      const val = grid[y * fem.nx + x];
+      const norm = (val - vMin) / (vMax - vMin);
+      ctx.fillStyle = isPdn ? pdnColorCss(norm) : infernoColorCss(norm);
+      ctx.fillRect(pad + x * cw, pad + y * ch, cw + 0.6, ch + 0.6);
+    }
+  }
+
+  // Board outline & component footprint overlays
+  ctx.strokeStyle = "#1a1a1a";
+  ctx.lineWidth = 1 * dpr;
+  ctx.strokeRect(pad, pad, gw, gh);
+
+  for (const comp of state.circuit.components) {
+    const ux = (comp.position_mm.x + fem.board_width_mm * 0.5) / fem.board_width_mm;
+    const uy = (comp.position_mm.y + fem.board_height_mm * 0.5) / fem.board_height_mm;
+    const cx = pad + ux * gw;
+    const cy = pad + uy * gh;
+    ctx.fillStyle = "rgba(26,26,26,0.75)";
+    ctx.fillRect(cx - 2.2 * dpr, cy - 2.2 * dpr, 4.4 * dpr, 4.4 * dpr);
+  }
+
+  // Mark peak hotspot crosshair in thermal mode
+  if (!isPdn) {
+    const hx = pad + ((fem.hotspot_mm[0] + fem.board_width_mm * 0.5) / fem.board_width_mm) * gw;
+    const hy = pad + ((fem.hotspot_mm[1] + fem.board_height_mm * 0.5) / fem.board_height_mm) * gh;
+    ctx.strokeStyle = "#ffffff";
+    ctx.lineWidth = 1.5 * dpr;
+    ctx.beginPath();
+    ctx.arc(hx, hy, 5.5 * dpr, 0, Math.PI * 2);
+    ctx.stroke();
+  }
+
+  el("fem-stats-line").innerHTML = isPdn
+    ? `<strong>PDN 2D Plane PDE</strong> (${fem.nx}×${fem.ny} mesh)<br/>Max IR Drop: ${fem.max_ir_drop_mv.toFixed(2)} mV · Peak J: ${fem.max_current_density_a_mm2.toFixed(2)} A/mm²`
+    : `<strong>FEM Thermal PDE</strong> (k_eff=${fem.copper_conductivity_w_mk.toFixed(0)} W/m·K)<br/>Board: ${fem.min_temp_c.toFixed(1)}–${fem.max_temp_c.toFixed(1)}°C · Hotspot (${fem.hotspot_mm[0].toFixed(0)}, ${fem.hotspot_mm[1].toFixed(0)})mm`;
+}
+
+function drawSParamCanvas() {
+  const sp = state.sparamResult;
+  const canvas = el("sparam-canvas");
+  if (!sp || !canvas || !sp.points?.length) return;
+  const rect = canvas.parentElement.getBoundingClientRect();
+  if (rect.width < 20) return;
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  canvas.width = Math.round(rect.width * dpr);
+  canvas.height = Math.round(rect.height * dpr);
+  const ctx = canvas.getContext("2d");
+  const w = canvas.width, h = canvas.height;
+  ctx.fillStyle = "#fbfbf9";
+  ctx.fillRect(0, 0, w, h);
+
+  const padL = 36 * dpr, padR = 12 * dpr, padT = 14 * dpr, padB = 20 * dpr;
+  const pw = w - padL - padR, ph = h - padT - padB;
+
+  ctx.strokeStyle = "#e8e8e3";
+  ctx.lineWidth = 1;
+  for (let i = 0; i <= 4; i++) {
+    const y = padT + (ph * i) / 4;
+    ctx.beginPath(); ctx.moveTo(padL, y); ctx.lineTo(padL + pw, y); ctx.stroke();
+  }
+  const mapX = (idx) => padL + (idx / (sp.points.length - 1)) * pw;
+  const mapY = (db) => padT + ((0 - Math.max(-40, Math.min(0, db))) / 40) * ph;
+
+  // S11 Return Loss (Vermilion)
+  ctx.strokeStyle = "#dc3826";
+  ctx.lineWidth = 1.6 * dpr;
+  ctx.beginPath();
+  sp.points.forEach((p, i) => {
+    const x = mapX(i), y = mapY(p.s11_db);
+    if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+  });
+  ctx.stroke();
+
+  // S21 Insertion Loss (Cobalt)
+  ctx.strokeStyle = "#1d4ed8";
+  ctx.lineWidth = 1.8 * dpr;
+  ctx.beginPath();
+  sp.points.forEach((p, i) => {
+    const x = mapX(i), y = mapY(p.s21_db);
+    if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+  });
+  ctx.stroke();
+
+  ctx.font = `${9 * dpr}px ui-monospace, monospace`;
+  ctx.fillStyle = "#787873";
+  ctx.fillText("0dB", 4 * dpr, padT + 7 * dpr);
+  ctx.fillText("-40dB", 2 * dpr, padT + ph);
+  ctx.fillText("1MHz", padL, h - 5 * dpr);
+  ctx.fillText("1GHz", padL + pw * 0.68, h - 5 * dpr);
+  ctx.fillText("5GHz", padL + pw - 26 * dpr, h - 5 * dpr);
+
+  ctx.fillStyle = "#1d4ed8";
+  ctx.fillText("S21", padL + 6 * dpr, padT + 10 * dpr);
+  ctx.fillStyle = "#dc3826";
+  ctx.fillText("S11", padL + 30 * dpr, padT + 10 * dpr);
+
+  el("sparam-stats-line").textContent =
+    `${sp.net_name}: Z₀=${sp.z0_ohms.toFixed(1)}Ω · L=${sp.length_mm.toFixed(0)}mm · S21@1GHz=${sp.insertion_loss_1ghz_db.toFixed(2)}dB · Worst S11=${sp.worst_s11_db.toFixed(1)}dB`;
+}
+
 function renderBomPanel() {
   const bom = state.bom;
   if (!bom) return;
-  el("bom-summary-line").textContent = `${bom.total_components} parts (${bom.unique_lines} unique lines) · Est. BOM: $${bom.estimated_bom_cost_usd.toFixed(2)}`;
+  el("bom-summary-line").innerHTML =
+    `${bom.total_components} parts (${bom.unique_lines} unique) · 5-PCB Fab: $${bom.pcb_fab_5pc_usd.toFixed(2)}<br/>` +
+    `Unit BOM: <strong>1× $${bom.estimated_bom_cost_usd.toFixed(2)}</strong> · 10× $${bom.estimated_10pc_unit_usd.toFixed(2)} · 100× $${bom.estimated_100pc_unit_usd.toFixed(2)}`;
   const rows = bom.lines
     .map(
-      (l) => `<tr><td>${l.quantity}</td><td><strong>${l.designators.join(", ")}</strong></td><td>${l.part_number}</td><td>${l.value}</td><td>$${l.extended_cost_usd.toFixed(2)}</td></tr>`,
+      (l) => `<tr><td>${l.quantity}</td><td><strong>${l.designators.join(", ")}</strong></td><td>${l.part_number}<br/><span class="muted-sm">${l.lcsc_part} · ${(l.stock_qty / 1000).toFixed(0)}k</span></td><td>${l.value}</td><td>$${l.extended_cost_usd.toFixed(2)}</td></tr>`,
     )
     .join("");
-  el("bom-content").innerHTML = `<table class="eng-table"><thead><tr><th>Qty</th><th>Ref</th><th>Part</th><th>Val</th><th>Ext</th></tr></thead><tbody>${rows}</tbody></table>`;
+  el("bom-content").innerHTML = `<table class="eng-table"><thead><tr><th>Qty</th><th>Ref</th><th>MPN / LCSC</th><th>Val</th><th>Ext</th></tr></thead><tbody>${rows}</tbody></table>`;
 }
 
 function renderMonteCarloTable() {

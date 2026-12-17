@@ -382,6 +382,27 @@
 
             <div class="tool-section">
               <div class="split-row">
+                <div class="tool-label" style="margin:0">2D FEM Thermal &amp; PDN IR-Drop Field</div>
+                <div class="mini-seg" id="fem-mode-group">
+                  <button data-fem="thermal" class="active">Thermal °C</button>
+                  <button data-fem="pdn">PDN mV</button>
+                </div>
+              </div>
+              <div class="tool-chart-wrap" style="height:152px"><canvas id="fem-canvas"></canvas></div>
+              <div id="fem-stats-line" class="mono-box" style="margin-top:6px">Solving 2D PDE mesh…</div>
+            </div>
+
+            <div class="tool-section">
+              <div class="split-row">
+                <div class="tool-label" style="margin:0">RF S-Parameters (S₁₁ / S₂₁ · 1MHz–5GHz)</div>
+                <select id="sparam-net-select" class="mini-select mono" title="Net for VNA S-Parameter Sweep"></select>
+              </div>
+              <div class="tool-chart-wrap" style="height:142px"><canvas id="sparam-canvas"></canvas></div>
+              <div id="sparam-stats-line" class="muted-sm mono" style="margin-top:5px"></div>
+            </div>
+
+            <div class="tool-section">
+              <div class="split-row">
                 <div class="tool-label" style="margin:0">Net Inspector · IPC-2221 &amp; Microstrip Z₀</div>
                 <button id="btn-clear-net-hl" class="mini-btn">Clear HL</button>
               </div>
@@ -445,12 +466,16 @@
             </div>
           </div>
 
-          <!-- Manufacturing CAM Outputs (Gerber / Excellon / CPL) & BOM -->
+          <!-- Manufacturing CAM Outputs (Gerber / IPC-2581 / STEP / CPL) & Distributor BOM -->
           <div id="tool-bom" class="tool-pane">
             <div class="tool-section">
-              <div class="tool-label">Manufacturing CAM Outputs (9-File Fab Suite)</div>
-              <div class="action-row-2" style="margin-top:0;margin-bottom:8px">
+              <div class="tool-label">Manufacturing CAM &amp; Mechanical CAD Exports</div>
+              <div class="action-row-2" style="margin-top:0;margin-bottom:6px">
                 <button id="btn-export-fab-zip" class="btn-solid">Download Fab .ZIP</button>
+                <button id="btn-export-ipc2581" class="btn-solid">IPC-2581 .XML</button>
+              </div>
+              <div class="action-row-2" style="margin-top:0;margin-bottom:8px">
+                <button id="btn-export-step" class="btn-hairline">STEP AP214 .STP</button>
                 <button id="btn-export-obj" class="btn-hairline">3D Assembly .OBJ</button>
               </div>
               <div id="cam-summary-box" class="mono-box" style="margin-top:0;margin-bottom:8px"></div>

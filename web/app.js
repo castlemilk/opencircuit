@@ -113,6 +113,7 @@ const state = {
   schDrag: null,
   pendingPngExport: false,
   perfOpen: false,
+  lastHoverCheckMs: 0,
   perfSnap: null,
 
   dragging: null,
@@ -206,6 +207,7 @@ function populateLibraryModal() {
     catBox.appendChild(btn);
   }
 
+  populateSavedProjectsStrip();
   const query = (el("library-search").value || "").trim().toLowerCase();
   const grid = el("library-grid");
   grid.innerHTML = "";
@@ -254,6 +256,184 @@ function loadPresetById(id) {
   renderCircuitRail();
   refreshCircuitState(true);
   setWhisper(`Loaded ${state.circuit.name}`);
+}
+
+const SAVED_PROJECTS_KEY = "opencircuit_saved_projects_v1";
+
+function loadSavedProjects() {
+  try {
+    const raw = localStorage.getItem(SAVED_PROJECTS_KEY);
+    const parsed = raw ? JSON.parse(raw) : [];
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
+function writeSavedProjects(list) {
+  try {
+    localStorage.setItem(SAVED_PROJECTS_KEY, JSON.stringify(list.slice(0, 24)));
+  } catch (err) {
+    setWhisper(`Storage warning: ${err}`);
+  }
+}
+
+function saveCurrentProject() {
+  if (!state.engine || !state.circuit) return;
+  const yaml = state.engine.export_yaml();
+  const list = loadSavedProjects();
+  const id = state.circuit.id || `board_${Date.now()}`;
+  const entry = {
+    id,
+    name: state.circuit.name || "Untitled Board",
+    style: state.circuit.board?.style || "pcb",
+    parts: state.circuit.components?.length || 0,
+    nets: state.circuit.nets?.length || 0,
+    savedAt: Date.now(),
+    yaml,
+  };
+  const next = [entry, ...list.filter((p) => p.id !== id)];
+  writeSavedProjects(next);
+  populateSavedProjectsStrip();
+  setWhisper(`Saved "${entry.name}" (${entry.parts} parts) to Studio Projects`);
+}
+
+function createNewBoard(style = "pcb") {
+  if (!state.engine) return;
+  const isBb = style === "breadboard";
+  const name = isBb ? "Untitled Breadboard" : "Untitled Hardware Board";
+  state.activePresetId = null;
+  state.engine.new_blank_board_json(name, style, isBb ? 116 : 100, isBb ? 72 : 68);
+  closeComponentDso(false);
+  el("library-modal")?.classList.add("hidden");
+  renderCircuitRail();
+  refreshCircuitState(true);
+  setWhisper(`Created new ${isBb ? "830-tie Breadboard" : "4-Layer PCB"} with 5V power pilot`);
+}
+
+function populateSavedProjectsStrip() {
+  const wrap = el("library-saved-wrap");
+  const grid = el("library-saved-grid");
+  const count = el("saved-projects-count");
+  if (!wrap || !grid) return;
+  const list = loadSavedProjects();
+  wrap.classList.toggle("hidden", list.length === 0);
+  if (count) count.textContent = `${list.length} saved`;
+  grid.innerHTML = "";
+  for (const proj of list) {
+    const card = document.createElement("div");
+    card.className = "saved-card";
+    const ageMin = Math.max(0, Math.round((Date.now() - (proj.savedAt || Date.now())) / 60000));
+    const ageTxt = ageMin < 1 ? "just now" : ageMin < 60 ? `${ageMin}m ago` : `${Math.round(ageMin / 60)}h ago`;
+    const styleTxt = (proj.style || "pcb").replace("_", " ").toUpperCase();
+    card.innerHTML = `
+      <div class="saved-card-meta">
+        <div class="saved-card-name"></div>
+        <div class="saved-card-sub mono">${styleTxt} · ${proj.parts} parts · ${ageTxt}</div>
+      </div>
+      <button class="saved-card-del" title="Delete saved project" aria-label="Delete saved project">×</button>
+    `;
+    card.querySelector(".saved-card-name").textContent = proj.name;
+    card.onclick = (e) => {
+      if (e.target.closest(".saved-card-del")) return;
+      try {
+        state.engine.compile_yaml(proj.yaml);
+        state.activePresetId = null;
+        closeComponentDso(false);
+        el("library-modal")?.classList.add("hidden");
+        renderCircuitRail();
+        refreshCircuitState(true);
+        setWhisper(`Opened saved project "${proj.name}"`);
+      } catch (err) {
+        setWhisper(`Failed to open saved project: ${err}`);
+      }
+    };
+    card.querySelector(".saved-card-del").onclick = (e) => {
+      e.stopPropagation();
+      writeSavedProjects(loadSavedProjects().filter((p) => p.id !== proj.id));
+      populateSavedProjectsStrip();
+    };
+    grid.appendChild(card);
+  }
+}
+
+function hideHoverHud() {
+  const hud = el("hover-hud");
+  if (hud && !hud.classList.contains("hidden")) {
+    hud.classList.add("hidden");
+  }
+}
+
+function formatHoverCurrent(amps) {
+  const abs = Math.abs(amps || 0);
+  if (abs >= 1.0) return `${abs.toFixed(2)}A`;
+  if (abs >= 0.001) return `${(abs * 1000).toFixed(1)}mA`;
+  return `${(abs * 1e6).toFixed(0)}µA`;
+}
+
+function update3DHoverHud(e, canvas) {
+  const hud = el("hover-hud");
+  if (!hud || !state.engine || !state.circuit || state.dragging || state.cmdkOpen) {
+    hideHoverHud();
+    return;
+  }
+  const now = performance.now();
+  if (now - state.lastHoverCheckMs < 40) return;
+  state.lastHoverCheckMs = now;
+
+  const rect = canvas.getBoundingClientRect();
+  const uvX = (e.clientX - rect.left) / Math.max(rect.width, 1);
+  const uvY = (e.clientY - rect.top) / Math.max(rect.height, 1);
+  if (uvX < 0 || uvX > 1 || uvY < 0 || uvY > 1) {
+    hideHoverHud();
+    return;
+  }
+
+  let html = "";
+  const hitId = !state.routeMode && !state.measureMode ? state.engine.hit_test_component(uvX, uvY) : null;
+  if (hitId) {
+    const comp = state.circuit.components.find((c) => c.id === hitId);
+    const st = state.lastFrame?.component_states?.[hitId];
+    if (comp) {
+      canvas.style.cursor = "pointer";
+      const safeLabel = String(comp.label || comp.kind).replace(/[<>&]/g, "");
+      if (comp.kind === "switch") {
+        const on = Boolean(comp.params?.state_active);
+        html = `<span class="hh-id">${comp.id}</span><span class="hh-sep">·</span><span class="${on ? "hh-on" : "hh-muted"}">${on ? "CLOSED" : "OPEN"}</span><span class="hh-sep">·</span><span class="hh-muted">click to toggle</span>`;
+      } else if (comp.kind === "led") {
+        const lum = st?.luminance ?? 0;
+        html = `<span class="hh-id">${comp.id}</span><span class="hh-sep">·</span><span class="hh-val">${formatHoverCurrent(st?.current_a)}</span><span class="hh-sep">·</span><span class="${lum > 0.08 ? "hh-on" : "hh-muted"}">${lum > 0.08 ? "LIT" : "OFF"}</span>`;
+      } else {
+        const temp = st?.temperature_c ?? 25.0;
+        const warnCls = st?.thermal_warning ? "hh-warn" : "";
+        html = `<span class="hh-id">${comp.id}</span><span class="hh-sep">·</span><span>${safeLabel}</span><span class="hh-sep">·</span><span class="hh-val">${formatHoverCurrent(st?.current_a)}</span><span class="hh-sep">·</span><span class="${warnCls}">${temp.toFixed(0)}°C</span>`;
+      }
+    }
+  } else {
+    if (!state.routeMode && !state.measureMode && !state.moveMode) {
+      canvas.style.cursor = "";
+    }
+    const pt = JSON.parse(state.engine.screen_uv_to_board_mm_json(uvX, uvY));
+    if (pt) {
+      const pin = JSON.parse(state.engine.nearest_pin_at_board_mm_json(pt.x, pt.y, 1.9));
+      if (pin) {
+        const v = state.lastFrame?.node_voltages_v?.[pin.net_name] ?? 0;
+        const sign = v >= 0 ? "+" : "";
+        html = `<span class="hh-id">${pin.comp_id}.${pin.pin_name}</span><span class="hh-sep">·</span><span>${pin.net_name}</span><span class="hh-sep">·</span><span class="hh-val">${sign}${v.toFixed(2)}V</span>`;
+      }
+    }
+  }
+
+  if (!html) {
+    hideHoverHud();
+    return;
+  }
+
+  hud.innerHTML = html;
+  hud.classList.remove("hidden");
+  const px = Math.min(rect.width - (hud.offsetWidth || 160) - 10, Math.max(10, e.clientX - rect.left + 14));
+  const py = Math.max(10, Math.min(rect.height - 34, e.clientY - rect.top - 12));
+  hud.style.transform = `translate3d(${px.toFixed(0)}px, ${py.toFixed(0)}px, 0)`;
 }
 
 function populatePalette() {
@@ -1116,6 +1296,11 @@ function bindEvents(canvas) {
       return;
     }
 
+    if (mod && key === "s") {
+      e.preventDefault();
+      saveCurrentProject();
+      return;
+    }
     if (mod && !isInput && key === "z") {
       e.preventDefault();
       if (e.shiftKey) el("btn-redo").click();
@@ -1671,7 +1856,23 @@ function bindEvents(canvas) {
     const file = e.target.files?.[0];
     if (!file) return;
     const text = await file.text();
-    loadImportedCad(text, file.name.toLowerCase().endsWith(".pcbdoc"));
+    const low = file.name.toLowerCase();
+    if (low.endsWith(".yaml") || low.endsWith(".yml")) {
+      try {
+        const res = JSON.parse(state.engine.compile_yaml(text));
+        state.activePresetId = null;
+        closeComponentDso(false);
+        el("library-modal")?.classList.add("hidden");
+        renderCircuitRail();
+        refreshCircuitState(true);
+        setWhisper(`Opened ${file.name}: ${state.circuit.name} (${res.diagnostics.length} notice)`);
+      } catch (err) {
+        setWhisper(`YAML load error: ${err}`);
+      }
+    } else {
+      loadImportedCad(text, low.endsWith(".pcbdoc"));
+      el("library-modal")?.classList.add("hidden");
+    }
     e.target.value = "";
   };
 
@@ -1710,6 +1911,10 @@ function bindEvents(canvas) {
   el("btn-home").onclick = openLib;
   el("btn-index-pill").onclick = openLib;
   el("btn-library-close").onclick = () => el("library-modal").classList.add("hidden");
+  el("btn-new-pcb").onclick = () => createNewBoard("pcb");
+  el("btn-new-breadboard").onclick = () => createNewBoard("breadboard");
+  el("btn-open-file-lib").onclick = () => el("input-kicad-file")?.click();
+  el("btn-save-project-lib").onclick = () => saveCurrentProject();
   el("library-search").addEventListener("input", populateLibraryModal);
 
   // Unified Right Board Inspector Tabs & Quick DRC jump
@@ -1994,6 +2199,8 @@ function bindEvents(canvas) {
   el("btn-export-bom").onclick = () => downloadText(`${state.circuit.id}_bom.csv`, state.engine.export_bom_csv(), "text/csv");
   el("btn-export-spice").onclick = () => downloadText(`${state.circuit.id}.cir`, state.engine.export_spice_netlist(), "text/plain");
   el("btn-export-yaml").onclick = () => downloadText(`${state.circuit.id}.oc.yaml`, state.engine.export_yaml(), "text/yaml");
+  el("btn-save-project").onclick = () => saveCurrentProject();
+  el("btn-open-file-export").onclick = () => el("input-kicad-file")?.click();
 
   el("btn-yaml-apply").onclick = () => {
     try {
@@ -2019,6 +2226,7 @@ function bindEvents(canvas) {
   // 3D Viewport Gestures: Fast Pinch-to-Zoom, Cursor-Anchored Wheel, 2-Finger Touch, Caliper & DSO Probe
   canvas.addEventListener("contextmenu", (e) => e.preventDefault());
   canvas.addEventListener("pointerdown", (e) => {
+    hideHoverHud();
     canvas.setPointerCapture(e.pointerId);
     state.activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
     if (state.activePointers.size === 2) {
@@ -2099,7 +2307,10 @@ function bindEvents(canvas) {
       }
       return;
     }
-    if (!state.dragging || state.dragging === "pinch") return;
+    if (!state.dragging || state.dragging === "pinch") {
+      update3DHoverHud(e, canvas);
+      return;
+    }
     const dx = e.clientX - state.lastPointer.x;
     const dy = e.clientY - state.lastPointer.y;
     if (Math.abs(dx) + Math.abs(dy) > 2) state.dragMoved = true;
@@ -2122,6 +2333,9 @@ function bindEvents(canvas) {
     state.activePointers.delete(e.pointerId);
     if (state.activePointers.size < 2) state.pinchPrev = null;
   };
+  canvas.addEventListener("pointerleave", () => {
+    hideHoverHud();
+  });
   canvas.addEventListener("pointercancel", (e) => {
     releaseCanvasPointer(e);
     state.dragging = null;
@@ -3691,6 +3905,34 @@ function buildCmdKCatalog() {
   }
   // 2. Engineering Studio Actions & Board Platforms
   items.push(
+    {
+      group: "Studio Actions",
+      title: "New Blank 4-Layer PCB",
+      sub: "Start a fresh custom PCB canvas with 5V power rail",
+      badge: "NEW",
+      run: () => createNewBoard("pcb"),
+    },
+    {
+      group: "Studio Actions",
+      title: "New Blank Solderless Breadboard",
+      sub: "Start a fresh 830-tie 2.54mm prototype board",
+      badge: "NEW",
+      run: () => createNewBoard("breadboard"),
+    },
+    {
+      group: "Studio Actions",
+      title: "Save Project to Studio (⌘S)",
+      sub: "Persist active circuit YAML to browser Studio Projects",
+      badge: "SAVE",
+      run: () => saveCurrentProject(),
+    },
+    {
+      group: "Studio Actions",
+      title: "Open .oc.yaml / KiCad / Altium File…",
+      sub: "Import local circuit YAML or external CAD PCB board",
+      badge: "OPEN",
+      run: () => el("input-kicad-file")?.click(),
+    },
     {
       group: "Studio Actions",
       title: "Toggle Live Engine Profiler (P)",

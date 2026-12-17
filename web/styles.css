@@ -2658,3 +2658,155 @@ body[data-canvas-tone="dark"] .perf-chart-wrap {
 }
 body[data-canvas-tone="dark"] .perf-legend { color: #cbd5e1; }
 
+/* Live 3D Hover Telemetry Heads-Up Tooltip */
+.hover-hud {
+  position: absolute;
+  left: 0;
+  top: 0;
+  z-index: 28;
+  pointer-events: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 8px;
+  border-radius: 6px;
+  border: 1px solid var(--sh-border);
+  background: rgba(255, 255, 255, 0.94);
+  backdrop-filter: blur(10px);
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.09);
+  font-size: 10.5px;
+  color: var(--sh-fg);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  transform: translate3d(0, 0, 0);
+  transition: opacity 0.1s ease;
+}
+.hover-hud .hh-id {
+  font-weight: 700;
+  color: var(--ink-1);
+}
+.hover-hud .hh-sep {
+  color: var(--ink-3);
+}
+.hover-hud .hh-val {
+  font-weight: 600;
+  color: var(--sh-fg);
+}
+.hover-hud .hh-on {
+  font-weight: 700;
+  color: var(--emerald);
+}
+.hover-hud .hh-warn {
+  font-weight: 700;
+  color: var(--vermilion);
+}
+.hover-hud .hh-muted {
+  color: var(--ink-3);
+}
+body[data-canvas-tone="dark"] .hover-hud {
+  background: rgba(14, 18, 28, 0.92);
+  border-color: rgba(255, 255, 255, 0.2);
+  color: #e2e8f0;
+  box-shadow: 0 8px 22px rgba(0, 0, 0, 0.42);
+}
+body[data-canvas-tone="dark"] .hover-hud .hh-id,
+body[data-canvas-tone="dark"] .hover-hud .hh-val {
+  color: #f8fafc;
+}
+body[data-canvas-tone="dark"] .hover-hud .hh-sep,
+body[data-canvas-tone="dark"] .hover-hud .hh-muted {
+  color: #94a3b8;
+}
+
+/* Library Modal Studio Actions & Saved Projects Strip */
+.library-head-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.library-head-actions .btn-solid,
+.library-head-actions .btn-hairline {
+  height: 32px;
+  padding: 0 12px;
+  font-size: 12px;
+  white-space: nowrap;
+}
+.saved-projects-wrap {
+  margin-bottom: 18px;
+  padding: 12px 14px;
+  border-radius: 10px;
+  border: 1px solid var(--sh-border);
+  background: var(--paper-soft);
+}
+.saved-projects-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 10px;
+}
+.saved-projects-title {
+  font-size: 11px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--ink-2);
+}
+.saved-projects-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: 8px;
+}
+.saved-card {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--sh-border);
+  background: #ffffff;
+  cursor: pointer;
+  transition: border-color 0.14s, box-shadow 0.14s;
+}
+.saved-card:hover {
+  border-color: var(--sh-ring);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.05);
+}
+.saved-card-meta {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.saved-card-name {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--ink-1);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.saved-card-sub {
+  font-size: 10.5px;
+  color: var(--ink-3);
+  white-space: nowrap;
+}
+.saved-card-del {
+  border: none;
+  background: transparent;
+  color: var(--ink-3);
+  width: 22px;
+  height: 22px;
+  border-radius: 5px;
+  cursor: pointer;
+  font-size: 14px;
+  line-height: 1;
+  flex-shrink: 0;
+}
+.saved-card-del:hover {
+  background: rgba(220, 56, 38, 0.1);
+  color: var(--vermilion);
+}
+
+

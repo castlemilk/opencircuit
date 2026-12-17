@@ -1,7 +1,7 @@
 use crate::camera::OrbitCamera;
 use crate::mesh_gen::{
-    build_circuit_scene, patch_scene_telemetry, BuiltScene, HardwareVertex, PickBox,
-    MAX_HEAT_SOURCES,
+    build_circuit_scene, update_scene_telemetry_uniforms, BuiltScene, HardwareVertex, PickBox,
+    TelemetryUniforms, MAX_HEAT_SOURCES,
 };
 use crate::shaders::{GRID_SHADER_WGSL, HARDWARE_SHADER_WGSL, POST_SHADER_WGSL};
 #[cfg(not(target_arch = "wasm32"))]
@@ -47,6 +47,8 @@ pub struct HardwareRenderer {
     output_view: wgpu::TextureView,
 
     scene_uniform_buf: wgpu::Buffer,
+    telemetry_uniform_buf: wgpu::Buffer,
+    telemetry_pending: std::cell::Cell<bool>,
     scene_bind_group: wgpu::BindGroup,
     post_uniform_buf: wgpu::Buffer,
     post_bind_group_layout: wgpu::BindGroupLayout,
@@ -107,28 +109,53 @@ impl HardwareRenderer {
             mapped_at_creation: false,
         });
 
+        let telemetry_uniform_buf = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("opencircuit_telemetry_uniforms"),
+            size: size_of::<TelemetryUniforms>() as u64,
+            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+
         let scene_bind_group_layout =
             device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
                 label: Some("opencircuit_scene_bgl"),
-                entries: &[wgpu::BindGroupLayoutEntry {
-                    binding: 0,
-                    visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
-                    ty: wgpu::BindingType::Buffer {
-                        ty: wgpu::BufferBindingType::Uniform,
-                        has_dynamic_offset: false,
-                        min_binding_size: None,
+                entries: &[
+                    wgpu::BindGroupLayoutEntry {
+                        binding: 0,
+                        visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
+                        ty: wgpu::BindingType::Buffer {
+                            ty: wgpu::BufferBindingType::Uniform,
+                            has_dynamic_offset: false,
+                            min_binding_size: None,
+                        },
+                        count: None,
                     },
-                    count: None,
-                }],
+                    wgpu::BindGroupLayoutEntry {
+                        binding: 1,
+                        visibility: wgpu::ShaderStages::VERTEX,
+                        ty: wgpu::BindingType::Buffer {
+                            ty: wgpu::BufferBindingType::Uniform,
+                            has_dynamic_offset: false,
+                            min_binding_size: None,
+                        },
+                        count: None,
+                    },
+                ],
             });
 
         let scene_bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("opencircuit_scene_bg"),
             layout: &scene_bind_group_layout,
-            entries: &[wgpu::BindGroupEntry {
-                binding: 0,
-                resource: scene_uniform_buf.as_entire_binding(),
-            }],
+            entries: &[
+                wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: scene_uniform_buf.as_entire_binding(),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 1,
+                    resource: telemetry_uniform_buf.as_entire_binding(),
+                },
+            ],
         });
 
         let hdr_sampler = device.create_sampler(&wgpu::SamplerDescriptor {
@@ -244,12 +271,12 @@ impl HardwareRenderer {
                 wgpu::VertexAttribute {
                     offset: 0,
                     shader_location: 0,
-                    format: wgpu::VertexFormat::Float32x3,
+                    format: wgpu::VertexFormat::Float32x4,
                 },
                 wgpu::VertexAttribute {
                     offset: 16,
                     shader_location: 1,
-                    format: wgpu::VertexFormat::Float32x3,
+                    format: wgpu::VertexFormat::Float32x4,
                 },
                 wgpu::VertexAttribute {
                     offset: 32,
@@ -259,7 +286,7 @@ impl HardwareRenderer {
                 wgpu::VertexAttribute {
                     offset: 48,
                     shader_location: 3,
-                    format: wgpu::VertexFormat::Float32x3,
+                    format: wgpu::VertexFormat::Float32x4,
                 },
                 wgpu::VertexAttribute {
                     offset: 64,
@@ -360,6 +387,8 @@ impl HardwareRenderer {
             output_texture,
             output_view,
             scene_uniform_buf,
+            telemetry_uniform_buf,
+            telemetry_pending: std::cell::Cell::new(false),
             scene_bind_group,
             post_uniform_buf,
             post_bind_group_layout,
@@ -533,33 +562,42 @@ impl HardwareRenderer {
             self.gpu_buffer_allocs += 1;
         }
 
+        if let Some(q) = queue {
+            q.write_buffer(
+                &self.telemetry_uniform_buf,
+                0,
+                bytemuck::bytes_of(&built.telemetry),
+            );
+            self.telemetry_pending.set(false);
+        } else {
+            self.telemetry_pending.set(true);
+        }
+
         self.vertex_count = built.vertices.len() as u32;
         self.index_count = built.indices.len() as u32;
         self.cached_scene = Some(built);
     }
 
-    /// Ultra-fast live telemetry patcher: updates ONLY dynamic vertices (traces/jumpers + components)
-    /// and writes the partial dirty slice into the persistent GPU vertex buffer with ZERO allocation!
+    /// Ultra-fast GPU-driven telemetry update: uploads ONLY a 4 KB uniform buffer (ZERO vertex writes,
+    /// ZERO vertex iteration, ZERO GPU buffer allocation during live 60/120Hz simulation!).
     pub fn patch_telemetry(
         &mut self,
         queue: &wgpu::Queue,
         circuit: &Circuit,
         sim_frame: &SimulationFrame,
     ) -> bool {
-        let (Some(scene), Some(vb)) = (self.cached_scene.as_mut(), self.vertex_buffer.as_ref())
-        else {
+        let Some(scene) = self.cached_scene.as_mut() else {
             return false;
         };
-        patch_scene_telemetry(scene, circuit, sim_frame);
+        update_scene_telemetry_uniforms(scene, circuit, sim_frame);
         self.heat_sources = scene.heat_sources;
         self.heat_source_count = scene.heat_source_count;
-
-        let start = scene.dynamic_vertex_start.min(scene.vertices.len());
-        if start < scene.vertices.len() {
-            let offset_bytes = (start * size_of::<HardwareVertex>()) as u64;
-            let dirty_bytes: &[u8] = bytemuck::cast_slice(&scene.vertices[start..]);
-            queue.write_buffer(vb, offset_bytes, dirty_bytes);
-        }
+        queue.write_buffer(
+            &self.telemetry_uniform_buf,
+            0,
+            bytemuck::bytes_of(&scene.telemetry),
+        );
+        self.telemetry_pending.set(false);
         self.fast_patches += 1;
         true
     }
@@ -667,6 +705,15 @@ impl HardwareRenderer {
             heat_sources: self.heat_sources,
         };
         queue.write_buffer(&self.scene_uniform_buf, 0, bytemuck::bytes_of(&scene_u));
+        if self.telemetry_pending.replace(false) {
+            if let Some(scene) = self.cached_scene.as_ref() {
+                queue.write_buffer(
+                    &self.telemetry_uniform_buf,
+                    0,
+                    bytemuck::bytes_of(&scene.telemetry),
+                );
+            }
+        }
 
         let post_u = PostUniforms {
             params: [
@@ -869,8 +916,14 @@ impl HeadlessRenderer {
     ) -> Result<Vec<u8>> {
         self.inner
             .resize(&self.device, settings.width_px, settings.height_px);
-        self.inner
-            .upload_scene(&self.device, circuit, sim_frame, None, settings);
+        self.inner.upload_scene_reuse(
+            &self.device,
+            &self.queue,
+            circuit,
+            sim_frame,
+            None,
+            settings,
+        );
         self.inner
             .render(&self.device, &self.queue, camera, settings, anim_time_s);
         self.inner.readback_png(&self.device, &self.queue)

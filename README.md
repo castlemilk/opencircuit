@@ -140,6 +140,23 @@ task up
 task test
 ```
 
+### Run the Release Benchmark Checkpoint & Profiler
+
+```bash
+# Run all 22 release benchmarks vs benchmarks/baseline.json, emit benchmarks/REPORT.md,
+# and fail automatically on >15% regressions or critical engine anomalies:
+task bench:gate
+
+# Profile a 102-component mixed-signal board & export a Perfetto/Chrome Trace JSON:
+task bench:profile:stress
+```
+
+Latest verified release checkpoint ([benchmarks/REPORT.md](benchmarks/REPORT.md)):
+- **Live Browser WebGPU Studio**: **`120 FPS · 0.14ms`** P50 (`0.8%` of 60Hz budget), **`0.02ms`** GPU 4 KB telemetry uniform upload (`100%` fast-patch hit, `0` per-frame vertex writes).
+- **102-Component Nonlinear MNA Scaling**: **`39.8µs`** P50 (`15,042 steps/sec`), **`0`** non-converged steps across PWM switching edges via sparse-aware LU + SPICE per-node voltage limiting.
+- **2D Thermal + PDN IR-Drop FEM**: **`156.8µs`** (`8.8×` speedup via 2-level Full Multigrid + Red-Black Checkerboard SOR).
+- **3D Shared-Vertex Indexed Mesh Builder**: **`48.6µs`** PCB / **`168µs`** 52-part stress board (~50% lower VRAM).
+
 ### Render High-Resolution Headless Studio Stills
 
 ```bash
@@ -148,10 +165,10 @@ task render:gallery
 
 ---
 
-## Built-In Hardware Library (`01` — `08`)
+## Built-In Hardware Library (`01` — `10`)
 
 <p align="center">
-  <img src="docs/images/circuit-index.png" alt="OpenCircuit 8-Topology Hardware Library Index" width="90%" />
+  <img src="docs/images/circuit-index.png" alt="OpenCircuit 10-Topology Hardware Library Index" width="90%" />
 </p>
 
 1. **`01` MOSFET PWM LED Driver & Power Stage** — 12V bus, IRLZ44N power N-MOSFET, multi-spectral LED bank, decoupling, PWM gate drive.
@@ -162,6 +179,8 @@ task render:gallery
 6. **`06` Common-Emitter 2N2222 BJT Gain Stage** — Voltage-divider biased NPN amplifier with emitter degeneration and AC coupling.
 7. **`07` Precision Wheatstone Sensor Bridge & Amp** — Balanced resistive bridge into differential LM358 conditioning stage.
 8. **`08` 2nd-Order Cascaded RC Filter & Switch Lab** — Square-wave generator into cascaded RC low-pass network with interactive load switch.
+9. **`09` Dual-Switch MOSFET Latch & Load Selector** — Dual interactive power switches gating high/low loads on a matte PCB.
+10. **`10` Breadboard 3-Switch Logic Lab** — 830-tie ivory solderless breadboard with 3 tactile switches (`IN A`, `IN B`, `OVERRIDE`) driving `74HC86 XOR`, `74HC08 AND`, and `74HC32 OR` into 3 live indicator LEDs.
 
 ---
 

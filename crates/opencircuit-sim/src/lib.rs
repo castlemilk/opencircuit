@@ -298,4 +298,21 @@ nets:
         assert!(eye.traces_v.len() >= 16);
         assert!(eye.eye_height_mv > 0.0 && eye.eye_width_ui > 0.0);
     }
+
+    #[test]
+    fn test_stress_102_converges_every_step() {
+        let circuit = build_stress_circuit(20);
+        assert_eq!(circuit.components.len(), 102);
+        let mut sim = LiveSimulator::new(circuit, SimulationConfig::default());
+        let dc = sim.solve_dc_operating_point();
+        assert!(dc.converged, "102-part DC operating point failed to converge");
+        for step in 0..80 {
+            let f = sim.step(0.002);
+            assert!(
+                f.converged,
+                "102-part transient step {step} (t={:.4}s) failed to converge ({} iters)",
+                f.time_s, f.solver_iterations
+            );
+        }
+    }
 }

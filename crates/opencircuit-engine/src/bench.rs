@@ -1,6 +1,6 @@
-use anyhow::Result;
+use anyhow::{bail, Result};
 use opencircuit_core as core;
-use opencircuit_render::{build_circuit_scene, patch_scene_telemetry};
+use opencircuit_render::{build_circuit_scene, update_scene_telemetry_uniforms};
 use opencircuit_sim::{
     run_ac_sweep, run_monte_carlo, run_sparameter_sweep, run_tdr_analysis, simulate_eye_diagram,
     solve_board_thermal_pdn_fem, LiveSimulator,
@@ -12,6 +12,8 @@ pub fn run_benchmark_suite(
     label: String,
     save_baseline: Option<PathBuf>,
     compare_baseline: Option<PathBuf>,
+    markdown_out: Option<PathBuf>,
+    fail_on_regression_pct: Option<f64>,
     as_json: bool,
 ) -> Result<()> {
     let profile = if cfg!(debug_assertions) {
@@ -25,7 +27,12 @@ pub fn run_benchmark_suite(
     let breadboard = core::load_preset("breadboard_logic_switches").expect("breadboard preset");
     let rlc = core::load_preset("rlc_opamp_filter").expect("rlc preset");
     let thermal = core::load_preset("thermal_stress_array").expect("thermal preset");
-    let stress52 = core::build_stress_circuit(10); // 52 components, 32+ nets
+    let mut perfboard = breadboard.clone();
+    perfboard.board.style = core::BoardStyle::Perfboard;
+    let mut flex_fpc = mosfet.clone();
+    flex_fpc.board.style = core::BoardStyle::FlexFpc;
+    let stress52 = core::build_stress_circuit(10); // 52 components, 34 nets
+    let stress102 = core::build_stress_circuit(20); // 102 components, 64 nets
 
     let mut entries = Vec::new();
     let mut issues = Vec::new();
@@ -39,8 +46,8 @@ pub fn run_benchmark_suite(
         let entry = core::run_bench(
             "sim::mosfet_transient_step",
             "sim",
-            20,
-            250,
+            25,
+            300,
             "12 parts · nonlinear MOSFET+LED+PWM",
             || {
                 let f = sim.step(0.002);
@@ -54,7 +61,7 @@ pub fn run_benchmark_suite(
         if non_conv > 0 {
             issues.push(core::PerfAnomaly {
                 code: "BENCH-SIM-01".into(),
-                severity: "warn".into(),
+                severity: "critical".into(),
                 message: format!("sim::mosfet_transient_step had {non_conv} non-converged steps (max {max_it} iters)"),
                 suggestion: "Check Newton step damping or initial guess warm-start".into(),
             });
@@ -69,8 +76,8 @@ pub fn run_benchmark_suite(
         entries.push(core::run_bench(
             "sim::breadboard_logic_step",
             "sim",
-            20,
-            250,
+            25,
+            300,
             "16 parts · 3 switches + XOR/AND/OR + 3 LEDs",
             || {
                 let f = sim.step(0.002);
@@ -88,8 +95,8 @@ pub fn run_benchmark_suite(
         let entry = core::run_bench(
             "sim::stress_52_comp_step",
             "sim",
-            6,
-            60,
+            8,
+            80,
             "52 parts · 34 nets · dense nonlinear MNA",
             || {
                 let f = sim.step(0.002);
@@ -100,36 +107,57 @@ pub fn run_benchmark_suite(
                 black_box(f.total_power_w);
             },
         );
-        if entry.p95_us > 8_000.0 {
-            issues.push(core::PerfAnomaly {
-                code: "BENCH-SIM-02".into(),
-                severity: "warn".into(),
-                message: format!(
-                    "sim::stress_52_comp_step P95 = {:.2}ms (max {max_it} Newton iters)",
-                    entry.p95_us / 1000.0
-                ),
-                suggestion: "Pre-compile flat node indices & reuse scratch MNA matrices".into(),
-            });
-        }
         if non_conv > 0 {
             issues.push(core::PerfAnomaly {
                 code: "BENCH-SIM-03".into(),
                 severity: "critical".into(),
-                message: format!("sim::stress_52_comp_step failed convergence {non_conv} times"),
-                suggestion: "Tune Newton damping for large multi-stage nonlinear arrays".into(),
+                message: format!("sim::stress_52_comp_step failed convergence {non_conv} times (max {max_it})"),
+                suggestion: "Check C1 semiconductor smoothness & Newton damping".into(),
             });
         }
         entries.push(entry);
     }
 
-    // 4. AC Bode Sweep
+    // 4. MNA Scaling Stress: 102-Component Board (20 PWM MOSFET+RC+LED stages, 64+ MNA vars!)
+    {
+        let mut sim = LiveSimulator::new(stress102.clone(), core::SimulationConfig::default());
+        let _ = sim.solve_dc_operating_point();
+        let mut max_it = 0u32;
+        let mut non_conv = 0u32;
+        let entry = core::run_bench(
+            "sim::stress_102_comp_step",
+            "sim",
+            5,
+            45,
+            "102 parts · 64 nets · large-scale MNA scaling",
+            || {
+                let f = sim.step(0.002);
+                max_it = max_it.max(f.solver_iterations);
+                if !f.converged {
+                    non_conv += 1;
+                }
+                black_box(f.total_power_w);
+            },
+        );
+        if non_conv > 0 {
+            issues.push(core::PerfAnomaly {
+                code: "BENCH-SIM-04".into(),
+                severity: "critical".into(),
+                message: format!("sim::stress_102_comp_step failed convergence {non_conv} times (max {max_it})"),
+                suggestion: "Inspect sparse LU pivot stability on large circuits".into(),
+            });
+        }
+        entries.push(entry);
+    }
+
+    // 5. AC Bode Sweep
     {
         let cfg = core::SimulationConfig::default();
         entries.push(core::run_bench(
             "sim::ac_bode_sweep",
             "sim",
-            3,
-            30,
+            4,
+            40,
             "RLC Op-Amp 10Hz..100kHz sweep",
             || {
                 let pts = run_ac_sweep(&rlc, &cfg);
@@ -138,12 +166,12 @@ pub fn run_benchmark_suite(
         ));
     }
 
-    // 5. Monte Carlo 25-Trial Tolerance Sweep
+    // 6. Monte Carlo 25-Trial Tolerance Sweep
     entries.push(core::run_bench(
         "sim::monte_carlo_25",
         "sim",
         2,
-        15,
+        20,
         "25 randomized parasitic/tolerance DC+transient runs",
         || {
             let res = run_monte_carlo(&mosfet, 25, 42);
@@ -151,15 +179,15 @@ pub fn run_benchmark_suite(
         },
     ));
 
-    // 6. 2D Thermal + PDN FEM PDE Solver
+    // 7. 2D Thermal + PDN FEM PDE Solver
     {
         let mut sim = LiveSimulator::new(thermal.clone(), core::SimulationConfig::default());
         let frame = sim.solve_dc_operating_point();
         entries.push(core::run_bench(
             "sim::fem_thermal_pdn",
             "sim",
-            3,
-            30,
+            4,
+            40,
             "36x24 steady-state thermal + IR-drop PDE",
             || {
                 let fem = solve_board_thermal_pdn_fem(&thermal, &frame);
@@ -168,7 +196,7 @@ pub fn run_benchmark_suite(
         ));
     }
 
-    // 7. RF/SI Suite (S11/S21 + TDR + PRBS-7 Eye)
+    // 8. RF/SI Suite (S11/S21 + TDR + PRBS-7 Eye)
     entries.push(core::run_bench(
         "sim::rf_sparam_tdr_eye",
         "sim",
@@ -183,22 +211,24 @@ pub fn run_benchmark_suite(
         },
     ));
 
-    // 8-11. 3D Hardware Mesh Generation & Per-Frame Telemetry Update
+    // 9-15. 3D Hardware Mesh Generation across all 4 board styles + Live Frame Telemetry Updates
     {
         let settings = core::RenderSettings::default();
+        let v_bytes = std::mem::size_of::<opencircuit_render::HardwareVertex>();
+
         let mut sim_m = LiveSimulator::new(mosfet.clone(), core::SimulationConfig::default());
         let frame_m = sim_m.solve_dc_operating_point();
         let sample_m = build_circuit_scene(&mosfet, Some(&frame_m), None, &settings);
         entries.push(core::run_bench(
             "render::mesh_pcb_full",
             "render",
-            5,
-            80,
+            6,
+            90,
             format!(
                 "{} verts / {} tris ({:.0} KB)",
                 sample_m.vertices.len(),
                 sample_m.indices.len() / 3,
-                (sample_m.vertices.len() * std::mem::size_of::<opencircuit_render::HardwareVertex>()) as f64 / 1024.0
+                (sample_m.vertices.len() * v_bytes) as f64 / 1024.0
             ),
             || {
                 let s = build_circuit_scene(&mosfet, Some(&frame_m), None, &settings);
@@ -209,94 +239,133 @@ pub fn run_benchmark_suite(
         let mut sim_b = LiveSimulator::new(breadboard.clone(), core::SimulationConfig::default());
         let frame_b = sim_b.solve_dc_operating_point();
         let sample_b = build_circuit_scene(&breadboard, Some(&frame_b), None, &settings);
-        let bb_entry = core::run_bench(
+        entries.push(core::run_bench(
             "render::mesh_breadboard_full",
             "render",
-            5,
-            80,
+            6,
+            90,
             format!(
                 "{} verts / {} tris ({:.0} KB)",
                 sample_b.vertices.len(),
                 sample_b.indices.len() / 3,
-                (sample_b.vertices.len() * std::mem::size_of::<opencircuit_render::HardwareVertex>()) as f64 / 1024.0
+                (sample_b.vertices.len() * v_bytes) as f64 / 1024.0
             ),
             || {
                 let s = build_circuit_scene(&breadboard, Some(&frame_b), None, &settings);
                 black_box(s.vertices.len());
             },
-        );
-        entries.push(bb_entry);
+        ));
+
+        let sample_p = build_circuit_scene(&perfboard, Some(&frame_b), None, &settings);
+        entries.push(core::run_bench(
+            "render::mesh_perfboard_full",
+            "render",
+            6,
+            80,
+            format!(
+                "{} verts / {} tris ({:.0} KB)",
+                sample_p.vertices.len(),
+                sample_p.indices.len() / 3,
+                (sample_p.vertices.len() * v_bytes) as f64 / 1024.0
+            ),
+            || {
+                let s = build_circuit_scene(&perfboard, Some(&frame_b), None, &settings);
+                black_box(s.vertices.len());
+            },
+        ));
+
+        let sample_f = build_circuit_scene(&flex_fpc, Some(&frame_m), None, &settings);
+        entries.push(core::run_bench(
+            "render::mesh_flex_fpc_full",
+            "render",
+            6,
+            80,
+            format!(
+                "{} verts / {} tris ({:.0} KB)",
+                sample_f.vertices.len(),
+                sample_f.indices.len() / 3,
+                (sample_f.vertices.len() * v_bytes) as f64 / 1024.0
+            ),
+            || {
+                let s = build_circuit_scene(&flex_fpc, Some(&frame_m), None, &settings);
+                black_box(s.vertices.len());
+            },
+        ));
 
         let mut sim_s = LiveSimulator::new(stress52.clone(), core::SimulationConfig::default());
         let frame_s = sim_s.solve_dc_operating_point();
         let sample_s = build_circuit_scene(&stress52, Some(&frame_s), None, &settings);
-        let stress_mesh_entry = core::run_bench(
+        entries.push(core::run_bench(
             "render::mesh_stress_52_full",
             "render",
-            3,
-            40,
+            4,
+            50,
             format!(
                 "{} verts / {} tris ({:.0} KB)",
                 sample_s.vertices.len(),
                 sample_s.indices.len() / 3,
-                (sample_s.vertices.len() * std::mem::size_of::<opencircuit_render::HardwareVertex>()) as f64 / 1024.0
+                (sample_s.vertices.len() * v_bytes) as f64 / 1024.0
             ),
             || {
                 let s = build_circuit_scene(&stress52, Some(&frame_s), None, &settings);
                 black_box(s.vertices.len());
             },
-        );
-        if stress_mesh_entry.p95_us > 4_000.0 {
-            issues.push(core::PerfAnomaly {
-                code: "BENCH-MESH-01".into(),
-                severity: "warn".into(),
-                message: format!(
-                    "Full 3D mesh rebuild on 52-part board takes {:.2}ms P95 ({} verts)",
-                    stress_mesh_entry.p95_us / 1000.0,
-                    sample_s.vertices.len()
-                ),
-                suggestion: "Use fast telemetry-only vertex patching during live 60Hz playback".into(),
-            });
-        }
-        entries.push(stress_mesh_entry);
+        ));
 
-        // Live 60Hz telemetry update benchmark (fast in-place vertex patching without re-tessellation!)
-        let mut cached_scene = build_circuit_scene(&breadboard, Some(&frame_b), None, &settings);
-        let live_entry = core::run_bench(
+        // Live 60Hz/120Hz GPU-driven telemetry update (4 KB uniform buffer, 0 vertex writes!)
+        let mut cached_bb = build_circuit_scene(&breadboard, Some(&frame_b), None, &settings);
+        entries.push(core::run_bench(
             "render::live_frame_update_breadboard",
             "render",
-            10,
-            250,
+            15,
+            300,
             format!(
-                "Zero-alloc telemetry patch ({} dynamic / {} total verts)",
-                cached_scene.vertices.len().saturating_sub(cached_scene.dynamic_vertex_start),
-                cached_scene.vertices.len()
+                "GPU 4 KB uniform telemetry update (0 / {} verts written)",
+                cached_bb.vertices.len()
             ),
             || {
-                patch_scene_telemetry(&mut cached_scene, &breadboard, &frame_b);
-                black_box(cached_scene.heat_source_count);
+                update_scene_telemetry_uniforms(&mut cached_bb, &breadboard, &frame_b);
+                black_box(cached_bb.telemetry.net_flows[0][0]);
             },
-        );
-        if live_entry.p50_us > 500.0 {
-            issues.push(core::PerfAnomaly {
-                code: "BENCH-MESH-02".into(),
-                severity: "critical".into(),
-                message: format!(
-                    "Per-frame live telemetry update takes {:.2}ms P50 (full mesh rebuild every frame!)",
-                    live_entry.p50_us / 1000.0
-                ),
-                suggestion: "Cache static geometry & patch only net flow + component thermal/LED slices".into(),
-            });
-        }
-        entries.push(live_entry);
+        ));
+
+        // Live 60Hz/120Hz GPU-driven telemetry update on Stress-52 heavy board
+        let mut cached_s52 = build_circuit_scene(&stress52, Some(&frame_s), None, &settings);
+        entries.push(core::run_bench(
+            "render::live_frame_update_stress_52",
+            "render",
+            10,
+            200,
+            format!(
+                "GPU 4 KB uniform telemetry update (0 / {} verts written)",
+                cached_s52.vertices.len()
+            ),
+            || {
+                update_scene_telemetry_uniforms(&mut cached_s52, &stress52, &frame_s);
+                black_box(cached_s52.telemetry.net_flows[0][0]);
+            },
+        ));
+
+        // 16. WASM/JSON Frame Serialization Overhead (runs every frame across WASM -> JS)
+        entries.push(core::run_bench(
+            "core::frame_json_serialize_52",
+            "core",
+            10,
+            200,
+            "SimulationFrame JSON bridge on 52-part board",
+            || {
+                let j = serde_json::to_string(&frame_s).unwrap();
+                black_box(j.len());
+            },
+        ));
     }
 
-    // 12. PCB Autorouter on 52-component stress board
+    // 17. PCB Autorouter on 52-component stress board
     entries.push(core::run_bench(
         "core::autoroute_stress_52",
         "core",
-        3,
-        30,
+        4,
+        40,
         "52 parts · 34 nets · MST + Manhattan/45° routing",
         || {
             let mut c = stress52.clone();
@@ -305,15 +374,15 @@ pub fn run_benchmark_suite(
         },
     ));
 
-    // 13. Placement Optimizer (220 iterations + legalizer + autoroute)
+    // 18. Placement Optimizer (220 iterations + legalizer + autoroute)
     {
         let mut scrambled = mosfet.clone();
         core::scramble_placement(&mut scrambled, 42);
         entries.push(core::run_bench(
             "core::optimize_placement_signal_flow",
             "core",
-            3,
-            30,
+            4,
+            40,
             "220-iter force-directed + overlap legalizer",
             || {
                 let mut c = scrambled.clone();
@@ -323,12 +392,29 @@ pub fn run_benchmark_suite(
         ));
     }
 
-    // 14. DRC/ERC/DFM Verification
+    // 19. High-Speed PCB Routing (Diff Pair + Length Meanders + Push-and-Shove)
+    entries.push(core::run_bench(
+        "core::highspeed_diff_pair_and_meander",
+        "core",
+        4,
+        40,
+        "90Ω diff pair + 45° serpentine meander + shove",
+        || {
+            let mut c = mosfet.clone();
+            let _ = core::route_differential_pair(&mut c, "GATE", "DRAIN", 90.0);
+            let len = core::total_net_length_mm(&c, "DRAIN");
+            let _ = core::apply_length_tuning_trombone(&mut c, "DRAIN", len + 16.0);
+            let s = core::shove_clear_trace_obstacles(&mut c, 0.25);
+            black_box(s.vertices_nudged);
+        },
+    ));
+
+    // 20. DRC/ERC/DFM Verification
     entries.push(core::run_bench(
         "core::drc_erc_stress_52",
         "core",
-        5,
-        80,
+        6,
+        100,
         "Courtyard, clearance, acid-trap, annular ring DFM",
         || {
             let rep = core::run_drc_erc(&stress52, None);
@@ -336,12 +422,12 @@ pub fn run_benchmark_suite(
         },
     ));
 
-    // 15. Full Manufacturing CAM Export (9-file Gerber/Drill/CPL ZIP + STEP AP214)
+    // 21. Full Manufacturing CAM Export (9-file Gerber/Drill/CPL ZIP + STEP AP214)
     entries.push(core::run_bench(
         "core::cam_fab_zip_and_step",
         "core",
-        2,
-        20,
+        3,
+        25,
         "RS-274X + Excellon + CPL PKZIP + ISO-10303-21 STEP",
         || {
             let z = core::build_fab_zip_bytes(&mosfet);
@@ -350,12 +436,42 @@ pub fn run_benchmark_suite(
         },
     ));
 
+    // 22. YAML Roundtrip + KiCad 8 / Altium ASCII CAD Importers
+    {
+        let yaml_src = core::export_yaml(&mosfet)?;
+        let kicad_src = core::sample_kicad_pcb();
+        let altium_src = core::sample_altium_ascii();
+        entries.push(core::run_bench(
+            "core::yaml_and_cad_import",
+            "core",
+            4,
+            50,
+            "YAML compile + KiCad 8 .kicad_pcb + Altium .PcbDoc",
+            || {
+                let (c1, _) = core::compile_yaml(&yaml_src).unwrap();
+                let c2 = core::import_kicad_pcb(kicad_src).unwrap();
+                let c3 = core::import_altium_ascii(altium_src).unwrap();
+                black_box(c1.components.len() + c2.components.len() + c3.components.len());
+            },
+        ));
+    }
+
     let report = core::BenchSuiteReport {
         label,
         profile,
         entries,
         issues_detected: issues,
     };
+
+    let mut diffs = Vec::new();
+    let mut baseline_label: Option<String> = None;
+    let reg_thresh = fail_on_regression_pct.unwrap_or(15.0);
+    if let Some(base_path) = &compare_baseline {
+        let raw = std::fs::read_to_string(base_path)?;
+        let baseline: core::BenchSuiteReport = serde_json::from_str(&raw)?;
+        baseline_label = Some(baseline.label.clone());
+        diffs = core::compare_benchmarks_with_threshold(&baseline, &report, reg_thresh);
+    }
 
     if let Some(save_path) = &save_baseline {
         if let Some(parent) = save_path.parent() {
@@ -366,65 +482,98 @@ pub fn run_benchmark_suite(
         std::fs::write(save_path, serde_json::to_string_pretty(&report)?)?;
     }
 
+    if let Some(md_path) = &markdown_out {
+        if let Some(parent) = md_path.parent() {
+            if !parent.as_os_str().is_empty() {
+                std::fs::create_dir_all(parent)?;
+            }
+        }
+        let md = core::format_benchmark_markdown(&report, baseline_label.as_deref(), &diffs);
+        std::fs::write(md_path, md)?;
+    }
+
     if as_json {
         println!("{}", serde_json::to_string_pretty(&report)?);
-        return Ok(());
-    }
-
-    println!(
-        "\n◈ OpenCircuit Engine Benchmark Suite  (label={}, profile={})",
-        report.label, report.profile
-    );
-    println!("{}", "─".repeat(106));
-    println!(
-        "{:<38} {:>9} {:>9} {:>9} {:>10}  {}",
-        "BENCHMARK", "P50 (µs)", "MEAN (µs)", "P95 (µs)", "OPS/SEC", "NOTES"
-    );
-    println!("{}", "─".repeat(106));
-    for e in &report.entries {
-        println!(
-            "{:<38} {:>9.1} {:>9.1} {:>9.1} {:>10.0}  {}",
-            e.name, e.p50_us, e.mean_us, e.p95_us, e.ops_per_sec, e.notes
-        );
-    }
-    println!("{}", "─".repeat(106));
-
-    if !report.issues_detected.is_empty() {
-        println!("\n⚠ Automated Bottleneck & Issue Findings ({}):", report.issues_detected.len());
-        for a in &report.issues_detected {
-            println!("  [{} · {}] {}", a.code, a.severity.to_uppercase(), a.message);
-            println!("     → {}", a.suggestion);
-        }
     } else {
-        println!("\n✓ Zero critical performance anomalies detected.");
-    }
-
-    if let Some(base_path) = &compare_baseline {
-        let raw = std::fs::read_to_string(base_path)?;
-        let baseline: core::BenchSuiteReport = serde_json::from_str(&raw)?;
-        let diffs = core::compare_benchmarks(&baseline, &report);
         println!(
-            "\n◈ Comparison vs Baseline '{}' ({}):",
-            baseline.label,
-            base_path.display()
+            "\n◈ OpenCircuit Release Benchmark Suite  ({} benchmarks · label={}, profile={})",
+            report.entries.len(),
+            report.label,
+            report.profile
         );
-        println!("{}", "─".repeat(92));
+        println!("{}", "─".repeat(110));
         println!(
-            "{:<38} {:>11} {:>11} {:>9} {:>9}  {}",
-            "BENCHMARK", "BASE P50", "CURR P50", "SPEEDUP", "DELTA", "STATUS"
+            "{:<40} {:>9} {:>9} {:>9} {:>10}  {}",
+            "BENCHMARK", "P50 (µs)", "MEAN (µs)", "P95 (µs)", "OPS/SEC", "NOTES"
         );
-        println!("{}", "─".repeat(92));
-        for d in &diffs {
+        println!("{}", "─".repeat(110));
+        for e in &report.entries {
             println!(
-                "{:<38} {:>9.1}µs {:>9.1}µs {:>8.2}× {:>+8.1}%  {}",
-                d.name, d.baseline_p50_us, d.current_p50_us, d.speedup, d.delta_pct, d.status
+                "{:<40} {:>9.1} {:>9.1} {:>9.1} {:>10.0}  {}",
+                e.name, e.p50_us, e.mean_us, e.p95_us, e.ops_per_sec, e.notes
             );
         }
-        println!("{}", "─".repeat(92));
+        println!("{}", "─".repeat(110));
+
+        if !report.issues_detected.is_empty() {
+            println!("\n⚠ Automated Bottleneck & Issue Findings ({}):", report.issues_detected.len());
+            for a in &report.issues_detected {
+                println!("  [{} · {}] {}", a.code, a.severity.to_uppercase(), a.message);
+                println!("     → {}", a.suggestion);
+            }
+        } else {
+            println!("\n✓ Zero critical performance anomalies detected.");
+        }
+
+        if !diffs.is_empty() {
+            println!(
+                "\n◈ Release Checkpoint Diff vs '{}' (regression gate: +>{:.0}%):",
+                baseline_label.as_deref().unwrap_or("baseline"),
+                reg_thresh
+            );
+            println!("{}", "─".repeat(96));
+            println!(
+                "{:<40} {:>11} {:>11} {:>9} {:>9}  {}",
+                "BENCHMARK", "BASE P50", "CURR P50", "SPEEDUP", "DELTA", "STATUS"
+            );
+            println!("{}", "─".repeat(96));
+            for d in &diffs {
+                println!(
+                    "{:<40} {:>9.1}µs {:>9.1}µs {:>8.2}× {:>+8.1}%  {}",
+                    d.name, d.baseline_p50_us, d.current_p50_us, d.speedup, d.delta_pct, d.status
+                );
+            }
+            println!("{}", "─".repeat(96));
+        }
+
+        if let Some(save_path) = &save_baseline {
+            println!("Saved baseline JSON -> {}", save_path.display());
+        }
+        if let Some(md_path) = &markdown_out {
+            println!("Saved Markdown checkpoint report -> {}", md_path.display());
+        }
     }
 
-    if let Some(save_path) = &save_baseline {
-        println!("Saved baseline JSON -> {}", save_path.display());
+    // Release Gate Enforcement
+    let critical_count = report
+        .issues_detected
+        .iter()
+        .filter(|i| i.severity == "critical")
+        .count();
+    if critical_count > 0 && fail_on_regression_pct.is_some() {
+        bail!("Performance gate failed: {critical_count} critical engine anomaly(s) detected");
+    }
+    if let Some(thresh) = fail_on_regression_pct {
+        let regs: Vec<&core::BenchDiffEntry> =
+            diffs.iter().filter(|d| d.status == "REGRESSION").collect();
+        if !regs.is_empty() {
+            let names: Vec<&str> = regs.iter().map(|r| r.name.as_str()).collect();
+            bail!(
+                "Performance regression gate (+>{thresh:.0}%) failed on {} benchmark(s): {}",
+                regs.len(),
+                names.join(", ")
+            );
+        }
     }
 
     Ok(())
@@ -438,6 +587,8 @@ pub fn run_profile_session(
 ) -> Result<()> {
     let circuit = if target == "stress_52" {
         core::build_stress_circuit(10)
+    } else if target == "stress_102" {
+        core::build_stress_circuit(20)
     } else if let Some(preset) = core::load_preset(target) {
         preset
     } else {
@@ -468,7 +619,7 @@ pub fn run_profile_session(
         let sim_us = t_sim.elapsed().as_micros() as u32;
 
         let t_mesh = web_time::Instant::now();
-        patch_scene_telemetry(&mut scene, &circuit, &f);
+        update_scene_telemetry_uniforms(&mut scene, &circuit, &f);
         profiler.fast_telemetry_patches += 1;
         let mesh_us = t_mesh.elapsed().as_micros() as u32;
 

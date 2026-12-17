@@ -5,8 +5,8 @@ pub mod shaders;
 
 pub use camera::OrbitCamera;
 pub use mesh_gen::{
-    build_circuit_scene, patch_scene_telemetry, BuiltScene, CompVertexSpan, HardwareVertex,
-    NetVertexSpan, PickBox,
+    build_circuit_scene, patch_scene_telemetry, update_scene_telemetry_uniforms, BuiltScene,
+    CompVertexSpan, HardwareVertex, NetVertexSpan, PickBox, TelemetryUniforms,
 };
 pub use renderer::HardwareRenderer;
 #[cfg(not(target_arch = "wasm32"))]

@@ -209,8 +209,9 @@ mod browser {
                 hdr_format,
                 surface_format,
             );
-            renderer.upload_scene(
+            renderer.upload_scene_reuse(
                 &device,
+                &queue,
                 &circuit,
                 Some(simulator.last_frame()),
                 None,
@@ -287,6 +288,94 @@ mod browser {
                 .ok_or_else(|| JsValue::from_str(&format!("unknown preset '{preset_id}'")))?;
             self.set_circuit_internal(circuit);
             Ok(self.get_circuit_json())
+        }
+
+        /// Creates a clean blank PCB, Breadboard, Perfboard, or Flex FPC workspace
+        /// seeded with a 5V rail supply (V1 on VCC_5V / GND) ready for interactive wiring.
+        pub fn new_blank_board_json(
+            &mut self,
+            name: &str,
+            style_name: &str,
+            width_mm: f64,
+            height_mm: f64,
+        ) -> String {
+            let style = match style_name {
+                "breadboard" => BoardStyle::Breadboard,
+                "perfboard" => BoardStyle::Perfboard,
+                "flex_fpc" => BoardStyle::FlexFpc,
+                _ => BoardStyle::Pcb,
+            };
+            let w = width_mm.clamp(50.0, 220.0);
+            let h = height_mm.clamp(40.0, 160.0);
+            let clean_name = if name.trim().is_empty() {
+                match style {
+                    BoardStyle::Breadboard => "Untitled Breadboard",
+                    BoardStyle::Perfboard => "Untitled Perfboard",
+                    BoardStyle::FlexFpc => "Untitled Flex FPC",
+                    BoardStyle::Pcb => "Untitled Hardware Board",
+                }
+            } else {
+                name.trim()
+            };
+            let slug: String = clean_name
+                .to_lowercase()
+                .chars()
+                .map(|c| if c.is_ascii_alphanumeric() { c } else { '_' })
+                .collect();
+            let mut circuit = Circuit::new(
+                if slug.is_empty() { "custom_board".into() } else { slug },
+                clean_name.to_string(),
+            );
+            circuit.description =
+                "Custom blank hardware canvas seeded with 5V supply rail (V1 · VCC_5V / GND).".into();
+            circuit.board = BoardConfig {
+                width_mm: w,
+                height_mm: h,
+                thickness_mm: if style == BoardStyle::FlexFpc { 0.35 } else { 1.6 },
+                layer_count: if style == BoardStyle::Pcb { 4 } else { 2 },
+                solder_mask: SolderMaskColor::MatteObsidian,
+                style,
+                ambient_temp_c: 25.0,
+                silkscreen_title: clean_name.to_uppercase(),
+                gnd_copper_pour: style == BoardStyle::Pcb,
+            };
+
+            let mut v1_x: f64 = (-w * 0.36).max(-w * 0.5 + 10.0);
+            let mut v1_y: f64 = 0.0;
+            if matches!(style, BoardStyle::Breadboard | BoardStyle::Perfboard) {
+                v1_x = (v1_x / 2.54).round() * 2.54;
+                v1_y = (v1_y / 2.54).round() * 2.54;
+            }
+            let mut v1 = make_component("V1", ComponentKind::VoltageSource, Vec2::new(v1_x, v1_y));
+            v1.label = "5V Bench Rail".into();
+            v1.params.primary_value = 5.0;
+            v1.pins[0].net_name = "VCC_5V".into();
+            v1.pins[1].net_name = "GND".into();
+            circuit.components.push(v1);
+
+            let mut r1_x = v1_x + 17.78;
+            let mut led_x = r1_x + 15.24;
+            if matches!(style, BoardStyle::Breadboard | BoardStyle::Perfboard) {
+                r1_x = (r1_x / 2.54).round() * 2.54;
+                led_x = (led_x / 2.54).round() * 2.54;
+            }
+            let mut r1 = make_component("R1", ComponentKind::Resistor, Vec2::new(r1_x, v1_y));
+            r1.label = "PWR Limit".into();
+            r1.params.primary_value = 220.0;
+            r1.pins[0].net_name = "VCC_5V".into();
+            r1.pins[1].net_name = "PWR_LED_A".into();
+            circuit.components.push(r1);
+
+            let mut led1 = make_component("LED1", ComponentKind::Led, Vec2::new(led_x, v1_y));
+            led1.label = "Power Pilot".into();
+            led1.params.emission_color = ColorRgba { r: 0.12, g: 0.92, b: 0.48, a: 1.0 };
+            led1.pins[0].net_name = "PWR_LED_A".into();
+            led1.pins[1].net_name = "GND".into();
+            circuit.components.push(led1);
+
+            autoroute_board(&mut circuit);
+            self.set_circuit_internal(circuit);
+            self.get_circuit_json()
         }
 
         pub fn compile_yaml(&mut self, yaml_src: &str) -> Result<String, JsValue> {

@@ -135,21 +135,24 @@ pub fn solve_board_thermal_pdn_fem(
         let p_w = st.map(|s| s.power_w.max(0.0)).unwrap_or(0.0);
         let i_a = st.map(|s| s.current_a.abs()).unwrap_or(0.0);
 
-        // Spread heat smoothly over 3×3 local package footprint kernel
-        let mut weights = Vec::new();
+        // Spread heat smoothly over 3×3 local package footprint kernel (zero heap allocs!)
+        let mut kernel = [(0usize, 0.0f64); 9];
+        let mut k_idx = 0usize;
         let mut w_sum = 0.0;
         for dy in -1i32..=1 {
             for dx in -1i32..=1 {
                 let gx = (cx as i32 + dx).clamp(0, (nx - 1) as i32) as usize;
                 let gy = (cy as i32 + dy).clamp(0, (ny - 1) as i32) as usize;
                 let w = if dx == 0 && dy == 0 { 1.0 } else { 0.35 };
-                weights.push((gy * nx + gx, w));
+                kernel[k_idx] = (gy * nx + gx, w);
+                k_idx += 1;
                 w_sum += w;
             }
         }
-        for (idx, w) in weights {
-            q_cell_w[idx] += p_w * (w / w_sum);
-            i_sink_a[idx] += i_a * (w / w_sum);
+        let inv_w = 1.0 / w_sum;
+        for (idx, w) in kernel {
+            q_cell_w[idx] += p_w * (w * inv_w);
+            i_sink_a[idx] += i_a * (w * inv_w);
         }
     }
 
@@ -158,166 +161,259 @@ pub fn solve_board_thermal_pdn_fem(
         is_vsrc_anchor[(ny / 2) * nx + 2] = true;
     }
 
-    // 1. Solve 2D Thermal PDE via precomputed-diagonal Gauss-Seidel SOR (ω = 1.62) + early convergence exit
+    // Helper: 2D Red-Black Checkerboard SOR (breaks serial Gauss-Seidel FMA latency chains!)
+    #[allow(clippy::too_many_arguments)]
+    fn solve_rb_sor(
+        grid: &mut [f64],
+        rhs_src: &[f64],
+        dirichlet: Option<&[bool]>,
+        nx: usize,
+        ny: usize,
+        gx: f64,
+        gy: f64,
+        g_diag: f64,
+        rhs_const: f64,
+        omega: f64,
+        clamp_nonneg: bool,
+        max_iters: usize,
+        tol: f64,
+    ) {
+        let inv_int = 1.0 / (g_diag + 2.0 * gx + 2.0 * gy);
+        let mut inv_diag = vec![inv_int; nx * ny];
+        for y in 0..ny {
+            for x in 0..nx {
+                if x == 0 || x + 1 == nx || y == 0 || y + 1 == ny {
+                    let mut d = g_diag;
+                    if x > 0 { d += gx; }
+                    if x + 1 < nx { d += gx; }
+                    if y > 0 { d += gy; }
+                    if y + 1 < ny { d += gy; }
+                    inv_diag[y * nx + x] = if d > 1e-12 { 1.0 / d } else { 0.0 };
+                }
+            }
+        }
+
+        for iter in 0..max_iters {
+            let check_conv = iter >= 6 && (iter & 3) == 3;
+            let mut max_diff = 0.0f64;
+
+            for parity in 0..2 {
+                // Vectorizable branchless interior Red/Black sweep (zero loop-carried dependency!)
+                for y in 1..(ny - 1) {
+                    let row = y * nx;
+                    let x0 = 1 + ((y + parity) & 1);
+                    let mut x = x0;
+                    while x < nx - 1 {
+                        let idx = row + x;
+                        if dirichlet.map_or(false, |d| d[idx]) {
+                            x += 2;
+                            continue;
+                        }
+                        let sum_nb = rhs_const
+                            + rhs_src[idx]
+                            + gx * (grid[idx - 1] + grid[idx + 1])
+                            + gy * (grid[idx - nx] + grid[idx + nx]);
+                        let target = if clamp_nonneg {
+                            (sum_nb * inv_int).max(0.0)
+                        } else {
+                            sum_nb * inv_int
+                        };
+                        let delta = omega * (target - grid[idx]);
+                        grid[idx] += delta;
+                        if check_conv {
+                            let ad = delta.abs();
+                            if ad > max_diff { max_diff = ad; }
+                        }
+                        x += 2;
+                    }
+                }
+                // Boundary rows (matching parity)
+                for y in [0usize, ny - 1] {
+                    let row = y * nx;
+                    let mut x = (y + parity) & 1;
+                    while x < nx {
+                        let idx = row + x;
+                        if !dirichlet.map_or(false, |d| d[idx]) {
+                            let mut sum_nb = rhs_const + rhs_src[idx];
+                            if x > 0 { sum_nb += gx * grid[idx - 1]; }
+                            if x + 1 < nx { sum_nb += gx * grid[idx + 1]; }
+                            if y > 0 { sum_nb += gy * grid[idx - nx]; }
+                            if y + 1 < ny { sum_nb += gy * grid[idx + nx]; }
+                            let target = if clamp_nonneg {
+                                (sum_nb * inv_diag[idx]).max(0.0)
+                            } else {
+                                sum_nb * inv_diag[idx]
+                            };
+                            let delta = omega * (target - grid[idx]);
+                            grid[idx] += delta;
+                            if check_conv { max_diff = max_diff.max(delta.abs()); }
+                        }
+                        x += 2;
+                    }
+                }
+                // Left/right boundary columns (matching parity)
+                for y in 1..(ny - 1) {
+                    let row = y * nx;
+                    for x in [0usize, nx - 1] {
+                        if ((x + y) & 1) != parity {
+                            continue;
+                        }
+                        let idx = row + x;
+                        if dirichlet.map_or(false, |d| d[idx]) {
+                            continue;
+                        }
+                        let mut sum_nb =
+                            rhs_const + rhs_src[idx] + gy * (grid[idx - nx] + grid[idx + nx]);
+                        if x > 0 { sum_nb += gx * grid[idx - 1]; }
+                        if x + 1 < nx { sum_nb += gx * grid[idx + 1]; }
+                        let target = if clamp_nonneg {
+                            (sum_nb * inv_diag[idx]).max(0.0)
+                        } else {
+                            sum_nb * inv_diag[idx]
+                        };
+                        let delta = omega * (target - grid[idx]);
+                        grid[idx] += delta;
+                        if check_conv { max_diff = max_diff.max(delta.abs()); }
+                    }
+                }
+            }
+
+            if check_conv && max_diff < tol {
+                break;
+            }
+        }
+    }
+
+    // Bilinear prolongation from coarse (nx/2 × ny/2) cell centers to fine (nx × ny) cell centers
+    fn prolongate_2x(coarse: &[f64], fine: &mut [f64], nx: usize, ny: usize) {
+        let cnx = nx / 2;
+        let cny = ny / 2;
+        for y in 0..ny {
+            let fy = ((y as f64 + 0.5) * 0.5 - 0.5).clamp(0.0, (cny - 1) as f64);
+            let cy0 = fy.floor() as usize;
+            let cy1 = (cy0 + 1).min(cny - 1);
+            let ty = fy - cy0 as f64;
+            let r0 = cy0 * cnx;
+            let r1 = cy1 * cnx;
+            let row = y * nx;
+            for x in 0..nx {
+                let fx = ((x as f64 + 0.5) * 0.5 - 0.5).clamp(0.0, (cnx - 1) as f64);
+                let cx0 = fx.floor() as usize;
+                let cx1 = (cx0 + 1).min(cnx - 1);
+                let tx = fx - cx0 as f64;
+                let v0 = coarse[r0 + cx0] * (1.0 - tx) + coarse[r0 + cx1] * tx;
+                let v1 = coarse[r1 + cx0] * (1.0 - tx) + coarse[r1 + cx1] * tx;
+                fine[row + x] = v0 * (1.0 - ty) + v1 * ty;
+            }
+        }
+    }
+
+    // Aggregate 2×2 coarse finite-volume sources (exact energy & current conservation!)
+    let cnx = nx / 2;
+    let cny = ny / 2;
+    let mut q_coarse = vec![0.0f64; cnx * cny];
+    let mut i_coarse = vec![0.0f64; cnx * cny];
+    let mut anchor_coarse = vec![false; cnx * cny];
+    for cy in 0..cny {
+        for cx in 0..cnx {
+            let cidx = cy * cnx + cx;
+            let f00 = (cy * 2) * nx + (cx * 2);
+            let f01 = f00 + 1;
+            let f10 = f00 + nx;
+            let f11 = f10 + 1;
+            q_coarse[cidx] = q_cell_w[f00] + q_cell_w[f01] + q_cell_w[f10] + q_cell_w[f11];
+            i_coarse[cidx] = i_sink_a[f00] + i_sink_a[f01] + i_sink_a[f10] + i_sink_a[f11];
+            anchor_coarse[cidx] = is_vsrc_anchor[f00]
+                || is_vsrc_anchor[f01]
+                || is_vsrc_anchor[f10]
+                || is_vsrc_anchor[f11];
+        }
+    }
+
+    // 1. Solve 2D Thermal PDE via 2-Level Full Multigrid + Red-Black Checkerboard SOR
     let gx_t = k_eff * board_t_m * (dy_m / dx_m);
     let gy_t = k_eff * board_t_m * (dx_m / dy_m);
     let g_conv = 2.0 * h_conv * cell_area_m2;
     let g_conv_amb = g_conv * t_amb;
-    let omega_t = 1.76;
-    let inv_interior_t = 1.0 / (g_conv + 2.0 * gx_t + 2.0 * gy_t);
 
-    let mut inv_diag_t = vec![inv_interior_t; nx * ny];
-    for y in 0..ny {
-        for x in 0..nx {
-            if x == 0 || x + 1 == nx || y == 0 || y + 1 == ny {
-                let mut d = g_conv;
-                if x > 0 { d += gx_t; }
-                if x + 1 < nx { d += gx_t; }
-                if y > 0 { d += gy_t; }
-                if y + 1 < ny { d += gy_t; }
-                inv_diag_t[y * nx + x] = 1.0 / d;
-            }
-        }
-    }
-
+    let mut temp_coarse = vec![t_amb; cnx * cny];
+    solve_rb_sor(
+        &mut temp_coarse,
+        &q_coarse,
+        None,
+        cnx,
+        cny,
+        gx_t,
+        gy_t,
+        4.0 * g_conv,
+        4.0 * g_conv_amb,
+        1.64,
+        false,
+        48,
+        2e-2,
+    );
     let mut temp = vec![t_amb; nx * ny];
-    for iter in 0..160 {
-        let check_conv = iter >= 20 && (iter & 7) == 7;
-        let mut max_diff = 0.0f64;
-
-        // Branchless interior sweep
-        for y in 1..(ny - 1) {
-            let row = y * nx;
-            for x in 1..(nx - 1) {
-                let idx = row + x;
-                let sum_nb = g_conv_amb
-                    + q_cell_w[idx]
-                    + gx_t * (temp[idx - 1] + temp[idx + 1])
-                    + gy_t * (temp[idx - nx] + temp[idx + nx]);
-                let delta = omega_t * (sum_nb * inv_interior_t - temp[idx]);
-                temp[idx] += delta;
-                if check_conv {
-                    let ad = delta.abs();
-                    if ad > max_diff { max_diff = ad; }
-                }
-            }
-        }
-        // Boundary rows & cols
-        for y in [0usize, ny - 1] {
-            let row = y * nx;
-            for x in 0..nx {
-                let idx = row + x;
-                let mut sum_nb = g_conv_amb + q_cell_w[idx];
-                if x > 0 { sum_nb += gx_t * temp[idx - 1]; }
-                if x + 1 < nx { sum_nb += gx_t * temp[idx + 1]; }
-                if y > 0 { sum_nb += gy_t * temp[idx - nx]; }
-                if y + 1 < ny { sum_nb += gy_t * temp[idx + nx]; }
-                let delta = omega_t * (sum_nb * inv_diag_t[idx] - temp[idx]);
-                temp[idx] += delta;
-                if check_conv { max_diff = max_diff.max(delta.abs()); }
-            }
-        }
-        for y in 1..(ny - 1) {
-            let row = y * nx;
-            for x in [0usize, nx - 1] {
-                let idx = row + x;
-                let mut sum_nb = g_conv_amb + q_cell_w[idx] + gy_t * (temp[idx - nx] + temp[idx + nx]);
-                if x > 0 { sum_nb += gx_t * temp[idx - 1]; }
-                if x + 1 < nx { sum_nb += gx_t * temp[idx + 1]; }
-                let delta = omega_t * (sum_nb * inv_diag_t[idx] - temp[idx]);
-                temp[idx] += delta;
-                if check_conv { max_diff = max_diff.max(delta.abs()); }
-            }
-        }
-        if check_conv && max_diff < 2e-2 {
-            break;
-        }
-    }
+    prolongate_2x(&temp_coarse, &mut temp, nx, ny);
+    solve_rb_sor(
+        &mut temp,
+        &q_cell_w,
+        None,
+        nx,
+        ny,
+        gx_t,
+        gy_t,
+        g_conv,
+        g_conv_amb,
+        1.72,
+        false,
+        80,
+        2e-2,
+    );
 
     // 2. Solve 2D PDN Copper Power-Plane IR-Drop PDE (-σ*t*∇²(ΔV) = +I_sink, ΔV = 0 at supply anchor)
     let plane_factor = if circuit.board.gnd_copper_pour { 1.0 } else { 0.22 };
     let sigma_t = 5.8e7 * 35e-6 * plane_factor;
     let gx_v = sigma_t * (dy_m / dx_m);
     let gy_v = sigma_t * (dx_m / dy_m);
-    let inv_interior_v = 1.0 / (2.0 * gx_v + 2.0 * gy_v);
-    let omega_v = 1.78;
 
-    let mut inv_diag_v = vec![inv_interior_v; nx * ny];
-    for y in 0..ny {
-        for x in 0..nx {
-            if x == 0 || x + 1 == nx || y == 0 || y + 1 == ny {
-                let mut d = 0.0;
-                if x > 0 { d += gx_v; }
-                if x + 1 < nx { d += gx_v; }
-                if y > 0 { d += gy_v; }
-                if y + 1 < ny { d += gy_v; }
-                inv_diag_v[y * nx + x] = if d > 1e-12 { 1.0 / d } else { 0.0 };
-            }
-        }
-    }
-
+    let mut v_coarse = vec![0.0f64; cnx * cny];
+    solve_rb_sor(
+        &mut v_coarse,
+        &i_coarse,
+        Some(&anchor_coarse),
+        cnx,
+        cny,
+        gx_v,
+        gy_v,
+        0.0,
+        0.0,
+        1.66,
+        true,
+        56,
+        1e-5,
+    );
     let mut v_drop_v = vec![0.0f64; nx * ny];
-    for iter in 0..180 {
-        let check_conv = iter >= 24 && (iter & 7) == 7;
-        let mut max_diff = 0.0f64;
-
-        for y in 1..(ny - 1) {
-            let row = y * nx;
-            for x in 1..(nx - 1) {
-                let idx = row + x;
-                if is_vsrc_anchor[idx] {
-                    continue;
-                }
-                let sum_nb = i_sink_a[idx]
-                    + gx_v * (v_drop_v[idx - 1] + v_drop_v[idx + 1])
-                    + gy_v * (v_drop_v[idx - nx] + v_drop_v[idx + nx]);
-                let vn = (sum_nb * inv_interior_v).max(0.0);
-                let delta = omega_v * (vn - v_drop_v[idx]);
-                v_drop_v[idx] += delta;
-                if check_conv {
-                    let ad = delta.abs();
-                    if ad > max_diff { max_diff = ad; }
-                }
-            }
-        }
-        for y in [0usize, ny - 1] {
-            let row = y * nx;
-            for x in 0..nx {
-                let idx = row + x;
-                if is_vsrc_anchor[idx] {
-                    continue;
-                }
-                let mut sum_nb = i_sink_a[idx];
-                if x > 0 { sum_nb += gx_v * v_drop_v[idx - 1]; }
-                if x + 1 < nx { sum_nb += gx_v * v_drop_v[idx + 1]; }
-                if y > 0 { sum_nb += gy_v * v_drop_v[idx - nx]; }
-                if y + 1 < ny { sum_nb += gy_v * v_drop_v[idx + nx]; }
-                let vn = (sum_nb * inv_diag_v[idx]).max(0.0);
-                let delta = omega_v * (vn - v_drop_v[idx]);
-                v_drop_v[idx] += delta;
-                if check_conv { max_diff = max_diff.max(delta.abs()); }
-            }
-        }
-        for y in 1..(ny - 1) {
-            let row = y * nx;
-            for x in [0usize, nx - 1] {
-                let idx = row + x;
-                if is_vsrc_anchor[idx] {
-                    continue;
-                }
-                let mut sum_nb = i_sink_a[idx] + gy_v * (v_drop_v[idx - nx] + v_drop_v[idx + nx]);
-                if x > 0 { sum_nb += gx_v * v_drop_v[idx - 1]; }
-                if x + 1 < nx { sum_nb += gx_v * v_drop_v[idx + 1]; }
-                let vn = (sum_nb * inv_diag_v[idx]).max(0.0);
-                let delta = omega_v * (vn - v_drop_v[idx]);
-                v_drop_v[idx] += delta;
-                if check_conv { max_diff = max_diff.max(delta.abs()); }
-            }
-        }
-        if check_conv && max_diff < 1e-5 {
-            break;
+    prolongate_2x(&v_coarse, &mut v_drop_v, nx, ny);
+    for (v, &is_a) in v_drop_v.iter_mut().zip(is_vsrc_anchor.iter()) {
+        if is_a {
+            *v = 0.0;
         }
     }
+    solve_rb_sor(
+        &mut v_drop_v,
+        &i_sink_a,
+        Some(&is_vsrc_anchor),
+        nx,
+        ny,
+        gx_v,
+        gy_v,
+        0.0,
+        0.0,
+        1.74,
+        true,
+        96,
+        1e-5,
+    );
 
     // Compute current density J = σ * |∇V| (A/mm²) and extract field extrema
     let mut max_temp = f64::NEG_INFINITY;

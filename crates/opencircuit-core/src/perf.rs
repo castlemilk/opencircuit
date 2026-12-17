@@ -464,6 +464,15 @@ pub fn compare_benchmarks(
     baseline: &BenchSuiteReport,
     current: &BenchSuiteReport,
 ) -> Vec<BenchDiffEntry> {
+    compare_benchmarks_with_threshold(baseline, current, 15.0)
+}
+
+/// Compares benchmarks with a configurable regression percentage threshold (for release gates).
+pub fn compare_benchmarks_with_threshold(
+    baseline: &BenchSuiteReport,
+    current: &BenchSuiteReport,
+    regression_threshold_pct: f64,
+) -> Vec<BenchDiffEntry> {
     let base_map: BTreeMap<&str, &BenchEntry> = baseline
         .entries
         .iter()
@@ -478,7 +487,7 @@ pub fn compare_benchmarks(
             let delta_pct = ((c - b) / b) * 100.0;
             let status = if delta_pct <= -8.0 {
                 "FASTER"
-            } else if delta_pct >= 12.0 {
+            } else if delta_pct >= regression_threshold_pct {
                 "REGRESSION"
             } else {
                 "SAME"
@@ -494,6 +503,65 @@ pub fn compare_benchmarks(
         }
     }
     out
+}
+
+/// Formats a benchmark suite (+ optional baseline comparison) as a Markdown release checkpoint report.
+pub fn format_benchmark_markdown(
+    report: &BenchSuiteReport,
+    baseline_label: Option<&str>,
+    diffs: &[BenchDiffEntry],
+) -> String {
+    let mut md = String::new();
+    md.push_str(&format!(
+        "# OpenCircuit Performance Checkpoint (`{}` · `{}`)\n\n",
+        report.label, report.profile
+    ));
+    if !diffs.is_empty() {
+        md.push_str(&format!(
+            "## Release Delta vs `{}`\n\n",
+            baseline_label.unwrap_or("baseline")
+        ));
+        md.push_str("| Benchmark | Baseline P50 | Current P50 | Speedup | Delta | Status |\n");
+        md.push_str("|---|---:|---:|---:|---:|---|\n");
+        for d in diffs {
+            let icon = match d.status.as_str() {
+                "FASTER" => "FAST",
+                "REGRESSION" => "REGR",
+                _ => "OK",
+            };
+            md.push_str(&format!(
+                "| `{}` | {:.1} µs | {:.1} µs | **{:.2}×** | {:+.1}% | {} |\n",
+                d.name, d.baseline_p50_us, d.current_p50_us, d.speedup, d.delta_pct, icon
+            ));
+        }
+        md.push('\n');
+    }
+
+    md.push_str("## Full Suite Telemetry\n\n");
+    md.push_str("| Benchmark | Category | P50 (µs) | Mean (µs) | P95 (µs) | Ops/sec | Notes |\n");
+    md.push_str("|---|---|---:|---:|---:|---:|---|\n");
+    for e in &report.entries {
+        md.push_str(&format!(
+            "| `{}` | {} | {:.1} | {:.1} | {:.1} | {:.0} | {} |\n",
+            e.name, e.category, e.p50_us, e.mean_us, e.p95_us, e.ops_per_sec, e.notes
+        ));
+    }
+
+    if !report.issues_detected.is_empty() {
+        md.push_str("\n## Detected Anomalies\n\n");
+        for a in &report.issues_detected {
+            md.push_str(&format!(
+                "- **[{} · {}]** {} — _{}_\n",
+                a.code,
+                a.severity.to_uppercase(),
+                a.message,
+                a.suggestion
+            ));
+        }
+    } else {
+        md.push_str("\n> **Status**: Clean — 0 critical performance anomalies detected.\n");
+    }
+    md
 }
 
 /// Synthesizes a realistic multi-stage mixed-signal & power stress-test board

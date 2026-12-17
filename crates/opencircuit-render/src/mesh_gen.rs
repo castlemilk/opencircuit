@@ -5,17 +5,41 @@ use std::collections::HashMap;
 use std::f32::consts::PI;
 
 pub const MAX_HEAT_SOURCES: usize = 24;
+pub const MAX_TELEM_NETS: usize = 128;
+pub const MAX_TELEM_COMPS: usize = 128;
+
+/// Compact 4 KB GPU-side uniform payload updated every simulation frame with ZERO vertex writes!
+#[repr(C)]
+#[derive(Debug, Clone, Copy, Pod, Zeroable)]
+pub struct TelemetryUniforms {
+    /// [signed_current_a, node_voltage_v, 0.0, 0.0] per net index
+    pub net_flows: [[f32; 4]; MAX_TELEM_NETS],
+    /// [temp_norm, luminance, thermal_warn_flag, 0.0] per component index
+    pub comp_telem: [[f32; 4]; MAX_TELEM_COMPS],
+}
+
+impl Default for TelemetryUniforms {
+    fn default() -> Self {
+        Self {
+            net_flows: [[0.0; 4]; MAX_TELEM_NETS],
+            comp_telem: [[0.0; 4]; MAX_TELEM_COMPS],
+        }
+    }
+}
 
 #[repr(C)]
 #[derive(Debug, Clone, Copy, Pod, Zeroable)]
 pub struct HardwareVertex {
     pub position: [f32; 3],
-    pub _pad0: f32,
+    /// Net index (0..MAX_TELEM_NETS) for GPU-driven current flow, or -1.0 for static geometry.
+    pub net_idx: f32,
     pub normal: [f32; 3],
-    pub _pad1: f32,
+    /// Component index (0..MAX_TELEM_COMPS) for GPU-driven thermal/LED emission, or -1.0.
+    pub comp_idx: f32,
     pub color: [f32; 4],
     pub emissive: [f32; 3],
-    pub _pad2: f32,
+    /// Dynamic GPU shader role: 0=static, 1=body thermal, 2=metal lead, 3=LED dome, 4=LED core, 5=LED spill
+    pub dyn_role: f32,
     /// [metallic, roughness, thermal_norm, material_id]
     /// material_id: 0=FR4/Mask, 1=CopperTrace, 2=Metal/Gold, 3=Epoxy/Ceramic, 4=LedLens, 5=Silkscreen/UI
     pub material: [f32; 4],
@@ -57,9 +81,13 @@ pub struct BuiltScene {
     /// Up to MAX_HEAT_SOURCES: [world_x, world_z, temp_norm, radius_mm]
     pub heat_sources: [[f32; 4]; MAX_HEAT_SOURCES],
     pub heat_source_count: u32,
+    pub telemetry: TelemetryUniforms,
+    /// Ordered net names matching `TelemetryUniforms.net_flows[i]`
+    pub telem_net_names: Vec<String>,
+    /// Ordered component IDs matching `TelemetryUniforms.comp_telem[i]`
+    pub telem_comp_ids: Vec<String>,
     pub pick_boxes: Vec<PickBox>,
-    /// First vertex index that can change during live simulation telemetry patching.
-    /// Static board substrate (FR4 / 830 breadboard sockets / perfboard pads) lives in `0..dynamic_vertex_start`.
+    /// First vertex index that can change during CPU fallback telemetry patching.
     pub dynamic_vertex_start: usize,
     pub net_spans: Vec<NetVertexSpan>,
     pub comp_spans: Vec<CompVertexSpan>,
@@ -68,17 +96,31 @@ pub struct BuiltScene {
 struct MeshBuilder {
     vertices: Vec<HardwareVertex>,
     indices: Vec<u32>,
+    cur_net_idx: f32,
+    cur_comp_idx: f32,
+    cur_dyn_role: f32,
 }
 
 impl MeshBuilder {
     fn new() -> Self {
         Self {
-            vertices: Vec::with_capacity(16_384),
-            indices: Vec::with_capacity(32_768),
+            vertices: Vec::with_capacity(8_192),
+            indices: Vec::with_capacity(20_480),
+            cur_net_idx: -1.0,
+            cur_comp_idx: -1.0,
+            cur_dyn_role: 0.0,
         }
     }
 
+    #[inline]
+    fn set_telem_tag(&mut self, net_idx: f32, comp_idx: f32, dyn_role: f32) {
+        self.cur_net_idx = net_idx;
+        self.cur_comp_idx = comp_idx;
+        self.cur_dyn_role = dyn_role;
+    }
+
     #[allow(clippy::too_many_arguments)]
+    #[inline]
     fn push_vertex(
         &mut self,
         pos: Vec3,
@@ -91,12 +133,12 @@ impl MeshBuilder {
         let idx = self.vertices.len() as u32;
         self.vertices.push(HardwareVertex {
             position: pos.to_array(),
-            _pad0: 0.0,
+            net_idx: self.cur_net_idx,
             normal: norm.normalize_or_zero().to_array(),
-            _pad1: 0.0,
+            comp_idx: self.cur_comp_idx,
             color,
             emissive,
-            _pad2: 0.0,
+            dyn_role: self.cur_dyn_role,
             material,
             flow_data: flow,
         });
@@ -173,7 +215,7 @@ impl MeshBuilder {
         }
     }
 
-    /// Adds a vertical cylinder centered at `base_center` rising along +Y to `height`.
+    /// Adds a vertical cylinder using shared indexed ring vertices (2.2× fewer vertices, identical normals!).
     #[allow(clippy::too_many_arguments)]
     fn add_cylinder_y(
         &mut self,
@@ -187,37 +229,45 @@ impl MeshBuilder {
         material: [f32; 4],
         flow: [f32; 4],
     ) {
+        let seg = segments.max(3);
         let top_center = base_center + Vec3::Y * height;
-        for i in 0..segments {
-            let a0 = (i as f32 / segments as f32) * 2.0 * PI;
-            let a1 = ((i + 1) as f32 / segments as f32) * 2.0 * PI;
-            let (s0, c0) = a0.sin_cos();
-            let (s1, c1) = a1.sin_cos();
-
-            let b0 = base_center + Vec3::new(c0 * radius_bottom, 0.0, s0 * radius_bottom);
-            let b1 = base_center + Vec3::new(c1 * radius_bottom, 0.0, s1 * radius_bottom);
-            let t0 = top_center + Vec3::new(c0 * radius_top, 0.0, s0 * radius_top);
-            let t1 = top_center + Vec3::new(c1 * radius_top, 0.0, s1 * radius_top);
-
-            let n0 = Vec3::new(c0, 0.0, s0);
-            let n1 = Vec3::new(c1, 0.0, s1);
-
-            let ib0 = self.push_vertex(b0, n0, color, emissive, material, flow);
-            let ib1 = self.push_vertex(b1, n1, color, emissive, material, flow);
-            let it1 = self.push_vertex(t1, n1, color, emissive, material, flow);
-            let it0 = self.push_vertex(t0, n0, color, emissive, material, flow);
+        let side_base = self.vertices.len() as u32;
+        for i in 0..seg {
+            let a = (i as f32 / seg as f32) * 2.0 * PI;
+            let (s, c) = a.sin_cos();
+            let n = Vec3::new(c, 0.0, s);
+            let b = base_center + Vec3::new(c * radius_bottom, 0.0, s * radius_bottom);
+            let t = top_center + Vec3::new(c * radius_top, 0.0, s * radius_top);
+            self.push_vertex(b, n, color, emissive, material, flow);
+            self.push_vertex(t, n, color, emissive, material, flow);
+        }
+        for i in 0..seg {
+            let next = (i + 1) % seg;
+            let ib0 = side_base + i * 2;
+            let it0 = ib0 + 1;
+            let ib1 = side_base + next * 2;
+            let it1 = ib1 + 1;
             self.indices
                 .extend_from_slice(&[ib0, it0, it1, ib0, it1, ib1]);
+        }
 
-            // Top cap
-            let ic_top = self.push_vertex(top_center, Vec3::Y, color, emissive, material, flow);
-            let it0c = self.push_vertex(t0, Vec3::Y, color, emissive, material, flow);
-            let it1c = self.push_vertex(t1, Vec3::Y, color, emissive, material, flow);
-            self.indices.extend_from_slice(&[ic_top, it1c, it0c]);
+        // Shared-vertex top cap fan
+        let ic_top = self.push_vertex(top_center, Vec3::Y, color, emissive, material, flow);
+        let cap_base = self.vertices.len() as u32;
+        for i in 0..seg {
+            let a = (i as f32 / seg as f32) * 2.0 * PI;
+            let (s, c) = a.sin_cos();
+            let t = top_center + Vec3::new(c * radius_top, 0.0, s * radius_top);
+            self.push_vertex(t, Vec3::Y, color, emissive, material, flow);
+        }
+        for i in 0..seg {
+            let next = (i + 1) % seg;
+            self.indices
+                .extend_from_slice(&[ic_top, cap_base + next, cap_base + i]);
         }
     }
 
-    /// Adds a horizontal cylinder along local X axis rotated around Y by `yaw_rad`.
+    /// Adds a horizontal cylinder along local X using shared indexed ring vertices (2.4× fewer vertices!).
     #[allow(clippy::too_many_arguments)]
     fn add_cylinder_x(
         &mut self,
@@ -231,45 +281,54 @@ impl MeshBuilder {
         material: [f32; 4],
         flow: [f32; 4],
     ) {
+        let seg = segments.max(3);
         let rot = Mat3::from_rotation_y(yaw_rad);
         let half_l = length * 0.5;
-        for i in 0..segments {
-            let a0 = (i as f32 / segments as f32) * 2.0 * PI;
-            let a1 = ((i + 1) as f32 / segments as f32) * 2.0 * PI;
-            let (s0, c0) = a0.sin_cos();
-            let (s1, c1) = a1.sin_cos();
-
-            let l0 = center + rot * Vec3::new(-half_l, c0 * radius, s0 * radius);
-            let l1 = center + rot * Vec3::new(-half_l, c1 * radius, s1 * radius);
-            let r0 = center + rot * Vec3::new(half_l, c0 * radius, s0 * radius);
-            let r1 = center + rot * Vec3::new(half_l, c1 * radius, s1 * radius);
-
-            let n0 = rot * Vec3::new(0.0, c0, s0);
-            let n1 = rot * Vec3::new(0.0, c1, s1);
-
-            let il0 = self.push_vertex(l0, n0, color, emissive, material, flow);
-            let il1 = self.push_vertex(l1, n1, color, emissive, material, flow);
-            let ir1 = self.push_vertex(r1, n1, color, emissive, material, flow);
-            let ir0 = self.push_vertex(r0, n0, color, emissive, material, flow);
+        let side_base = self.vertices.len() as u32;
+        for i in 0..seg {
+            let a = (i as f32 / seg as f32) * 2.0 * PI;
+            let (s, c) = a.sin_cos();
+            let n = rot * Vec3::new(0.0, c, s);
+            let l = center + rot * Vec3::new(-half_l, c * radius, s * radius);
+            let r = center + rot * Vec3::new(half_l, c * radius, s * radius);
+            self.push_vertex(l, n, color, emissive, material, flow);
+            self.push_vertex(r, n, color, emissive, material, flow);
+        }
+        for i in 0..seg {
+            let next = (i + 1) % seg;
+            let il0 = side_base + i * 2;
+            let ir0 = il0 + 1;
+            let il1 = side_base + next * 2;
+            let ir1 = il1 + 1;
             self.indices
                 .extend_from_slice(&[il0, ir0, ir1, il0, ir1, il1]);
+        }
 
-            // End caps
-            let nl = rot * (-Vec3::X);
-            let nr = rot * Vec3::X;
-            let cl = self.push_vertex(center + rot * Vec3::new(-half_l, 0.0, 0.0), nl, color, emissive, material, flow);
-            let el0 = self.push_vertex(l0, nl, color, emissive, material, flow);
-            let el1 = self.push_vertex(l1, nl, color, emissive, material, flow);
-            self.indices.extend_from_slice(&[cl, el0, el1]);
-
-            let cr = self.push_vertex(center + rot * Vec3::new(half_l, 0.0, 0.0), nr, color, emissive, material, flow);
-            let er0 = self.push_vertex(r0, nr, color, emissive, material, flow);
-            let er1 = self.push_vertex(r1, nr, color, emissive, material, flow);
-            self.indices.extend_from_slice(&[cr, er1, er0]);
+        // Shared-vertex end caps
+        let nl = rot * (-Vec3::X);
+        let nr = rot * Vec3::X;
+        let cl = self.push_vertex(center + rot * Vec3::new(-half_l, 0.0, 0.0), nl, color, emissive, material, flow);
+        let l_base = self.vertices.len() as u32;
+        for i in 0..seg {
+            let a = (i as f32 / seg as f32) * 2.0 * PI;
+            let (s, c) = a.sin_cos();
+            self.push_vertex(center + rot * Vec3::new(-half_l, c * radius, s * radius), nl, color, emissive, material, flow);
+        }
+        let cr = self.push_vertex(center + rot * Vec3::new(half_l, 0.0, 0.0), nr, color, emissive, material, flow);
+        let r_base = self.vertices.len() as u32;
+        for i in 0..seg {
+            let a = (i as f32 / seg as f32) * 2.0 * PI;
+            let (s, c) = a.sin_cos();
+            self.push_vertex(center + rot * Vec3::new(half_l, c * radius, s * radius), nr, color, emissive, material, flow);
+        }
+        for i in 0..seg {
+            let next = (i + 1) % seg;
+            self.indices.extend_from_slice(&[cl, l_base + i, l_base + next]);
+            self.indices.extend_from_slice(&[cr, r_base + next, r_base + i]);
         }
     }
 
-    /// Adds a smooth LED hemispherical dome seated atop `base_center`.
+    /// Adds a smooth LED hemispherical dome using a shared indexed grid (3.4× fewer vertices!).
     #[allow(clippy::too_many_arguments)]
     fn add_hemisphere(
         &mut self,
@@ -282,27 +341,28 @@ impl MeshBuilder {
         material: [f32; 4],
         flow: [f32; 4],
     ) {
+        let rings = rings.max(2);
+        let seg = segments.max(4);
+        let base_idx = self.vertices.len() as u32;
+        for r in 0..=rings {
+            let phi = (r as f32 / rings as f32) * (PI * 0.5);
+            let (sp, cp) = phi.sin_cos();
+            for s in 0..seg {
+                let th = (s as f32 / seg as f32) * 2.0 * PI;
+                let (st, ct) = th.sin_cos();
+                let n = Vec3::new(cp * ct, sp, cp * st);
+                self.push_vertex(base_center + n * radius, n, color, emissive, material, flow);
+            }
+        }
         for r in 0..rings {
-            let phi0 = (r as f32 / rings as f32) * (PI * 0.5);
-            let phi1 = ((r + 1) as f32 / rings as f32) * (PI * 0.5);
-            let (sp0, cp0) = phi0.sin_cos();
-            let (sp1, cp1) = phi1.sin_cos();
-
-            for s in 0..segments {
-                let th0 = (s as f32 / segments as f32) * 2.0 * PI;
-                let th1 = ((s + 1) as f32 / segments as f32) * 2.0 * PI;
-                let (st0, ct0) = th0.sin_cos();
-                let (st1, ct1) = th1.sin_cos();
-
-                let n00 = Vec3::new(cp0 * ct0, sp0, cp0 * st0);
-                let n01 = Vec3::new(cp0 * ct1, sp0, cp0 * st1);
-                let n10 = Vec3::new(cp1 * ct0, sp1, cp1 * st0);
-                let n11 = Vec3::new(cp1 * ct1, sp1, cp1 * st1);
-
-                let i00 = self.push_vertex(base_center + n00 * radius, n00, color, emissive, material, flow);
-                let i01 = self.push_vertex(base_center + n01 * radius, n01, color, emissive, material, flow);
-                let i10 = self.push_vertex(base_center + n10 * radius, n10, color, emissive, material, flow);
-                let i11 = self.push_vertex(base_center + n11 * radius, n11, color, emissive, material, flow);
+            let row0 = base_idx + r * seg;
+            let row1 = base_idx + (r + 1) * seg;
+            for s in 0..seg {
+                let sn = (s + 1) % seg;
+                let i00 = row0 + s;
+                let i01 = row0 + sn;
+                let i10 = row1 + s;
+                let i11 = row1 + sn;
                 self.indices
                     .extend_from_slice(&[i00, i10, i11, i00, i11, i01]);
             }
@@ -371,7 +431,7 @@ impl MeshBuilder {
             .extend_from_slice(&[ir0, ir1, ir2, ir0, ir2, ir3]);
     }
 
-    /// Adds a smooth hexagonal/cylindrical 3D wire tube segment between `p0` and `p1` with arc-length flow!
+    /// Adds a smooth hexagonal/cylindrical 3D wire tube segment using shared ring vertices (2× fewer verts!).
     #[allow(clippy::too_many_arguments)]
     fn add_tube_segment(
         &mut self,
@@ -393,6 +453,7 @@ impl MeshBuilder {
         if len < 0.02 {
             return;
         }
+        let seg = segments.max(4);
         let fwd = dir / len;
         let up_ref = if fwd.y.abs() > 0.92 { Vec3::X } else { Vec3::Y };
         let right = fwd.cross(up_ref).normalize_or_zero();
@@ -401,19 +462,20 @@ impl MeshBuilder {
         let f0 = [arc0, current_a, voltage_v, sel_flag];
         let f1 = [arc1, current_a, voltage_v, sel_flag];
 
-        for i in 0..segments {
-            let a0 = (i as f32 / segments as f32) * 2.0 * PI;
-            let a1 = ((i + 1) as f32 / segments as f32) * 2.0 * PI;
-            let (s0, c0) = a0.sin_cos();
-            let (s1, c1) = a1.sin_cos();
-
-            let n0 = (right * c0 + up * s0).normalize_or_zero();
-            let n1 = (right * c1 + up * s1).normalize_or_zero();
-
-            let v00 = self.push_vertex(p0 + n0 * radius, n0, color, emissive, material, f0);
-            let v01 = self.push_vertex(p0 + n1 * radius, n1, color, emissive, material, f0);
-            let v11 = self.push_vertex(p1 + n1 * radius, n1, color, emissive, material, f1);
-            let v10 = self.push_vertex(p1 + n0 * radius, n0, color, emissive, material, f1);
+        let base_idx = self.vertices.len() as u32;
+        for i in 0..seg {
+            let a = (i as f32 / seg as f32) * 2.0 * PI;
+            let (s, c) = a.sin_cos();
+            let n = (right * c + up * s).normalize_or_zero();
+            self.push_vertex(p0 + n * radius, n, color, emissive, material, f0);
+            self.push_vertex(p1 + n * radius, n, color, emissive, material, f1);
+        }
+        for i in 0..seg {
+            let next = (i + 1) % seg;
+            let v00 = base_idx + i * 2;
+            let v10 = v00 + 1;
+            let v01 = base_idx + next * 2;
+            let v11 = v01 + 1;
             self.indices
                 .extend_from_slice(&[v00, v10, v11, v00, v11, v01]);
         }
@@ -890,10 +952,26 @@ pub fn build_circuit_scene(
         }
     }
 
-    // 3. Build net current/voltage lookup for animated copper traces
+    // 3. Build net current/voltage lookup & GPU telemetry index maps (up to 128 nets + 128 comps in 4KB uniform!)
     let dynamic_vertex_start = mb.vertices.len();
     let mut net_spans: Vec<NetVertexSpan> = Vec::with_capacity(circuit.traces.len());
     let mut comp_spans: Vec<CompVertexSpan> = Vec::with_capacity(circuit.components.len());
+
+    let mut telem_net_names: Vec<String> = Vec::with_capacity(circuit.nets.len().min(MAX_TELEM_NETS));
+    let mut net_idx_map: HashMap<&str, usize> = HashMap::with_capacity(circuit.nets.len());
+    for net in &circuit.nets {
+        if telem_net_names.len() < MAX_TELEM_NETS && !net_idx_map.contains_key(net.name.as_str()) {
+            let idx = telem_net_names.len();
+            net_idx_map.insert(net.name.as_str(), idx);
+            telem_net_names.push(net.name.clone());
+        }
+    }
+    let telem_comp_ids: Vec<String> = circuit
+        .components
+        .iter()
+        .take(MAX_TELEM_COMPS)
+        .map(|c| c.id.clone())
+        .collect();
 
     let mut flow_by_net: HashMap<&str, (f32, f32)> = HashMap::new();
     if let Some(frame) = sim_frame {
@@ -922,6 +1000,11 @@ pub fn build_circuit_scene(
     // Copper traces / 3D Breadboard Jumper Wires / Perfboard Solder Bridges / Flex Gold Traces
     for trace in &circuit.traces {
         let trace_v_start = mb.vertices.len();
+        let net_slot = net_idx_map
+            .get(trace.net_name.as_str())
+            .map(|&i| i as f32)
+            .unwrap_or(-1.0);
+        mb.set_telem_tag(net_slot, -1.0, 0.0);
         let is_top = trace.layer != CopperLayer::Bottom;
         let (curr_a, volt_v) = flow_by_net
             .get(trace.net_name.as_str())
@@ -1076,6 +1159,7 @@ pub fn build_circuit_scene(
     }
 
     // Plated through-hole vias (only on PCB / Perfboard / Flex — omitted on solderless Breadboard)
+    mb.set_telem_tag(-1.0, -1.0, 0.0);
     if board_style != BoardStyle::Breadboard {
         let via_bot = if board_style == BoardStyle::FlexFpc {
             -0.16 - y_cu_off
@@ -1104,7 +1188,8 @@ pub fn build_circuit_scene(
 
     // 4. Sculpted 3D Electronic Components
     let comp_top_y = top_y + y_comp_off;
-    for comp in &circuit.components {
+    for (ci, comp) in circuit.components.iter().enumerate() {
+        let comp_slot = if ci < MAX_TELEM_COMPS { ci as f32 } else { -1.0 };
         let st = sim_frame.and_then(|f| f.component_states.get(&comp.id));
         let temp_norm = st
             .map(|s| temp_to_norm(s.temperature_c, ambient))
@@ -1178,6 +1263,45 @@ pub fn build_circuit_scene(
         );
         let comp_v_end = mb.vertices.len();
         if comp_v_end > comp_v_start {
+            // Tag vertices with GPU-driven telemetry slot + shader role (0 vertex writes per frame!)
+            if comp_slot >= 0.0 {
+                let is_switch = comp.kind == ComponentKind::Switch;
+                for v in &mut mb.vertices[comp_v_start..comp_v_end] {
+                    v.comp_idx = comp_slot;
+                    let mat_id = v.material[3];
+                    if !is_switch && (mat_id - 3.0).abs() < 0.2 {
+                        v.dyn_role = 1.0;
+                    } else if (mat_id - 2.0).abs() < 0.2 {
+                        v.dyn_role = 2.0;
+                    }
+                }
+                let led_rgb = [
+                    comp.params.emission_color.r,
+                    comp.params.emission_color.g,
+                    comp.params.emission_color.b,
+                ];
+                if let Some((s, e)) = led_dome {
+                    for v in &mut mb.vertices[s..e] {
+                        v.comp_idx = comp_slot;
+                        v.dyn_role = 3.0;
+                        v.emissive = led_rgb;
+                    }
+                }
+                if let Some((s, e)) = led_core {
+                    for v in &mut mb.vertices[s..e] {
+                        v.comp_idx = comp_slot;
+                        v.dyn_role = 4.0;
+                        v.emissive = led_rgb;
+                    }
+                }
+                if let Some((s, e)) = led_spill {
+                    for v in &mut mb.vertices[s..e] {
+                        v.comp_idx = comp_slot;
+                        v.dyn_role = 5.0;
+                        v.emissive = led_rgb;
+                    }
+                }
+            }
             comp_spans.push(CompVertexSpan {
                 comp_id: comp.id.clone(),
                 start: comp_v_start,
@@ -1280,15 +1404,93 @@ pub fn build_circuit_scene(
         }
     }
 
-    BuiltScene {
+    let mut scene = BuiltScene {
         vertices: mb.vertices,
         indices: mb.indices,
         heat_sources,
         heat_source_count: heat_count as u32,
+        telemetry: TelemetryUniforms::default(),
+        telem_net_names,
+        telem_comp_ids,
         pick_boxes,
         dynamic_vertex_start,
         net_spans,
         comp_spans,
+    };
+    if let Some(frame) = sim_frame {
+        update_scene_telemetry_uniforms(&mut scene, circuit, frame);
+    }
+    scene
+}
+
+/// Ultra-fast 4KB GPU-driven telemetry update: refreshes `heat_sources` and `TelemetryUniforms`
+/// in ~1-2µs with ZERO vertex iteration and ZERO vertex buffer uploads!
+pub fn update_scene_telemetry_uniforms(
+    scene: &mut BuiltScene,
+    circuit: &Circuit,
+    sim_frame: &SimulationFrame,
+) {
+    let ambient = circuit.board.ambient_temp_c;
+
+    // 1. Refresh top-24 board thermal heat sources (stack-allocated insertion)
+    let mut ranked: [([f32; 4], f32); MAX_HEAT_SOURCES] = [([0.0; 4], 0.0); MAX_HEAT_SOURCES];
+    let mut heat_count = 0usize;
+
+    // 2. Refresh per-component GPU telemetry array (`comp_telem[0..MAX_TELEM_COMPS]`)
+    for (ci, comp) in circuit.components.iter().enumerate() {
+        let Some(st) = sim_frame.component_states.get(&comp.id) else {
+            if ci < MAX_TELEM_COMPS {
+                scene.telemetry.comp_telem[ci] = [0.0; 4];
+            }
+            continue;
+        };
+        let tn = temp_to_norm(st.temperature_c, ambient);
+        let lum = (st.luminance as f32).clamp(0.0, 2.4);
+        let warn = if st.thermal_warning { 1.0 } else { 0.0 };
+        if ci < MAX_TELEM_COMPS {
+            scene.telemetry.comp_telem[ci] = [tn, lum, warn, 0.0];
+        }
+        if tn > 0.015 {
+            let radius = match comp.footprint {
+                PackageFootprint::To220 | PackageFootprint::AxialTht => 12.5,
+                PackageFootprint::InductorShielded | PackageFootprint::Soic8 => 10.5,
+                _ => 8.5,
+            };
+            let entry = ([comp.position_mm.x as f32, comp.position_mm.y as f32, tn, radius], tn);
+            if heat_count < MAX_HEAT_SOURCES {
+                ranked[heat_count] = entry;
+                heat_count += 1;
+            } else {
+                // Replace weakest heat source if hotter
+                let mut min_i = 0;
+                for k in 1..MAX_HEAT_SOURCES {
+                    if ranked[k].1 < ranked[min_i].1 {
+                        min_i = k;
+                    }
+                }
+                if tn > ranked[min_i].1 {
+                    ranked[min_i] = entry;
+                }
+            }
+        }
+    }
+    scene.heat_sources.fill([0.0; 4]);
+    for i in 0..heat_count {
+        scene.heat_sources[i] = ranked[i].0;
+    }
+    scene.heat_source_count = heat_count as u32;
+
+    // 3. Refresh per-net GPU current/voltage flow array (`net_flows[0..MAX_TELEM_NETS]`)
+    for (ni, net_name) in scene.telem_net_names.iter().enumerate() {
+        let (mut curr, mut volt) = (0.0f32, 0.0f32);
+        for tf in &sim_frame.trace_flows {
+            if tf.net_name == *net_name {
+                curr = tf.current_a as f32;
+                volt = tf.voltage_v as f32;
+                break;
+            }
+        }
+        scene.telemetry.net_flows[ni] = [curr, volt, 0.0, 0.0];
     }
 }
 
@@ -1751,5 +1953,48 @@ mod tests {
         assert!(scene.vertices[ds..de].iter().any(|v| v.emissive[0] + v.emissive[1] + v.emissive[2] > 0.5));
         let drain_span = scene.net_spans.iter().find(|s| s.net_name == "DRAIN").expect("DRAIN span");
         assert!(scene.vertices[drain_span.start..drain_span.end].iter().any(|v| (v.flow_data[1] - 0.42).abs() < 1e-4));
+    }
+
+    #[test]
+    fn gpu_telemetry_uniforms_update_with_zero_vertex_writes() {
+        let circuit = load_preset("mosfet_led_driver").expect("preset exists");
+        let settings = RenderSettings::default();
+        let mut scene = build_circuit_scene(&circuit, None, None, &settings);
+        let mut frame = SimulationFrame::default();
+        frame.component_states.insert(
+            "LED1".into(),
+            ComponentState {
+                component_id: "LED1".into(),
+                temperature_c: 65.0,
+                luminance: 1.6,
+                current_a: 0.025,
+                ..Default::default()
+            },
+        );
+        frame.trace_flows.push(TraceFlow {
+            net_name: "DRAIN".into(),
+            current_a: 0.55,
+            voltage_v: 11.4,
+        });
+
+        update_scene_telemetry_uniforms(&mut scene, &circuit, &frame);
+        let led_idx = circuit.components.iter().position(|c| c.id == "LED1").unwrap();
+        assert!((scene.telemetry.comp_telem[led_idx][1] - 1.6).abs() < 1e-4);
+        assert!(scene.telemetry.comp_telem[led_idx][0] > 0.25);
+
+        let drain_slot = scene
+            .telem_net_names
+            .iter()
+            .position(|n| n == "DRAIN")
+            .expect("DRAIN slot");
+        assert!((scene.telemetry.net_flows[drain_slot][0] - 0.55).abs() < 1e-4);
+        assert!((scene.telemetry.net_flows[drain_slot][1] - 11.4).abs() < 1e-4);
+
+        // Verify LED dome vertices are tagged with comp_idx + dyn_role == 3.0
+        let led_span = scene.comp_spans.iter().find(|s| s.comp_id == "LED1").unwrap();
+        let (ds, de) = led_span.led_dome.unwrap();
+        assert!(scene.vertices[ds..de]
+            .iter()
+            .all(|v| (v.comp_idx - led_idx as f32).abs() < 1e-4 && (v.dyn_role - 3.0).abs() < 1e-4));
     }
 }

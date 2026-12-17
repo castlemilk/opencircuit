@@ -29,4 +29,6 @@ __pycache__/
 renders/*.png
 web/src/wasm/
 benchmarks/*_trace.json
+benchmarks/trace_*.json
+benchmarks/checkpoint_*.json
 benchmarks/baseline_before.json

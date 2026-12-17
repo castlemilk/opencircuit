@@ -2,22 +2,28 @@ version: "3"
 
 tasks:
   run:
-    desc: Run full Rust engine benchmark suite in release mode
+    desc: Run full 22-benchmark Rust engine suite in release mode
     dir: crates
     cmds:
       - cargo run --release {{.CARGO_FLAGS}} -p opencircuit-engine -- bench --label current
 
   save:
-    desc: Run release benchmarks and save JSON baseline to benchmarks/baseline.json
+    desc: Run release benchmarks and save JSON baseline + Markdown report to benchmarks/
     dir: crates
     cmds:
-      - cargo run --release {{.CARGO_FLAGS}} -p opencircuit-engine -- bench --label baseline --save-baseline ../benchmarks/baseline.json
+      - cargo run --release {{.CARGO_FLAGS}} -p opencircuit-engine -- bench --label release --save-baseline ../benchmarks/baseline.json --markdown-out ../benchmarks/REPORT.md
 
   compare:
     desc: Run release benchmarks and compare speedup/regressions against benchmarks/baseline.json
     dir: crates
     cmds:
-      - cargo run --release {{.CARGO_FLAGS}} -p opencircuit-engine -- bench --label current --compare-baseline ../benchmarks/baseline.json
+      - cargo run --release {{.CARGO_FLAGS}} -p opencircuit-engine -- bench --label current --compare-baseline ../benchmarks/baseline.json --markdown-out ../benchmarks/REPORT.md
+
+  gate:
+    desc: Release performance checkpoint gate (fails if critical anomaly or >25% regression vs baseline)
+    dir: crates
+    cmds:
+      - cargo run --release {{.CARGO_FLAGS}} -p opencircuit-engine -- bench --label gate --compare-baseline ../benchmarks/baseline.json --fail-on-regression {{.THRESHOLD | default "25"}} --markdown-out ../benchmarks/REPORT.md
 
   profile:
     desc: Profile 180 live frames and export Perfetto/Chrome Trace JSON to benchmarks/profile_trace.json
@@ -26,7 +32,7 @@ tasks:
       - cargo run --release {{.CARGO_FLAGS}} -p opencircuit-engine -- profile {{.TARGET | default "breadboard_logic_switches"}} --frames {{.FRAMES | default "180"}} --trace-out ../benchmarks/profile_trace.json
 
   profile:stress:
-    desc: Profile 120 live frames of the 52-component mixed-signal stress board
+    desc: Profile 120 live frames of the 102-component mixed-signal stress board
     dir: crates
     cmds:
-      - cargo run --release {{.CARGO_FLAGS}} -p opencircuit-engine -- profile stress_52 --frames 120 --trace-out ../benchmarks/stress52_trace.json
+      - cargo run --release {{.CARGO_FLAGS}} -p opencircuit-engine -- profile stress_102 --frames 120 --trace-out ../benchmarks/stress102_trace.json

@@ -24,6 +24,8 @@ jobs:
         run: cargo test --manifest-path crates/Cargo.toml
       - name: Check WASM browser engine compilation
         run: cargo check --manifest-path crates/Cargo.toml --target wasm32-unknown-unknown -p opencircuit-wasm
+      - name: Run 22-benchmark release checkpoint & anomaly gate
+        run: cargo run --manifest-path crates/Cargo.toml --release -p opencircuit-engine -- bench --label ci --fail-on-regression 100
 
   go-gateway:
     name: Connect-Go Gateway & Go SDK

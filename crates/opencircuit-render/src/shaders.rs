@@ -160,14 +160,23 @@ struct SceneUniforms {
     heat_sources: array<vec4<f32>, 24>,
 };
 
+struct TelemetryUniforms {
+    // [signed_current_a, node_voltage_v, 0, 0] for up to 128 nets
+    net_flows: array<vec4<f32>, 128>,
+    // [temp_norm, luminance, thermal_warn, 0] for up to 128 components
+    comp_telem: array<vec4<f32>, 128>,
+};
+
 @group(0) @binding(0)
 var<uniform> u: SceneUniforms;
+@group(0) @binding(1)
+var<uniform> telem: TelemetryUniforms;
 
 struct VsIn {
-    @location(0) position: vec3<f32>,
-    @location(1) normal: vec3<f32>,
+    @location(0) position_net: vec4<f32>,
+    @location(1) normal_comp: vec4<f32>,
     @location(2) color: vec4<f32>,
-    @location(3) emissive: vec3<f32>,
+    @location(3) emissive_role: vec4<f32>,
     @location(4) material: vec4<f32>,
     @location(5) flow_data: vec4<f32>,
 };
@@ -185,13 +194,73 @@ struct VsOut {
 @vertex
 fn vs_main(in: VsIn) -> VsOut {
     var out: VsOut;
-    out.clip_pos = u.view_proj * vec4<f32>(in.position, 1.0);
-    out.world_pos = in.position;
-    out.normal = in.normal;
-    out.color = in.color;
-    out.emissive = in.emissive;
-    out.material = in.material;
-    out.flow_data = in.flow_data;
+    let pos = in.position_net.xyz;
+    let net_idx = i32(floor(in.position_net.w + 0.5));
+    let norm = in.normal_comp.xyz;
+    let comp_idx = i32(floor(in.normal_comp.w + 0.5));
+    let role = i32(floor(in.emissive_role.w + 0.5));
+
+    var col = in.color;
+    var em = in.emissive_role.xyz;
+    var mat = in.material;
+    var flow = in.flow_data;
+
+    // GPU-driven copper trace / jumper wire live current & voltage flow (0 CPU vertex writes!)
+    if (net_idx >= 0 && net_idx < 128 && abs(mat.w - 1.0) < 0.2) {
+        let nf = telem.net_flows[net_idx];
+        flow.y = nf.x;
+        flow.z = nf.y;
+    }
+
+    // GPU-driven component thermal & LED optical luminance (0 CPU vertex writes!)
+    if (comp_idx >= 0 && comp_idx < 128 && role > 0) {
+        let ct = telem.comp_telem[comp_idx];
+        let tn = ct.x;
+        let lum = clamp(ct.y, 0.0, 2.4);
+        let warn = ct.z > 0.5;
+        if (role == 1) {
+            mat.z = tn;
+            if (warn) {
+                em = vec3<f32>(1.4, 0.22, 0.04);
+            } else if (tn > 0.45) {
+                em = vec3<f32>((tn - 0.45) * 1.1, (tn - 0.45) * 0.22, 0.0);
+            } else {
+                em = vec3<f32>(0.0);
+            }
+        } else if (role == 2) {
+            mat.z = tn * 0.7;
+        } else if (role == 3) {
+            // LED optical lens dome (in.emissive_role.xyz stores base LED RGB!)
+            let rgb = in.emissive_role.xyz;
+            let k = 0.55 + 0.35 * min(lum, 1.0);
+            col = vec4<f32>(0.08 + rgb.r * k, 0.08 + rgb.g * k, 0.08 + rgb.b * k, 0.94);
+            em = rgb * (lum * 1.15);
+            mat.z = tn;
+        } else if (role == 4) {
+            // LED glowing semiconductor core die
+            let rgb = in.emissive_role.xyz;
+            em = rgb * (lum * 2.1) + vec3<f32>(lum * 0.12);
+            mat.z = tn;
+        } else if (role == 5) {
+            // LED PCB light-spill halo disc (invisible when dark)
+            let rgb = in.emissive_role.xyz;
+            if (lum > 0.08) {
+                col = vec4<f32>(rgb * 0.6, 0.38);
+                em = rgb * (lum * 0.32);
+            } else {
+                col = vec4<f32>(0.0, 0.0, 0.0, 0.0);
+                em = vec3<f32>(0.0);
+            }
+        }
+    }
+
+    out.clip_pos = u.view_proj * vec4<f32>(pos, 1.0);
+    out.world_pos = pos;
+    out.normal = norm;
+    out.color = col;
+    out.emissive = em;
+    out.material = mat;
+    out.flow_data = flow;
     return out;
 }
 
@@ -279,6 +348,9 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
     let n = normalize(in.normal);
     // Compute screen-space normal crease derivative in uniform control flow for WebGPU Tint compliance
     let normal_edge = length(fwidth(n));
+    if (in.color.a < 0.01) {
+        discard;
+    }
     let v = normalize(u.camera_pos.xyz - in.world_pos);
     let n_dot_v = max(dot(n, v), 0.001);
     let rim = pow(1.0 - n_dot_v, 3.2);
@@ -497,7 +569,7 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
         color = mix(color, vec3<f32>(luma) * 0.92, 0.28);
     }
 
-    return vec4<f32>(color, 1.0);
+    return vec4<f32>(color, in.color.a);
 }
 "#;
 

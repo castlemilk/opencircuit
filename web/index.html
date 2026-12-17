@@ -268,9 +268,9 @@
               <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4">
                 <path d="M8 10.5V2.5M5 5.5L8 2.5L11 5.5M2.5 11.5V13A1 1 0 0 0 3.5 14H12.5A1 1 0 0 0 13.5 13V11.5"/>
               </svg>
-              <span>Open .kicad_pcb / .PcbDoc…</span>
+              <span>Open .oc.yaml / .kicad_pcb / .PcbDoc…</span>
             </label>
-            <input id="input-kicad-file" type="file" accept=".kicad_pcb,.PcbDoc,.pcbdoc,.txt" class="hidden" />
+            <input id="input-kicad-file" type="file" accept=".yaml,.yml,.oc.yaml,.kicad_pcb,.PcbDoc,.pcbdoc,.txt" class="hidden" />
           </section>
         </div>
       </aside>
@@ -282,6 +282,7 @@
           <svg id="route-overlay-svg" class="probe-leader-svg"></svg>
           <svg id="probe-leader-svg" class="probe-leader-svg"></svg>
           <div id="labels-overlay" class="labels-overlay"></div>
+          <div id="hover-hud" class="hover-hud mono hidden" aria-hidden="true"></div>
 
           <!-- Quiet Floating Status Whisper (auto-fades) -->
           <div id="toast-whisper" class="toast-whisper mono hidden"></div>
@@ -642,6 +643,10 @@
                   <button id="btn-export-spice" class="btn-hairline">SPICE .cir</button>
                   <button id="btn-export-yaml" class="btn-hairline">YAML .oc</button>
                 </div>
+                <div class="action-row-2" style="margin-top:6px">
+                  <button id="btn-save-project" class="btn-solid" title="Save active design to local Studio Projects (Cmd+S)">Save Project (⌘S)</button>
+                  <button id="btn-open-file-export" class="btn-hairline" title="Open .oc.yaml, .kicad_pcb, or .PcbDoc">Open File…</button>
+                </div>
                 <div id="bom-summary-line" class="mono-box"></div>
                 <div id="bom-content" class="mono-table-wrap" style="margin-top:8px"></div>
               </div>
@@ -823,11 +828,25 @@
             <p class="library-sub">Ten real-world hardware topologies compiled and simulated locally in Rust/WASM.</p>
           </div>
         </div>
-        <button id="btn-library-close" class="icon-btn" aria-label="Close Library">
-          <svg width="18" height="18" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5">
-            <line x1="3" y1="3" x2="13" y2="13"/><line x1="13" y1="3" x2="3" y2="13"/>
-          </svg>
-        </button>
+        <div class="library-head-actions">
+          <button id="btn-new-pcb" class="btn-solid">+ New PCB</button>
+          <button id="btn-new-breadboard" class="btn-hairline">+ New Breadboard</button>
+          <button id="btn-open-file-lib" class="btn-hairline">Open File…</button>
+          <button id="btn-save-project-lib" class="btn-hairline" title="Save active circuit to browser Studio Projects">Save Current</button>
+          <button id="btn-library-close" class="icon-btn" aria-label="Close Library">
+            <svg width="18" height="18" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5">
+              <line x1="3" y1="3" x2="13" y2="13"/><line x1="13" y1="3" x2="3" y2="13"/>
+            </svg>
+          </button>
+        </div>
+      </div>
+
+      <div id="library-saved-wrap" class="saved-projects-wrap hidden">
+        <div class="saved-projects-head">
+          <span class="saved-projects-title">Saved Studio Projects</span>
+          <span id="saved-projects-count" class="muted-xs mono">0 saved</span>
+        </div>
+        <div id="library-saved-grid" class="saved-projects-grid"></div>
       </div>
 
       <div class="library-toolbar">

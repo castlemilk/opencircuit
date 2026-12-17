@@ -52,8 +52,9 @@ pub use layout::{
 pub use library::{default_footprint_for, default_pins_for, format_si, make_component, parse_si_value};
 pub use model::*;
 pub use perf::{
-    build_stress_circuit, compare_benchmarks, run_bench, BenchDiffEntry, BenchEntry,
-    BenchSuiteReport, FrameSample, PerfAnomaly, PerfProfiler, PerfSnapshot, TraceEvent,
+    build_stress_circuit, compare_benchmarks, compare_benchmarks_with_threshold,
+    format_benchmark_markdown, run_bench, BenchDiffEntry, BenchEntry, BenchSuiteReport,
+    FrameSample, PerfAnomaly, PerfProfiler, PerfSnapshot, TraceEvent,
 };
 pub use presets::{list_presets, load_preset, PresetMetadata};
 pub use routing::{

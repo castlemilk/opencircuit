@@ -74,6 +74,11 @@ enum Commands {
         #[arg(long)]
         compare_baseline: Option<PathBuf>,
         #[arg(long)]
+        markdown_out: Option<PathBuf>,
+        /// Fail with exit code != 0 if any benchmark regresses above this percentage (e.g. 25.0) or critical anomalies occur.
+        #[arg(long)]
+        fail_on_regression: Option<f64>,
+        #[arg(long)]
         json: bool,
     },
     /// Profile live simulation + scene frame times and emit a Perfetto / Chrome Trace JSON.
@@ -620,9 +625,18 @@ async fn main() -> Result<()> {
             label,
             save_baseline,
             compare_baseline,
+            markdown_out,
+            fail_on_regression,
             json,
         } => {
-            bench::run_benchmark_suite(label, save_baseline, compare_baseline, json)?;
+            bench::run_benchmark_suite(
+                label,
+                save_baseline,
+                compare_baseline,
+                markdown_out,
+                fail_on_regression,
+                json,
+            )?;
         }
         Commands::Profile {
             target,

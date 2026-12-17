@@ -38,7 +38,6 @@ const state = {
   acSweep: [],
   drcReport: null,
   bom: null,
-  camPackage: null,
   stackupAnalysis: null,
   sweepResult: null,
   mcResult: null,
@@ -428,7 +427,6 @@ function populateSpiceTargetDropdown() {
 function refreshEngineeringReports() {
   state.drcReport = JSON.parse(state.engine.run_drc_erc_json());
   state.bom = JSON.parse(state.engine.get_bom_json());
-  state.camPackage = JSON.parse(state.engine.get_cam_package_json());
   state.stackupAnalysis = JSON.parse(state.engine.get_stackup_analysis_json());
   renderDrcPanel();
   renderCamPanel();
@@ -800,12 +798,18 @@ function bindEvents(canvas) {
   el("chk-gnd-pour").onchange = (e) => {
     state.circuit = JSON.parse(state.engine.set_gnd_copper_pour(e.target.checked));
     refreshEngineeringReports();
-    setWhisper(e.target.checked ? "Enabled GND Polygon Copper Pour + Thermal Reliefs" : "Removed GND Copper Pour");
+    setWhisper(e.target.checked ? "GND pour preview on. CAM export unavailable." : "Removed GND Copper Pour");
   };
 
   // 1-Click Manufacturing Fab .ZIP & 3D .OBJ Exports
   el("btn-export-fab-zip").onclick = () => {
-    const bytes = state.engine.export_fab_zip_bytes();
+    let bytes;
+    try {
+      bytes = state.engine.export_fab_zip_bytes();
+    } catch (error) {
+      showCamBlocker(error);
+      return;
+    }
     const blob = new Blob([bytes], { type: "application/zip" });
     const a = document.createElement("a");
     a.href = URL.createObjectURL(blob);
@@ -1674,13 +1678,29 @@ function renderDrcPanel() {
   }
 }
 
+function showCamBlocker(error) {
+  el("btn-export-fab-zip").disabled = true;
+  el("cam-files-list").replaceChildren();
+  el("cam-preview-pre").classList.add("hidden");
+  el("cam-preview-pre").textContent = "";
+  el("cam-summary-box").textContent = `CAM export unavailable. ${error} BOM and 3D assembly exports remain available.`;
+}
+
 function renderCamPanel() {
-  const pkg = state.camPackage;
-  if (!pkg) return;
+  let pkg;
+  try {
+    pkg = JSON.parse(state.engine.get_cam_package_json());
+  } catch (error) {
+    showCamBlocker(error);
+    return;
+  }
+  el("btn-export-fab-zip").disabled = false;
   el("cam-summary-box").textContent =
-    `${pkg.board_width_mm}×${pkg.board_height_mm}mm · ${pkg.layer_count}L FR4 · ${pkg.total_pads} pads · ${pkg.total_vias} vias · ${pkg.total_drill_hits} drill hits`;
+    `${pkg.board_width_mm}×${pkg.board_height_mm}mm · ${pkg.layer_count}L FR4 · ${pkg.total_pads} pads · ${pkg.total_vias} vias · ${pkg.total_drill_hits} drill hits. Review only: verify pad sizes and 0.90 mm through-hole lead drills before fabrication.`;
   const list = el("cam-files-list");
   const prev = el("cam-preview-pre");
+  prev.classList.add("hidden");
+  prev.textContent = "";
   list.innerHTML = pkg.files
     .map(
       (f, idx) => `<div class="cam-file-row">

@@ -18,7 +18,7 @@ pub use autorouter::autoroute_board;
 pub use cam::{
     build_fab_zip_bytes, export_board_obj, export_excellon_drill, export_gerber_copper,
     export_gerber_outline, export_gerber_paste, export_gerber_silkscreen,
-    export_gerber_soldermask, export_pick_and_place_csv, generate_cam_package, CamFile,
+    export_gerber_soldermask, export_pick_and_place_csv, generate_cam_package, CamError, CamFile,
     CamPackage,
 };
 pub use drc::{
@@ -159,22 +159,23 @@ nets:
     #[test]
     fn test_cam_gerber_drill_cpl_and_stackup_integrity() {
         let mut c = load_preset("mosfet_led_driver").unwrap();
-        c.board.gnd_copper_pour = true;
-        let pkg = generate_cam_package(&c);
+        c.board.layer_count = 2;
+        let pkg = generate_cam_package(&c).unwrap();
         assert_eq!(pkg.files.len(), 9);
         let gtl = pkg.files.iter().find(|f| f.filename.ends_with(".gtl")).unwrap();
         assert!(gtl.content.contains("%FSLAX34Y34*%"));
         assert!(gtl.content.contains("D03*"));
         assert!(gtl.content.contains("M02*"));
         let gbl = pkg.files.iter().find(|f| f.filename.ends_with(".gbl")).unwrap();
-        assert!(gbl.content.contains("G36*"));
+        assert!(gbl.content.contains("G04 Net GND*"));
+        assert!(!gbl.content.contains("G36*"));
         let drl = pkg.files.iter().find(|f| f.filename.ends_with(".drl")).unwrap();
         assert!(drl.content.contains("M48"));
         assert!(drl.content.contains("M30"));
         let cpl = pkg.files.iter().find(|f| f.filename.ends_with(".cpl.csv")).unwrap();
         assert!(cpl.content.starts_with("Designator,Val,Package,Mid X(mm)"));
 
-        let zip = build_fab_zip_bytes(&c);
+        let zip = build_fab_zip_bytes(&c).unwrap();
         assert_eq!(&zip[0..4], b"PK\x03\x04");
         assert!(zip.len() > 1000);
 
@@ -182,6 +183,7 @@ nets:
         assert!(obj.contains("o PCB_SUBSTRATE"));
         assert!(obj.contains("v "));
 
+        c.board.layer_count = 4;
         let si = analyze_stackup_and_nets(&c, None);
         assert_eq!(si.layers.len(), 7);
         assert!(!si.nets.is_empty());

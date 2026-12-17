@@ -2,7 +2,9 @@
 
 **A Rust-native hardware design, mixed-signal/thermal circuit simulation, and stylized 3D `wgpu` rendering engine.**
 
-OpenCircuit combines a SPICE-grade Modified Nodal Analysis (MNA) physics engine, multi-layer PCB layout & autorouting, IPC-2221 signal integrity analysis, RS-274X Gerber/Excellon CAM export, and a real-time multi-pass HDR `wgpu` 3D hardware studio — running seamlessly as a **native Rust desktop CAD app**, a **WebGPU/WebGL2 + WebAssembly browser studio**, a **Connect-Go + Protobuf API**, and **SDKs for YAML, TypeScript, Go, and Python**.
+OpenCircuit combines a Modified Nodal Analysis (MNA) simulation engine, multi-layer PCB layout & autorouting, IPC-2221 signal integrity analysis, RS-274X Gerber/Excellon CAM export, and a real-time multi-pass HDR `wgpu` 3D hardware studio — running seamlessly as a **native Rust desktop CAD app**, a **WebGPU/WebGL2 + WebAssembly browser studio**, a **Connect-Go + Protobuf API**, and **SDKs for YAML, TypeScript, Go, and Python**.
+
+> **Engineering preview.** [Read the design and simulation backlog](docs/backlog/) before relying on imported connectivity, simulation results or fabrication files. CAM downloads are limited to two-layer candidates without inner tracks or unresolved pours. The eight four-layer presets are for exploration, not fabrication.
 
 ---
 
@@ -52,8 +54,8 @@ OpenCircuit combines a SPICE-grade Modified Nodal Analysis (MNA) physics engine,
 | **Mixed-Signal & Thermal MNA Physics (`opencircuit-sim`)** | Newton-Raphson nonlinear DC/Transient MNA solver with smooth $C^1$ MOSFETs, Shockley diodes/LEDs (with photometric flux), NPN BJTs, Op-Amps, CMOS logic gates (`AND`, `OR`, `XOR`, `NAND`, `NOT`), switches, RLC reactive elements, coupled RC junction thermal dynamics, small-signal AC Bode sweeps, DC parametric sweeps, and Monte Carlo tolerance analysis. |
 | **Component DSO & Signal Sampler (`web/dso.js`)** | Click any 3D/2D component to smoothly glide the camera, illuminate a vermilion focus reticle + connected copper current paths, and open a triggered Digital Storage Oscilloscope (`CH1 V`, `CH2 mA`, optional `CH3 Reference Net`), interactive hover/drag sample scrubber (`t`, `V`, `mA`, `mW`, `Δt`, `f`, `ΔV`), **live Hann-windowed FFT harmonic spectrum & THD % analyzer**, and adaptive device characteristic graphs (MOSFET/BJT I–V load line, LED Shockley curve, CMOS Logic Analyzer, Op-Amp Bode, RLC Lissajous, Resistor thermal derating). |
 | **Stylized Multi-Pass `wgpu` Renderer (`opencircuit-render`)** | Shared native (Metal/Vulkan/DX12) and browser (WebGPU/WebGL2) HDR pipeline with 5 real-time shader modes: **Studio PBR**, **Monograph Stipple** (ordered 4×4 Bayer halftone + normal crease ink), **Thermal Vision** (FLIR Inferno + isotherms + Gaussian board heat diffusion), **X-Ray Copper**, and **Technical Blueprint**, plus animated directional current streamlines with real-time flow velocity & density controls and 3D Layer Stackup Explode. |
-| **PCB Layout, High-Speed Routing & DFM (`opencircuit-core`)** | Full **Undo/Redo history (`Cmd+Z` / `Cmd+Shift+Z`)**, interactive 3D component drag-and-move (`0.5mm` snap grid), **interactive 45° manual routing + mid-route via drop (`V`)**, **coupled 90Ω/100Ω differential pairs**, **45° serpentine length-matching meander trombones**, **push-and-shove clearance detour**, **Polygon GND Copper Pour + 4-spoke thermal reliefs**, interactive 2D schematic pin-to-pin wiring, 4 placement optimizers, **configurable Design Rule Constraint Matrix** (trace clearances, acid-trap `<85°`, mask slivers, annular rings, power net-class widths), Hammerstad $Z_0$, and IPC-2221 ampacity checks. |
-| **Manufacturing CAM, SPICE & Hierarchy (`cam.rs`, `kicad.rs`, `spice_import.rs`, `hierarchy.rs`)** | 9-file fabrication suite + **1-click PKZIP Fab Bundle** (`.gtl`, `.gbl`, `.gts`, `.gbs`, `.gto`, `.gtp`, `.gko`, `.drl`, `.cpl.csv`), **Wavefront `.obj` 3D assembly export**, **KiCad 6/7/8 `.kicad_pcb` S-expression importer**, **SPICE `.MODEL`/`.SUBCKT` vendor silicon importer**, **hierarchical reusable sub-circuit blocks**, BOM CSV, SPICE `.cir`, and YAML Circuit-as-Code. |
+| **PCB Layout, High-Speed Routing & DFM (`opencircuit-core`)** | Full **Undo/Redo history (`Cmd+Z` / `Cmd+Shift+Z`)**, interactive 3D component drag-and-move (`0.5mm` snap grid), **interactive 45° manual routing + mid-route via drop (`V`)**, **coupled 90Ω/100Ω differential pairs**, **45° serpentine length-matching meander trombones**, **push-and-shove clearance detour**, **GND pour visualisation**, interactive 2D schematic pin-to-pin wiring, 4 placement optimizers, **configurable Design Rule Constraint Matrix** (trace clearances, acid-trap `<85°`, mask slivers, annular rings, power net-class widths), Hammerstad $Z_0$, and IPC-2221 ampacity checks. |
+| **Manufacturing CAM, SPICE & Hierarchy (`cam.rs`, `kicad.rs`, `spice_import.rs`, `hierarchy.rs`)** | Two-layer CAM candidates + **PKZIP bundle** (`.gtl`, `.gbl`, `.gts`, `.gbs`, `.gto`, `.gtp`, `.gko`, `.drl`, `.cpl.csv`), **Wavefront `.obj` 3D assembly export**, **KiCad 6/7/8 `.kicad_pcb` S-expression importer**, **SPICE `.MODEL`/`.SUBCKT` vendor silicon importer**, **hierarchical reusable sub-circuit blocks**, BOM CSV, SPICE `.cir`, and YAML Circuit-as-Code. |
 | **APIs & Multi-Language SDKs** | Canonical Protobuf schema (`proto/opencircuit/v1/`) linted with **Buf**, served via **Connect-Go** (`HTTP/1.1`, `HTTP/2`, `gRPC`, `gRPC-Web`, `Connect JSON`) proxying to the Rust `tonic` gRPC core engine, with idiomatic SDKs in **YAML**, **TypeScript**, **Go**, and **Python**. |
 
 ---
@@ -162,7 +164,7 @@ name: MOSFET PWM LED Driver
 board:
   width_mm: 96
   height_mm: 64
-  layer_count: 4
+  layers: 4
   solder_mask: matte_obsidian
 components:
   V1:   { type: voltage_source, value: 12V, position: [-36, -14] }
@@ -226,17 +228,19 @@ opencircuit/
 
 ---
 
-## Altium-Parity Engineering Roadmap
+## Prototype capabilities and next steps
+
+The checklist records implemented demonstrations, not professional equivalence. See the [adoption backlog](docs/backlog/) for acceptance tests, migration limits and remaining gaps.
 
 - [x] Real-time nonlinear MNA + coupled RC thermal physics + AC Bode + Parametric Sweep + Monte Carlo
 - [x] Interactive Component DSO (`CH1 V`, `CH2 mA`, `CH3 Reference Net`), hover/drag `Δt`/`f`/`ΔV` scrubber & device characteristic graphs
 - [x] Live Sim Speed, Electron Flow Velocity/Density, and Source Frequency/Duty controls
 - [x] Force-directed + overlap-legalization PCB Placement Optimizer + interactive 3D drag-and-move
 - [x] Multi-layer 3D Stackup Peel-Apart + Hammerstad $Z_0$ + IPC-2221 ampacity Net Inspector
-- [x] RS-274X Gerber (`.gtl`/`.gbl`/`.gts`/`.gbs`/`.gto`/`.gtp`/`.gko`), Excellon NC Drill (`.drl`), Pick-and-Place (`.cpl.csv`) & 1-click Fabrication `.zip` Bundle
+- [x] Two-layer candidate RS-274X Gerber (`.gtl`/`.gbl`/`.gts`/`.gbs`/`.gto`/`.gtp`/`.gko`), Excellon NC Drill (`.drl`), Pick-and-Place (`.cpl.csv`) & 1-click Fabrication `.zip` Bundle
 - [x] Undo / Redo command history (`Cmd+Z` / `Cmd+Shift+Z`)
 - [x] Interactive manual 45° trace routing + mid-route via drop (`V`)
-- [x] Polygon GND Copper Pour + 4-spoke thermal reliefs (3D + RS-274X `G36/G37`)
+- [x] GND pour preview in 3D (CAM blocked until clearance and thermal geometry are verified)
 - [x] Live Hann-windowed FFT Harmonic Spectrum & THD % inside Component DSO
 - [x] Wavefront `.obj` 3D mechanical assembly export & KiCad 6/7/8 `.kicad_pcb` importer
 - [x] Interactive 2D Schematic pin-to-pin wiring

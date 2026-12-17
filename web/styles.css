@@ -1057,6 +1057,13 @@ body[data-canvas-tone="dark"] .num-item.active { color: #ffffff; }
 .split-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; }
 .sync-row { display: flex; gap: 6px; margin-bottom: 6px; }
 
+#btn-export-fab-zip:disabled {
+  background: var(--paper-soft);
+  color: var(--ink-2);
+  border: 1px solid var(--line);
+  cursor: not-allowed;
+}
+
 .mono-box {
   margin-top: 10px;
   padding: 9px 11px;

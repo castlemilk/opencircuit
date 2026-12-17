@@ -1,7 +1,7 @@
 //! Manufacturing CAM Export Engine:
 //! - RS-274X Gerber layers (Top Copper .gtl, Bottom Copper .gbl, Board Outline .gko)
-//! - Excellon NC Drill (.drl) for vias, THT pins, and corner mounting standoffs
-//! - SMT Pick-and-Place Centroid (.cpl.csv) ready for JLCPCB / PCBWay / Eurocircuits
+//! - Excellon NC Drill (.drl) for modelled vias and THT pins
+//! - SMT Pick-and-Place Centroid (.cpl.csv) for review
 
 use crate::model::*;
 use serde::{Deserialize, Serialize};
@@ -27,6 +27,20 @@ pub struct CamPackage {
     pub total_vias: usize,
     pub total_drill_hits: usize,
     pub files: Vec<CamFile>,
+}
+
+/// Conditions that make even a candidate fabrication export misleading.
+/// Passing these checks is not a substitute for board DRC or CAM review.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum CamError {
+    #[error("This board has {0} layers. CAM currently supports two-layer designs only. Do not omit inner layers to bypass this check.")]
+    UnsupportedStackup(u32),
+    #[error("The design contains inner-layer traces. Resolve the stackup before exporting a two-layer board.")]
+    InnerCopper,
+    #[error("The GND pour is a visual preview. CAM cannot yet resolve copper clearances or thermal reliefs.")]
+    UnresolvedPour,
+    #[error("Via {0} needs a positive drill diameter in 0.001 mm increments, smaller than its copper pad.")]
+    InvalidDrill(usize),
 }
 
 /// Converts millimeter coordinate to Gerber 3.6 fixed-point integer string (1e-6 mm units -> 1e6 scale? Standard MM 3.4 or 4.6 -> here 4.4 / 3.4: 10_000 units per mm for crisp %FSLAX34Y34*%).
@@ -62,8 +76,16 @@ fn component_pin_world_mm(comp: &Component, pin: &Pin) -> (f64, f64) {
     (wp.x, wp.y)
 }
 
-/// Generates a standards-compliant RS-274X Gerber copper layer (.gtl or .gbl).
-pub fn export_gerber_copper(circuit: &Circuit, layer: CopperLayer) -> String {
+// Copper apertures are emitted in hundredths of a millimetre.
+fn copper_aperture_key(diam_mm: f64) -> i32 {
+    (diam_mm.clamp(0.15, 5.0) * 100.0).round() as i32
+}
+
+/// Plot a single copper layer for inspection. Use generate_cam_package for stackup checks.
+pub fn export_gerber_copper(circuit: &Circuit, layer: CopperLayer) -> Result<String, CamError> {
+    if layer == CopperLayer::Bottom && circuit.board.gnd_copper_pour {
+        return Err(CamError::UnresolvedPour);
+    }
     let mut out = String::with_capacity(4096);
     let layer_tag = match layer {
         CopperLayer::Top => "Top Copper (GTL)",
@@ -82,7 +104,7 @@ pub fn export_gerber_copper(circuit: &Circuit, layer: CopperLayer) -> String {
     let mut apertures: BTreeMap<i32, usize> = BTreeMap::new();
     let mut next_d = 10usize;
     let mut register_ap = |diam_mm: f64| -> usize {
-        let key = (diam_mm.clamp(0.15, 5.0) * 100.0).round() as i32;
+        let key = copper_aperture_key(diam_mm);
         *apertures.entry(key).or_insert_with(|| {
             let code = next_d;
             next_d += 1;
@@ -92,11 +114,7 @@ pub fn export_gerber_copper(circuit: &Circuit, layer: CopperLayer) -> String {
 
     // Register trace widths, via annular rings, and pad diameters
     for tr in &circuit.traces {
-        let matches = match layer {
-            CopperLayer::Bottom => tr.layer == CopperLayer::Bottom,
-            _ => tr.layer != CopperLayer::Bottom,
-        };
-        if matches {
+        if tr.layer == layer {
             register_ap(tr.width_mm);
         }
     }
@@ -121,7 +139,7 @@ pub fn export_gerber_copper(circuit: &Circuit, layer: CopperLayer) -> String {
     }
 
     let lookup_ap = |diam_mm: f64| -> usize {
-        let key = (diam_mm.clamp(0.15, 5.0) * 100.0).round() as i32;
+        let key = copper_aperture_key(diam_mm);
         *apertures.get(&key).unwrap_or(&10)
     };
 
@@ -129,11 +147,7 @@ pub fn export_gerber_copper(circuit: &Circuit, layer: CopperLayer) -> String {
     let mut active_d = 0usize;
     let _ = writeln!(out, "G01*");
     for tr in &circuit.traces {
-        let matches = match layer {
-            CopperLayer::Bottom => tr.layer == CopperLayer::Bottom,
-            _ => tr.layer != CopperLayer::Bottom,
-        };
-        if !matches || tr.points_mm.len() < 2 {
+        if tr.layer != layer || tr.points_mm.len() < 2 {
             continue;
         }
         let d = lookup_ap(tr.width_mm);
@@ -185,22 +199,8 @@ pub fn export_gerber_copper(circuit: &Circuit, layer: CopperLayer) -> String {
         }
     }
 
-    // Optional GND Polygon Copper Pour Region (RS-274X G36/G37 solid fill inset 1.0mm inside Edge.Cuts)
-    if layer == CopperLayer::Bottom && circuit.board.gnd_copper_pour {
-        let hw = (circuit.board.width_mm * 0.5 - 1.0).max(5.0);
-        let hh = (circuit.board.height_mm * 0.5 - 1.0).max(5.0);
-        let _ = writeln!(out, "G04 Bottom GND Polygon Copper Pour (Thermal Relief Enabled)*");
-        let _ = writeln!(out, "G36*");
-        let _ = writeln!(out, "X{}Y{}D02*", gerber_coord(-hw), gerber_coord(-hh));
-        let _ = writeln!(out, "X{}Y{}D01*", gerber_coord(hw), gerber_coord(-hh));
-        let _ = writeln!(out, "X{}Y{}D01*", gerber_coord(hw), gerber_coord(hh));
-        let _ = writeln!(out, "X{}Y{}D01*", gerber_coord(-hw), gerber_coord(hh));
-        let _ = writeln!(out, "X{}Y{}D01*", gerber_coord(-hw), gerber_coord(-hh));
-        let _ = writeln!(out, "G37*");
-    }
-
     let _ = writeln!(out, "M02*");
-    out
+    Ok(out)
 }
 
 /// Generates RS-274X Solder Mask opening layer (.gts Top or .gbs Bottom, +0.10mm mask expansion).
@@ -345,55 +345,57 @@ pub fn export_gerber_outline(circuit: &Circuit) -> String {
     out
 }
 
-/// Generates an Excellon NC Drill (.drl) file for vias, THT pins, and 4 corner mounting holes.
-pub fn export_excellon_drill(circuit: &Circuit) -> String {
+/// Excellon drill hits come only from modelled vias and through-hole pins.
+/// The existing package library still assumes a 0.900 mm drill for THT leads.
+pub fn export_excellon_drill(circuit: &Circuit) -> Result<String, CamError> {
+    // Integer micrometres keep tool order deterministic without grouping unequal floats.
+    let mut tools: BTreeMap<u32, Vec<(f64, f64)>> = BTreeMap::new();
+    for (index, via) in circuit.vias.iter().enumerate() {
+        let microns = via.drill_diameter_mm * 1000.0;
+        if !microns.is_finite()
+            || !(1.0..=u32::MAX as f64).contains(&microns)
+            || (microns - microns.round()).abs() > 1e-8
+            || !via.outer_diameter_mm.is_finite()
+            || via.outer_diameter_mm <= via.drill_diameter_mm
+            || f64::from(copper_aperture_key(via.outer_diameter_mm) * 10) <= microns.round()
+        {
+            return Err(CamError::InvalidDrill(index + 1));
+        }
+        tools
+            .entry(microns.round() as u32)
+            .or_default()
+            .push((via.position_mm.x, via.position_mm.y));
+    }
+    for comp in &circuit.components {
+        if pad_size_for_footprint(comp.footprint).1 {
+            for pin in &comp.pins {
+                tools
+                    .entry(900)
+                    .or_default()
+                    .push(component_pin_world_mm(comp, pin));
+            }
+        }
+    }
+
     let mut out = String::with_capacity(1024);
     let _ = writeln!(out, "; OpenCircuit Excellon NC Drill — {}", circuit.name);
     let _ = writeln!(out, "M48");
     let _ = writeln!(out, "METRIC,TZ");
-    let _ = writeln!(out, "T1C0.300"); // Standard 0.30mm plated via drill
-    let _ = writeln!(out, "T2C0.900"); // Standard 0.90mm THT component lead drill
-    let _ = writeln!(out, "T3C2.500"); // M2.5 corner mounting holes
+    for (index, &diameter) in tools.keys().enumerate() {
+        let _ = writeln!(out, "T{}C{:.3}", index + 1, f64::from(diameter) / 1000.0);
+    }
     let _ = writeln!(out, "%");
     let _ = writeln!(out, "G90");
     let _ = writeln!(out, "G05");
-
-    // T1: Vias
-    if !circuit.vias.is_empty() {
-        let _ = writeln!(out, "T1");
-        for via in &circuit.vias {
-            let _ = writeln!(out, "X{:.3}Y{:.3}", via.position_mm.x, -via.position_mm.y);
+    for (index, hits) in tools.values().enumerate() {
+        let _ = writeln!(out, "T{}", index + 1);
+        for (x, y) in hits {
+            let _ = writeln!(out, "X{:.3}Y{:.3}", x, -y);
         }
     }
-
-    // T2: Through-hole component leads
-    let mut tht_hits = Vec::new();
-    for comp in &circuit.components {
-        let (_, is_tht) = pad_size_for_footprint(comp.footprint);
-        if is_tht {
-            for pin in &comp.pins {
-                tht_hits.push(component_pin_world_mm(comp, pin));
-            }
-        }
-    }
-    if !tht_hits.is_empty() {
-        let _ = writeln!(out, "T2");
-        for (wx, wy) in tht_hits {
-            let _ = writeln!(out, "X{:.3}Y{:.3}", wx, -wy);
-        }
-    }
-
-    // T3: 4 corner mounting holes
-    let mx = circuit.board.width_mm * 0.5 - 4.2;
-    let mz = circuit.board.height_mm * 0.5 - 4.2;
-    let _ = writeln!(out, "T3");
-    for (sx, sy) in [(-mx, -mz), (mx, -mz), (mx, mz), (-mx, mz)] {
-        let _ = writeln!(out, "X{:.3}Y{:.3}", sx, -sy);
-    }
-
     let _ = writeln!(out, "T0");
     let _ = writeln!(out, "M30");
-    out
+    Ok(out)
 }
 
 /// Generates an SMT Pick-and-Place Centroid file (.cpl.csv) compatible with JLCPCB / Altium assembly.
@@ -415,16 +417,27 @@ pub fn export_pick_and_place_csv(circuit: &Circuit) -> String {
     out
 }
 
-/// Builds the complete 9-file manufacturing CAM package (Full Gerbers + Mask + Silk + Paste + Drill + CPL).
-pub fn generate_cam_package(circuit: &Circuit) -> CamPackage {
-    let gtl = export_gerber_copper(circuit, CopperLayer::Top);
-    let gbl = export_gerber_copper(circuit, CopperLayer::Bottom);
+/// Build a two-layer CAM candidate. Never return a partial set of fabrication files.
+pub fn generate_cam_package(circuit: &Circuit) -> Result<CamPackage, CamError> {
+    if circuit.board.layer_count != 2 {
+        return Err(CamError::UnsupportedStackup(circuit.board.layer_count));
+    }
+    if circuit
+        .traces
+        .iter()
+        .any(|tr| matches!(tr.layer, CopperLayer::Inner1 | CopperLayer::Inner2))
+    {
+        return Err(CamError::InnerCopper);
+    }
+
+    let gtl = export_gerber_copper(circuit, CopperLayer::Top)?;
+    let gbl = export_gerber_copper(circuit, CopperLayer::Bottom)?;
     let gts = export_gerber_soldermask(circuit, CopperLayer::Top);
     let gbs = export_gerber_soldermask(circuit, CopperLayer::Bottom);
     let gto = export_gerber_silkscreen(circuit);
     let gtp = export_gerber_paste(circuit);
     let gko = export_gerber_outline(circuit);
-    let drl = export_excellon_drill(circuit);
+    let drl = export_excellon_drill(circuit)?;
     let cpl = export_pick_and_place_csv(circuit);
 
     let total_pads: usize = circuit.components.iter().map(|c| c.pins.len()).sum();
@@ -434,7 +447,7 @@ pub fn generate_cam_package(circuit: &Circuit) -> CamPackage {
         .filter(|c| pad_size_for_footprint(c.footprint).1)
         .map(|c| c.pins.len())
         .sum();
-    let total_drill_hits = circuit.vias.len() + tht_pins + 4;
+    let total_drill_hits = circuit.vias.len() + tht_pins;
 
     let base = circuit.id.replace(' ', "_");
     let make_file = |ext: &str, format: &str, role: &str, content: String| CamFile {
@@ -445,7 +458,7 @@ pub fn generate_cam_package(circuit: &Circuit) -> CamPackage {
         content,
     };
 
-    CamPackage {
+    Ok(CamPackage {
         circuit_id: circuit.id.clone(),
         board_width_mm: circuit.board.width_mm,
         board_height_mm: circuit.board.height_mm,
@@ -464,7 +477,7 @@ pub fn generate_cam_package(circuit: &Circuit) -> CamPackage {
             make_file("drl", "Excellon NC", "Plated Drill Holes", drl),
             make_file("cpl.csv", "SMT Centroid CSV", "Pick & Place Assembly", cpl),
         ],
-    }
+    })
 }
 
 fn crc32_ieee(data: &[u8]) -> u32 {
@@ -482,10 +495,9 @@ fn crc32_ieee(data: &[u8]) -> u32 {
     !crc
 }
 
-/// Pure-Rust zero-dependency PKZIP (Store mode) archive builder bundling all 9 manufacturing CAM files
-/// ready for direct upload to JLCPCB / PCBWay / OSH Park.
-pub fn build_fab_zip_bytes(circuit: &Circuit) -> Vec<u8> {
-    let pkg = generate_cam_package(circuit);
+/// Package the same validated set exposed by the individual-file view.
+pub fn build_fab_zip_bytes(circuit: &Circuit) -> Result<Vec<u8>, CamError> {
+    let pkg = generate_cam_package(circuit)?;
     let mut out = Vec::with_capacity(32_768);
     let mut central: Vec<u8> = Vec::with_capacity(2048);
     let mut count = 0u16;
@@ -546,7 +558,7 @@ pub fn build_fab_zip_bytes(circuit: &Circuit) -> Vec<u8> {
     out.extend_from_slice(&cd_size.to_le_bytes());
     out.extend_from_slice(&cd_offset.to_le_bytes());
     out.extend_from_slice(&0u16.to_le_bytes());
-    out
+    Ok(out)
 }
 
 /// Exports the assembled 3D PCB board + component mechanical envelopes in Wavefront `.obj` format (mm)

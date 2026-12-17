@@ -629,15 +629,15 @@ mod browser {
             export_spice_netlist(&self.circuit)
         }
 
-        /// Returns RS-274X Gerber copper/outline + Excellon NC Drill + SMT Pick-and-Place CPL files.
-        pub fn get_cam_package_json(&self) -> String {
-            let pkg = generate_cam_package(&self.circuit);
-            serde_json::to_string(&pkg).unwrap_or_else(|_| "{}".into())
+        /// Candidate artwork or a diagnostic; never serialize an incomplete package.
+        pub fn get_cam_package_json(&self) -> Result<String, JsValue> {
+            let pkg = generate_cam_package(&self.circuit)
+                .map_err(|e| JsValue::from_str(&e.to_string()))?;
+            serde_json::to_string(&pkg).map_err(|e| JsValue::from_str(&e.to_string()))
         }
 
-        /// Returns a ready-to-upload PKZIP fabrication archive bundling all 9 Gerber/Drill/CPL files.
-        pub fn export_fab_zip_bytes(&self) -> Vec<u8> {
-            build_fab_zip_bytes(&self.circuit)
+        pub fn export_fab_zip_bytes(&self) -> Result<Vec<u8>, JsValue> {
+            build_fab_zip_bytes(&self.circuit).map_err(|e| JsValue::from_str(&e.to_string()))
         }
 
         /// Exports the 3D PCB + component mechanical assembly as Wavefront `.obj` (millimeters).

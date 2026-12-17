@@ -376,7 +376,7 @@
                 <label class="check-row"><input id="chk-layer-bot" type="checkbox" checked /><span>L4 Bot Cu</span></label>
                 <label class="check-row"><input id="chk-layer-comp" type="checkbox" checked /><span>3D Parts</span></label>
               </div>
-              <label class="check-row" style="margin-top:8px"><input id="chk-gnd-pour" type="checkbox" /><span>GND Polygon Copper Pour &amp; Thermal Reliefs</span></label>
+              <label class="check-row" style="margin-top:8px"><input id="chk-gnd-pour" type="checkbox" /><span>GND pour preview (blocks CAM)</span></label>
               <div id="stackup-layers-table" class="mono-table-wrap" style="margin-top:8px"></div>
             </div>
 
@@ -448,12 +448,12 @@
           <!-- Manufacturing CAM Outputs (Gerber / Excellon / CPL) & BOM -->
           <div id="tool-bom" class="tool-pane">
             <div class="tool-section">
-              <div class="tool-label">Manufacturing CAM Outputs (9-File Fab Suite)</div>
+              <div class="tool-label">CAM export · two-layer designs</div>
               <div class="action-row-2" style="margin-top:0;margin-bottom:8px">
-                <button id="btn-export-fab-zip" class="btn-solid">Download Fab .ZIP</button>
+                <button id="btn-export-fab-zip" class="btn-solid" aria-describedby="cam-summary-box" disabled>Download Fab .ZIP</button>
                 <button id="btn-export-obj" class="btn-hairline">3D Assembly .OBJ</button>
               </div>
-              <div id="cam-summary-box" class="mono-box" style="margin-top:0;margin-bottom:8px"></div>
+              <div id="cam-summary-box" class="mono-box" role="status" style="margin-top:0;margin-bottom:8px"></div>
               <div id="cam-files-list" class="cam-files-list"></div>
               <pre id="cam-preview-pre" class="cam-preview mono hidden"></pre>
             </div>

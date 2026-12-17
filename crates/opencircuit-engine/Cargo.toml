@@ -18,3 +18,4 @@ tonic.workspace = true
 tracing.workspace = true
 tracing-subscriber.workspace = true
 uuid.workspace = true
+web-time.workspace = true

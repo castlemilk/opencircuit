@@ -15,6 +15,8 @@ includes:
     taskfile: ./taskfiles/render.yml
   web:
     taskfile: ./taskfiles/web.yml
+  bench:
+    taskfile: ./taskfiles/bench.yml
 
 tasks:
   default:
@@ -112,3 +114,13 @@ tasks:
     desc: Remove build artifacts, WASM bundles, logs, and local renders
     cmds:
       - rm -rf crates/target server/bin sdks/typescript/dist web/src/wasm renders .engine.log .server.log .web.log
+
+  bench:
+    desc: Run full release benchmark suite across MNA sim, 3D mesh gen, layout, DRC & CAM
+    cmds:
+      - task: bench:run
+
+  profile:
+    desc: Run instrumented frame profiler and export a Perfetto/Chrome Trace JSON
+    cmds:
+      - task: bench:profile

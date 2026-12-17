@@ -1,4 +1,3 @@
-use nalgebra::{DMatrix, DVector};
 use opencircuit_core::*;
 use std::collections::{BTreeMap, HashMap};
 use std::f64::consts::PI;
@@ -26,6 +25,17 @@ impl DeviceMemory {
     }
 }
 
+/// Pre-compiled flat integer topology entry for zero-allocation MNA stamping.
+#[derive(Debug, Clone)]
+struct CompiledComp {
+    p0: usize,
+    p1: usize,
+    p2: usize,
+    vsrc_row: usize,
+    is_logic: bool,
+    net_indices: Vec<usize>,
+}
+
 /// Real-time stateful mixed-signal + thermal MNA circuit simulator.
 #[derive(Debug, Clone)]
 pub struct LiveSimulator {
@@ -33,9 +43,20 @@ pub struct LiveSimulator {
     config: SimulationConfig,
     time_s: f64,
     node_index: BTreeMap<String, usize>, // non-ground nets -> 1..=num_nodes
+    node_names: Vec<String>,             // index 0..num_nodes -> net name
+    net_to_node: Vec<usize>,             // parallel to circuit.nets -> 0 for GND or 1..=num_nodes
     num_nodes: usize,
-    vsrc_indices: HashMap<String, usize>, // component id -> extra MNA row offset
-    memory: HashMap<String, DeviceMemory>,
+    num_vsrc: usize,
+    compiled: Vec<CompiledComp>,
+    memory: Vec<DeviceMemory>,
+    has_logic: bool,
+    // Pre-allocated reusable scratch buffers (zero heap allocation inside Newton loop!)
+    a_buf: Vec<f64>, // row-major dim x dim
+    rhs_buf: Vec<f64>,
+    x_buf: Vec<f64>,
+    x_next_buf: Vec<f64>,
+    logic_buf: Vec<(bool, f64)>,
+    net_curr_buf: Vec<f64>,
     last_solution: Vec<f64>,
     last_frame: SimulationFrame,
 }
@@ -47,9 +68,19 @@ impl LiveSimulator {
             config,
             time_s: 0.0,
             node_index: BTreeMap::new(),
+            node_names: Vec::new(),
+            net_to_node: Vec::new(),
             num_nodes: 0,
-            vsrc_indices: HashMap::new(),
-            memory: HashMap::new(),
+            num_vsrc: 0,
+            compiled: Vec::new(),
+            memory: Vec::new(),
+            has_logic: false,
+            a_buf: Vec::new(),
+            rhs_buf: Vec::new(),
+            x_buf: Vec::new(),
+            x_next_buf: Vec::new(),
+            logic_buf: Vec::new(),
+            net_curr_buf: Vec::new(),
             last_solution: Vec::new(),
             last_frame: SimulationFrame::default(),
         };
@@ -74,12 +105,15 @@ impl LiveSimulator {
     }
 
     pub fn update_circuit(&mut self, circuit: Circuit) {
-        let prev_mem = self.memory.clone();
+        let mut prev_mem: HashMap<String, DeviceMemory> = HashMap::with_capacity(self.memory.len());
+        for (comp, mem) in self.circuit.components.iter().zip(self.memory.iter()) {
+            prev_mem.insert(comp.id.clone(), mem.clone());
+        }
         self.circuit = circuit;
         self.rebuild_topology();
-        for (id, mem) in prev_mem {
-            if let Some(slot) = self.memory.get_mut(&id) {
-                *slot = mem;
+        for (idx, comp) in self.circuit.components.iter().enumerate() {
+            if let Some(old) = prev_mem.get(&comp.id) {
+                self.memory[idx] = old.clone();
             }
         }
     }
@@ -87,7 +121,7 @@ impl LiveSimulator {
     pub fn reset(&mut self) {
         self.time_s = 0.0;
         let ambient = self.effective_ambient();
-        for mem in self.memory.values_mut() {
+        for mem in &mut self.memory {
             *mem = DeviceMemory::new(ambient);
         }
         self.last_solution.fill(0.0);
@@ -105,43 +139,144 @@ impl LiveSimulator {
     fn rebuild_topology(&mut self) {
         self.circuit.rebuild_nets_from_pins();
         self.node_index.clear();
-        self.vsrc_indices.clear();
+        self.node_names.clear();
+        self.net_to_node.clear();
 
+        let mut net_idx_by_name: HashMap<String, usize> =
+            HashMap::with_capacity(self.circuit.nets.len());
         let mut next_idx = 1usize;
-        for net in &self.circuit.nets {
+        for (ni, net) in self.circuit.nets.iter().enumerate() {
+            net_idx_by_name.insert(net.name.clone(), ni);
             if net.is_ground {
+                self.net_to_node.push(0);
                 continue;
             }
             self.node_index.insert(net.name.clone(), next_idx);
+            self.node_names.push(net.name.clone());
+            self.net_to_node.push(next_idx);
             next_idx += 1;
         }
         self.num_nodes = next_idx - 1;
 
-        let mut vsrc_idx = 0usize;
         let ambient = self.effective_ambient();
+        let n_comp = self.circuit.components.len();
+        self.compiled.clear();
+        self.compiled.reserve(n_comp);
+        self.memory.clear();
+        self.memory.reserve(n_comp);
+        self.has_logic = false;
+
+        let mut vsrc_idx = 0usize;
         for comp in &self.circuit.components {
-            self.memory
-                .entry(comp.id.clone())
-                .or_insert_with(|| DeviceMemory::new(ambient));
-            if matches!(
+            self.memory.push(DeviceMemory::new(ambient));
+            let is_logic = matches!(
+                comp.kind,
+                ComponentKind::LogicAnd
+                    | ComponentKind::LogicOr
+                    | ComponentKind::LogicNot
+                    | ComponentKind::LogicNand
+                    | ComponentKind::LogicXor
+            );
+            if is_logic {
+                self.has_logic = true;
+            }
+            let vsrc_row = if matches!(
                 comp.kind,
                 ComponentKind::VoltageSource | ComponentKind::Clock
             ) {
-                self.vsrc_indices.insert(comp.id.clone(), vsrc_idx);
+                let row = self.num_nodes + vsrc_idx;
                 vsrc_idx += 1;
-            }
-        }
+                row
+            } else {
+                usize::MAX
+            };
 
-        let total_vars = self.num_nodes + self.vsrc_indices.len();
+            let (p0, p1, p2) = match comp.kind {
+                ComponentKind::Resistor | ComponentKind::Switch | ComponentKind::Inductor => (
+                    self.pin_node(comp, "1"),
+                    self.pin_node(comp, "2"),
+                    0,
+                ),
+                ComponentKind::Capacitor
+                | ComponentKind::VoltageSource
+                | ComponentKind::Clock
+                | ComponentKind::CurrentSource => (
+                    self.pin_node(comp, "+"),
+                    self.pin_node(comp, "-"),
+                    0,
+                ),
+                ComponentKind::Diode | ComponentKind::Led => (
+                    self.pin_node(comp, "A"),
+                    self.pin_node(comp, "K"),
+                    0,
+                ),
+                ComponentKind::MosfetN | ComponentKind::MosfetP => (
+                    self.pin_node(comp, "G"),
+                    self.pin_node(comp, "D"),
+                    self.pin_node(comp, "S"),
+                ),
+                ComponentKind::BjtNpn => (
+                    self.pin_node(comp, "B"),
+                    self.pin_node(comp, "C"),
+                    self.pin_node(comp, "E"),
+                ),
+                ComponentKind::OpAmp => (
+                    self.pin_node(comp, "IN+"),
+                    self.pin_node(comp, "IN-"),
+                    self.pin_node(comp, "OUT"),
+                ),
+                ComponentKind::LogicAnd
+                | ComponentKind::LogicOr
+                | ComponentKind::LogicNot
+                | ComponentKind::LogicNand
+                | ComponentKind::LogicXor => (
+                    self.pin_node(comp, "A"),
+                    self.pin_node(comp, "B"),
+                    self.pin_node(comp, "Y"),
+                ),
+                ComponentKind::Ground | ComponentKind::Probe => (self.pin_node(comp, "1"), 0, 0),
+            };
+
+            let net_indices: Vec<usize> = comp
+                .pins
+                .iter()
+                .filter_map(|p| {
+                    if p.net_name.is_empty() {
+                        None
+                    } else {
+                        net_idx_by_name.get(&p.net_name).copied()
+                    }
+                })
+                .collect();
+
+            self.compiled.push(CompiledComp {
+                p0,
+                p1,
+                p2,
+                vsrc_row,
+                is_logic,
+                net_indices,
+            });
+        }
+        self.num_vsrc = vsrc_idx;
+
+        let total_vars = self.num_nodes + self.num_vsrc;
+        self.a_buf = vec![0.0; total_vars * total_vars];
+        self.rhs_buf = vec![0.0; total_vars];
+        self.x_buf = vec![0.0; total_vars];
+        self.x_next_buf = vec![0.0; total_vars];
+        self.logic_buf = vec![(false, 0.0); n_comp];
+        self.net_curr_buf = vec![0.0; self.circuit.nets.len()];
         self.last_solution = vec![0.0; total_vars];
     }
 
+    #[inline]
     fn net_node(&self, net_name: &str) -> usize {
-        if net_name.is_empty() {
-            return 0;
-        }
-        let upper = net_name.to_ascii_uppercase();
-        if upper == "GND" || upper == "0" || upper == "VSS" {
+        if net_name.is_empty()
+            || net_name.eq_ignore_ascii_case("GND")
+            || net_name == "0"
+            || net_name.eq_ignore_ascii_case("VSS")
+        {
             return 0;
         }
         *self.node_index.get(net_name).unwrap_or(&0)
@@ -222,17 +357,7 @@ impl LiveSimulator {
     /// settling multi-stage combinational CMOS logic chains cleanly.
     pub fn solve_dc_operating_point(&mut self) -> SimulationFrame {
         let mut frame = self.solve_step_internal(0.0, true);
-        let has_logic = self.circuit.components.iter().any(|c| {
-            matches!(
-                c.kind,
-                ComponentKind::LogicAnd
-                    | ComponentKind::LogicOr
-                    | ComponentKind::LogicNot
-                    | ComponentKind::LogicNand
-                    | ComponentKind::LogicXor
-            )
-        });
-        if has_logic {
+        if self.has_logic {
             for _ in 0..3 {
                 frame = self.solve_step_internal(0.0, true);
             }
@@ -249,8 +374,7 @@ impl LiveSimulator {
 
     fn solve_step_internal(&mut self, dt: f64, is_dc_op: bool) -> SimulationFrame {
         let n_nodes = self.num_nodes;
-        let n_vsrc = self.vsrc_indices.len();
-        let dim = n_nodes + n_vsrc;
+        let dim = n_nodes + self.num_vsrc;
         if dim == 0 {
             return SimulationFrame {
                 time_s: self.time_s,
@@ -259,29 +383,26 @@ impl LiveSimulator {
             };
         }
 
-        let mut x = if self.last_solution.len() == dim {
-            DVector::from_vec(self.last_solution.clone())
+        if self.last_solution.len() == dim {
+            self.x_buf.copy_from_slice(&self.last_solution);
         } else {
-            DVector::zeros(dim)
-        };
+            self.x_buf.fill(0.0);
+        }
 
         let max_iter = self.config.max_iterations.max(80).min(160);
         let ambient = self.effective_ambient();
+        let include_parasitics = self.config.include_parasitics;
+        let include_thermal = self.config.include_thermal;
+        let time_s = self.time_s;
         let mut converged = false;
         let mut iterations = 0u32;
 
-        // Evaluate digital logic outputs once from previous node voltages (event-driven mixed-signal coupling)
-        let prev_x = x.clone();
-        let mut logic_outputs: HashMap<String, (bool, f64)> = HashMap::new();
-        for comp in &self.circuit.components {
-            if matches!(
-                comp.kind,
-                ComponentKind::LogicAnd
-                    | ComponentKind::LogicOr
-                    | ComponentKind::LogicNot
-                    | ComponentKind::LogicNand
-                    | ComponentKind::LogicXor
-            ) {
+        // Evaluate digital logic outputs once from previous node voltages (zero-alloc flat buffer)
+        if self.has_logic {
+            for (idx, (comp, cc)) in self.circuit.components.iter().zip(self.compiled.iter()).enumerate() {
+                if !cc.is_logic {
+                    continue;
+                }
                 let vdd = if comp.params.primary_value > 0.5 {
                     comp.params.primary_value
                 } else {
@@ -292,8 +413,8 @@ impl LiveSimulator {
                 } else {
                     vdd * 0.5
                 };
-                let va = node_v(&prev_x, self.pin_node(comp, "A"));
-                let vb = node_v(&prev_x, self.pin_node(comp, "B"));
+                let va = node_v(&self.x_buf, cc.p0);
+                let vb = node_v(&self.x_buf, cc.p1);
                 let a_hi = va >= thresh;
                 let b_hi = vb >= thresh;
                 let out_hi = match comp.kind {
@@ -304,33 +425,33 @@ impl LiveSimulator {
                     ComponentKind::LogicXor => a_hi ^ b_hi,
                     _ => false,
                 };
-                logic_outputs.insert(comp.id.clone(), (out_hi, if out_hi { vdd } else { 0.0 }));
+                self.logic_buf[idx] = (out_hi, if out_hi { vdd } else { 0.0 });
             }
         }
 
-        // Newton-Raphson nonlinear loop
+        let mut prev_max_delta = f64::INFINITY;
+        let mut adaptive_damp = 1.0f64;
+
+        // Newton-Raphson nonlinear loop (ZERO heap allocation: in-place stamping + in-place LU solve!)
         for iter in 0..max_iter {
             iterations = iter + 1;
-            let mut a = DMatrix::<f64>::zeros(dim, dim);
-            let mut rhs = DVector::<f64>::zeros(dim);
+            self.a_buf.fill(0.0);
+            self.rhs_buf.fill(0.0);
 
-            // Gmin stabilization on all circuit voltage nodes
             for i in 0..n_nodes {
-                a[(i, i)] += GMIN;
+                self.a_buf[i * dim + i] += GMIN;
             }
 
-            for comp in &self.circuit.components {
-                let mem = self
-                    .memory
-                    .get(&comp.id)
-                    .cloned()
-                    .unwrap_or_else(|| DeviceMemory::new(ambient));
+            let a = &mut self.a_buf;
+            let rhs = &mut self.rhs_buf;
+            let x = &self.x_buf;
+
+            for (idx, (comp, cc)) in self.circuit.components.iter().zip(self.compiled.iter()).enumerate() {
+                let mem = &self.memory[idx];
 
                 match comp.kind {
                     ComponentKind::Resistor => {
-                        let n1 = self.pin_node(comp, "1");
-                        let n2 = self.pin_node(comp, "2");
-                        let tempco = if self.config.include_parasitics {
+                        let tempco = if include_parasitics {
                             comp.params.parasitics.tempco_ppm * 1e-6
                         } else {
                             0.0
@@ -338,100 +459,82 @@ impl LiveSimulator {
                         let r_eff = (comp.params.primary_value
                             * (1.0 + tempco * (mem.temperature_c - 25.0)))
                             .max(1e-3);
-                        stamp_conductance(&mut a, n1, n2, 1.0 / r_eff);
+                        stamp_conductance(a, dim, cc.p0, cc.p1, 1.0 / r_eff);
                     }
                     ComponentKind::Switch => {
-                        let n1 = self.pin_node(comp, "1");
-                        let n2 = self.pin_node(comp, "2");
                         let g = if comp.params.state_active {
                             1.0 / comp.params.primary_value.max(1e-3)
                         } else {
                             1e-9
                         };
-                        stamp_conductance(&mut a, n1, n2, g);
+                        stamp_conductance(a, dim, cc.p0, cc.p1, g);
                     }
                     ComponentKind::Capacitor => {
-                        let np = self.pin_node(comp, "+");
-                        let nn = self.pin_node(comp, "-");
                         let c_val = comp.params.primary_value.max(1e-12);
                         if is_dc_op {
-                            // Tiny leakage conductance in DC operating point
-                            stamp_conductance(&mut a, np, nn, 1e-9);
+                            stamp_conductance(a, dim, cc.p0, cc.p1, 1e-9);
                         } else {
-                            let esr = if self.config.include_parasitics {
+                            let esr = if include_parasitics {
                                 comp.params.parasitics.esr_ohms.max(0.01)
                             } else {
                                 0.01
                             };
-                            // Backward Euler with series ESR:
-                            // i = (v - v_cap_prev) / (esr + dt / C)
                             let r_eq = esr + dt / c_val;
                             let g_eq = 1.0 / r_eq;
                             let i_eq = g_eq * mem.cap_voltage;
-                            stamp_conductance(&mut a, np, nn, g_eq);
-                            stamp_current(&mut rhs, np, nn, -i_eq);
+                            stamp_conductance(a, dim, cc.p0, cc.p1, g_eq);
+                            stamp_current(rhs, cc.p0, cc.p1, -i_eq);
                         }
                     }
                     ComponentKind::Inductor => {
-                        let n1 = self.pin_node(comp, "1");
-                        let n2 = self.pin_node(comp, "2");
                         let l_val = comp.params.primary_value.max(1e-9);
-                        let dcr = if self.config.include_parasitics {
+                        let dcr = if include_parasitics {
                             comp.params.parasitics.esr_ohms.max(0.05)
                         } else {
                             0.05
                         };
                         if is_dc_op {
-                            stamp_conductance(&mut a, n1, n2, 1.0 / dcr);
+                            stamp_conductance(a, dim, cc.p0, cc.p1, 1.0 / dcr);
                         } else {
-                            // Backward Euler: v = dcr*i + (L/dt)*(i - i_prev)
-                            // => i = v / (dcr + L/dt) + ((L/dt)/(dcr + L/dt)) * i_prev
                             let z_eq = dcr + l_val / dt;
                             let g_eq = 1.0 / z_eq;
                             let i_eq = (l_val / dt) * g_eq * mem.ind_current;
-                            stamp_conductance(&mut a, n1, n2, g_eq);
-                            stamp_current(&mut rhs, n1, n2, i_eq);
+                            stamp_conductance(a, dim, cc.p0, cc.p1, g_eq);
+                            stamp_current(rhs, cc.p0, cc.p1, i_eq);
                         }
                     }
                     ComponentKind::VoltageSource | ComponentKind::Clock => {
-                        let np = self.pin_node(comp, "+");
-                        let nn = self.pin_node(comp, "-");
-                        let row = n_nodes + self.vsrc_indices[&comp.id];
-                        let v_src = Self::eval_source_voltage(comp, self.time_s, is_dc_op);
+                        let np = cc.p0;
+                        let nn = cc.p1;
+                        let row = cc.vsrc_row;
+                        let v_src = Self::eval_source_voltage(comp, time_s, is_dc_op);
                         if np > 0 {
-                            a[(np - 1, row)] += 1.0;
-                            a[(row, np - 1)] += 1.0;
+                            a[(np - 1) * dim + row] += 1.0;
+                            a[row * dim + (np - 1)] += 1.0;
                         }
                         if nn > 0 {
-                            a[(nn - 1, row)] -= 1.0;
-                            a[(row, nn - 1)] -= 1.0;
+                            a[(nn - 1) * dim + row] -= 1.0;
+                            a[row * dim + (nn - 1)] -= 1.0;
                         }
-                        // Tiny internal resistance (1 mOhm) prevents singular loops with parallel sources
-                        a[(row, row)] -= 1e-3;
+                        a[row * dim + row] -= 1e-3;
                         rhs[row] = v_src;
                     }
                     ComponentKind::CurrentSource => {
-                        let np = self.pin_node(comp, "+");
-                        let nn = self.pin_node(comp, "-");
-                        let i_src = Self::eval_source_voltage(comp, self.time_s, is_dc_op);
-                        stamp_current(&mut rhs, np, nn, -i_src);
+                        let i_src = Self::eval_source_voltage(comp, time_s, is_dc_op);
+                        stamp_current(rhs, cc.p0, cc.p1, -i_src);
                     }
                     ComponentKind::Diode | ComponentKind::Led => {
-                        let na = self.pin_node(comp, "A");
-                        let nk = self.pin_node(comp, "K");
-                        let vd = node_v(&x, na) - node_v(&x, nk);
+                        let vd = node_v(x, cc.p0) - node_v(x, cc.p1);
                         let vf = comp.params.primary_value.clamp(0.25, 4.5);
                         let (i_d, g_d) = diode_iv(vd, vf, mem.temperature_c);
                         let i_eq = i_d - g_d * vd;
-                        stamp_conductance(&mut a, na, nk, g_d);
-                        stamp_current(&mut rhs, na, nk, i_eq);
+                        stamp_conductance(a, dim, cc.p0, cc.p1, g_d);
+                        stamp_current(rhs, cc.p0, cc.p1, i_eq);
                     }
                     ComponentKind::MosfetN => {
-                        let ng = self.pin_node(comp, "G");
-                        let nd = self.pin_node(comp, "D");
-                        let ns = self.pin_node(comp, "S");
-                        let vgs = node_v(&x, ng) - node_v(&x, ns);
-                        let vds = node_v(&x, nd) - node_v(&x, ns);
+                        let (ng, nd, ns) = (cc.p0, cc.p1, cc.p2);
+                        let vgs = node_v(x, ng) - node_v(x, ns);
+                        let vds = node_v(x, nd) - node_v(x, ns);
                         let vth = comp.params.primary_value.clamp(0.4, 6.0);
                         let rds_on = comp.params.secondary_value.clamp(0.01, 10.0);
                         let kn = comp.params.gain.clamp(0.05, 10.0);
@@ -439,21 +542,15 @@ impl LiveSimulator {
                         let (ids, gm, gds) = mosfet_n_iv(vgs, vds, vth, kn, rds_on);
                         let i_eq = ids - gm * vgs - gds * vds;
 
-                        // Gate leakage (10 MOhm)
-                        stamp_conductance(&mut a, ng, ns, 1e-7);
-                        // Drain-source output conductance gds
-                        stamp_conductance(&mut a, nd, ns, gds);
-                        // Transconductance gm: I_ds depends on V_g - V_s
-                        stamp_vccs(&mut a, nd, ns, ng, ns, gm);
-                        // Linearized offset current from D to S
-                        stamp_current(&mut rhs, nd, ns, i_eq);
+                        stamp_conductance(a, dim, ng, ns, 1e-7);
+                        stamp_conductance(a, dim, nd, ns, gds);
+                        stamp_vccs(a, dim, nd, ns, ng, ns, gm);
+                        stamp_current(rhs, nd, ns, i_eq);
                     }
                     ComponentKind::MosfetP => {
-                        let ng = self.pin_node(comp, "G");
-                        let nd = self.pin_node(comp, "D");
-                        let ns = self.pin_node(comp, "S");
-                        let vsg = node_v(&x, ns) - node_v(&x, ng);
-                        let vsd = node_v(&x, ns) - node_v(&x, nd);
+                        let (ng, nd, ns) = (cc.p0, cc.p1, cc.p2);
+                        let vsg = node_v(x, ns) - node_v(x, ng);
+                        let vsd = node_v(x, ns) - node_v(x, nd);
                         let vth = comp.params.primary_value.clamp(0.4, 6.0);
                         let rds_on = comp.params.secondary_value.clamp(0.01, 10.0);
                         let kp = comp.params.gain.clamp(0.05, 10.0);
@@ -461,26 +558,23 @@ impl LiveSimulator {
                         let (isd, gm, gds) = mosfet_n_iv(vsg, vsd, vth, kp, rds_on);
                         let i_eq = isd - gm * vsg - gds * vsd;
 
-                        stamp_conductance(&mut a, ng, ns, 1e-7);
-                        stamp_conductance(&mut a, ns, nd, gds);
-                        stamp_vccs(&mut a, ns, nd, ns, ng, gm);
-                        stamp_current(&mut rhs, ns, nd, i_eq);
+                        stamp_conductance(a, dim, ng, ns, 1e-7);
+                        stamp_conductance(a, dim, ns, nd, gds);
+                        stamp_vccs(a, dim, ns, nd, ns, ng, gm);
+                        stamp_current(rhs, ns, nd, i_eq);
                     }
                     ComponentKind::BjtNpn => {
-                        let nb = self.pin_node(comp, "B");
-                        let nc = self.pin_node(comp, "C");
-                        let ne = self.pin_node(comp, "E");
-                        let vbe = node_v(&x, nb) - node_v(&x, ne);
-                        let vce = node_v(&x, nc) - node_v(&x, ne);
+                        let (nb, nc, ne) = (cc.p0, cc.p1, cc.p2);
+                        let vbe = node_v(x, nb) - node_v(x, ne);
+                        let vce = node_v(x, nc) - node_v(x, ne);
                         let beta = comp.params.gain.clamp(10.0, 500.0);
                         let vbe_on = comp.params.secondary_value.clamp(0.5, 0.9);
 
                         let (ib, gbe) = diode_iv(vbe, vbe_on, mem.temperature_c);
                         let i_be_eq = ib - gbe * vbe;
-                        stamp_conductance(&mut a, nb, ne, gbe);
-                        stamp_current(&mut rhs, nb, ne, i_be_eq);
+                        stamp_conductance(a, dim, nb, ne, gbe);
+                        stamp_current(rhs, nb, ne, i_be_eq);
 
-                        // Collector current modulated by smooth saturation tanh(vce / 0.2)
                         let sat = (vce / 0.2).tanh();
                         let dsat_dvce = (1.0 - sat * sat) / 0.2;
                         let ic = (beta * ib * sat).clamp(-5.0, 5.0);
@@ -488,14 +582,12 @@ impl LiveSimulator {
                         let gce = (beta * ib * dsat_dvce).abs() + 1e-6;
                         let i_ce_eq = ic - gm * vbe - gce * vce;
 
-                        stamp_conductance(&mut a, nc, ne, gce);
-                        stamp_vccs(&mut a, nc, ne, nb, ne, gm);
-                        stamp_current(&mut rhs, nc, ne, i_ce_eq);
+                        stamp_conductance(a, dim, nc, ne, gce);
+                        stamp_vccs(a, dim, nc, ne, nb, ne, gm);
+                        stamp_current(rhs, nc, ne, i_ce_eq);
                     }
                     ComponentKind::OpAmp => {
-                        let np = self.pin_node(comp, "IN+");
-                        let nn = self.pin_node(comp, "IN-");
-                        let nout = self.pin_node(comp, "OUT");
+                        let (np, nn, nout) = (cc.p0, cc.p1, cc.p2);
                         let av = comp.params.primary_value.clamp(100.0, 100_000.0);
                         let v_hi = if comp.params.secondary_value > 1.0 {
                             comp.params.secondary_value
@@ -506,78 +598,71 @@ impl LiveSimulator {
                         let v_mid = 0.5 * (v_hi + v_lo);
                         let v_half = (0.5 * (v_hi - v_lo)).max(1.0);
 
-                        let vdiff = node_v(&x, np) - node_v(&x, nn);
+                        let vdiff = node_v(x, np) - node_v(x, nn);
                         let arg = (av * vdiff / v_half).clamp(-20.0, 20.0);
                         let th = arg.tanh();
                         let v_target = v_mid + v_half * th;
                         let dv_dvdiff = av * (1.0 - th * th);
 
-                        // High input impedance (10 MOhm)
-                        stamp_conductance(&mut a, np, nn, 1e-7);
-                        // Output Norton stage with R_out = 25 Ohm:
-                        // I_out_to_gnd = g_out * (V_out - V_target)
-                        // Linearized: g_out * V_out - g_out * dv * (V_p - V_n) = g_out * (v_target - dv * vdiff)
+                        stamp_conductance(a, dim, np, nn, 1e-7);
                         let g_out = 1.0 / 25.0;
-                        stamp_conductance(&mut a, nout, 0, g_out);
-                        stamp_vccs(&mut a, nout, 0, np, nn, -g_out * dv_dvdiff);
+                        stamp_conductance(a, dim, nout, 0, g_out);
+                        stamp_vccs(a, dim, nout, 0, np, nn, -g_out * dv_dvdiff);
                         let rhs_i = g_out * (v_target - dv_dvdiff * vdiff);
-                        stamp_current(&mut rhs, nout, 0, -rhs_i);
+                        stamp_current(rhs, nout, 0, -rhs_i);
                     }
                     ComponentKind::LogicAnd
                     | ComponentKind::LogicOr
                     | ComponentKind::LogicNot
                     | ComponentKind::LogicNand
                     | ComponentKind::LogicXor => {
-                        let na = self.pin_node(comp, "A");
-                        let nb = self.pin_node(comp, "B");
-                        let ny = self.pin_node(comp, "Y");
-                        // CMOS high-Z inputs (1 MOhm to GND)
-                        stamp_conductance(&mut a, na, 0, 1e-6);
+                        let (na, nb, ny) = (cc.p0, cc.p1, cc.p2);
+                        stamp_conductance(a, dim, na, 0, 1e-6);
                         if comp.kind != ComponentKind::LogicNot {
-                            stamp_conductance(&mut a, nb, 0, 1e-6);
+                            stamp_conductance(a, dim, nb, 0, 1e-6);
                         }
-                        let (_, v_out) = logic_outputs
-                            .get(&comp.id)
-                            .copied()
-                            .unwrap_or((false, 0.0));
-                        // Output totem-pole stage with R_out = 35 Ohm
+                        let (_, v_out) = self.logic_buf[idx];
                         let g_out = 1.0 / 35.0;
-                        stamp_conductance(&mut a, ny, 0, g_out);
-                        stamp_current(&mut rhs, ny, 0, -g_out * v_out);
+                        stamp_conductance(a, dim, ny, 0, g_out);
+                        stamp_current(rhs, ny, 0, -g_out * v_out);
                     }
                     ComponentKind::Ground | ComponentKind::Probe => {}
                 }
             }
 
-            let Some(x_next) = a.lu().solve(&rhs) else {
+            if !solve_linear_in_place(&mut self.a_buf, &mut self.rhs_buf, &mut self.x_next_buf, dim) {
                 break;
-            };
+            }
 
-            // Uniform Newton step-scaling preserves exact Jacobian branch-voltage ratios
-            // while preventing exponential diode/MOSFET overshoot, and snaps to full quadratic
-            // Newton (scale = 1.0) once close to the solution!
             let mut max_v_delta = 0.0f64;
             let mut max_delta = 0.0f64;
             for i in 0..dim {
-                let d = (x_next[i] - x[i]).abs();
-                max_delta = max_delta.max(d);
-                if i < n_nodes {
-                    max_v_delta = max_v_delta.max(d);
+                let d = (self.x_next_buf[i] - self.x_buf[i]).abs();
+                if d > max_delta {
+                    max_delta = d;
+                }
+                if i < n_nodes && d > max_v_delta {
+                    max_v_delta = d;
                 }
             }
 
-            let step_cap = if iter < 25 { 2.5 } else { 1.2 };
-            let mut scale = if max_v_delta > step_cap {
+            if iter >= 4 && max_delta > prev_max_delta * 1.05 && max_v_delta > 0.01 {
+                adaptive_damp = (adaptive_damp * 0.65).max(0.30);
+            } else if max_delta < prev_max_delta * 0.72 {
+                adaptive_damp = (adaptive_damp * 1.25).min(1.0);
+            }
+            prev_max_delta = max_delta;
+
+            let step_cap = if iter < 20 { 2.2 } else { 1.1 };
+            let base_scale = if max_v_delta > step_cap {
                 step_cap / max_v_delta
             } else {
                 1.0
             };
-            if iter > 30 && max_v_delta > 0.05 {
-                scale *= 0.65;
-            }
+            let scale = base_scale * adaptive_damp;
 
             for i in 0..dim {
-                x[i] += (x_next[i] - x[i]) * scale;
+                self.x_buf[i] += (self.x_next_buf[i] - self.x_buf[i]) * scale;
             }
 
             if max_delta < 1e-5 {
@@ -587,31 +672,27 @@ impl LiveSimulator {
         }
 
         // Persist solution & update reactive memory (caps, inductors) and coupled thermal network
-        self.last_solution = x.iter().copied().collect();
+        self.last_solution.copy_from_slice(&self.x_buf);
+        let x = &self.x_buf;
 
         let mut node_voltages_v = BTreeMap::new();
         node_voltages_v.insert("GND".into(), 0.0);
-        for (name, &idx) in &self.node_index {
-            node_voltages_v.insert(name.clone(), x[idx - 1]);
+        for (i, name) in self.node_names.iter().enumerate() {
+            node_voltages_v.insert(name.clone(), x[i]);
         }
 
         let mut component_states = BTreeMap::new();
-        let mut net_currents: BTreeMap<String, f64> = BTreeMap::new();
+        self.net_curr_buf.fill(0.0);
         let mut total_power_w = 0.0;
         let mut peak_temp = ambient;
 
-        for comp in &self.circuit.components {
-            let mut mem = self
-                .memory
-                .get(&comp.id)
-                .cloned()
-                .unwrap_or_else(|| DeviceMemory::new(ambient));
+        for (idx, (comp, cc)) in self.circuit.components.iter().zip(self.compiled.iter()).enumerate() {
+            let mem = &mut self.memory[idx];
 
             let (v_drop, current_a, power_w, luminance, logic_out) = match comp.kind {
                 ComponentKind::Resistor => {
-                    let v = node_v(&x, self.pin_node(comp, "1"))
-                        - node_v(&x, self.pin_node(comp, "2"));
-                    let tempco = if self.config.include_parasitics {
+                    let v = node_v(&x, cc.p0) - node_v(&x, cc.p1);
+                    let tempco = if include_parasitics {
                         comp.params.parasitics.tempco_ppm * 1e-6
                     } else {
                         0.0
@@ -623,8 +704,7 @@ impl LiveSimulator {
                     (v, i, (v * i).abs(), 0.0, LogicLevel::Undefined)
                 }
                 ComponentKind::Switch => {
-                    let v = node_v(&x, self.pin_node(comp, "1"))
-                        - node_v(&x, self.pin_node(comp, "2"));
+                    let v = node_v(&x, cc.p0) - node_v(&x, cc.p1);
                     let g = if comp.params.state_active {
                         1.0 / comp.params.primary_value.max(1e-3)
                     } else {
@@ -634,14 +714,13 @@ impl LiveSimulator {
                     (v, i, (v * i).abs(), 0.0, LogicLevel::Undefined)
                 }
                 ComponentKind::Capacitor => {
-                    let v = node_v(&x, self.pin_node(comp, "+"))
-                        - node_v(&x, self.pin_node(comp, "-"));
+                    let v = node_v(&x, cc.p0) - node_v(&x, cc.p1);
                     let c_val = comp.params.primary_value.max(1e-12);
                     let i = if is_dc_op {
                         mem.cap_voltage = v;
                         0.0
                     } else {
-                        let esr = if self.config.include_parasitics {
+                        let esr = if include_parasitics {
                             comp.params.parasitics.esr_ohms.max(0.01)
                         } else {
                             0.01
@@ -654,10 +733,9 @@ impl LiveSimulator {
                     (v, i, p_esr, 0.0, LogicLevel::Undefined)
                 }
                 ComponentKind::Inductor => {
-                    let v = node_v(&x, self.pin_node(comp, "1"))
-                        - node_v(&x, self.pin_node(comp, "2"));
+                    let v = node_v(&x, cc.p0) - node_v(&x, cc.p1);
                     let l_val = comp.params.primary_value.max(1e-9);
-                    let dcr = if self.config.include_parasitics {
+                    let dcr = if include_parasitics {
                         comp.params.parasitics.esr_ohms.max(0.05)
                     } else {
                         0.05
@@ -675,10 +753,8 @@ impl LiveSimulator {
                     (v, i, i * i * dcr, 0.0, LogicLevel::Undefined)
                 }
                 ComponentKind::VoltageSource | ComponentKind::Clock => {
-                    let v = node_v(&x, self.pin_node(comp, "+"))
-                        - node_v(&x, self.pin_node(comp, "-"));
-                    let row = n_nodes + self.vsrc_indices[&comp.id];
-                    let i = -x[row]; // Current delivered out of '+' terminal
+                    let v = node_v(&x, cc.p0) - node_v(&x, cc.p1);
+                    let i = -x[cc.vsrc_row];
                     let p_int = i * i * 0.02;
                     let logic = if comp.kind == ComponentKind::Clock {
                         if v >= comp.params.primary_value * 0.5 {
@@ -692,14 +768,12 @@ impl LiveSimulator {
                     (v, i, p_int, 0.0, logic)
                 }
                 ComponentKind::CurrentSource => {
-                    let v = node_v(&x, self.pin_node(comp, "+"))
-                        - node_v(&x, self.pin_node(comp, "-"));
-                    let i = Self::eval_source_voltage(comp, self.time_s, is_dc_op);
+                    let v = node_v(&x, cc.p0) - node_v(&x, cc.p1);
+                    let i = Self::eval_source_voltage(comp, time_s, is_dc_op);
                     (v, i, 0.0, 0.0, LogicLevel::Undefined)
                 }
                 ComponentKind::Diode | ComponentKind::Led => {
-                    let vd = node_v(&x, self.pin_node(comp, "A"))
-                        - node_v(&x, self.pin_node(comp, "K"));
+                    let vd = node_v(&x, cc.p0) - node_v(&x, cc.p1);
                     let vf = comp.params.primary_value.clamp(0.25, 4.5);
                     let (i_d, _) = diode_iv(vd, vf, mem.temperature_c);
                     let lum = if comp.kind == ComponentKind::Led {
@@ -715,10 +789,8 @@ impl LiveSimulator {
                     (vd, i_d, (vd * i_d).abs(), lum, LogicLevel::Undefined)
                 }
                 ComponentKind::MosfetN => {
-                    let vgs = node_v(&x, self.pin_node(comp, "G"))
-                        - node_v(&x, self.pin_node(comp, "S"));
-                    let vds = node_v(&x, self.pin_node(comp, "D"))
-                        - node_v(&x, self.pin_node(comp, "S"));
+                    let vgs = node_v(&x, cc.p0) - node_v(&x, cc.p2);
+                    let vds = node_v(&x, cc.p1) - node_v(&x, cc.p2);
                     let vth = comp.params.primary_value.clamp(0.4, 6.0);
                     let rds_on = comp.params.secondary_value.clamp(0.01, 10.0);
                     let kn = comp.params.gain.clamp(0.05, 10.0);
@@ -726,10 +798,8 @@ impl LiveSimulator {
                     (vds, ids, (vds * ids).abs(), 0.0, LogicLevel::Undefined)
                 }
                 ComponentKind::MosfetP => {
-                    let vsg = node_v(&x, self.pin_node(comp, "S"))
-                        - node_v(&x, self.pin_node(comp, "G"));
-                    let vsd = node_v(&x, self.pin_node(comp, "S"))
-                        - node_v(&x, self.pin_node(comp, "D"));
+                    let vsg = node_v(&x, cc.p2) - node_v(&x, cc.p0);
+                    let vsd = node_v(&x, cc.p2) - node_v(&x, cc.p1);
                     let vth = comp.params.primary_value.clamp(0.4, 6.0);
                     let rds_on = comp.params.secondary_value.clamp(0.01, 10.0);
                     let kp = comp.params.gain.clamp(0.05, 10.0);
@@ -737,10 +807,8 @@ impl LiveSimulator {
                     (vsd, isd, (vsd * isd).abs(), 0.0, LogicLevel::Undefined)
                 }
                 ComponentKind::BjtNpn => {
-                    let vbe = node_v(&x, self.pin_node(comp, "B"))
-                        - node_v(&x, self.pin_node(comp, "E"));
-                    let vce = node_v(&x, self.pin_node(comp, "C"))
-                        - node_v(&x, self.pin_node(comp, "E"));
+                    let vbe = node_v(&x, cc.p0) - node_v(&x, cc.p2);
+                    let vce = node_v(&x, cc.p1) - node_v(&x, cc.p2);
                     let beta = comp.params.gain.clamp(10.0, 500.0);
                     let vbe_on = comp.params.secondary_value.clamp(0.5, 0.9);
                     let (ib, _) = diode_iv(vbe, vbe_on, mem.temperature_c);
@@ -754,9 +822,8 @@ impl LiveSimulator {
                     )
                 }
                 ComponentKind::OpAmp => {
-                    let vout = node_v(&x, self.pin_node(comp, "OUT"));
-                    let vdiff = node_v(&x, self.pin_node(comp, "IN+"))
-                        - node_v(&x, self.pin_node(comp, "IN-"));
+                    let vout = node_v(&x, cc.p2);
+                    let vdiff = node_v(&x, cc.p0) - node_v(&x, cc.p1);
                     let av = comp.params.primary_value.clamp(100.0, 100_000.0);
                     let v_hi = if comp.params.secondary_value > 1.0 {
                         comp.params.secondary_value
@@ -768,7 +835,7 @@ impl LiveSimulator {
                     let v_half = (0.5 * (v_hi - v_lo)).max(1.0);
                     let v_target = v_mid + v_half * (av * vdiff / v_half).clamp(-20.0, 20.0).tanh();
                     let i_out = (v_target - vout) / 25.0;
-                    let p = (i_out.abs() * (v_hi - vout).abs() * 0.35) + 0.015; // quiescent + drive
+                    let p = (i_out.abs() * (v_hi - vout).abs() * 0.35) + 0.015;
                     (vout, i_out, p, 0.0, LogicLevel::Undefined)
                 }
                 ComponentKind::LogicAnd
@@ -776,12 +843,9 @@ impl LiveSimulator {
                 | ComponentKind::LogicNot
                 | ComponentKind::LogicNand
                 | ComponentKind::LogicXor => {
-                    let (hi, v_target) = logic_outputs
-                        .get(&comp.id)
-                        .copied()
-                        .unwrap_or((false, 0.0));
+                    let (hi, v_target) = self.logic_buf[idx];
                     mem.logic_high = hi;
-                    let vy = node_v(&x, self.pin_node(comp, "Y"));
+                    let vy = node_v(&x, cc.p2);
                     let i_out = (v_target - vy) / 35.0;
                     let p = i_out * i_out * 35.0 + 0.004;
                     (
@@ -793,19 +857,18 @@ impl LiveSimulator {
                     )
                 }
                 ComponentKind::Ground | ComponentKind::Probe => {
-                    let v = node_v(&x, self.pin_node(comp, "1"));
+                    let v = node_v(&x, cc.p0);
                     (v, 0.0, 0.0, 0.0, LogicLevel::Undefined)
                 }
             };
 
             // Coupled thermal RC integration
-            if self.config.include_thermal {
+            if include_thermal {
                 let r_th = comp.params.thermal.r_theta_ja.max(5.0);
                 let c_th = comp.params.thermal.thermal_capacitance.max(0.01);
                 if is_dc_op {
                     mem.temperature_c = ambient + power_w * r_th;
                 } else {
-                    // Use slightly accelerated thermal integration scale so bench thermal response is observable in real time
                     let alpha = dt * 6.0 / c_th;
                     mem.temperature_c = (mem.temperature_c
                         + alpha * (power_w + ambient / r_th))
@@ -816,20 +879,17 @@ impl LiveSimulator {
             }
 
             let temp_c = mem.temperature_c.clamp(ambient - 10.0, 400.0);
-            self.memory.insert(comp.id.clone(), mem);
+            mem.temperature_c = temp_c;
             let thermal_warning = temp_c >= comp.params.thermal.max_temp_c * 0.82
                 || power_w >= comp.params.thermal.rated_power_w * 1.15;
 
             total_power_w += power_w;
             peak_temp = peak_temp.max(temp_c);
 
-            // Accumulate trace currents per net
-            for pin in &comp.pins {
-                if !pin.net_name.is_empty() {
-                    let entry = net_currents.entry(pin.net_name.clone()).or_insert(0.0);
-                    if current_a.abs() > entry.abs() {
-                        *entry = current_a;
-                    }
+            // Flat zero-allocation net current accumulation
+            for &ni in &cc.net_indices {
+                if current_a.abs() > self.net_curr_buf[ni].abs() {
+                    self.net_curr_buf[ni] = current_a;
                 }
             }
 
@@ -852,10 +912,15 @@ impl LiveSimulator {
             .circuit
             .nets
             .iter()
-            .map(|net| TraceFlow {
-                net_name: net.name.clone(),
-                current_a: *net_currents.get(&net.name).unwrap_or(&0.0),
-                voltage_v: *node_voltages_v.get(&net.name).unwrap_or(&0.0),
+            .enumerate()
+            .map(|(ni, net)| {
+                let node = self.net_to_node[ni];
+                let v = if node > 0 { x[node - 1] } else { 0.0 };
+                TraceFlow {
+                    net_name: net.name.clone(),
+                    current_a: self.net_curr_buf[ni],
+                    voltage_v: v,
+                }
             })
             .collect();
 
@@ -876,7 +941,7 @@ impl LiveSimulator {
 }
 
 #[inline]
-fn node_v(x: &DVector<f64>, node: usize) -> f64 {
+fn node_v(x: &[f64], node: usize) -> f64 {
     if node == 0 {
         0.0
     } else {
@@ -885,22 +950,22 @@ fn node_v(x: &DVector<f64>, node: usize) -> f64 {
 }
 
 #[inline]
-fn stamp_conductance(a: &mut DMatrix<f64>, n1: usize, n2: usize, g: f64) {
+fn stamp_conductance(a: &mut [f64], dim: usize, n1: usize, n2: usize, g: f64) {
     if n1 > 0 {
-        a[(n1 - 1, n1 - 1)] += g;
+        a[(n1 - 1) * dim + (n1 - 1)] += g;
     }
     if n2 > 0 {
-        a[(n2 - 1, n2 - 1)] += g;
+        a[(n2 - 1) * dim + (n2 - 1)] += g;
     }
     if n1 > 0 && n2 > 0 {
-        a[(n1 - 1, n2 - 1)] -= g;
-        a[(n2 - 1, n1 - 1)] -= g;
+        a[(n1 - 1) * dim + (n2 - 1)] -= g;
+        a[(n2 - 1) * dim + (n1 - 1)] -= g;
     }
 }
 
 /// Stamps current `i` flowing FROM `n_from` TO `n_to`.
 #[inline]
-fn stamp_current(rhs: &mut DVector<f64>, n_from: usize, n_to: usize, i: f64) {
+fn stamp_current(rhs: &mut [f64], n_from: usize, n_to: usize, i: f64) {
     if n_from > 0 {
         rhs[n_from - 1] -= i;
     }
@@ -912,7 +977,8 @@ fn stamp_current(rhs: &mut DVector<f64>, n_from: usize, n_to: usize, i: f64) {
 /// Stamps VCCS: current `gm * (V(ctrl_p) - V(ctrl_n))` flowing FROM `n_from` TO `n_to`.
 #[inline]
 fn stamp_vccs(
-    a: &mut DMatrix<f64>,
+    a: &mut [f64],
+    dim: usize,
     n_from: usize,
     n_to: usize,
     ctrl_p: usize,
@@ -920,29 +986,87 @@ fn stamp_vccs(
     gm: f64,
 ) {
     if n_from > 0 && ctrl_p > 0 {
-        a[(n_from - 1, ctrl_p - 1)] += gm;
+        a[(n_from - 1) * dim + (ctrl_p - 1)] += gm;
     }
     if n_from > 0 && ctrl_n > 0 {
-        a[(n_from - 1, ctrl_n - 1)] -= gm;
+        a[(n_from - 1) * dim + (ctrl_n - 1)] -= gm;
     }
     if n_to > 0 && ctrl_p > 0 {
-        a[(n_to - 1, ctrl_p - 1)] -= gm;
+        a[(n_to - 1) * dim + (ctrl_p - 1)] -= gm;
     }
     if n_to > 0 && ctrl_n > 0 {
-        a[(n_to - 1, ctrl_n - 1)] += gm;
+        a[(n_to - 1) * dim + (ctrl_n - 1)] += gm;
     }
 }
 
-/// Smooth Shockley diode/LED I-V characteristic calibrated so I(Vf) ≈ 20mA.
-/// Includes smooth linear extension above Vf + 0.35V for rock-solid Newton convergence.
+/// Zero-allocation in-place Gaussian elimination with partial pivoting for dense MNA systems.
+fn solve_linear_in_place(a: &mut [f64], rhs: &mut [f64], out: &mut [f64], n: usize) -> bool {
+    for k in 0..n {
+        // Partial pivoting
+        let mut piv_row = k;
+        let mut piv_val = a[k * n + k].abs();
+        for r in (k + 1)..n {
+            let v = a[r * n + k].abs();
+            if v > piv_val {
+                piv_val = v;
+                piv_row = r;
+            }
+        }
+        if piv_val < 1e-18 || !piv_val.is_finite() {
+            return false;
+        }
+        if piv_row != k {
+            let rk = k * n;
+            let rp = piv_row * n;
+            for c in k..n {
+                a.swap(rk + c, rp + c);
+            }
+            rhs.swap(k, piv_row);
+        }
+
+        let inv_piv = 1.0 / a[k * n + k];
+        let rk = k * n;
+        for r in (k + 1)..n {
+            let rr = r * n;
+            let factor = a[rr + k] * inv_piv;
+            if factor.abs() < 1e-24 {
+                continue;
+            }
+            for c in (k + 1)..n {
+                a[rr + c] -= factor * a[rk + c];
+            }
+            rhs[r] -= factor * rhs[k];
+        }
+    }
+
+    // Back-substitution
+    for i in (0..n).rev() {
+        let ri = i * n;
+        let mut sum = rhs[i];
+        for c in (i + 1)..n {
+            sum -= a[ri + c] * out[c];
+        }
+        let val = sum / a[ri + i];
+        if !val.is_finite() {
+            return false;
+        }
+        out[i] = val;
+    }
+    true
+}
+
+/// Smooth C¹-continuous Shockley diode/LED I-V characteristic calibrated so I(Vf) ≈ 20mA.
+/// Exact analytical linear-extension knee `v_lin` guarantees zero derivative discontinuity.
 pub(crate) fn diode_iv(vd: f64, vf: f64, temp_c: f64) -> (f64, f64) {
     let vt = VT_25C * ((temp_c + 273.15) / 298.15).clamp(0.7, 1.8);
-    // Effective ideality scaling so LED/diode turns on smoothly around Vf
     let n_vt = (vt * (vf / 0.36).clamp(1.2, 6.5)).max(0.032);
     let i_nom = 0.020; // 20 mA at V = Vf
     let i_s = i_nom / (vf / n_vt).exp();
 
-    let v_lin = vf + 0.35;
+    // Analytical knee where dI/dV == 2.5 S -> guarantees exact C¹ continuity across v_lin!
+    let g_cap = 2.5;
+    let v_gcap = n_vt * ((g_cap * n_vt) / i_s).ln();
+    let v_lin = (vf + 0.35).min(v_gcap);
     if vd <= -5.0 {
         let g = 1e-9;
         (g * vd - i_s, g)
@@ -954,13 +1078,13 @@ pub(crate) fn diode_iv(vd: f64, vf: f64, temp_c: f64) -> (f64, f64) {
     } else {
         let e = (v_lin / n_vt).exp();
         let i_base = i_s * (e - 1.0) + v_lin * 1e-9;
-        let g_base = ((i_s / n_vt) * e + 1e-9).min(2.5);
+        let g_base = (i_s / n_vt) * e + 1e-9;
         let i = i_base + g_base * (vd - v_lin);
         (i, g_base)
     }
 }
 
-/// Smooth C¹-continuous Shichman-Hodges Level-1 N-MOSFET model (no derivative kinks!).
+/// Smooth C¹-continuous Shichman-Hodges Level-1 N-MOSFET model across ALL quadrants (including vds = 0!).
 pub(crate) fn mosfet_n_iv(
     vgs: f64,
     vds: f64,
@@ -969,11 +1093,9 @@ pub(crate) fn mosfet_n_iv(
     rds_on: f64,
 ) -> (f64, f64, f64) {
     let g_off = 1e-7;
-    // Scale kn conservatively against Rds_on so on-resistance stays smooth without a piecewise kink
     let g_on_cap = 1.0 / rds_on.max(0.05);
     let kn_eff = kn.min(g_on_cap * 0.35);
 
-    // Smooth overdrive v_ov = softplus(vgs - vth)
     let eps = 0.08;
     let diff = vgs - vth;
     let exp_arg = (diff / eps).clamp(-40.0, 40.0);
@@ -985,20 +1107,30 @@ pub(crate) fn mosfet_n_iv(
     let dv_ov_dvgs = 1.0 / (1.0 + (-exp_arg).exp());
 
     if vds < 0.0 {
-        let (i_rev, g_rev) = diode_iv(-vds, 0.7, 25.0);
-        return (-i_rev, 0.0, g_rev + g_off);
+        // Symmetric 3rd-quadrant ohmic channel (C¹ continuous at vds == 0!) + intrinsic body diode
+        let v_rev = -vds;
+        let (i_ch, gm_ch, gds_ch) = if v_rev < v_ov {
+            let i = kn_eff * (v_ov * v_rev - 0.5 * v_rev * v_rev);
+            let gm_r = kn_eff * v_rev * dv_ov_dvgs;
+            let gds_r = kn_eff * (v_ov - v_rev);
+            (i, gm_r, gds_r)
+        } else {
+            let i = 0.5 * kn_eff * v_ov * v_ov;
+            let gm_r = kn_eff * v_ov * dv_ov_dvgs;
+            (i, gm_r, 0.0)
+        };
+        let (i_body, g_body) = diode_iv(v_rev, 0.7, 25.0);
+        return (-(i_ch + i_body) + vds * g_off, -gm_ch, gds_ch + g_body + g_off);
     }
 
     let lambda = 0.02;
     let (ids, gm, gds) = if vds < v_ov {
-        // Linear / triode region (C¹-continuous at vds == v_ov)
         let i = kn_eff * (v_ov * vds - 0.5 * vds * vds) * (1.0 + lambda * vds);
         let gm_raw = kn_eff * vds * (1.0 + lambda * vds) * dv_ov_dvgs;
         let gds_raw = kn_eff * (v_ov - vds) * (1.0 + lambda * vds)
             + kn_eff * (v_ov * vds - 0.5 * vds * vds) * lambda;
         (i, gm_raw, gds_raw)
     } else {
-        // Saturation region
         let i = 0.5 * kn_eff * v_ov * v_ov * (1.0 + lambda * vds);
         let gm_raw = kn_eff * v_ov * (1.0 + lambda * vds) * dv_ov_dvgs;
         let gds_raw = 0.5 * kn_eff * v_ov * v_ov * lambda;

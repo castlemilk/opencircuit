@@ -1,5 +1,8 @@
 use crate::camera::OrbitCamera;
-use crate::mesh_gen::{build_circuit_scene, HardwareVertex, PickBox, MAX_HEAT_SOURCES};
+use crate::mesh_gen::{
+    build_circuit_scene, patch_scene_telemetry, BuiltScene, HardwareVertex, PickBox,
+    MAX_HEAT_SOURCES,
+};
 use crate::shaders::{GRID_SHADER_WGSL, HARDWARE_SHADER_WGSL, POST_SHADER_WGSL};
 #[cfg(not(target_arch = "wasm32"))]
 use anyhow::{Context, Result};
@@ -55,8 +58,15 @@ pub struct HardwareRenderer {
     post_pipeline: wgpu::RenderPipeline,
 
     vertex_buffer: Option<wgpu::Buffer>,
+    vertex_buffer_cap: usize,
     index_buffer: Option<wgpu::Buffer>,
+    index_buffer_cap: usize,
     index_count: u32,
+    vertex_count: u32,
+    cached_scene: Option<BuiltScene>,
+    full_rebuilds: u64,
+    fast_patches: u64,
+    gpu_buffer_allocs: u64,
     heat_sources: [[f32; 4]; MAX_HEAT_SOURCES],
     heat_source_count: u32,
     has_selection: bool,
@@ -359,8 +369,15 @@ impl HardwareRenderer {
             hardware_pipeline,
             post_pipeline,
             vertex_buffer: None,
+            vertex_buffer_cap: 0,
             index_buffer: None,
+            index_buffer_cap: 0,
             index_count: 0,
+            vertex_count: 0,
+            cached_scene: None,
+            full_rebuilds: 0,
+            fast_patches: 0,
+            gpu_buffer_allocs: 0,
             heat_sources: [[0.0; 4]; MAX_HEAT_SOURCES],
             heat_source_count: 0,
             has_selection: false,
@@ -407,7 +424,7 @@ impl HardwareRenderer {
         true
     }
 
-    /// Rebuilds the 3D hardware mesh from circuit + live simulation frame.
+    /// Rebuilds the 3D hardware mesh from circuit + live simulation frame (creates reusable COPY_DST buffers).
     pub fn upload_scene(
         &mut self,
         device: &wgpu::Device,
@@ -417,29 +434,146 @@ impl HardwareRenderer {
         settings: &RenderSettings,
     ) {
         let built = build_circuit_scene(circuit, sim_frame, selected_id, settings);
+        self.commit_built_scene(device, None, built, selected_id, settings);
+    }
+
+    /// Rebuilds the 3D mesh while reusing existing GPU vertex/index buffers via `queue.write_buffer` when capacity fits.
+    pub fn upload_scene_reuse(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        circuit: &Circuit,
+        sim_frame: Option<&SimulationFrame>,
+        selected_id: Option<&str>,
+        settings: &RenderSettings,
+    ) {
+        let built = build_circuit_scene(circuit, sim_frame, selected_id, settings);
+        self.commit_built_scene(device, Some(queue), built, selected_id, settings);
+    }
+
+    fn commit_built_scene(
+        &mut self,
+        device: &wgpu::Device,
+        queue: Option<&wgpu::Queue>,
+        built: BuiltScene,
+        selected_id: Option<&str>,
+        settings: &RenderSettings,
+    ) {
+        self.full_rebuilds += 1;
         self.heat_sources = built.heat_sources;
         self.heat_source_count = built.heat_source_count;
         self.has_selection = selected_id.is_some() || settings.highlighted_net.is_some();
-        self.pick_boxes = built.pick_boxes;
+        self.pick_boxes = built.pick_boxes.clone();
 
         if built.vertices.is_empty() || built.indices.is_empty() {
             self.vertex_buffer = None;
+            self.vertex_buffer_cap = 0;
             self.index_buffer = None;
+            self.index_buffer_cap = 0;
             self.index_count = 0;
+            self.vertex_count = 0;
+            self.cached_scene = None;
             return;
         }
 
-        self.vertex_buffer = Some(device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-            label: Some("opencircuit_scene_vb"),
-            contents: bytemuck::cast_slice(&built.vertices),
-            usage: wgpu::BufferUsages::VERTEX,
-        }));
-        self.index_buffer = Some(device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-            label: Some("opencircuit_scene_ib"),
-            contents: bytemuck::cast_slice(&built.indices),
-            usage: wgpu::BufferUsages::INDEX,
-        }));
+        let vb_bytes: &[u8] = bytemuck::cast_slice(&built.vertices);
+        let ib_bytes: &[u8] = bytemuck::cast_slice(&built.indices);
+
+        if let (Some(q), Some(vb)) = (queue, self.vertex_buffer.as_ref()) {
+            if vb_bytes.len() <= self.vertex_buffer_cap {
+                q.write_buffer(vb, 0, vb_bytes);
+            } else {
+                let cap = ((vb_bytes.len() as f64) * 1.25) as usize;
+                let cap_aligned = (cap + 255) & !255;
+                let buf = device.create_buffer(&wgpu::BufferDescriptor {
+                    label: Some("opencircuit_scene_vb"),
+                    size: cap_aligned as u64,
+                    usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
+                    mapped_at_creation: false,
+                });
+                q.write_buffer(&buf, 0, vb_bytes);
+                self.vertex_buffer = Some(buf);
+                self.vertex_buffer_cap = cap_aligned;
+                self.gpu_buffer_allocs += 1;
+            }
+        } else {
+            self.vertex_buffer = Some(device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                label: Some("opencircuit_scene_vb"),
+                contents: vb_bytes,
+                usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
+            }));
+            self.vertex_buffer_cap = vb_bytes.len();
+            self.gpu_buffer_allocs += 1;
+        }
+
+        if let (Some(q), Some(ib)) = (queue, self.index_buffer.as_ref()) {
+            if ib_bytes.len() <= self.index_buffer_cap {
+                q.write_buffer(ib, 0, ib_bytes);
+            } else {
+                let cap = ((ib_bytes.len() as f64) * 1.25) as usize;
+                let cap_aligned = (cap + 255) & !255;
+                let buf = device.create_buffer(&wgpu::BufferDescriptor {
+                    label: Some("opencircuit_scene_ib"),
+                    size: cap_aligned as u64,
+                    usage: wgpu::BufferUsages::INDEX | wgpu::BufferUsages::COPY_DST,
+                    mapped_at_creation: false,
+                });
+                q.write_buffer(&buf, 0, ib_bytes);
+                self.index_buffer = Some(buf);
+                self.index_buffer_cap = cap_aligned;
+                self.gpu_buffer_allocs += 1;
+            }
+        } else {
+            self.index_buffer = Some(device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                label: Some("opencircuit_scene_ib"),
+                contents: ib_bytes,
+                usage: wgpu::BufferUsages::INDEX | wgpu::BufferUsages::COPY_DST,
+            }));
+            self.index_buffer_cap = ib_bytes.len();
+            self.gpu_buffer_allocs += 1;
+        }
+
+        self.vertex_count = built.vertices.len() as u32;
         self.index_count = built.indices.len() as u32;
+        self.cached_scene = Some(built);
+    }
+
+    /// Ultra-fast live telemetry patcher: updates ONLY dynamic vertices (traces/jumpers + components)
+    /// and writes the partial dirty slice into the persistent GPU vertex buffer with ZERO allocation!
+    pub fn patch_telemetry(
+        &mut self,
+        queue: &wgpu::Queue,
+        circuit: &Circuit,
+        sim_frame: &SimulationFrame,
+    ) -> bool {
+        let (Some(scene), Some(vb)) = (self.cached_scene.as_mut(), self.vertex_buffer.as_ref())
+        else {
+            return false;
+        };
+        patch_scene_telemetry(scene, circuit, sim_frame);
+        self.heat_sources = scene.heat_sources;
+        self.heat_source_count = scene.heat_source_count;
+
+        let start = scene.dynamic_vertex_start.min(scene.vertices.len());
+        if start < scene.vertices.len() {
+            let offset_bytes = (start * size_of::<HardwareVertex>()) as u64;
+            let dirty_bytes: &[u8] = bytemuck::cast_slice(&scene.vertices[start..]);
+            queue.write_buffer(vb, offset_bytes, dirty_bytes);
+        }
+        self.fast_patches += 1;
+        true
+    }
+
+    /// Returns `(vertex_count, triangle_count, vb_bytes, full_rebuilds, fast_patches, gpu_buffer_allocs)`.
+    pub fn perf_stats(&self) -> (u32, u32, usize, u64, u64, u64) {
+        (
+            self.vertex_count,
+            self.index_count / 3,
+            self.vertex_count as usize * size_of::<HardwareVertex>(),
+            self.full_rebuilds,
+            self.fast_patches,
+            self.gpu_buffer_allocs,
+        )
     }
 
     /// Raycasts a normalized viewport UV click against component 3D bounding boxes.

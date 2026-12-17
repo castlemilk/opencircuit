@@ -112,6 +112,8 @@ const state = {
   schCam: { cx: 0, cy: 0, zoom: 1.0 },
   schDrag: null,
   pendingPngExport: false,
+  perfOpen: false,
+  perfSnap: null,
 
   dragging: null,
   dragMoved: false,
@@ -1190,6 +1192,10 @@ function bindEvents(canvas) {
         setWhisper(state.measureMode ? "Caliper & ΔV Probe — click two points or pins to measure" : "Probe / Select mode");
         return;
       }
+      if (key === "p") {
+        togglePerfHud();
+        return;
+      }
       if (key === "w") {
         setActiveTool("wire");
         setWhisper("2D Schematic Wiring — click source pin then destination pin");
@@ -1445,6 +1451,21 @@ function bindEvents(canvas) {
   el("btn-zoom-out").onclick = () => triggerSmoothZoom(-1.45);
   el("btn-zoom-pct").onclick = () => fitViewportToBoard();
   el("btn-zoom-fit").onclick = () => fitViewportToBoard();
+
+  // Live Engine Performance Profiler HUD Controls
+  el("btn-perf-toggle").onclick = () => togglePerfHud();
+  el("btn-perf-close").onclick = () => togglePerfHud(false);
+  el("btn-perf-reset").onclick = () => {
+    state.engine?.reset_perf_profiler();
+    renderPerfHud();
+    setWhisper("Reset profiler counters");
+  };
+  el("btn-perf-trace").onclick = () => {
+    if (!state.engine) return;
+    const json = state.engine.export_chrome_trace_json();
+    downloadText(`${state.circuit?.id || "opencircuit"}_perfetto_trace.json`, json, "application/json");
+    setWhisper("Exported Perfetto / Chrome Trace (.json — open in ui.perfetto.dev)");
+  };
 
   // Characteristic / FFT Spectrum toggle inside Component DSO
   for (const btn of document.querySelectorAll("#char-mode-group button")) {
@@ -2439,7 +2460,124 @@ function loop() {
     if (el("stage").dataset.leftOpen === "true" && state.leftTab === "layers") {
       updateSidebarTelemetryInPlace();
     }
+    if (state.perfOpen) {
+      renderPerfHud();
+    }
   }
+}
+
+function togglePerfHud(force = null) {
+  state.perfOpen = force !== null ? force : !state.perfOpen;
+  el("perf-hud")?.classList.toggle("hidden", !state.perfOpen);
+  el("btn-perf-toggle")?.classList.toggle("active", state.perfOpen);
+  if (state.perfOpen) {
+    renderPerfHud();
+  }
+}
+
+function renderPerfHud() {
+  if (!state.engine || !state.perfOpen) return;
+  const snap = JSON.parse(state.engine.get_perf_telemetry_json());
+  state.perfSnap = snap;
+
+  const fps = Math.round(snap.fps || 60);
+  el("perf-fps-pill").textContent = `${fps} FPS · ${snap.p50_ms.toFixed(2)}ms`;
+
+  const hasCrit = snap.anomalies?.some((a) => a.severity === "critical");
+  const hasWarn = snap.anomalies?.some((a) => a.severity === "warn");
+  const dot = el("perf-health-dot");
+  dot.className = `perf-hud-dot ${hasCrit ? "crit" : hasWarn ? "warn" : ""}`;
+
+  const kVerts = (snap.vertex_count / 1000).toFixed(1);
+  const kTris = (snap.triangle_count / 1000).toFixed(1);
+  el("perf-metrics-grid").innerHTML = `
+    <div class="perf-cell"><span class="perf-cell-lbl">P50 / P95</span><span class="perf-cell-val">${snap.p50_ms.toFixed(2)} / ${snap.p95_ms.toFixed(2)}ms</span></div>
+    <div class="perf-cell"><span class="perf-cell-lbl">60Hz Budget</span><span class="perf-cell-val">${snap.budget_pct.toFixed(1)}%</span></div>
+    <div class="perf-cell"><span class="perf-cell-lbl">Sim/Patch/GPU</span><span class="perf-cell-val">${snap.avg_sim_ms.toFixed(2)}/${snap.avg_mesh_ms.toFixed(2)}/${snap.avg_gpu_ms.toFixed(2)}</span></div>
+    <div class="perf-cell"><span class="perf-cell-lbl">Geometry</span><span class="perf-cell-val">${kVerts}k v / ${kTris}k△</span></div>
+    <div class="perf-cell"><span class="perf-cell-lbl">Fast Patch Hit</span><span class="perf-cell-val">${snap.patch_hit_rate_pct.toFixed(0)}% · ${snap.gpu_buffer_allocs} buf</span></div>
+    <div class="perf-cell"><span class="perf-cell-lbl">Newton Iters</span><span class="perf-cell-val">avg ${snap.avg_newton_iters.toFixed(1)} · max ${snap.max_newton_iters}</span></div>
+  `;
+
+  const anomBox = el("perf-anomalies");
+  if (!snap.anomalies || snap.anomalies.length === 0) {
+    anomBox.className = "perf-anomalies ok mono";
+    anomBox.textContent = `✓ Healthy · 0 anomalies (${snap.fast_telemetry_patches} fast patches / ${snap.full_mesh_rebuilds} full builds)`;
+  } else {
+    anomBox.className = `perf-anomalies ${hasCrit ? "crit" : "warn"} mono`;
+    anomBox.innerHTML = snap.anomalies
+      .slice(0, 2)
+      .map((a) => `<div><strong>${a.code}</strong>: ${a.message}</div>`)
+      .join("");
+  }
+
+  // Draw 120-frame stacked Flame Graph (MNA Sim = Cobalt, Mesh/Patch = Emerald, GPU = Vermilion)
+  const c = el("perf-flame-canvas");
+  if (!c) return;
+  const rect = c.parentElement.getBoundingClientRect();
+  if (rect.width < 20) return;
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  c.width = Math.round(rect.width * dpr);
+  c.height = Math.round(rect.height * dpr);
+  const ctx = c.getContext("2d");
+  const w = c.width, h = c.height;
+  const isDark = document.body.dataset.canvasTone === "dark";
+  ctx.fillStyle = isDark ? "#0b101b" : "#fbfbf9";
+  ctx.fillRect(0, 0, w, h);
+
+  const hist = snap.history || [];
+  const peakMs = Math.max(4.0, ...hist.map((f) => f.total_us / 1000)) * 1.15;
+  const scaleMax = Math.min(25.0, Math.max(4.0, peakMs));
+  const padT = 16 * dpr, padB = 4 * dpr;
+  const ph = h - padT - padB;
+  const mapH = (ms) => Math.min(ph, (ms / scaleMax) * ph);
+
+  // Subtle horizontal reference grid
+  ctx.strokeStyle = isDark ? "rgba(255,255,255,0.08)" : "#ecece7";
+  ctx.lineWidth = 1;
+  for (const refMs of [1.0, 4.0, 16.67]) {
+    if (refMs <= scaleMax) {
+      const y = h - padB - mapH(refMs);
+      ctx.beginPath();
+      ctx.setLineDash(refMs > 10 ? [4 * dpr, 3 * dpr] : []);
+      ctx.moveTo(0, y);
+      ctx.lineTo(w, y);
+      ctx.stroke();
+    }
+  }
+  ctx.setLineDash([]);
+
+  const maxBars = 120;
+  const barW = w / maxBars;
+  const startX = w - hist.length * barW;
+  for (let i = 0; i < hist.length; i++) {
+    const f = hist[i];
+    const x = startX + i * barW;
+    const bw = Math.max(1.2 * dpr, barW - 0.6 * dpr);
+    const hSim = mapH(f.sim_us / 1000);
+    const hMesh = mapH(f.mesh_us / 1000);
+    const hGpu = mapH(f.gpu_us / 1000);
+    let y = h - padB;
+    if (hSim > 0.3) {
+      ctx.fillStyle = "#2563eb";
+      ctx.fillRect(x, y - hSim, bw, hSim);
+      y -= hSim;
+    }
+    if (hMesh > 0.3) {
+      ctx.fillStyle = f.full_rebuilt ? "#f59e0b" : "#16a34a";
+      ctx.fillRect(x, y - hMesh, bw, hMesh);
+      y -= hMesh;
+    }
+    if (hGpu > 0.3) {
+      ctx.fillStyle = "#dc3826";
+      ctx.fillRect(x, y - hGpu, bw, hGpu);
+    }
+  }
+
+  ctx.font = `${8.5 * dpr}px ui-monospace, monospace`;
+  ctx.fillStyle = isDark ? "#94a3b8" : "#787873";
+  ctx.textAlign = "right";
+  ctx.fillText(`scale ${scaleMax.toFixed(1)}ms`, w - 5 * dpr, 11 * dpr);
 }
 
 function drawProbeLeader() {
@@ -3553,6 +3691,20 @@ function buildCmdKCatalog() {
   }
   // 2. Engineering Studio Actions & Board Platforms
   items.push(
+    {
+      group: "Studio Actions",
+      title: "Toggle Live Engine Profiler (P)",
+      sub: "Real-time FPS, P50/P95 flamegraph, fast-patch rate & anomalies",
+      badge: "PERF",
+      run: () => togglePerfHud(),
+    },
+    {
+      group: "Studio Actions",
+      title: "Export Perfetto / Chrome Trace (.JSON)",
+      sub: "Download microsecond engine spans for ui.perfetto.dev",
+      badge: "TRACE",
+      run: () => el("btn-perf-trace")?.click(),
+    },
     {
       group: "Studio Actions",
       title: "3D Distance Caliper & ΔV Probe (L)",

@@ -28,7 +28,9 @@
 
         <div class="title-block">
           <span id="circuit-title" class="circuit-title">MOSFET PWM LED Driver</span>
-          <span id="circuit-meta" class="circuit-meta mono">0.24W · 96.8°C · WebGPU</span>
+          <button id="btn-perf-toggle" type="button" class="circuit-meta-btn mono" title="Toggle Live Engine Profiler &amp; Perfetto Trace (P)">
+            <span id="circuit-meta">0.24W · 96.8°C · WebGPU</span>
+          </button>
         </div>
       </div>
 
@@ -320,6 +322,34 @@
             </svg>
           </button>
         </div>
+
+        <!-- Floating Shadcn Live Engine Profiler & Perfetto Trace Drawer (Toggle via P or header telemetry) -->
+        <aside id="perf-hud" class="perf-hud hidden" aria-label="Live Engine Performance Profiler">
+          <div class="perf-hud-head">
+            <div class="perf-hud-title-wrap">
+              <span class="perf-hud-dot" id="perf-health-dot"></span>
+              <span class="perf-hud-title">Engine Profiler</span>
+              <span id="perf-fps-pill" class="perf-fps-pill mono">60 FPS · 0.4ms</span>
+            </div>
+            <div class="perf-hud-actions">
+              <button id="btn-perf-trace" class="mini-btn" title="Export Perfetto / Chrome Trace JSON (ui.perfetto.dev)">Trace</button>
+              <button id="btn-perf-reset" class="mini-btn" title="Reset Profiler Counters">Reset</button>
+              <button id="btn-perf-close" class="perf-close-btn" title="Close Profiler (P)" aria-label="Close Profiler">×</button>
+            </div>
+          </div>
+
+          <div class="perf-chart-wrap">
+            <canvas id="perf-flame-canvas"></canvas>
+            <div class="perf-legend mono">
+              <span><i style="background:#2563eb"></i>MNA Sim</span>
+              <span><i style="background:#16a34a"></i>Mesh/Patch</span>
+              <span><i style="background:#dc3826"></i>GPU Submit</span>
+            </div>
+          </div>
+
+          <div id="perf-metrics-grid" class="perf-metrics-grid mono"></div>
+          <div id="perf-anomalies" class="perf-anomalies mono"></div>
+        </aside>
 
         <!-- Bottom Floating Figma Tool Dock + RPDC Circuit Index Rail -->
         <div class="canvas-bottom-bar">

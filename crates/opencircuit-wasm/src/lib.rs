@@ -102,6 +102,8 @@ mod browser {
         design_rules: DesignRules,
         selected_id: Option<String>,
         mesh_dirty: bool,
+        telemetry_dirty: bool,
+        profiler: PerfProfiler,
         undo_stack: Vec<Circuit>,
         redo_stack: Vec<Circuit>,
     }
@@ -232,6 +234,8 @@ mod browser {
                 design_rules: DesignRules::default(),
                 selected_id: None,
                 mesh_dirty: false,
+                telemetry_dirty: false,
+                profiler: PerfProfiler::new(),
                 undo_stack: Vec::new(),
                 redo_stack: Vec::new(),
             })
@@ -1175,13 +1179,31 @@ mod browser {
 
         pub fn step_once(&mut self, dt_s: f64) -> String {
             let frame = self.simulator.step(dt_s);
-            self.mesh_dirty = true;
+            self.telemetry_dirty = true;
             serde_json::to_string(&frame).unwrap_or_else(|_| "{}".into())
         }
 
+        /// Returns rolling live performance telemetry (FPS, P50/P95/P99 ms, per-stage µs, geometry & anomalies).
+        pub fn get_perf_telemetry_json(&self) -> String {
+            serde_json::to_string(&self.profiler.snapshot()).unwrap_or_else(|_| "{}".into())
+        }
+
+        /// Exports captured engine spans in Perfetto / Chrome Trace Event Format (`ui.perfetto.dev`).
+        pub fn export_chrome_trace_json(&self) -> String {
+            self.profiler.export_chrome_trace_json()
+        }
+
+        pub fn reset_perf_profiler(&mut self) {
+            self.profiler.reset_counters();
+        }
+
         /// Advances simulation (when `running` is true), glides camera toward focus target,
-        /// updates dynamic GPU buffers, renders one 3D frame, and returns live JSON telemetry.
+        /// updates dynamic GPU buffers via fast telemetry patching (or full rebuild on geometry edits),
+        /// renders one 3D frame, records microsecond profiler spans, and returns live JSON telemetry.
         pub fn step_and_render(&mut self, dt_sim: f64, anim_time_s: f32, running: bool) -> String {
+            let frame_start_us = self.profiler.now_us();
+            let t_total = web_time::Instant::now();
+
             // Smooth exponential ease-out camera focus glide
             if let Some(goal) = self.camera_goal {
                 let k = 0.18f32;
@@ -1197,24 +1219,54 @@ mod browser {
                 }
             }
 
+            let t_sim = web_time::Instant::now();
             if running {
                 let dt = dt_sim.clamp(1e-5, 0.02);
                 let _ = self.simulator.step(dt * 0.5);
                 let _ = self.simulator.step(dt * 0.5);
-                self.mesh_dirty = true;
+                self.telemetry_dirty = true;
             }
+            let sim_us = t_sim.elapsed().as_micros() as u32;
 
+            let t_mesh = web_time::Instant::now();
+            let mut full_rebuilt = false;
+            let mut fast_patched = false;
             if self.mesh_dirty {
-                self.renderer.upload_scene(
+                self.renderer.upload_scene_reuse(
                     &self.device,
+                    &self.queue,
                     &self.circuit,
                     Some(self.simulator.last_frame()),
                     self.selected_id.as_deref(),
                     &self.render_settings,
                 );
                 self.mesh_dirty = false;
+                self.telemetry_dirty = false;
+                full_rebuilt = true;
+            } else if self.telemetry_dirty {
+                if self.renderer.patch_telemetry(
+                    &self.queue,
+                    &self.circuit,
+                    self.simulator.last_frame(),
+                ) {
+                    fast_patched = true;
+                    self.telemetry_dirty = false;
+                } else {
+                    self.renderer.upload_scene_reuse(
+                        &self.device,
+                        &self.queue,
+                        &self.circuit,
+                        Some(self.simulator.last_frame()),
+                        self.selected_id.as_deref(),
+                        &self.render_settings,
+                    );
+                    full_rebuilt = true;
+                    self.telemetry_dirty = false;
+                }
             }
+            let mesh_us = t_mesh.elapsed().as_micros() as u32;
 
+            let t_gpu = web_time::Instant::now();
             if let Ok(output) = self.surface.get_current_texture() {
                 let view = output
                     .texture
@@ -1229,8 +1281,31 @@ mod browser {
                 );
                 output.present();
             }
+            let gpu_us = t_gpu.elapsed().as_micros() as u32;
+            let total_us = t_total.elapsed().as_micros() as u32;
 
-            serde_json::to_string(self.simulator.last_frame()).unwrap_or_else(|_| "{}".into())
+            let (verts, tris, vb_bytes, full_r, fast_p, gpu_allocs) = self.renderer.perf_stats();
+            self.profiler.vertex_count = verts;
+            self.profiler.triangle_count = tris;
+            self.profiler.vertex_buffer_bytes = vb_bytes;
+            self.profiler.full_mesh_rebuilds = full_r;
+            self.profiler.fast_telemetry_patches = fast_p;
+            self.profiler.gpu_buffer_allocs = gpu_allocs;
+
+            let lf = self.simulator.last_frame();
+            self.profiler.record_frame(
+                frame_start_us,
+                sim_us,
+                mesh_us,
+                gpu_us,
+                total_us,
+                lf.solver_iterations,
+                lf.converged,
+                fast_patched,
+                full_rebuilt,
+            );
+
+            serde_json::to_string(lf).unwrap_or_else(|_| "{}".into())
         }
 
         pub fn run_ac_sweep_json(&self) -> String {

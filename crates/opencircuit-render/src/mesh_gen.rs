@@ -30,6 +30,26 @@ pub struct PickBox {
     pub max: Vec3,
 }
 
+/// Contiguous vertex range belonging to a routed net's copper trace / jumper wire.
+#[derive(Debug, Clone)]
+pub struct NetVertexSpan {
+    pub net_name: String,
+    pub start: usize,
+    pub end: usize,
+}
+
+/// Contiguous vertex ranges for a component's thermal body & optional LED emitter parts.
+#[derive(Debug, Clone)]
+pub struct CompVertexSpan {
+    pub comp_id: String,
+    pub start: usize,
+    pub end: usize,
+    pub led_rgb: [f32; 3],
+    pub led_dome: Option<(usize, usize)>,
+    pub led_core: Option<(usize, usize)>,
+    pub led_spill: Option<(usize, usize)>,
+}
+
 #[derive(Debug, Clone)]
 pub struct BuiltScene {
     pub vertices: Vec<HardwareVertex>,
@@ -38,6 +58,11 @@ pub struct BuiltScene {
     pub heat_sources: [[f32; 4]; MAX_HEAT_SOURCES],
     pub heat_source_count: u32,
     pub pick_boxes: Vec<PickBox>,
+    /// First vertex index that can change during live simulation telemetry patching.
+    /// Static board substrate (FR4 / 830 breadboard sockets / perfboard pads) lives in `0..dynamic_vertex_start`.
+    pub dynamic_vertex_start: usize,
+    pub net_spans: Vec<NetVertexSpan>,
+    pub comp_spans: Vec<CompVertexSpan>,
 }
 
 struct MeshBuilder {
@@ -866,6 +891,10 @@ pub fn build_circuit_scene(
     }
 
     // 3. Build net current/voltage lookup for animated copper traces
+    let dynamic_vertex_start = mb.vertices.len();
+    let mut net_spans: Vec<NetVertexSpan> = Vec::with_capacity(circuit.traces.len());
+    let mut comp_spans: Vec<CompVertexSpan> = Vec::with_capacity(circuit.components.len());
+
     let mut flow_by_net: HashMap<&str, (f32, f32)> = HashMap::new();
     if let Some(frame) = sim_frame {
         for tf in &frame.trace_flows {
@@ -892,6 +921,7 @@ pub fn build_circuit_scene(
 
     // Copper traces / 3D Breadboard Jumper Wires / Perfboard Solder Bridges / Flex Gold Traces
     for trace in &circuit.traces {
+        let trace_v_start = mb.vertices.len();
         let is_top = trace.layer != CopperLayer::Bottom;
         let (curr_a, volt_v) = flow_by_net
             .get(trace.net_name.as_str())
@@ -925,6 +955,14 @@ pub fn build_circuit_scene(
                     true,
                 );
             }
+            let trace_v_end = mb.vertices.len();
+            if trace_v_end > trace_v_start {
+                net_spans.push(NetVertexSpan {
+                    net_name: trace.net_name.clone(),
+                    start: trace_v_start,
+                    end: trace_v_end,
+                });
+            }
             continue;
         }
 
@@ -953,6 +991,14 @@ pub fn build_circuit_scene(
                     trace_sel,
                     false,
                 );
+            }
+            let trace_v_end = mb.vertices.len();
+            if trace_v_end > trace_v_start {
+                net_spans.push(NetVertexSpan {
+                    net_name: trace.net_name.clone(),
+                    start: trace_v_start,
+                    end: trace_v_end,
+                });
             }
             continue;
         }
@@ -1019,6 +1065,14 @@ pub fn build_circuit_scene(
             );
             arc += seg_len;
         }
+        let trace_v_end = mb.vertices.len();
+        if trace_v_end > trace_v_start {
+            net_spans.push(NetVertexSpan {
+                net_name: trace.net_name.clone(),
+                start: trace_v_start,
+                end: trace_v_end,
+            });
+        }
     }
 
     // Plated through-hole vias (only on PCB / Perfboard / Flex — omitted on solderless Breadboard)
@@ -1065,6 +1119,8 @@ pub fn build_circuit_scene(
         let yaw = -(comp.rotation_deg as f32).to_radians();
         let base = Vec3::new(cx, comp_top_y, cz);
 
+        let comp_v_start = mb.vertices.len();
+
         // Component landing pads (ENIG gold on PCB/Flex, molten tin solder fillets on Perfboard, nickel spring-clip sockets on Breadboard)
         if settings.show_top_copper {
             for pin in &comp.pins {
@@ -1091,10 +1147,26 @@ pub fn build_circuit_scene(
         }
 
         if !settings.show_components {
+            let comp_v_end = mb.vertices.len();
+            if comp_v_end > comp_v_start {
+                comp_spans.push(CompVertexSpan {
+                    comp_id: comp.id.clone(),
+                    start: comp_v_start,
+                    end: comp_v_end,
+                    led_rgb: [
+                        comp.params.emission_color.r,
+                        comp.params.emission_color.g,
+                        comp.params.emission_color.b,
+                    ],
+                    led_dome: None,
+                    led_core: None,
+                    led_spill: None,
+                });
+            }
             continue;
         }
 
-        let pick_half = add_component_geometry(
+        let (pick_half, led_dome, led_core, led_spill) = add_component_geometry(
             &mut mb,
             comp,
             base,
@@ -1104,6 +1176,22 @@ pub fn build_circuit_scene(
             thermal_warn,
             sel_flag,
         );
+        let comp_v_end = mb.vertices.len();
+        if comp_v_end > comp_v_start {
+            comp_spans.push(CompVertexSpan {
+                comp_id: comp.id.clone(),
+                start: comp_v_start,
+                end: comp_v_end,
+                led_rgb: [
+                    comp.params.emission_color.r,
+                    comp.params.emission_color.g,
+                    comp.params.emission_color.b,
+                ],
+                led_dome,
+                led_core,
+                led_spill,
+            });
+        }
 
         // Crisp precision Swiss probe reticle + animated focus pad on PCB when selected!
         if is_selected {
@@ -1198,8 +1286,142 @@ pub fn build_circuit_scene(
         heat_sources,
         heat_source_count: heat_count as u32,
         pick_boxes,
+        dynamic_vertex_start,
+        net_spans,
+        comp_spans,
     }
 }
+
+/// Zero-allocation in-place telemetry patcher: updates animated current flow, junction thermal maps,
+/// heat sources, and LED optical emission directly on cached 3D vertices without re-tessellating geometry!
+pub fn patch_scene_telemetry(
+    scene: &mut BuiltScene,
+    circuit: &Circuit,
+    sim_frame: &SimulationFrame,
+) {
+    let ambient = circuit.board.ambient_temp_c;
+
+    // 1. Refresh board-wide Gaussian thermal heat sources
+    let mut ranked: Vec<(&Component, f32)> = Vec::with_capacity(circuit.components.len());
+    for comp in &circuit.components {
+        if let Some(st) = sim_frame.component_states.get(&comp.id) {
+            let tn = temp_to_norm(st.temperature_c, ambient);
+            if tn > 0.015 {
+                ranked.push((comp, tn));
+            }
+        }
+    }
+    ranked.sort_by(|a, b| b.1.total_cmp(&a.1));
+    scene.heat_sources.fill([0.0; 4]);
+    let mut heat_count = 0usize;
+    for (comp, tn) in ranked.into_iter().take(MAX_HEAT_SOURCES) {
+        let radius = match comp.footprint {
+            PackageFootprint::To220 | PackageFootprint::AxialTht => 12.5,
+            PackageFootprint::InductorShielded | PackageFootprint::Soic8 => 10.5,
+            _ => 8.5,
+        };
+        scene.heat_sources[heat_count] = [
+            comp.position_mm.x as f32,
+            comp.position_mm.y as f32,
+            tn,
+            radius,
+        ];
+        heat_count += 1;
+    }
+    scene.heat_source_count = heat_count as u32;
+
+    // 2. Patch copper traces / 3D jumper wire flow_data (signed current + node voltage)
+    let mut flow_by_net: HashMap<&str, (f32, f32)> =
+        HashMap::with_capacity(sim_frame.trace_flows.len());
+    for tf in &sim_frame.trace_flows {
+        flow_by_net.insert(tf.net_name.as_str(), (tf.current_a as f32, tf.voltage_v as f32));
+    }
+    for span in &scene.net_spans {
+        let (curr_a, volt_v) = flow_by_net
+            .get(span.net_name.as_str())
+            .copied()
+            .unwrap_or((0.0, 0.0));
+        let end = span.end.min(scene.vertices.len());
+        for v in &mut scene.vertices[span.start..end] {
+            if (v.material[3] - 1.0).abs() < 0.2 {
+                v.flow_data[1] = curr_a;
+                v.flow_data[2] = volt_v;
+            }
+        }
+    }
+
+    // 3. Patch component thermal glow + LED dome/core/spill HDR emission
+    for span in &scene.comp_spans {
+        let st = sim_frame.component_states.get(&span.comp_id);
+        let temp_norm = st
+            .map(|s| temp_to_norm(s.temperature_c, ambient))
+            .unwrap_or(0.0);
+        let luminance = st.map(|s| s.luminance as f32).unwrap_or(0.0).clamp(0.0, 2.4);
+        let thermal_warn = st.map(|s| s.thermal_warning).unwrap_or(false);
+        let hot_em = if thermal_warn {
+            [1.4, 0.22, 0.04]
+        } else if temp_norm > 0.45 {
+            [(temp_norm - 0.45) * 1.1, (temp_norm - 0.45) * 0.22, 0.0]
+        } else {
+            [0.0; 3]
+        };
+
+        let end = span.end.min(scene.vertices.len());
+        for v in &mut scene.vertices[span.start..end] {
+            let mat_id = v.material[3];
+            if (mat_id - 3.0).abs() < 0.2 {
+                v.material[2] = temp_norm;
+                v.emissive = hot_em;
+            } else if (mat_id - 2.0).abs() < 0.2 {
+                v.material[2] = temp_norm * 0.7;
+            } else if (mat_id - 4.0).abs() < 0.2 {
+                v.material[2] = temp_norm;
+            }
+        }
+
+        let v_len = scene.vertices.len();
+        let rgb = span.led_rgb;
+        if let Some((s, e)) = span.led_dome {
+            let dome_col = [
+                0.08 + rgb[0] * (0.55 + 0.35 * luminance.min(1.0)),
+                0.08 + rgb[1] * (0.55 + 0.35 * luminance.min(1.0)),
+                0.08 + rgb[2] * (0.55 + 0.35 * luminance.min(1.0)),
+                0.94,
+            ];
+            let dome_em = [rgb[0] * luminance * 1.15, rgb[1] * luminance * 1.15, rgb[2] * luminance * 1.15];
+            for v in &mut scene.vertices[s..e.min(v_len)] {
+                v.color = dome_col;
+                v.emissive = dome_em;
+            }
+        }
+        if let Some((s, e)) = span.led_core {
+            let core_em = [
+                rgb[0] * luminance * 2.1 + luminance * 0.12,
+                rgb[1] * luminance * 2.1 + luminance * 0.12,
+                rgb[2] * luminance * 2.1 + luminance * 0.12,
+            ];
+            for v in &mut scene.vertices[s..e.min(v_len)] {
+                v.emissive = core_em;
+            }
+        }
+        if let Some((s, e)) = span.led_spill {
+            let (spill_alpha, spill_em) = if luminance > 0.08 {
+                (
+                    0.38,
+                    [rgb[0] * luminance * 0.32, rgb[1] * luminance * 0.32, rgb[2] * luminance * 0.32],
+                )
+            } else {
+                (0.0, [0.0; 3])
+            };
+            for v in &mut scene.vertices[s..e.min(v_len)] {
+                v.color[3] = spill_alpha;
+                v.emissive = spill_em;
+            }
+        }
+    }
+}
+
+type LedRanges = (Option<(usize, usize)>, Option<(usize, usize)>, Option<(usize, usize)>);
 
 #[allow(clippy::too_many_arguments)]
 fn add_component_geometry(
@@ -1211,7 +1433,7 @@ fn add_component_geometry(
     luminance: f32,
     thermal_warn: bool,
     sel_flag: f32,
-) -> Vec3 {
+) -> (Vec3, Option<(usize, usize)>, Option<(usize, usize)>, Option<(usize, usize)>) {
     let silver = [0.82, 0.84, 0.88, 1.0];
     let silver_mat = [0.92, 0.22, temp_norm * 0.7, 2.0];
     let epoxy_dark = [0.09, 0.10, 0.12, 1.0];
@@ -1246,10 +1468,11 @@ fn add_component_geometry(
         let cap_col = if is_on { [0.16, 0.72, 0.38, 1.0] } else { [0.86, 0.19, 0.13, 1.0] };
         let cap_em = if is_on { [0.05, 0.32, 0.15] } else { [0.0; 3] };
         mb.add_cylinder_y(base + Vec3::Y * 2.86, 1.62, 1.56, cap_h, 22, cap_col, cap_em, [0.06, 0.32, temp_norm * 0.3, 3.0], flow);
-        return Vec3::new(3.8, 2.6, 3.8);
+        return (Vec3::new(3.8, 2.6, 3.8), None, None, None);
     }
 
-    match comp.footprint {
+    let mut led_ranges: LedRanges = (None, None, None);
+    let half = match comp.footprint {
         PackageFootprint::Smd0603 | PackageFootprint::Smd0805 | PackageFootprint::Smd1206 => {
             let (hx, hy, hz) = match comp.footprint {
                 PackageFootprint::Smd0603 => (1.5, 0.55, 0.85),
@@ -1360,28 +1583,36 @@ fn add_component_geometry(
 
             // Base flange collar
             mb.add_cylinder_y(base + Vec3::Y * 0.1, r * 1.15, r * 1.12, 0.8, 20, [0.12, 0.13, 0.15, 1.0], [0.0; 3], epoxy_mat, flow);
-            // LED cylinder barrel
+            // LED cylinder barrel + hemispherical optical lens dome (contiguous range for fast patching!)
+            let dome_s = mb.vertices.len();
             mb.add_cylinder_y(base + Vec3::Y * 0.9, r, r, stem_h, 22, dome_col, dome_emissive, [0.05, 0.12, temp_norm, 4.0], flow);
-            // Glowing semiconductor core die right at top center
-            mb.add_cylinder_y(base + Vec3::Y * (stem_h * 0.65), r * 0.46, r * 0.56, 1.2, 16, [1.0, 1.0, 1.0, 1.0], core_emissive, [0.0, 0.1, temp_norm, 4.0], flow);
-            // Hemispherical optical lens dome
             mb.add_hemisphere(base + Vec3::Y * (0.9 + stem_h), r, 8, 22, dome_col, dome_emissive, [0.05, 0.08, temp_norm, 4.0], flow);
+            let dome_e = mb.vertices.len();
+            // Glowing semiconductor core die right at top center
+            let core_s = mb.vertices.len();
+            mb.add_cylinder_y(base + Vec3::Y * (stem_h * 0.65), r * 0.46, r * 0.56, 1.2, 16, [1.0, 1.0, 1.0, 1.0], core_emissive, [0.0, 0.1, temp_norm, 4.0], flow);
+            let core_e = mb.vertices.len();
 
-            // Subtle colored light spill disc on PCB surface around lit LED
-            if lum > 0.08 {
-                let spill_em = [led_rgb[0] * lum * 0.32, led_rgb[1] * lum * 0.32, led_rgb[2] * lum * 0.32];
-                mb.add_cylinder_y(
-                    base + Vec3::Y * 0.04,
-                    r * 1.75,
-                    r * 1.45,
-                    0.04,
-                    18,
-                    [led_rgb[0] * 0.6, led_rgb[1] * 0.6, led_rgb[2] * 0.6, 0.38],
-                    spill_em,
-                    [0.0, 0.85, 0.0, 4.0],
-                    flow,
-                );
-            }
+            // Always emit light spill disc (alpha=0 when dark) so LED toggling never invalidates geometry!
+            let spill_s = mb.vertices.len();
+            let (spill_alpha, spill_em) = if lum > 0.08 {
+                (0.38, [led_rgb[0] * lum * 0.32, led_rgb[1] * lum * 0.32, led_rgb[2] * lum * 0.32])
+            } else {
+                (0.0, [0.0; 3])
+            };
+            mb.add_cylinder_y(
+                base + Vec3::Y * 0.04,
+                r * 1.75,
+                r * 1.45,
+                0.04,
+                18,
+                [led_rgb[0] * 0.6, led_rgb[1] * 0.6, led_rgb[2] * 0.6, spill_alpha],
+                spill_em,
+                [0.0, 0.85, 0.0, 4.0],
+                flow,
+            );
+            let spill_e = mb.vertices.len();
+            led_ranges = (Some((dome_s, dome_e)), Some((core_s, core_e)), Some((spill_s, spill_e)));
             Vec3::new(r * 1.2, (stem_h + r) * 0.6, r * 1.2)
         }
         PackageFootprint::To220 => {
@@ -1458,7 +1689,8 @@ fn add_component_geometry(
             }
             Vec3::new(3.8, 3.6, 5.2)
         }
-    }
+    };
+    (half, led_ranges.0, led_ranges.1, led_ranges.2)
 }
 
 #[cfg(test)]
@@ -1480,6 +1712,44 @@ mod tests {
             assert!(scene.vertices.len() > 500, "{style:?} vertex count too low");
             assert!(scene.indices.len() > 1000, "{style:?} index count too low");
             assert_eq!(scene.pick_boxes.len(), circuit.components.len());
+            assert!(scene.dynamic_vertex_start > 0 && scene.dynamic_vertex_start < scene.vertices.len());
         }
+    }
+
+    #[test]
+    fn fast_telemetry_patch_updates_leds_and_flows_in_place() {
+        let circuit = load_preset("mosfet_led_driver").expect("preset exists");
+        let settings = RenderSettings::default();
+        let mut scene = build_circuit_scene(&circuit, None, None, &settings);
+        let orig_verts = scene.vertices.len();
+        let orig_idxs = scene.indices.len();
+
+        let mut frame = SimulationFrame::default();
+        frame.component_states.insert(
+            "LED1".into(),
+            ComponentState {
+                component_id: "LED1".into(),
+                temperature_c: 55.0,
+                luminance: 1.4,
+                current_a: 0.022,
+                ..Default::default()
+            },
+        );
+        frame.trace_flows.push(TraceFlow {
+            net_name: "DRAIN".into(),
+            current_a: 0.42,
+            voltage_v: 11.8,
+        });
+
+        patch_scene_telemetry(&mut scene, &circuit, &frame);
+        assert_eq!(scene.vertices.len(), orig_verts);
+        assert_eq!(scene.indices.len(), orig_idxs);
+        assert!(scene.heat_source_count >= 1);
+
+        let led_span = scene.comp_spans.iter().find(|s| s.comp_id == "LED1").expect("LED1 span");
+        let (ds, de) = led_span.led_dome.expect("LED1 dome");
+        assert!(scene.vertices[ds..de].iter().any(|v| v.emissive[0] + v.emissive[1] + v.emissive[2] > 0.5));
+        let drain_span = scene.net_spans.iter().find(|s| s.net_name == "DRAIN").expect("DRAIN span");
+        assert!(scene.vertices[drain_span.start..drain_span.end].iter().any(|v| (v.flow_data[1] - 0.42).abs() < 1e-4));
     }
 }

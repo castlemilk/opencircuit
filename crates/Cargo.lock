@@ -2334,6 +2334,7 @@ dependencies = [
  "serde_yaml",
  "thiserror 2.0.21",
  "uuid",
+ "web-time",
 ]
 
 [[package]]
@@ -2370,6 +2371,7 @@ dependencies = [
  "tracing",
  "tracing-subscriber",
  "uuid",
+ "web-time",
 ]
 
 [[package]]
@@ -2420,6 +2422,7 @@ dependencies = [
  "wasm-bindgen",
  "wasm-bindgen-futures",
  "web-sys",
+ "web-time",
  "wgpu",
 ]
 

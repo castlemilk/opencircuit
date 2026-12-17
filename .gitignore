@@ -28,3 +28,5 @@ __pycache__/
 .DS_Store
 renders/*.png
 web/src/wasm/
+benchmarks/*_trace.json
+benchmarks/baseline_before.json

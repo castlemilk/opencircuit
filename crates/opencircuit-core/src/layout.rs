@@ -59,11 +59,11 @@ pub fn compute_hpwl_mm(circuit: &Circuit) -> f64 {
     let mut net_pts: BTreeMap<String, Vec<Vec2>> = BTreeMap::new();
     for comp in &circuit.components {
         for pin in &comp.pins {
-            if pin.net_name.is_empty() {
-                continue;
-            }
-            let upper = pin.net_name.to_ascii_uppercase();
-            if upper == "GND" || upper == "0" || upper == "VSS" {
+            if pin.net_name.is_empty()
+                || pin.net_name.eq_ignore_ascii_case("GND")
+                || pin.net_name == "0"
+                || pin.net_name.eq_ignore_ascii_case("VSS")
+            {
                 continue;
             }
             let wp = pin
@@ -191,11 +191,11 @@ pub fn optimize_placement(
     let mut net_members: BTreeMap<String, Vec<usize>> = BTreeMap::new();
     for (i, comp) in circuit.components.iter().enumerate() {
         for pin in &comp.pins {
-            if pin.net_name.is_empty() {
-                continue;
-            }
-            let u = pin.net_name.to_ascii_uppercase();
-            if u == "GND" || u == "0" || u == "VSS" {
+            if pin.net_name.is_empty()
+                || pin.net_name.eq_ignore_ascii_case("GND")
+                || pin.net_name == "0"
+                || pin.net_name.eq_ignore_ascii_case("VSS")
+            {
                 continue;
             }
             let list = net_members.entry(pin.net_name.clone()).or_default();
@@ -298,10 +298,11 @@ pub fn optimize_placement(
         _ => 2.8,
     };
 
+    let mut forces = vec![Vec2::new(0.0, 0.0); n];
     for iter in 0..iterations {
         let temp = 1.0 - (iter as f64 / iterations as f64);
         let step_cap = 0.45 + 3.2 * temp;
-        let mut forces = vec![Vec2::new(0.0, 0.0); n];
+        forces.fill(Vec2::new(0.0, 0.0));
 
         // 1. Net attraction forces (minimizing wirelength)
         let k_attract = match strategy {

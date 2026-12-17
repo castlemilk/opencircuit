@@ -1,3 +1,5 @@
+mod bench;
+
 use anyhow::Result;
 use clap::{Parser, Subcommand};
 use opencircuit_core as core;
@@ -62,6 +64,27 @@ enum Commands {
         sim_time_s: f64,
         #[arg(long)]
         thermal_overlay: bool,
+    },
+    /// Run statistical benchmarks across MNA sim, 3D mesh gen, layout, DRC & CAM exports.
+    Bench {
+        #[arg(long, default_value = "run")]
+        label: String,
+        #[arg(long)]
+        save_baseline: Option<PathBuf>,
+        #[arg(long)]
+        compare_baseline: Option<PathBuf>,
+        #[arg(long)]
+        json: bool,
+    },
+    /// Profile live simulation + scene frame times and emit a Perfetto / Chrome Trace JSON.
+    Profile {
+        /// Preset id (e.g. mosfet_led_driver, breadboard_logic_switches), stress_52, or YAML path.
+        #[arg(default_value = "breadboard_logic_switches")]
+        target: String,
+        #[arg(long, default_value_t = 180)]
+        frames: usize,
+        #[arg(long)]
+        trace_out: Option<PathBuf>,
     },
 }
 
@@ -592,6 +615,21 @@ async fn main() -> Result<()> {
                 frame.total_power_w,
                 out.display()
             );
+        }
+        Commands::Bench {
+            label,
+            save_baseline,
+            compare_baseline,
+            json,
+        } => {
+            bench::run_benchmark_suite(label, save_baseline, compare_baseline, json)?;
+        }
+        Commands::Profile {
+            target,
+            frames,
+            trace_out,
+        } => {
+            bench::run_profile_session(&target, frames, trace_out)?;
         }
     }
 

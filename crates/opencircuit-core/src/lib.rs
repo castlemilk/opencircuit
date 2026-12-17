@@ -11,6 +11,7 @@ pub mod kicad;
 pub mod layout;
 pub mod library;
 pub mod model;
+pub mod perf;
 pub mod presets;
 pub mod proto_conv;
 pub mod routing;
@@ -50,6 +51,10 @@ pub use layout::{
 };
 pub use library::{default_footprint_for, default_pins_for, format_si, make_component, parse_si_value};
 pub use model::*;
+pub use perf::{
+    build_stress_circuit, compare_benchmarks, run_bench, BenchDiffEntry, BenchEntry,
+    BenchSuiteReport, FrameSample, PerfAnomaly, PerfProfiler, PerfSnapshot, TraceEvent,
+};
 pub use presets::{list_presets, load_preset, PresetMetadata};
 pub use routing::{
     apply_length_tuning_trombone, coupled_microstrip_zdiff, route_differential_pair,

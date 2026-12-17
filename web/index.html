@@ -4,6 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>OpenCircuit Studio — Hardware CAD &amp; Signal Sampler</title>
+  <link rel="icon" type="image/svg+xml" href="./assets/brand/opencircuit-mark.svg" />
   <link rel="stylesheet" href="./styles.css" />
 </head>
 <body data-canvas-tone="light">
@@ -18,7 +19,8 @@
           </svg>
         </button>
 
-        <button id="btn-home" class="brand-mark" title="Open Circuit Library Index (01—08)">
+        <button id="btn-home" class="brand-mark" title="OpenCircuit — Open Circuit Library Index (01—08)">
+          <img src="./assets/brand/opencircuit-mark.svg" class="brand-logo" alt="OpenCircuit" />
           <span id="active-index-num" class="brand-num">01</span>
           <span class="brand-slash">/</span>
           <span id="total-index-num" class="brand-total">08</span>
@@ -172,37 +174,37 @@
 
             <div class="layer-list">
               <div class="layer-row" data-layer-toggle="top">
-                <span class="layer-swatch" style="background:#d97b3e"></span>
+                <span class="layer-type-icon" data-layer-icon="top"></span>
                 <span class="layer-name">L1 · Top Copper</span>
                 <button class="eye-btn active" id="eye-layer-top" title="Toggle L1 Top Copper" aria-label="Toggle Top Copper"></button>
               </div>
               <div class="layer-row" data-layer-toggle="pour">
-                <span class="layer-swatch" style="background:#ad6331"></span>
+                <span class="layer-type-icon" data-layer-icon="pour"></span>
                 <span class="layer-name">GND Copper Pour</span>
                 <button class="eye-btn" id="eye-gnd-pour" title="Toggle GND Polygon Pour + Thermal Reliefs" aria-label="Toggle GND Pour"></button>
               </div>
               <div class="layer-row" data-layer-toggle="bot">
-                <span class="layer-swatch" style="background:#4b86c5"></span>
+                <span class="layer-type-icon" data-layer-icon="bot"></span>
                 <span class="layer-name">L4 · Bottom Copper</span>
                 <button class="eye-btn active" id="eye-layer-bot" title="Toggle L4 Bottom Copper" aria-label="Toggle Bottom Copper"></button>
               </div>
               <div class="layer-row" data-layer-toggle="comp">
-                <span class="layer-swatch" style="background:#374151"></span>
+                <span class="layer-type-icon" data-layer-icon="comp"></span>
                 <span class="layer-name">3D Components</span>
                 <button class="eye-btn active" id="eye-layer-comp" title="Toggle 3D Component Bodies" aria-label="Toggle 3D Components"></button>
               </div>
               <div class="layer-row" data-layer-toggle="flow">
-                <span class="layer-swatch" style="background:#0ea5e9"></span>
+                <span class="layer-type-icon" data-layer-icon="flow"></span>
                 <span class="layer-name">Current Streamlines</span>
                 <button class="eye-btn active" id="eye-flow" title="Toggle Animated Current Flow" aria-label="Toggle Current Flow"></button>
               </div>
               <div class="layer-row" data-layer-toggle="enc">
-                <span class="layer-swatch" style="background:#6b7280"></span>
+                <span class="layer-type-icon" data-layer-icon="enc"></span>
                 <span class="layer-name">3D Enclosure Cage</span>
                 <button class="eye-btn" id="eye-enclosure" title="Toggle 3D Mechanical Enclosure Cage" aria-label="Toggle Enclosure Cage"></button>
               </div>
               <div class="layer-row" data-layer-toggle="labels">
-                <span class="layer-swatch" style="background:#dc3826"></span>
+                <span class="layer-type-icon" data-layer-icon="labels"></span>
                 <span class="layer-name">3D Ref Designators</span>
                 <button class="eye-btn" id="eye-labels" title="Toggle All 3D Reference Labels" aria-label="Toggle 3D Labels"></button>
               </div>
@@ -284,6 +286,7 @@
 
           <div id="boot-overlay" class="boot-overlay">
             <div class="boot-inner">
+              <img src="./assets/brand/studio_emblem.png" class="boot-emblem" alt="OpenCircuit Studio" />
               <div class="boot-ring"></div>
               <span id="boot-message" class="mono">Initializing Rust/WASM Hardware Engine…</span>
             </div>
@@ -612,6 +615,9 @@
           <div class="dso-header">
             <div class="dso-title-row">
               <div class="dso-ident">
+                <div class="dso-specimen">
+                  <img id="dso-comp-thumb" src="./assets/components/mosfet_n.png" alt="Component hardware render" />
+                </div>
                 <span id="dso-comp-id" class="dso-monument">Q1</span>
                 <div class="dso-sub">
                   <div id="dso-comp-name" class="dso-name">N-MOSFET · IRLZ44N</div>
@@ -718,9 +724,12 @@
   <div id="library-modal" class="library-overlay hidden">
     <div class="library-inner">
       <div class="library-head">
-        <div>
-          <h1 class="library-h1">Circuit Index</h1>
-          <p class="library-sub">Eight real-world hardware topologies compiled and simulated locally in Rust/WASM.</p>
+        <div class="library-brand-row">
+          <img src="./assets/brand/studio_emblem.png" class="library-emblem" alt="OpenCircuit Studio Emblem" />
+          <div>
+            <h1 class="library-h1">Circuit Index</h1>
+            <p class="library-sub">Eight real-world hardware topologies compiled and simulated locally in Rust/WASM.</p>
+          </div>
         </div>
         <button id="btn-library-close" class="icon-btn" aria-label="Close Library">
           <svg width="18" height="18" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5">

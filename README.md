@@ -13,12 +13,12 @@ OpenCircuit combines a SPICE-grade Modified Nodal Analysis (MNA) physics engine,
 <table>
   <tr>
     <td width="50%">
-      <img src="docs/images/component-dso.png" alt="Spatial Studio + Live Component DSO & Signal Sampler" />
-      <p align="center"><sub><b>Contextual Component DSO &amp; Signal Sampler</b> — Click any component in 3D or the Layers tree to frame it with a vermilion focus reticle and switch the right inspector into a triggered CH1/CH2/CH3 oscilloscope + I–V / FFT analyzer.</sub></p>
+      <img src="docs/images/component-dso.png" alt="Isometric Component Specimen Library + Live Component DSO" />
+      <p align="center"><sub><b>Custom Component Asset Library &amp; Component DSO</b> — Tactile isometric hardware renders + Swiss schematic iconography paired with a triggered CH1/CH2/CH3 oscilloscope and I–V / FFT analyzer.</sub></p>
     </td>
     <td width="50%">
-      <img src="docs/images/figma-components-fem.png" alt="Searchable Component Library + 2D FEM Thermal and Eye Diagram" />
-      <p align="center"><sub><b>Searchable Components, Sub-Circuits &amp; SI/FEM Bench</b> — Instant `/` part &amp; block search, 1-click hierarchical sub-circuit stamping, 2D FEM thermal PDE field, and 1.25 Gbps PRBS-7 compliance eye diagram.</sub></p>
+      <img src="docs/images/circuit-index.png" alt="OpenCircuit Swiss Grid Circuit Index with Hardware Topology Specimens" />
+      <p align="center"><sub><b>Swiss Grid Circuit Index</b> — Eight real-world hardware topologies featuring custom studio hardware emblems and live Rust/WASM simulation.</sub></p>
     </td>
   </tr>
   <tr>

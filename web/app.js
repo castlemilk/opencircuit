@@ -1,4 +1,12 @@
 import { computeDsoStats, drawCharacteristicGraph, drawComponentDso, drawFftSpectrum } from "./dso.js";
+import {
+  componentThumbSrc,
+  deviceIconSvg,
+  EYE_OFF_SVG,
+  EYE_OPEN_SVG,
+  layerTypeIcon,
+  PRESET_SIGNATURE_PARTS,
+} from "./icons.js";
 import initWasm, { OpenCircuitBrowserEngine } from "./src/wasm/opencircuit_wasm.js";
 
 const PALETTE = [
@@ -15,36 +23,6 @@ const PALETTE = [
   { kind: "switch", name: "Switch", sub: "SPST Tact", cat: "Control" },
   { kind: "logic_xor", name: "XOR Gate", sub: "CMOS", cat: "Logic" },
 ];
-
-const EYE_OPEN_SVG = `<svg width="13.5" height="13.5" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M1.5 8s2.4-4.2 6.5-4.2S14.5 8 14.5 8s-2.4 4.2-6.5 4.2S1.5 8 1.5 8z"/><circle cx="8" cy="8" r="1.9"/></svg>`;
-const EYE_OFF_SVG = `<svg width="13.5" height="13.5" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M2.2 2.2l11.6 11.6M6.5 4.1A6.6 6.6 0 0 1 8 3.8c4.1 0 6.5 4.2 6.5 4.2a11.8 11.8 0 0 1-2.2 2.6M4.2 5.4A11.4 11.4 0 0 0 1.5 8s2.4 4.2 6.5 4.2c.9 0 1.7-.2 2.4-.5"/></svg>`;
-
-function deviceIconSvg(kind) {
-  switch (kind) {
-    case "resistor":
-      return `<svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.45" stroke-linejoin="round"><polyline points="1,8 3.2,8 4.4,5 6.4,11 8.4,5 10.4,11 11.8,8 15,8"/></svg>`;
-    case "capacitor":
-      return `<svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.45"><line x1="1.5" y1="8" x2="6.3" y2="8"/><line x1="9.7" y1="8" x2="14.5" y2="8"/><line x1="6.3" y1="3.5" x2="6.3" y2="12.5"/><line x1="9.7" y1="3.5" x2="9.7" y2="12.5"/></svg>`;
-    case "inductor":
-      return `<svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.45"><path d="M1.5 9.5h1.5a2 2 0 0 1 4 0 2 2 0 0 1 4 0 2 2 0 0 1 3.5 0"/></svg>`;
-    case "led":
-    case "diode":
-      return `<svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.45" stroke-linejoin="round"><line x1="1.5" y1="8" x2="5" y2="8"/><polygon points="5,4.5 5,11.5 10.5,8"/><line x1="10.8" y1="4.5" x2="10.8" y2="11.5"/><line x1="10.8" y1="8" x2="14.5" y2="8"/></svg>`;
-    case "mosfet_n":
-    case "mosfet_p":
-    case "bjt_npn":
-      return `<svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><line x1="2" y1="8" x2="5.5" y2="8"/><line x1="5.8" y1="4" x2="5.8" y2="12"/><line x1="8" y1="3.5" x2="8" y2="12.5"/><polyline points="8,5 12.5,5 12.5,2"/><polyline points="8,11 12.5,11 12.5,14"/></svg>`;
-    case "op_amp":
-      return `<svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"><polygon points="3.5,3 3.5,13 13,8"/><line x1="1.5" y1="6" x2="3.5" y2="6"/><line x1="1.5" y1="10" x2="3.5" y2="10"/><line x1="13" y1="8" x2="15" y2="8"/></svg>`;
-    case "voltage_source":
-    case "clock":
-      return `<svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><circle cx="8" cy="8" r="5.5"/><path d="${kind === "clock" ? "M5 9.5V6.5h3v3h3V6.5" : "M8 5.2v2.4M6.8 6.4h2.4M6.8 10.3h2.4"}"/></svg>`;
-    case "switch":
-      return `<svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.45"><circle cx="4" cy="9.5" r="1.4"/><circle cx="12" cy="9.5" r="1.4"/><line x1="5.2" y1="8.7" x2="11.2" y2="5.2"/></svg>`;
-    default:
-      return `<svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><rect x="4" y="4" width="8" height="8" rx="1.2"/><line x1="1.5" y1="6.5" x2="4" y2="6.5"/><line x1="1.5" y1="9.5" x2="4" y2="9.5"/><line x1="12" y1="6.5" x2="14.5" y2="6.5"/><line x1="12" y1="9.5" x2="14.5" y2="9.5"/></svg>`;
-  }
-}
 
 const MASKS = [
   { id: "matte_obsidian", name: "Matte Obsidian", css: "#1b2029" },
@@ -156,6 +134,9 @@ async function boot() {
     populateMaskSwatches();
     populateHierarchicalBlocks();
     populateSpicePresets();
+    document.querySelectorAll("[data-layer-icon]").forEach((node) => {
+      node.innerHTML = layerTypeIcon(node.dataset.layerIcon);
+    });
     syncAllLayerEyes();
     bindEvents(canvas);
     refreshCircuitState(true);
@@ -223,6 +204,12 @@ function populateLibraryModal() {
     card.className = `lib-card ${p.id === state.activePresetId ? "current" : ""}`;
     card.dataset.loadPreset = p.id;
     const maskCss = MASK_CSS[p.solder_mask] || "#1b2029";
+    const sigParts = (PRESET_SIGNATURE_PARTS[p.id] || ["resistor", "capacitor", "mosfet_n", "led"])
+      .map(
+        (k) =>
+          `<span class="lib-part-chip" title="${k.replace("_", " ")}"><img src="${componentThumbSrc(k)}" alt="${k}" /></span>`,
+      )
+      .join("");
     card.innerHTML = `
       <div class="lib-card-top">
         <span class="lib-num">${num}</span>
@@ -231,6 +218,7 @@ function populateLibraryModal() {
       <div class="lib-cat">${p.category}</div>
       <div class="lib-title">${p.name}</div>
       <div class="lib-desc">${p.description}</div>
+      <div class="lib-parts-strip">${sigParts}</div>
       <div class="lib-meta">
         <span>${p.component_count} parts · ${p.net_count} nets</span>
         <span>${p.width_mm}×${p.height_mm}mm · ${p.layer_count}L</span>
@@ -268,11 +256,16 @@ function populatePalette() {
     btn.className = "asset-card";
     btn.title = `Place ${item.name} on PCB`;
     btn.innerHTML = `
-      <span class="asset-icon">${deviceIconSvg(item.kind)}</span>
-      <span class="asset-meta">
-        <span class="asset-name">${item.name}</span>
-        <span class="asset-sub">${item.sub}</span>
-      </span>
+      <div class="asset-thumb-wrap">
+        <img class="asset-thumb" src="${componentThumbSrc(item.kind)}" alt="${item.name}" />
+      </div>
+      <div class="asset-footer">
+        <span class="asset-schem-mini">${deviceIconSvg(item.kind)}</span>
+        <span class="asset-meta">
+          <span class="asset-name">${item.name}</span>
+          <span class="asset-sub">${item.sub}</span>
+        </span>
+      </div>
     `;
     btn.onclick = () => {
       const id = state.engine.add_component(item.kind);
@@ -544,12 +537,17 @@ function populateHierarchicalBlocks() {
     const card = document.createElement("div");
     card.className = "block-card";
     card.innerHTML = `
-      <div class="block-card-top">
-        <span class="block-card-title">${b.name}</span>
-        <button class="block-stamp-btn" data-stamp-id="${b.id}">Stamp</button>
+      <div class="block-thumb-wrap">
+        <img class="block-thumb" src="${componentThumbSrc("subcircuit")}" alt="${b.name}" />
       </div>
-      <div class="block-card-desc">${b.description}</div>
-      <div class="muted-xs mono">Ports: ${b.ports.join(" · ")}</div>
+      <div class="block-card-body">
+        <div class="block-card-top">
+          <span class="block-card-title">${b.name}</span>
+          <button class="block-stamp-btn" data-stamp-id="${b.id}">Stamp</button>
+        </div>
+        <div class="block-card-desc">${b.description}</div>
+        <div class="muted-xs mono">Ports: ${b.ports.join(" · ")}</div>
+      </div>
     `;
     card.querySelector("[data-stamp-id]").onclick = () => stampHierarchicalBlock(b.id);
     box.appendChild(card);
@@ -1896,6 +1894,12 @@ function renderDsoPanel(forceRebuild) {
   el("dso-comp-id").textContent = comp.id;
   el("dso-comp-name").textContent = `${comp.kind.replace("_", " ").toUpperCase()} · ${comp.part_number}`;
   el("dso-comp-state").textContent = physState;
+  const thumb = el("dso-comp-thumb");
+  if (thumb) {
+    const src = componentThumbSrc(comp.kind);
+    if (!thumb.getAttribute("src")?.endsWith(src.slice(1))) thumb.src = src;
+    thumb.alt = `${comp.id} ${comp.part_number}`;
+  }
 
   const maxT = comp.params.thermal?.max_temp_c || 125;
   const curT = st ? st.temperature_c : 25;

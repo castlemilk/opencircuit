@@ -86,19 +86,28 @@ html, body {
 
 .brand-mark {
   display: inline-flex;
-  align-items: baseline;
+  align-items: center;
   gap: 1px;
   background: none;
   border: none;
   cursor: pointer;
   color: var(--ink);
   font-family: var(--sans);
-  padding: 2px 4px;
-  border-radius: 5px;
+  padding: 2px 5px 2px 3px;
+  border-radius: 6px;
   flex-shrink: 0;
   transition: background 0.12s;
 }
 .brand-mark:hover { background: var(--paper-soft); }
+
+.brand-logo {
+  width: 19px;
+  height: 19px;
+  border-radius: 4.5px;
+  margin-right: 6px;
+  display: block;
+  flex-shrink: 0;
+}
 
 .brand-num {
   font-size: 17px;
@@ -460,12 +469,14 @@ html, body {
 }
 .layer-row:hover { background: var(--paper-soft); }
 .layer-row.is-off { color: var(--ink-3); }
-.layer-row.is-off .layer-swatch { opacity: 0.3; }
+.layer-row.is-off .layer-type-icon { opacity: 0.32; filter: grayscale(0.7); }
 
-.layer-swatch {
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
+.layer-type-icon {
+  width: 15px;
+  height: 15px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   flex-shrink: 0;
 }
 
@@ -580,47 +591,74 @@ html, body {
 .net-dot.gnd { background: var(--ink); }
 .net-dot.signal { background: var(--cobalt); }
 
-/* Insert / Component Assets Tab */
+/* Insert / Component Assets Tab — Swiss Industrial Specimen Cards */
 .asset-grid {
   display: grid;
   grid-template-columns: repeat(2, 1fr);
-  gap: 6px;
+  gap: 7px;
 }
 
 .asset-card {
   display: flex;
-  align-items: center;
-  gap: 7px;
-  padding: 6px 7px;
+  flex-direction: column;
+  padding: 5px 6px 6px;
   border: 1px solid var(--line);
-  border-radius: 6px;
+  border-radius: 7px;
   background: var(--paper);
   cursor: pointer;
   text-align: left;
-  transition: border-color 0.12s, background 0.12s;
+  transition: border-color 0.14s, background 0.14s, box-shadow 0.14s;
 }
 .asset-card:hover {
   border-color: var(--ink);
-  background: var(--paper-soft);
+  background: var(--paper);
+  box-shadow: 0 3px 10px rgba(0, 0, 0, 0.05);
 }
 
-.asset-icon {
-  width: 24px;
-  height: 24px;
+.asset-thumb-wrap {
+  width: 100%;
+  height: 62px;
   border-radius: 5px;
-  background: var(--paper-soft);
-  border: 1px solid var(--line);
-  color: var(--ink);
+  background: #f5f5f2;
+  border: 1px solid #ecece8;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  padding: 2px;
+  margin-bottom: 5px;
+}
+
+.asset-thumb {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  display: block;
+  mix-blend-mode: multiply;
+  filter: brightness(1.045) contrast(1.02);
+  transition: transform 0.22s var(--ease-out);
+}
+.asset-card:hover .asset-thumb {
+  transform: scale(1.08) translateY(-1px);
+}
+
+.asset-footer {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+}
+
+.asset-schem-mini {
+  width: 15px;
+  height: 15px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  color: var(--ink-2);
   flex-shrink: 0;
 }
-.asset-card:hover .asset-icon {
-  background: var(--ink);
-  border-color: var(--ink);
-  color: var(--paper);
-}
+.asset-card:hover .asset-schem-mini { color: var(--vermilion); }
 
 .asset-meta {
   display: flex;
@@ -628,7 +666,7 @@ html, body {
   min-width: 0;
 }
 .asset-name {
-  font-size: 11px;
+  font-size: 10.5px;
   font-weight: 600;
   color: var(--ink);
   line-height: 1.15;
@@ -638,7 +676,7 @@ html, body {
 }
 .asset-sub {
   font-family: var(--mono);
-  font-size: 9.5px;
+  font-size: 9px;
   color: var(--ink-3);
   white-space: nowrap;
   overflow: hidden;
@@ -652,16 +690,47 @@ html, body {
 }
 
 .block-card {
-  padding: 8px 9px;
+  padding: 7px 8px;
   border: 1px solid var(--line);
-  border-radius: 6px;
+  border-radius: 7px;
   background: var(--paper);
   display: flex;
-  flex-direction: column;
-  gap: 4px;
+  gap: 8px;
+  align-items: flex-start;
   transition: border-color 0.12s;
 }
 .block-card:hover { border-color: var(--line-strong); }
+
+.block-thumb-wrap {
+  width: 38px;
+  height: 38px;
+  border-radius: 5px;
+  background: #f7f7f5;
+  border: 1px solid #ecece8;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  flex-shrink: 0;
+  margin-top: 1px;
+}
+
+.block-thumb {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  padding: 1px;
+  mix-blend-mode: multiply;
+  filter: brightness(1.045) contrast(1.02);
+}
+
+.block-card-body {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
 
 .block-card-top {
   display: flex;
@@ -1002,6 +1071,13 @@ body[data-canvas-tone="dark"] .num-item.active { color: #ffffff; }
   color: var(--ink-2);
 }
 
+.boot-emblem {
+  width: 64px;
+  height: 64px;
+  object-fit: contain;
+  border-radius: 14px;
+}
+
 .boot-ring {
   width: 24px;
   height: 24px;
@@ -1193,8 +1269,30 @@ body[data-canvas-tone="dark"] .num-item.active { color: #ffffff; }
 .dso-ident {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: 11px;
   min-width: 0;
+}
+
+.dso-specimen {
+  width: 46px;
+  height: 46px;
+  border-radius: 8px;
+  background: #f7f7f5;
+  border: 1px solid var(--line);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  flex-shrink: 0;
+}
+
+.dso-specimen img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  padding: 2px;
+  mix-blend-mode: multiply;
+  filter: brightness(1.045) contrast(1.02);
 }
 
 .dso-monument {
@@ -1760,11 +1858,26 @@ body[data-canvas-tone="dark"] .num-item.active { color: #ffffff; }
 .library-inner { max-width: 1120px; margin: 0 auto; }
 .library-head {
   display: flex;
-  align-items: flex-start;
+  align-items: center;
   justify-content: space-between;
   margin-bottom: 24px;
 }
-.library-h1 { font-size: 32px; font-weight: 700; letter-spacing: -0.03em; color: var(--ink); }
+.library-brand-row {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+}
+.library-emblem {
+  width: 54px;
+  height: 54px;
+  border-radius: 12px;
+  border: 1px solid var(--line);
+  background: #ffffff;
+  object-fit: contain;
+  padding: 2px;
+  flex-shrink: 0;
+}
+.library-h1 { font-size: 32px; font-weight: 700; letter-spacing: -0.03em; color: var(--ink); line-height: 1.1; }
 .library-sub { font-size: 13.5px; color: var(--ink-2); margin-top: 4px; }
 
 .library-toolbar {
@@ -1837,6 +1950,31 @@ body[data-canvas-tone="dark"] .num-item.active { color: #ffffff; }
 }
 .lib-title { font-size: 14.5px; font-weight: 600; letter-spacing: -0.015em; color: var(--ink); }
 .lib-desc { font-size: 12px; color: var(--ink-2); line-height: 1.5; flex: 1; }
+.lib-parts-strip {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding-top: 2px;
+}
+.lib-part-chip {
+  width: 32px;
+  height: 32px;
+  border-radius: 6px;
+  background: #f7f7f5;
+  border: 1px solid var(--line);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+}
+.lib-part-chip img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  padding: 1px;
+  mix-blend-mode: multiply;
+  filter: brightness(1.045) contrast(1.02);
+}
 .lib-meta {
   font-family: var(--mono);
   font-size: 10.5px;

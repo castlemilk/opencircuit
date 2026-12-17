@@ -45,6 +45,10 @@ OpenCircuit combines a SPICE-grade Modified Nodal Analysis (MNA) physics engine,
 
 ---
 
+## Engineering roadmap
+
+The [platform backlog](docs/backlog/platform.md) and [design IR decision](docs/architecture/adr-001-design-ir.md) describe proposed work across PCB, simulation, digital logic and FPGA. The connectivity preview is experimental; the roadmap does not certify HDL, FPGA or manufacturing support.
+
 ## Core Capabilities
 
 | Domain | Capabilities |

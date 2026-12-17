@@ -3,6 +3,7 @@ pub mod cam;
 pub mod drc;
 pub mod export;
 pub mod hierarchy;
+pub mod ir_preview;
 pub mod kicad;
 pub mod layout;
 pub mod library;

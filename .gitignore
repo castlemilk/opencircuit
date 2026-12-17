@@ -1,0 +1,30 @@
+# Rust
+/target
+crates/target
+**/*.rs.bk
+
+# Go
+server/bin/
+*.exe
+*.out
+
+# Node / TypeScript
+node_modules/
+dist/
+.pnpm-store/
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+*.egg-info/
+.pytest_cache/
+
+# Artifacts / local renders / generated wasm
+*.log
+.engine.log
+.server.log
+.web.log
+.DS_Store
+renders/*.png
+web/src/wasm/

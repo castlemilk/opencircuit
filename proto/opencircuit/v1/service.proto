@@ -1,0 +1,189 @@
+syntax = "proto3";
+
+package opencircuit.v1;
+
+import "opencircuit/v1/circuit.proto";
+import "opencircuit/v1/render.proto";
+import "opencircuit/v1/simulation.proto";
+
+// Manages circuit projects, components, nets, PCB auto-routing, and YAML import/export.
+service CircuitService {
+  rpc CreateCircuit(CreateCircuitRequest) returns (CreateCircuitResponse);
+  rpc GetCircuit(GetCircuitRequest) returns (GetCircuitResponse);
+  rpc ListCircuits(ListCircuitsRequest) returns (ListCircuitsResponse);
+  rpc UpdateCircuit(UpdateCircuitRequest) returns (UpdateCircuitResponse);
+  rpc DeleteCircuit(DeleteCircuitRequest) returns (DeleteCircuitResponse);
+  rpc UpsertComponent(UpsertComponentRequest) returns (UpsertComponentResponse);
+  rpc AutoRouteBoard(AutoRouteBoardRequest) returns (AutoRouteBoardResponse);
+  rpc CompileYaml(CompileYamlRequest) returns (CompileYamlResponse);
+  rpc ExportYaml(ExportYamlRequest) returns (ExportYamlResponse);
+  rpc ListPresets(ListPresetsRequest) returns (ListPresetsResponse);
+  rpc LoadPreset(LoadPresetRequest) returns (LoadPresetResponse);
+}
+
+// Executes hardware simulations and streams real-time electrical/thermal telemetry.
+service SimulationService {
+  rpc RunSimulation(RunSimulationRequest) returns (RunSimulationResponse);
+  rpc StreamSimulation(StreamSimulationRequest) returns (stream StreamSimulationResponse);
+  rpc EvaluateOperatingPoint(EvaluateOperatingPointRequest) returns (EvaluateOperatingPointResponse);
+}
+
+// Renders stylized 3D hardware snapshots and synchronizes viewport state across clients.
+service RenderService {
+  rpc RenderSnapshot(RenderSnapshotRequest) returns (RenderSnapshotResponse);
+}
+
+message CreateCircuitRequest {
+  Circuit circuit = 1;
+}
+
+message CreateCircuitResponse {
+  Circuit circuit = 1;
+}
+
+message GetCircuitRequest {
+  string circuit_id = 1;
+}
+
+message GetCircuitResponse {
+  Circuit circuit = 1;
+}
+
+message ListCircuitsRequest {}
+
+message CircuitSummary {
+  string id = 1;
+  string name = 2;
+  string description = 3;
+  uint32 component_count = 4;
+  uint32 net_count = 5;
+  uint64 revision = 6;
+}
+
+message ListCircuitsResponse {
+  repeated CircuitSummary circuits = 1;
+}
+
+message UpdateCircuitRequest {
+  Circuit circuit = 1;
+}
+
+message UpdateCircuitResponse {
+  Circuit circuit = 1;
+}
+
+message DeleteCircuitRequest {
+  string circuit_id = 1;
+}
+
+message DeleteCircuitResponse {
+  bool deleted = 1;
+}
+
+message UpsertComponentRequest {
+  string circuit_id = 1;
+  Component component = 2;
+}
+
+message UpsertComponentResponse {
+  Circuit circuit = 1;
+}
+
+message AutoRouteBoardRequest {
+  string circuit_id = 1;
+}
+
+message AutoRouteBoardResponse {
+  Circuit circuit = 1;
+}
+
+message CompileYamlRequest {
+  string yaml_source = 1;
+  // If true, saves the compiled circuit into the active workspace store.
+  bool persist = 2;
+}
+
+message CompileYamlResponse {
+  Circuit circuit = 1;
+  repeated string diagnostics = 2;
+}
+
+message ExportYamlRequest {
+  string circuit_id = 1;
+}
+
+message ExportYamlResponse {
+  string yaml_source = 1;
+}
+
+message PresetInfo {
+  string id = 1;
+  string name = 2;
+  string description = 3;
+  string category = 4;
+}
+
+message ListPresetsRequest {}
+
+message ListPresetsResponse {
+  repeated PresetInfo presets = 1;
+}
+
+message LoadPresetRequest {
+  string preset_id = 1;
+}
+
+message LoadPresetResponse {
+  Circuit circuit = 1;
+}
+
+message RunSimulationRequest {
+  // Either circuit_id (stored on server) or inline circuit definition.
+  string circuit_id = 1;
+  Circuit inline_circuit = 2;
+  SimulationConfig config = 3;
+}
+
+message RunSimulationResponse {
+  SimulationResult result = 1;
+}
+
+message StreamSimulationRequest {
+  string circuit_id = 1;
+  Circuit inline_circuit = 2;
+  SimulationConfig config = 3;
+  // Total frames to stream (0 defaults to 120 frames).
+  uint32 frame_count = 4;
+  // Target frames per second pacing (0 = unthrottled).
+  double target_fps = 5;
+}
+
+message StreamSimulationResponse {
+  SimulationFrame frame = 1;
+  uint32 frame_index = 2;
+}
+
+message EvaluateOperatingPointRequest {
+  string circuit_id = 1;
+  Circuit inline_circuit = 2;
+  double ambient_temp_c = 3;
+}
+
+message EvaluateOperatingPointResponse {
+  SimulationFrame frame = 1;
+}
+
+message RenderSnapshotRequest {
+  string circuit_id = 1;
+  Circuit inline_circuit = 2;
+  CameraState camera = 3;
+  RenderSettings settings = 4;
+  // Optional simulation frame to visualize current flow, LED emission, and thermal glow.
+  SimulationFrame sim_frame = 5;
+}
+
+message RenderSnapshotResponse {
+  bytes png_bytes = 1;
+  uint32 width_px = 2;
+  uint32 height_px = 3;
+}

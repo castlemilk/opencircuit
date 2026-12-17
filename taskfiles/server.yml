@@ -1,0 +1,26 @@
+version: "3"
+
+tasks:
+  tidy:
+    desc: Tidy Connect-Go server Go module dependencies
+    dir: server
+    cmds:
+      - go mod tidy
+
+  build:
+    desc: Build the Connect-Go API gateway binary
+    dir: server
+    cmds:
+      - go build -o bin/opencircuit-server ./cmd/opencircuit-server
+
+  run:
+    desc: Run the Connect-Go API gateway (:8080 -> Rust engine :50051)
+    deps: [build]
+    dir: server
+    cmds:
+      - ./bin/opencircuit-server -addr {{.OPENCIRCUIT_ADDR | default "127.0.0.1:8080"}} -engine {{.OPENCIRCUIT_ENGINE_URL | default "http://127.0.0.1:50051"}}
+
+  health:
+    desc: Check Connect-Go API gateway health endpoint
+    cmds:
+      - curl -fsS http://{{.OPENCIRCUIT_ADDR | default "127.0.0.1:8080"}}/healthz | jq . 2>/dev/null || curl -fsS http://{{.OPENCIRCUIT_ADDR | default "127.0.0.1:8080"}}/healthz

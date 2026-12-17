@@ -1,0 +1,20 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "opencircuit"
+version = "0.1.0"
+description = "Python SDK for OpenCircuit hardware simulation, PCB modeling, YAML DSL, and stylized 3D rendering over ConnectRPC/Protobuf."
+requires-python = ">=3.10"
+dependencies = [
+  "protobuf>=5.27.0",
+  "pyyaml>=6.0.2",
+]
+
+[tool.setuptools.packages.find]
+where = ["."]
+include = ["opencircuit*"]
+
+[tool.pytest.ini_options]
+pythonpath = ["."]

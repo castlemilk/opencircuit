@@ -1,0 +1,20 @@
+[package]
+name = "opencircuit-engine"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+clap.workspace = true
+opencircuit-core = { path = "../opencircuit-core" }
+opencircuit-proto = { path = "../opencircuit-proto" }
+opencircuit-render = { path = "../opencircuit-render" }
+opencircuit-sim = { path = "../opencircuit-sim" }
+serde_json.workspace = true
+tokio.workspace = true
+tokio-stream.workspace = true
+tonic.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true
+uuid.workspace = true

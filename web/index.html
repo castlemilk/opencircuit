@@ -1,0 +1,465 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>OpenCircuit — Hardware Engine &amp; Signal Sampler</title>
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body data-canvas-tone="light">
+  <div id="app">
+    <!-- Minimal Floating Top Header (RPDC Swiss Monograph Style) -->
+    <header class="header">
+      <div class="header-left">
+        <button id="btn-home" class="brand-mark" title="Open Circuit Index">
+          <span id="active-index-num" class="brand-num">01</span>
+          <span class="brand-slash">/</span>
+          <span id="total-index-num" class="brand-total">08</span>
+        </button>
+        <div class="title-block">
+          <span id="circuit-title" class="circuit-title">MOSFET PWM LED Driver</span>
+          <span id="circuit-meta" class="circuit-meta mono">2.56W · 99.2°C · WebGPU</span>
+        </div>
+      </div>
+
+      <nav class="header-center" id="render-mode-group" aria-label="Render mode">
+        <button data-mode="studio_pbr" class="mode-btn active">Studio</button>
+        <button data-mode="monograph_stipple" class="mode-btn">Stipple</button>
+        <button data-mode="thermal_vision" class="mode-btn">Thermal</button>
+        <button data-mode="xray_copper" class="mode-btn">X-Ray</button>
+        <button data-mode="technical_blueprint" class="mode-btn">Blueprint</button>
+      </nav>
+
+      <div class="header-right">
+        <div class="view-switch" id="view-tab-group" aria-label="Viewport mode">
+          <button data-view="3d" class="view-btn active" title="3D Hardware View">3D</button>
+          <button data-view="2d" class="view-btn" title="2D IEEE Schematic">2D</button>
+          <button data-view="split" class="view-btn" title="3D + 2D Split">Split</button>
+        </div>
+
+        <button id="btn-play" class="icon-btn" title="Pause / Run Live Simulation" aria-label="Play or Pause">
+          <svg id="icon-play-svg" width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5">
+            <line x1="5.5" y1="3.5" x2="5.5" y2="12.5"/><line x1="10.5" y1="3.5" x2="10.5" y2="12.5"/>
+          </svg>
+        </button>
+
+        <button id="btn-flow-pop" class="pill-btn mono" title="Adjust Simulation Speed, Flow Velocity & Source Frequency">
+          <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5">
+            <path d="M1.5 8 Q4 3.5 6.5 8 T11.5 8 T14.5 8"/>
+          </svg>
+          <span id="flow-pop-label">1.0× · Flow</span>
+        </button>
+
+        <button id="btn-tools" class="pill-btn" title="Open Engineering Workbench (Placement Optimizer, Nets & Stackup, DRC, Sweep, Fab & BOM, YAML)">
+          <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4">
+            <line x1="2.5" y1="4.5" x2="13.5" y2="4.5"/><circle cx="6" cy="4.5" r="1.5" fill="currentColor"/>
+            <line x1="2.5" y1="8" x2="13.5" y2="8"/><circle cx="10.5" cy="8" r="1.5" fill="currentColor"/>
+            <line x1="2.5" y1="11.5" x2="13.5" y2="11.5"/><circle cx="5" cy="11.5" r="1.5" fill="currentColor"/>
+          </svg>
+          <span>Tools</span>
+          <span id="drc-dot" class="status-dot" title="DRC Status"></span>
+        </button>
+
+        <button id="btn-library" class="icon-btn" title="Circuit Library Index (01—08)" aria-label="Open Circuit Library">
+          <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.35">
+            <rect x="2" y="2" width="3.2" height="3.2" rx="0.5"/><rect x="6.4" y="2" width="3.2" height="3.2" rx="0.5"/><rect x="10.8" y="2" width="3.2" height="3.2" rx="0.5"/>
+            <rect x="2" y="6.4" width="3.2" height="3.2" rx="0.5"/><rect x="6.4" y="6.4" width="3.2" height="3.2" rx="0.5"/><rect x="10.8" y="6.4" width="3.2" height="3.2" rx="0.5"/>
+            <rect x="2" y="10.8" width="3.2" height="3.2" rx="0.5"/><rect x="6.4" y="10.8" width="3.2" height="3.2" rx="0.5"/><rect x="10.8" y="10.8" width="3.2" height="3.2" rx="0.5"/>
+          </svg>
+        </button>
+      </div>
+    </header>
+
+    <!-- Quiet Floating Signal, Frequency & Flow Speed Popover -->
+    <div id="flow-popover" class="flow-popover hidden" aria-label="Signal and Flow Controls">
+      <div class="pop-head">
+        <span class="pop-title">Signal &amp; Flow Control</span>
+        <button id="btn-flow-reset" class="mini-btn mono">Reset</button>
+      </div>
+
+      <div class="pop-section">
+        <div class="pop-row">
+          <span>Sim Speed</span>
+          <span id="pop-speed-val" class="mono">1.00×</span>
+        </div>
+        <input id="pop-speed-slider" type="range" min="0.05" max="4.0" step="0.05" value="1.0" />
+        <div class="speed-presets mono" id="speed-presets">
+          <button data-speed="0.1">0.1×</button>
+          <button data-speed="0.25">0.25×</button>
+          <button data-speed="0.5">0.5×</button>
+          <button data-speed="1" class="active">1×</button>
+          <button data-speed="2">2×</button>
+          <button data-speed="4">4×</button>
+        </div>
+      </div>
+
+      <div class="pop-section">
+        <div class="pop-row">
+          <span>Electron Flow Speed</span>
+          <span id="pop-flow-speed-val" class="mono">1.0×</span>
+        </div>
+        <input id="pop-flow-speed" type="range" min="0.1" max="5.0" step="0.1" value="1.0" />
+
+        <div class="pop-row" style="margin-top:8px">
+          <span>Flow Pulse Density</span>
+          <span id="pop-flow-density-val" class="mono">1.0×</span>
+        </div>
+        <input id="pop-flow-density" type="range" min="0.3" max="3.0" step="0.1" value="1.0" />
+
+        <div class="pop-row" style="margin-top:8px">
+          <span>Streamline Glow</span>
+          <span id="pop-flow-glow-val" class="mono">1.0</span>
+        </div>
+        <input id="pop-flow-glow" type="range" min="0" max="2.5" step="0.05" value="1.0" />
+      </div>
+
+      <div class="pop-section">
+        <div class="pop-row" style="margin-bottom:6px">
+          <span>Live Source Frequency &amp; Duty</span>
+        </div>
+        <div id="flow-sources-list" class="flow-sources-list"></div>
+      </div>
+    </div>
+
+    <!-- Primary Stage: Full-Bleed Canvas + Contextual 50/50 Component DSO Split -->
+    <main class="stage" id="stage" data-split-open="false" data-tools-open="false">
+      <div class="canvas-pane" id="viewport-area" data-layout="3d">
+        <div class="viewport-3d-wrap">
+          <canvas id="viewport-canvas"></canvas>
+          <svg id="probe-leader-svg" class="probe-leader-svg"></svg>
+          <div id="labels-overlay" class="labels-overlay"></div>
+
+          <!-- Quiet Floating Status Whisper (auto-fades) -->
+          <div id="toast-whisper" class="toast-whisper mono hidden"></div>
+
+          <!-- Quiet Onboarding Hint (fades away once inspecting) -->
+          <div id="stage-hint" class="stage-hint">
+            Click any component to probe live DSO &amp; signal sampler · Drag to orbit
+          </div>
+
+          <div id="boot-overlay" class="boot-overlay">
+            <div class="boot-inner">
+              <div class="boot-ring"></div>
+              <span id="boot-message" class="mono">Initializing Rust/WASM Hardware Engine…</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="viewport-2d-wrap">
+          <svg id="schematic-svg" class="schematic-svg"></svg>
+        </div>
+
+        <!-- Bottom Minimal RPDC Index Rail & Quick Actions -->
+        <div class="bottom-rail">
+          <div class="rail-left">
+            <button id="btn-index-pill" class="index-pill">Library 01—08</button>
+            <div id="circuit-num-rail" class="num-rail" aria-label="Circuit Index"></div>
+          </div>
+
+          <div class="rail-right">
+            <div class="quiet-actions">
+              <button class="text-action" data-cam="iso">Iso</button>
+              <button class="text-action" data-cam="top">Top</button>
+              <button class="text-action" id="btn-move-mode" title="Drag components directly on the PCB with snap grid & auto-reroute">Move</button>
+              <button class="text-action quick-secondary" id="btn-quick-optimize">Optimize</button>
+              <button class="text-action quick-secondary" id="btn-quick-drc">DRC</button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Contextual Component DSO & Signal Sampler Drawer (Opens on Component Click!) -->
+      <aside class="dso-drawer" id="dso-drawer" aria-label="Component DSO and Signal Sampler">
+        <div class="dso-header">
+          <div class="dso-title-row">
+            <div class="dso-ident">
+              <span id="dso-comp-id" class="dso-monument">Q1</span>
+              <div class="dso-sub">
+                <div id="dso-comp-name" class="dso-name">N-MOSFET · IRLZ44N</div>
+                <div id="dso-comp-state" class="dso-state mono">CONDUCTING</div>
+              </div>
+            </div>
+            <button id="btn-dso-close" class="icon-btn" title="Close Probe (Esc)" aria-label="Close Component Sampler">
+              <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5">
+                <line x1="3.5" y1="3.5" x2="12.5" y2="12.5"/><line x1="12.5" y1="3.5" x2="3.5" y2="12.5"/>
+              </svg>
+            </button>
+          </div>
+
+          <!-- DSO Live Metric Strip -->
+          <div class="dso-metrics mono" id="dso-metrics"></div>
+        </div>
+
+        <div class="dso-scroll">
+          <!-- Instrument 1: Triggered Dual-Trace Digital Storage Oscilloscope -->
+          <section class="instrument-block">
+            <div class="inst-bar inst-bar-dso">
+              <div class="inst-title-group inst-title-spread">
+                <div class="inst-title-group">
+                  <span class="inst-title">DSO Signal Sampler</span>
+                  <span class="ch-tag ch1">CH1 V</span>
+                  <span class="ch-tag ch2">CH2 mA</span>
+                  <span id="ch3-tag" class="ch-tag ch3 hidden">CH3</span>
+                </div>
+                <select id="dso-ref-net" class="mini-select mono" title="Compare Reference Net (CH3)">
+                  <option value="">+ Compare Net</option>
+                </select>
+              </div>
+              <div class="inst-controls">
+                <div class="mini-seg" id="dso-trigger-group" title="Trigger Mode">
+                  <button data-trig="auto" class="active">Auto</button>
+                  <button data-trig="rising">Rise ↗</button>
+                  <button data-trig="falling">Fall ↘</button>
+                </div>
+                <select id="dso-timebase" class="mini-select mono" title="Timebase">
+                  <option value="40">2 ms/div</option>
+                  <option value="80" selected>5 ms/div</option>
+                  <option value="150">10 ms/div</option>
+                  <option value="240">25 ms/div</option>
+                </select>
+                <button id="btn-dso-hold" class="mini-btn mono" title="Freeze / Hold Capture">HOLD</button>
+              </div>
+            </div>
+
+            <div class="dso-screen-wrap">
+              <canvas id="dso-canvas"></canvas>
+              <div id="dso-cursor-readout" class="dso-cursor-readout mono hidden"></div>
+            </div>
+            <div class="inst-footnote mono">
+              <span>Hover or drag across graticule to sample exact waveform points</span>
+              <span id="dso-trig-info">TRIG: AUTO</span>
+            </div>
+          </section>
+
+          <!-- Instrument 2: Component-Specific Characteristic Sampler (I-V / Logic / Thermal / Bode) -->
+          <section class="instrument-block">
+            <div class="inst-bar">
+              <div class="inst-title-group">
+                <span id="char-title" class="inst-title">I–V Operating Trajectory</span>
+              </div>
+              <span id="char-subtitle" class="mono muted-sm">Live load line</span>
+            </div>
+            <div class="char-screen-wrap">
+              <canvas id="char-canvas"></canvas>
+            </div>
+          </section>
+
+          <!-- Pin Voltages & Live Tactile Parameter Tuning -->
+          <section class="instrument-block">
+            <div class="inst-bar">
+              <span class="inst-title">Live Pins &amp; Parameters</span>
+              <button id="btn-comp-rotate" class="mini-btn">Rotate 90°</button>
+            </div>
+            <div id="dso-pins-row" class="dso-pins-row mono"></div>
+            <div id="dso-params-form" class="dso-params-form"></div>
+          </section>
+        </div>
+      </aside>
+
+      <!-- Collapsible Quiet Engineering Workbench Drawer (Tools) -->
+      <aside class="tools-drawer" id="tools-drawer" aria-label="Engineering Workbench">
+        <div class="tools-header">
+          <div class="tools-tabs" id="tools-tabs">
+            <button data-tool="layout" class="tool-tab active">Layout</button>
+            <button data-tool="nets" class="tool-tab">Nets</button>
+            <button data-tool="drc" class="tool-tab">DRC <span id="tools-drc-count" class="count-sup">0</span></button>
+            <button data-tool="analysis" class="tool-tab">Sweep</button>
+            <button data-tool="bom" class="tool-tab">Fab &amp; BOM</button>
+            <button data-tool="parts" class="tool-tab">YAML</button>
+          </div>
+          <button id="btn-tools-close" class="icon-btn" title="Close Tools" aria-label="Close Tools">
+            <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5">
+              <line x1="3.5" y1="3.5" x2="12.5" y2="12.5"/><line x1="12.5" y1="3.5" x2="3.5" y2="12.5"/>
+            </svg>
+          </button>
+        </div>
+
+        <div class="tools-body">
+          <!-- Layout & Placement Optimizer -->
+          <div id="tool-layout" class="tool-pane active">
+            <div class="tool-section">
+              <div class="tool-label">Placement Optimization Strategy</div>
+              <select id="opt-strategy" class="swiss-select">
+                <option value="signal_flow">Signal Flow (Left → Right)</option>
+                <option value="min_wirelength">Minimum Wirelength (HPWL)</option>
+                <option value="thermal_spread">Thermal Plume Spread</option>
+                <option value="compact_grid">Compact Manufacturing Grid</option>
+              </select>
+              <div class="action-row-3">
+                <button id="btn-opt-run" class="btn-solid">Optimize PCB</button>
+                <button id="btn-opt-scramble" class="btn-hairline">Scramble</button>
+                <button id="btn-autoroute" class="btn-hairline">Route Only</button>
+              </div>
+              <div id="layout-metrics-card" class="mono-box">
+                Run optimizer to minimize half-perimeter wirelength and eliminate courtyard collisions.
+              </div>
+            </div>
+
+            <div class="tool-section">
+              <div class="tool-label">PCB Substrate &amp; Render Controls</div>
+              <div class="swatch-row" id="mask-swatches"></div>
+              <label class="check-row"><input id="chk-flow" type="checkbox" checked /><span>Animated Current Streamlines</span></label>
+              <label class="range-row"><span>Flow Intensity</span><input id="rng-flow" type="range" min="0" max="2.5" step="0.05" value="1.0" /></label>
+              <label class="check-row"><input id="chk-thermal" type="checkbox" /><span>Thermal Plume Overlay</span></label>
+              <label class="range-row"><span>Thermal Blend</span><input id="rng-thermal" type="range" min="0" max="1.0" step="0.05" value="0.72" /></label>
+              <label class="range-row"><span>Optical Bloom</span><input id="rng-bloom" type="range" min="0" max="2.0" step="0.05" value="0.75" /></label>
+              <label class="range-row"><span>Exposure</span><input id="rng-exposure" type="range" min="0.6" max="1.8" step="0.05" value="1.05" /></label>
+              <label class="check-row"><input id="chk-grid" type="checkbox" checked /><span>Studio Reference Grid</span></label>
+              <label class="check-row"><input id="chk-labels" type="checkbox" /><span>Always Show All 3D Designators</span></label>
+            </div>
+
+            <div class="tool-section">
+              <div class="tool-label">Simulation Speed &amp; Controls</div>
+              <label class="range-row"><span>Speed (<span id="speed-val" class="mono">1.0x</span>)</span><input id="speed-slider" type="range" min="0.1" max="3.0" step="0.1" value="1.0" /></label>
+              <div class="action-row-2">
+                <button id="btn-step" class="btn-hairline">Step Single Frame</button>
+                <button id="btn-reset" class="btn-hairline">Reset Simulation</button>
+              </div>
+            </div>
+          </div>
+
+          <!-- Nets, Signal Integrity & 3D PCB Layer Stackup -->
+          <div id="tool-nets" class="tool-pane">
+            <div class="tool-section">
+              <div class="split-row">
+                <div class="tool-label" style="margin:0">3D PCB Layer Stackup Peel-Apart</div>
+                <button id="btn-toggle-explode" class="mini-btn mono">Explode</button>
+              </div>
+              <label class="range-row"><span>Stackup Separation (<span id="explode-val" class="mono">0%</span>)</span><input id="rng-explode" type="range" min="0" max="1" step="0.02" value="0" /></label>
+              <div class="layer-toggles">
+                <label class="check-row"><input id="chk-layer-top" type="checkbox" checked /><span>L1 Top Cu</span></label>
+                <label class="check-row"><input id="chk-layer-bot" type="checkbox" checked /><span>L4 Bot Cu</span></label>
+                <label class="check-row"><input id="chk-layer-comp" type="checkbox" checked /><span>3D Parts</span></label>
+              </div>
+              <div id="stackup-layers-table" class="mono-table-wrap" style="margin-top:8px"></div>
+            </div>
+
+            <div class="tool-section">
+              <div class="split-row">
+                <div class="tool-label" style="margin:0">Net Inspector · IPC-2221 &amp; Microstrip Z₀</div>
+                <button id="btn-clear-net-hl" class="mini-btn">Clear HL</button>
+              </div>
+              <div class="muted-sm" style="margin-bottom:8px">Click any net to highlight its copper traces &amp; pads across 3D/2D.</div>
+              <div id="net-integrity-table" class="mono-table-wrap"></div>
+            </div>
+          </div>
+
+          <!-- DRC / ERC -->
+          <div id="tool-drc" class="tool-pane">
+            <div class="tool-section">
+              <div class="split-row">
+                <div id="drc-summary" class="mono">Running rules…</div>
+                <button id="btn-drc-refresh" class="mini-btn">Re-check</button>
+              </div>
+            </div>
+            <div id="drc-content" class="drc-list mono"></div>
+          </div>
+
+          <!-- Parametric Sweep & Monte Carlo -->
+          <div id="tool-analysis" class="tool-pane">
+            <div class="tool-section">
+              <div class="tool-label">DC Parametric Sweep</div>
+              <div class="sweep-inputs">
+                <select id="sweep-comp" class="swiss-select"></select>
+                <div class="sweep-range">
+                  <input id="sweep-start" class="swiss-input mono" type="number" step="any" value="100" />
+                  <span class="muted-sm">→</span>
+                  <input id="sweep-stop" class="swiss-input mono" type="number" step="any" value="1000" />
+                  <button id="btn-run-sweep" class="btn-solid">Run</button>
+                </div>
+              </div>
+              <div class="tool-chart-wrap"><canvas id="sweep-canvas"></canvas></div>
+            </div>
+
+            <div class="tool-section">
+              <div class="split-row">
+                <div class="tool-label" style="margin:0">Monte Carlo Tolerance (25 Trials)</div>
+                <button id="btn-run-mc" class="btn-solid">Run Trials</button>
+              </div>
+              <div id="mc-table" class="mono-table-wrap"></div>
+            </div>
+          </div>
+
+          <!-- Manufacturing CAM Outputs (Gerber / Excellon / CPL) & BOM -->
+          <div id="tool-bom" class="tool-pane">
+            <div class="tool-section">
+              <div class="tool-label">Manufacturing CAM Outputs (RS-274X · Excellon · CPL)</div>
+              <div id="cam-summary-box" class="mono-box" style="margin-top:0;margin-bottom:8px"></div>
+              <div id="cam-files-list" class="cam-files-list"></div>
+              <pre id="cam-preview-pre" class="cam-preview mono hidden"></pre>
+            </div>
+
+            <div class="tool-section">
+              <div class="tool-label">Bill of Materials &amp; EDA Exports</div>
+              <div class="action-row-3">
+                <button id="btn-export-bom" class="btn-hairline">BOM CSV</button>
+                <button id="btn-export-spice" class="btn-hairline">SPICE .cir</button>
+                <button id="btn-export-yaml" class="btn-hairline">YAML .oc</button>
+              </div>
+              <div id="bom-summary-line" class="mono-box"></div>
+            </div>
+            <div id="bom-content" class="mono-table-wrap"></div>
+          </div>
+
+          <!-- Parts Palette, Outliner, YAML & Connect-Go Sync -->
+          <div id="tool-parts" class="tool-pane">
+            <div class="tool-section">
+              <div class="tool-label">Place New Component</div>
+              <div class="palette-grid" id="palette-grid"></div>
+            </div>
+
+            <div class="tool-section">
+              <div class="tool-label">Board Outliner (Click to Probe DSO)</div>
+              <div id="outliner-list" class="outliner-compact mono"></div>
+            </div>
+
+            <div class="tool-section">
+              <div class="split-row">
+                <div class="tool-label" style="margin:0">YAML Circuit-as-Code</div>
+                <button id="btn-yaml-apply" class="btn-solid">Compile &amp; Apply</button>
+              </div>
+              <textarea id="yaml-editor" class="yaml-area mono" spellcheck="false"></textarea>
+              <div id="yaml-status" class="muted-sm mono"></div>
+            </div>
+
+            <div class="tool-section">
+              <div class="tool-label">Connect-Go Hybrid Gateway</div>
+              <div class="sync-row">
+                <input id="server-url" class="swiss-input mono" value="http://127.0.0.1:8080" />
+                <button id="btn-sync" class="btn-solid">Sync</button>
+              </div>
+              <div id="server-status" class="muted-sm mono">Local WASM Engine active</div>
+            </div>
+          </div>
+        </div>
+      </aside>
+    </main>
+  </div>
+
+  <!-- Full-Viewport Swiss Grid Circuit Library (RPDC Index View) -->
+  <div id="library-modal" class="library-overlay hidden">
+    <div class="library-inner">
+      <div class="library-head">
+        <div>
+          <h1 class="library-h1">Circuit Index</h1>
+          <p class="library-sub">Eight real-world hardware topologies compiled and simulated locally in Rust/WASM.</p>
+        </div>
+        <button id="btn-library-close" class="icon-btn" aria-label="Close Library">
+          <svg width="18" height="18" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5">
+            <line x1="3" y1="3" x2="13" y2="13"/><line x1="13" y1="3" x2="3" y2="13"/>
+          </svg>
+        </button>
+      </div>
+
+      <div class="library-toolbar">
+        <input id="library-search" class="swiss-input library-search" placeholder="Filter by topology, device, or category (MOSFET, Buck, Op-Amp, CMOS)…" />
+        <div id="library-cats" class="cat-row"></div>
+      </div>
+
+      <div id="library-grid" class="library-grid"></div>
+    </div>
+  </div>
+
+  <script type="module" src="./app.js"></script>
+</body>
+</html>

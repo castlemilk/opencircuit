@@ -1,0 +1,212 @@
+syntax = "proto3";
+
+package opencircuit.v1;
+
+// 2D coordinate in millimeters on the PCB plane.
+message Vec2 {
+  double x = 1;
+  double y = 2;
+}
+
+// 3D coordinate in millimeters in studio world space.
+message Vec3 {
+  double x = 1;
+  double y = 2;
+  double z = 3;
+}
+
+// RGBA color normalized to [0.0, 1.0].
+message ColorRgba {
+  float r = 1;
+  float g = 2;
+  float b = 3;
+  float a = 4;
+}
+
+enum ComponentKind {
+  COMPONENT_KIND_UNSPECIFIED = 0;
+  COMPONENT_KIND_RESISTOR = 1;
+  COMPONENT_KIND_CAPACITOR = 2;
+  COMPONENT_KIND_INDUCTOR = 3;
+  COMPONENT_KIND_VOLTAGE_SOURCE = 4;
+  COMPONENT_KIND_CURRENT_SOURCE = 5;
+  COMPONENT_KIND_DIODE = 6;
+  COMPONENT_KIND_LED = 7;
+  COMPONENT_KIND_MOSFET_N = 8;
+  COMPONENT_KIND_MOSFET_P = 9;
+  COMPONENT_KIND_BJT_NPN = 10;
+  COMPONENT_KIND_OP_AMP = 11;
+  COMPONENT_KIND_SWITCH = 12;
+  COMPONENT_KIND_LOGIC_AND = 13;
+  COMPONENT_KIND_LOGIC_OR = 14;
+  COMPONENT_KIND_LOGIC_NOT = 15;
+  COMPONENT_KIND_LOGIC_NAND = 16;
+  COMPONENT_KIND_LOGIC_XOR = 17;
+  COMPONENT_KIND_CLOCK = 18;
+  COMPONENT_KIND_GROUND = 19;
+  COMPONENT_KIND_PROBE = 20;
+}
+
+enum PackageFootprint {
+  PACKAGE_FOOTPRINT_UNSPECIFIED = 0;
+  PACKAGE_FOOTPRINT_SMD_0603 = 1;
+  PACKAGE_FOOTPRINT_SMD_0805 = 2;
+  PACKAGE_FOOTPRINT_SMD_1206 = 3;
+  PACKAGE_FOOTPRINT_AXIAL_THT = 4;
+  PACKAGE_FOOTPRINT_ELECTROLYTIC_RADIAL = 5;
+  PACKAGE_FOOTPRINT_LED_5MM = 6;
+  PACKAGE_FOOTPRINT_LED_SMD = 7;
+  PACKAGE_FOOTPRINT_SOT_23 = 8;
+  PACKAGE_FOOTPRINT_TO_220 = 9;
+  PACKAGE_FOOTPRINT_SOIC_8 = 10;
+  PACKAGE_FOOTPRINT_DIP_8 = 11;
+  PACKAGE_FOOTPRINT_QFP_32 = 12;
+  PACKAGE_FOOTPRINT_TERMINAL_2P = 13;
+  PACKAGE_FOOTPRINT_INDUCTOR_SHIELDED = 14;
+}
+
+enum WaveformKind {
+  WAVEFORM_KIND_UNSPECIFIED = 0;
+  WAVEFORM_KIND_DC = 1;
+  WAVEFORM_KIND_SINE = 2;
+  WAVEFORM_KIND_SQUARE = 3;
+  WAVEFORM_KIND_PWM = 4;
+  WAVEFORM_KIND_PULSE = 5;
+  WAVEFORM_KIND_TRIANGLE = 6;
+}
+
+enum SolderMaskColor {
+  SOLDER_MASK_COLOR_UNSPECIFIED = 0;
+  SOLDER_MASK_COLOR_MATTE_OBSIDIAN = 1;
+  SOLDER_MASK_COLOR_EMERALD = 2;
+  SOLDER_MASK_COLOR_COBALT = 3;
+  SOLDER_MASK_COLOR_CRIMSON = 4;
+  SOLDER_MASK_COLOR_ARCTIC_WHITE = 5;
+  SOLDER_MASK_COLOR_AMBER_POLYIMIDE = 6;
+}
+
+enum CopperLayer {
+  COPPER_LAYER_UNSPECIFIED = 0;
+  COPPER_LAYER_TOP = 1;
+  COPPER_LAYER_INNER_1 = 2;
+  COPPER_LAYER_INNER_2 = 3;
+  COPPER_LAYER_BOTTOM = 4;
+}
+
+// Real-world parasitic and thermal physical parameters.
+message ThermalSpec {
+  // Thermal resistance junction-to-ambient in °C/W.
+  double r_theta_ja = 1;
+  // Thermal capacitance in J/°C.
+  double thermal_capacitance = 2;
+  // Maximum safe junction temperature in °C.
+  double max_temp_c = 3;
+  // Rated continuous power dissipation in Watts.
+  double rated_power_w = 4;
+}
+
+message ParasiticSpec {
+  // Component manufacturing tolerance (e.g., 0.01 for 1%).
+  double tolerance_ratio = 1;
+  // Equivalent series resistance in Ohms (for caps/inductors).
+  double esr_ohms = 2;
+  // Equivalent series inductance in Henries.
+  double esl_henries = 3;
+  // Temperature coefficient in ppm/°C.
+  double tempco_ppm = 4;
+}
+
+message ComponentParams {
+  // Primary electrical value (Ohms, Farads, Henries, Volts, or Amps depending on kind).
+  double primary_value = 1;
+  // Secondary parameter (e.g. frequency in Hz, forward voltage Vf, MOSFET Vth).
+  double secondary_value = 2;
+  // Duty cycle in [0.0, 1.0] for PWM/clock sources.
+  double duty_cycle = 3;
+  // DC offset or phase in radians / volts.
+  double offset_value = 4;
+  // Waveform shape for time-varying sources.
+  WaveformKind waveform = 5;
+  // Emission color for LEDs / indicator lamps.
+  ColorRgba emission_color = 6;
+  // Optional transistor transconductance / gain (k_n for MOSFET, beta for BJT, gain for OpAmp).
+  double gain = 7;
+  // Switch closed state or logic initial state.
+  bool state_active = 8;
+  // Real-world parasitic behavior.
+  ParasiticSpec parasitics = 9;
+  // Real-world thermal characteristics.
+  ThermalSpec thermal = 10;
+}
+
+message Pin {
+  string name = 1;
+  // Local offset relative to component origin in mm.
+  Vec2 local_position_mm = 2;
+  // Connected net name (empty if floating).
+  string net_name = 3;
+}
+
+message Component {
+  // Unique designator (e.g., "R1", "U1", "D1", "Q1").
+  string id = 1;
+  string label = 2;
+  ComponentKind kind = 3;
+  PackageFootprint footprint = 4;
+  // Position on the PCB in millimeters.
+  Vec2 position_mm = 5;
+  // Rotation in degrees (counter-clockwise).
+  double rotation_deg = 6;
+  ComponentParams params = 7;
+  repeated Pin pins = 8;
+  // Optional datasheet or part number (e.g., "2N7002", "LM358", "WS2812").
+  string part_number = 9;
+  // Arbitrary key-value metadata.
+  map<string, string> metadata = 10;
+}
+
+message Net {
+  string name = 1;
+  // List of "ComponentID.PinName" endpoints (e.g., "R1.1", "U1.OUT").
+  repeated string connections = 2;
+  bool is_ground = 3;
+  bool is_power_rail = 4;
+  // Optional custom highlight color in viewport.
+  ColorRgba color = 5;
+}
+
+message TraceSegment {
+  string net_name = 1;
+  CopperLayer layer = 2;
+  double width_mm = 3;
+  repeated Vec2 points_mm = 4;
+}
+
+message Via {
+  string net_name = 1;
+  Vec2 position_mm = 2;
+  double outer_diameter_mm = 3;
+  double drill_diameter_mm = 4;
+}
+
+message BoardConfig {
+  double width_mm = 1;
+  double height_mm = 2;
+  double thickness_mm = 3;
+  SolderMaskColor solder_mask = 4;
+  uint32 layer_count = 5;
+  double ambient_temp_c = 6;
+  string silkscreen_title = 7;
+}
+
+message Circuit {
+  string id = 1;
+  string name = 2;
+  string description = 3;
+  BoardConfig board = 4;
+  repeated Component components = 5;
+  repeated Net nets = 6;
+  repeated TraceSegment traces = 7;
+  repeated Via vias = 8;
+  uint64 revision = 9;
+}

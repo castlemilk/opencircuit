@@ -1,0 +1,1501 @@
+import { computeDsoStats, drawCharacteristicGraph, drawComponentDso } from "./dso.js";
+import initWasm, { OpenCircuitBrowserEngine } from "./src/wasm/opencircuit_wasm.js";
+
+const PALETTE = [
+  { kind: "resistor", label: "+ R" },
+  { kind: "capacitor", label: "+ C" },
+  { kind: "inductor", label: "+ L" },
+  { kind: "led", label: "+ LED" },
+  { kind: "diode", label: "+ D" },
+  { kind: "mosfet_n", label: "+ MOS" },
+  { kind: "bjt_npn", label: "+ BJT" },
+  { kind: "op_amp", label: "+ AMP" },
+  { kind: "voltage_source", label: "+ V" },
+  { kind: "clock", label: "+ CLK" },
+  { kind: "switch", label: "+ SW" },
+  { kind: "logic_xor", label: "+ XOR" },
+];
+
+const MASKS = [
+  { id: "matte_obsidian", name: "Matte Obsidian", css: "#1b2029" },
+  { id: "emerald", name: "Classic Emerald", css: "#0f5c37" },
+  { id: "cobalt", name: "Royal Cobalt", css: "#15367e" },
+  { id: "crimson", name: "Studio Crimson", css: "#851822" },
+  { id: "arctic_white", name: "Arctic White", css: "#e5e8ec" },
+  { id: "amber_polyimide", name: "Kapton Amber", css: "#9f5b12" },
+];
+
+const MASK_CSS = Object.fromEntries(MASKS.map((m) => [m.id, m.css]));
+const DARK_MODES = new Set(["thermal_vision", "xray_copper", "technical_blueprint"]);
+const MAX_COMP_SAMPLES = 280;
+
+const state = {
+  engine: null,
+  presets: [],
+  activePresetId: "mosfet_led_driver",
+  circuit: null,
+  lastFrame: null,
+  acSweep: [],
+  drcReport: null,
+  bom: null,
+  camPackage: null,
+  stackupAnalysis: null,
+  sweepResult: null,
+  mcResult: null,
+
+  // Per-component ring buffer for DSO & Signal Sampler + global net history for CH3 comparison
+  compHistory: new Map(),
+  netHistory: [],
+  dsoRefNet: "",
+  dsoTrigMode: "auto",
+  dsoWindowLen: 80,
+  dsoHeld: false,
+  dsoHeldSamples: null,
+  dsoCursorU: null,
+  dsoDragStartU: null,
+  dsoFormCompId: null,
+
+  running: true,
+  speed: 1.0,
+  flowSpeed: 1.0,
+  flowDensity: 1.0,
+  flowGlow: 1.0,
+  layerExplode: 0.0,
+  highlightedNet: null,
+  moveMode: false,
+  draggingCompId: null,
+  animTime: 0,
+  showAllLabels: false,
+  activeView: "3d",
+  activeRenderMode: "studio_pbr",
+  activeToolTab: "layout",
+  libraryCategory: "All",
+  scrambleSeed: 1,
+
+  dragging: null,
+  dragMoved: false,
+  lastPointer: { x: 0, y: 0 },
+};
+
+const el = (id) => document.getElementById(id);
+
+async function boot() {
+  const bootMsg = el("boot-message");
+  try {
+    bootMsg.textContent = "Loading OpenCircuit WebAssembly core…";
+    await initWasm();
+
+    bootMsg.textContent = "Starting wgpu WebGPU / WebGL2 renderer…";
+    const canvas = el("viewport-canvas");
+    syncCanvasSize(canvas);
+
+    const engine = await OpenCircuitBrowserEngine.create(canvas);
+    state.engine = engine;
+    state.presets = JSON.parse(engine.list_presets_json());
+    el("total-index-num").textContent = String(state.presets.length).padStart(2, "0");
+
+    // Set crisp gallery exposure defaults
+    engine.set_render_settings_json(JSON.stringify({ exposure: 1.05, bloom_intensity: 0.75 }));
+    el("boot-overlay").classList.add("hidden");
+
+    renderCircuitRail();
+    populateLibraryModal();
+    populatePalette();
+    populateMaskSwatches();
+    bindEvents(canvas);
+    refreshCircuitState(true);
+    requestAnimationFrame(loop);
+  } catch (err) {
+    console.error(err);
+    bootMsg.textContent = `GPU Error: ${err}`;
+  }
+}
+
+function syncCanvasSize(canvas) {
+  const rect = canvas.parentElement.getBoundingClientRect();
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  const w = Math.max(64, Math.round(rect.width * dpr));
+  const h = Math.max(64, Math.round(rect.height * dpr));
+  if (canvas.width !== w || canvas.height !== h) {
+    canvas.width = w;
+    canvas.height = h;
+    if (state.engine) state.engine.resize(w, h);
+  }
+}
+
+function renderCircuitRail() {
+  const rail = el("circuit-num-rail");
+  rail.innerHTML = "";
+  state.presets.forEach((p, idx) => {
+    const num = String(idx + 1).padStart(2, "0");
+    const btn = document.createElement("button");
+    btn.className = `num-item ${p.id === state.activePresetId ? "active" : ""}`;
+    btn.textContent = num;
+    btn.title = `${num} · ${p.name}`;
+    btn.onclick = () => loadPresetById(p.id);
+    rail.appendChild(btn);
+  });
+
+  const activeIdx = Math.max(0, state.presets.findIndex((p) => p.id === state.activePresetId));
+  el("active-index-num").textContent = String(activeIdx + 1).padStart(2, "0");
+}
+
+function populateLibraryModal() {
+  const cats = ["All", ...new Set(state.presets.map((p) => p.category))];
+  const catBox = el("library-cats");
+  catBox.innerHTML = "";
+  for (const cat of cats) {
+    const btn = document.createElement("button");
+    btn.className = `cat-pill ${state.libraryCategory === cat ? "active" : ""}`;
+    btn.textContent = cat;
+    btn.onclick = () => {
+      state.libraryCategory = cat;
+      populateLibraryModal();
+    };
+    catBox.appendChild(btn);
+  }
+
+  const query = (el("library-search").value || "").trim().toLowerCase();
+  const grid = el("library-grid");
+  grid.innerHTML = "";
+
+  state.presets.forEach((p, idx) => {
+    if (state.libraryCategory !== "All" && p.category !== state.libraryCategory) return;
+    if (query && !`${p.name} ${p.description} ${p.category}`.toLowerCase().includes(query)) return;
+
+    const num = String(idx + 1).padStart(2, "0");
+    const card = document.createElement("div");
+    card.className = `lib-card ${p.id === state.activePresetId ? "current" : ""}`;
+    card.dataset.loadPreset = p.id;
+    const maskCss = MASK_CSS[p.solder_mask] || "#1b2029";
+    card.innerHTML = `
+      <div class="lib-card-top">
+        <span class="lib-num">${num}</span>
+        <span class="lib-mask-dot" style="background:${maskCss}" title="${p.solder_mask}"></span>
+      </div>
+      <div class="lib-cat">${p.category}</div>
+      <div class="lib-title">${p.name}</div>
+      <div class="lib-desc">${p.description}</div>
+      <div class="lib-meta">
+        <span>${p.component_count} parts · ${p.net_count} nets</span>
+        <span>${p.width_mm}×${p.height_mm}mm · ${p.layer_count}L</span>
+      </div>
+    `;
+    card.onclick = () => {
+      loadPresetById(p.id);
+      el("library-modal").classList.add("hidden");
+    };
+    grid.appendChild(card);
+  });
+}
+
+function loadPresetById(id) {
+  state.activePresetId = id;
+  state.engine.load_preset(id);
+  closeComponentDso(false);
+  renderCircuitRail();
+  refreshCircuitState(true);
+  setWhisper(`Loaded ${state.circuit.name}`);
+}
+
+function populatePalette() {
+  const grid = el("palette-grid");
+  grid.innerHTML = "";
+  for (const item of PALETTE) {
+    const btn = document.createElement("button");
+    btn.className = "palette-btn";
+    btn.textContent = item.label;
+    btn.title = `Place ${item.kind}`;
+    btn.onclick = () => {
+      const id = state.engine.add_component(item.kind);
+      refreshCircuitState(false);
+      openComponentDso(id);
+      setWhisper(`Placed ${id} & autorouted`);
+    };
+    grid.appendChild(btn);
+  }
+}
+
+function populateMaskSwatches() {
+  const row = el("mask-swatches");
+  row.innerHTML = "";
+  for (const m of MASKS) {
+    const btn = document.createElement("button");
+    btn.className = "swatch";
+    btn.dataset.mask = m.id;
+    btn.title = m.name;
+    btn.style.background = m.css;
+    btn.onclick = () => {
+      state.engine.set_solder_mask(m.id);
+      state.circuit = JSON.parse(state.engine.get_circuit_json());
+      updateActiveMaskSwatch();
+    };
+    row.appendChild(btn);
+  }
+}
+
+function updateActiveMaskSwatch() {
+  const active = state.circuit?.board?.solder_mask || "matte_obsidian";
+  for (const btn of document.querySelectorAll("#mask-swatches .swatch")) {
+    btn.classList.toggle("active", btn.dataset.mask === active);
+  }
+}
+
+function refreshCircuitState(warmup = false) {
+  state.circuit = JSON.parse(state.engine.get_circuit_json());
+  state.compHistory.clear();
+  state.netHistory = [];
+  state.dsoRefNet = "";
+  state.highlightedNet = null;
+  state.dsoHeld = false;
+  state.dsoHeldSamples = null;
+  el("btn-dso-hold").classList.remove("held");
+  el("btn-dso-hold").textContent = "HOLD";
+
+  if (warmup) {
+    const frames = JSON.parse(state.engine.warmup_history_json(140, 0.004));
+    for (const f of frames) ingestFrame(f);
+  }
+
+  el("circuit-title").textContent = state.circuit.name;
+  state.acSweep = JSON.parse(state.engine.run_ac_sweep_json());
+  el("yaml-editor").value = state.engine.export_yaml();
+  el("yaml-status").textContent = "Synced";
+  updateActiveMaskSwatch();
+  populateSweepDropdown();
+  populateDsoRefNetDropdown();
+  renderFlowSourcesPopover();
+  updateFlowBadgeLabel();
+  refreshEngineeringReports();
+  renderOutliner();
+  renderSchematicSvg();
+}
+
+function openComponentDso(compId) {
+  if (!compId) return;
+  state.engine.select_component(compId);
+  state.dsoHeld = false;
+  state.dsoHeldSamples = null;
+  el("btn-dso-hold").classList.remove("held");
+  el("btn-dso-hold").textContent = "HOLD";
+
+  el("stage").dataset.toolsOpen = "false";
+  el("btn-tools").classList.remove("active");
+  el("stage").dataset.splitOpen = "true";
+
+  renderDsoPanel(true);
+  renderOutliner();
+  renderSchematicSvg();
+  requestAnimationFrame(() => syncCanvasSize(el("viewport-canvas")));
+  setTimeout(() => syncCanvasSize(el("viewport-canvas")), 400);
+}
+
+function closeComponentDso(resetCam = true) {
+  if (resetCam && state.engine) state.engine.select_component(null);
+  el("stage").dataset.splitOpen = "false";
+  el("probe-leader-svg").innerHTML = "";
+  state.dsoFormCompId = null;
+  renderOutliner();
+  renderSchematicSvg();
+  requestAnimationFrame(() => syncCanvasSize(el("viewport-canvas")));
+  setTimeout(() => syncCanvasSize(el("viewport-canvas")), 400);
+}
+
+function toggleToolsDrawer(forceOpen = null, tabName = null) {
+  const stage = el("stage");
+  const isOpen = stage.dataset.toolsOpen === "true";
+  const next = forceOpen !== null ? forceOpen : !isOpen;
+  if (next) {
+    stage.dataset.splitOpen = "false";
+    el("probe-leader-svg").innerHTML = "";
+  }
+  stage.dataset.toolsOpen = next ? "true" : "false";
+  el("btn-tools").classList.toggle("active", next);
+  if (tabName) switchToolTab(tabName);
+}
+
+function switchToolTab(name) {
+  state.activeToolTab = name;
+  document.querySelectorAll("#tools-tabs .tool-tab").forEach((t) => t.classList.toggle("active", t.dataset.tool === name));
+  document.querySelectorAll(".tool-pane").forEach((p) => p.classList.toggle("active", p.id === `tool-${name}`));
+  if (name === "drc" || name === "bom" || name === "nets") refreshEngineeringReports();
+  if (name === "analysis") {
+    if (!state.sweepResult) el("btn-run-sweep").click();
+    if (!state.mcResult) el("btn-run-mc").click();
+  }
+}
+
+function populateSweepDropdown() {
+  const sel = el("sweep-comp");
+  sel.innerHTML = "";
+  const list = state.circuit.components.filter((c) =>
+    ["resistor", "voltage_source", "capacitor", "inductor"].includes(c.kind),
+  );
+  for (const c of list) {
+    const opt = document.createElement("option");
+    opt.value = c.id;
+    opt.textContent = `${c.id} · ${c.label}`;
+    sel.appendChild(opt);
+  }
+  const first = list.find((c) => c.kind === "resistor") || list[0];
+  if (first) {
+    sel.value = first.id;
+    const v = Math.max(1, first.params.primary_value);
+    el("sweep-start").value = (v * 0.25).toPrecision(3);
+    el("sweep-stop").value = (v * 3.0).toPrecision(3);
+  }
+}
+
+function refreshEngineeringReports() {
+  state.drcReport = JSON.parse(state.engine.run_drc_erc_json());
+  state.bom = JSON.parse(state.engine.get_bom_json());
+  state.camPackage = JSON.parse(state.engine.get_cam_package_json());
+  state.stackupAnalysis = JSON.parse(state.engine.get_stackup_analysis_json());
+  renderDrcPanel();
+  renderCamPanel();
+  renderBomPanel();
+  renderStackupAndNetsPanel();
+}
+
+function populateDsoRefNetDropdown() {
+  const sel = el("dso-ref-net");
+  if (!sel || !state.circuit) return;
+  const prev = state.dsoRefNet;
+  sel.innerHTML = `<option value="">+ Compare Net</option>`;
+  for (const n of state.circuit.nets) {
+    if (n.name.toUpperCase() === "GND") continue;
+    const opt = document.createElement("option");
+    opt.value = n.name;
+    opt.textContent = `CH3 · ${n.name}`;
+    sel.appendChild(opt);
+  }
+  sel.value = prev;
+  el("ch3-tag").classList.toggle("hidden", !sel.value);
+  if (sel.value) el("ch3-tag").textContent = `CH3 ${sel.value}`;
+}
+
+function updateFlowBadgeLabel() {
+  const dyn = state.circuit?.components?.find(
+    (c) => (c.kind === "clock" || c.kind === "voltage_source") && c.params.secondary_value > 0.05,
+  );
+  const fTxt = dyn ? ` · ${dyn.params.secondary_value >= 100 ? dyn.params.secondary_value.toFixed(0) : dyn.params.secondary_value.toFixed(1)}Hz` : " · Flow";
+  el("flow-pop-label").textContent = `${state.speed.toFixed(state.speed < 1 ? 2 : 1)}×${fTxt}`;
+}
+
+function renderFlowSourcesPopover() {
+  const box = el("flow-sources-list");
+  if (!box || !state.circuit) return;
+  const sources = state.circuit.components.filter(
+    (c) => c.kind === "clock" || c.kind === "voltage_source",
+  );
+  if (sources.length === 0) {
+    box.innerHTML = `<div class="muted-sm">No controllable excitation sources in circuit.</div>`;
+    return;
+  }
+  box.innerHTML = sources
+    .map((c) => {
+      const isDynamic = c.kind === "clock" || c.params.secondary_value > 0.05 || c.params.waveform !== "dc";
+      const freq = Math.max(0.5, c.params.secondary_value || 5);
+      const maxFreq = Math.max(40, freq * 3);
+      const dutyPct = Math.round((c.params.duty_cycle || 0.5) * 100);
+      const ampV = c.params.primary_value || 5;
+      return `<div class="source-ctrl-card" data-src="${c.id}">
+        <div class="source-ctrl-head">
+          <span>${c.id} · ${c.label}</span>
+          <span class="mono" data-shead="${c.id}">${isDynamic ? `${freq.toFixed(1)}Hz · ${dutyPct}%` : `${ampV.toFixed(1)}V DC`}</span>
+        </div>
+        ${
+          isDynamic
+            ? `<div class="pop-row"><span>Frequency</span><span class="mono" data-fval="${c.id}">${freq.toFixed(1)} Hz</span></div>
+               <input type="range" data-src-freq="${c.id}" min="0.5" max="${maxFreq.toFixed(0)}" step="0.5" value="${freq}" />
+               <div class="pop-row" style="margin-top:4px"><span>Duty Cycle</span><span class="mono" data-dval="${c.id}">${dutyPct}%</span></div>
+               <input type="range" data-src-duty="${c.id}" min="10" max="90" step="2" value="${dutyPct}" />`
+            : `<div class="pop-row"><span>DC Rail Voltage</span><span class="mono" data-vval="${c.id}">${ampV.toFixed(1)} V</span></div>
+               <input type="range" data-src-amp="${c.id}" min="1" max="${Math.max(24, ampV * 2).toFixed(0)}" step="0.5" value="${ampV}" />`
+        }
+      </div>`;
+    })
+    .join("");
+
+  const syncHead = (cid) => {
+    const comp = state.circuit.components.find((x) => x.id === cid);
+    const head = box.querySelector(`[data-shead="${cid}"]`);
+    if (!comp || !head) return;
+    const isDyn = comp.kind === "clock" || comp.params.secondary_value > 0.05 || comp.params.waveform !== "dc";
+    head.textContent = isDyn
+      ? `${comp.params.secondary_value.toFixed(1)}Hz · ${Math.round(comp.params.duty_cycle * 100)}%`
+      : `${comp.params.primary_value.toFixed(1)}V DC`;
+  };
+
+  for (const inp of box.querySelectorAll("input[data-src-freq]")) {
+    inp.oninput = (e) => {
+      const cid = e.target.dataset.srcFreq;
+      const hz = parseFloat(e.target.value);
+      const span = box.querySelector(`[data-fval="${cid}"]`);
+      if (span) span.textContent = `${hz.toFixed(1)} Hz`;
+      state.circuit = JSON.parse(state.engine.set_source_excitation_json(cid, hz, null, null));
+      syncHead(cid);
+      updateFlowBadgeLabel();
+    };
+  }
+  for (const inp of box.querySelectorAll("input[data-src-duty]")) {
+    inp.oninput = (e) => {
+      const cid = e.target.dataset.srcDuty;
+      const pct = parseFloat(e.target.value);
+      const span = box.querySelector(`[data-dval="${cid}"]`);
+      if (span) span.textContent = `${pct.toFixed(0)}%`;
+      state.circuit = JSON.parse(state.engine.set_source_excitation_json(cid, null, pct / 100, null));
+      syncHead(cid);
+    };
+  }
+  for (const inp of box.querySelectorAll("input[data-src-amp]")) {
+    inp.oninput = (e) => {
+      const cid = e.target.dataset.srcAmp;
+      const v = parseFloat(e.target.value);
+      const span = box.querySelector(`[data-vval="${cid}"]`);
+      if (span) span.textContent = `${v.toFixed(1)} V`;
+      state.circuit = JSON.parse(state.engine.set_source_excitation_json(cid, null, null, v));
+      syncHead(cid);
+    };
+  }
+}
+
+function bindEvents(canvas) {
+  window.addEventListener("resize", () => syncCanvasSize(canvas));
+  const ro = new ResizeObserver(() => syncCanvasSize(canvas));
+  ro.observe(canvas.parentElement);
+
+  window.addEventListener("keydown", (e) => {
+    if (e.key === "Escape") {
+      if (!el("flow-popover").classList.contains("hidden")) {
+        el("flow-popover").classList.add("hidden");
+        el("btn-flow-pop").classList.remove("active");
+      } else if (!el("library-modal").classList.contains("hidden")) {
+        el("library-modal").classList.add("hidden");
+      } else if (el("stage").dataset.toolsOpen === "true") {
+        toggleToolsDrawer(false);
+      } else if (el("stage").dataset.splitOpen === "true") {
+        closeComponentDso(true);
+      }
+    }
+  });
+
+  // Floating Signal, Frequency & Flow Velocity Popover
+  el("btn-flow-pop").onclick = (e) => {
+    e.stopPropagation();
+    const pop = el("flow-popover");
+    const open = pop.classList.contains("hidden");
+    if (open) renderFlowSourcesPopover();
+    pop.classList.toggle("hidden", !open);
+    el("btn-flow-pop").classList.toggle("active", open);
+  };
+  document.addEventListener("click", (e) => {
+    const pop = el("flow-popover");
+    if (!pop.classList.contains("hidden") && !pop.contains(e.target) && !el("btn-flow-pop").contains(e.target)) {
+      pop.classList.add("hidden");
+      el("btn-flow-pop").classList.remove("active");
+    }
+  });
+
+  const applySimSpeed = (val) => {
+    state.speed = Math.max(0.05, Math.min(4.0, val));
+    el("speed-slider").value = String(Math.min(3.0, state.speed));
+    el("speed-val").textContent = `${state.speed.toFixed(2)}x`;
+    el("pop-speed-slider").value = String(state.speed);
+    el("pop-speed-val").textContent = `${state.speed.toFixed(2)}×`;
+    document.querySelectorAll("#speed-presets button").forEach((b) => {
+      b.classList.toggle("active", Math.abs(parseFloat(b.dataset.speed) - state.speed) < 0.03);
+    });
+    updateFlowBadgeLabel();
+  };
+
+  el("pop-speed-slider").oninput = (e) => applySimSpeed(parseFloat(e.target.value));
+  for (const b of document.querySelectorAll("#speed-presets button")) {
+    b.onclick = () => applySimSpeed(parseFloat(b.dataset.speed));
+  }
+  el("pop-flow-speed").oninput = (e) => {
+    state.flowSpeed = parseFloat(e.target.value);
+    el("pop-flow-speed-val").textContent = `${state.flowSpeed.toFixed(1)}×`;
+    state.engine.set_render_settings_json(JSON.stringify({ flow_speed: state.flowSpeed }));
+  };
+  el("pop-flow-density").oninput = (e) => {
+    state.flowDensity = parseFloat(e.target.value);
+    el("pop-flow-density-val").textContent = `${state.flowDensity.toFixed(1)}×`;
+    state.engine.set_render_settings_json(JSON.stringify({ flow_density: state.flowDensity }));
+  };
+  el("pop-flow-glow").oninput = (e) => {
+    state.flowGlow = parseFloat(e.target.value);
+    el("pop-flow-glow-val").textContent = state.flowGlow.toFixed(2);
+    el("rng-flow").value = String(state.flowGlow);
+    state.engine.set_render_settings_json(JSON.stringify({ current_flow_intensity: state.flowGlow }));
+  };
+  el("btn-flow-reset").onclick = () => {
+    applySimSpeed(1.0);
+    state.flowSpeed = 1.0;
+    state.flowDensity = 1.0;
+    state.flowGlow = 1.0;
+    el("pop-flow-speed").value = "1.0";
+    el("pop-flow-speed-val").textContent = "1.0×";
+    el("pop-flow-density").value = "1.0";
+    el("pop-flow-density-val").textContent = "1.0×";
+    el("pop-flow-glow").value = "1.0";
+    el("pop-flow-glow-val").textContent = "1.0";
+    el("rng-flow").value = "1.0";
+    state.engine.set_render_settings_json(JSON.stringify({ flow_speed: 1.0, flow_density: 1.0, current_flow_intensity: 1.0 }));
+  };
+
+  // Interactive 3D Component Drag-and-Move toggle
+  el("btn-move-mode").onclick = () => {
+    state.moveMode = !state.moveMode;
+    el("btn-move-mode").classList.toggle("active", state.moveMode);
+    canvas.classList.toggle("move-mode", state.moveMode);
+    setWhisper(state.moveMode ? "Move mode — drag any component directly on the PCB" : "Orbit mode");
+  };
+
+  // CH3 Reference Net Comparison Selector inside DSO
+  el("dso-ref-net").onchange = (e) => {
+    state.dsoRefNet = e.target.value;
+    el("ch3-tag").classList.toggle("hidden", !state.dsoRefNet);
+    if (state.dsoRefNet) el("ch3-tag").textContent = `CH3 ${state.dsoRefNet}`;
+  };
+
+  // 3D Layer Stackup Explode & Layer Visibility Controls
+  const setExplode = (v) => {
+    state.layerExplode = Math.max(0, Math.min(1, v));
+    el("rng-explode").value = String(state.layerExplode);
+    el("explode-val").textContent = `${Math.round(state.layerExplode * 100)}%`;
+    el("btn-toggle-explode").textContent = state.layerExplode > 0.1 ? "Flatten" : "Explode";
+    state.engine.set_render_settings_json(JSON.stringify({ layer_explode: state.layerExplode }));
+  };
+  el("rng-explode").oninput = (e) => setExplode(parseFloat(e.target.value));
+  el("btn-toggle-explode").onclick = () => setExplode(state.layerExplode > 0.1 ? 0.0 : 0.85);
+  el("chk-layer-top").onchange = (e) => state.engine.set_render_settings_json(JSON.stringify({ show_top_copper: e.target.checked }));
+  el("chk-layer-bot").onchange = (e) => state.engine.set_render_settings_json(JSON.stringify({ show_bottom_copper: e.target.checked }));
+  el("chk-layer-comp").onchange = (e) => state.engine.set_render_settings_json(JSON.stringify({ show_components: e.target.checked }));
+  el("btn-clear-net-hl").onclick = () => {
+    state.highlightedNet = null;
+    state.engine.set_render_settings_json(JSON.stringify({ highlighted_net: "" }));
+    renderStackupAndNetsPanel();
+  };
+
+  // Library triggers
+  const openLib = () => {
+    populateLibraryModal();
+    el("library-modal").classList.remove("hidden");
+  };
+  el("btn-library").onclick = openLib;
+  el("btn-home").onclick = openLib;
+  el("btn-index-pill").onclick = openLib;
+  el("btn-library-close").onclick = () => el("library-modal").classList.add("hidden");
+  el("library-search").addEventListener("input", populateLibraryModal);
+
+  // Tools drawer triggers
+  el("btn-tools").onclick = () => toggleToolsDrawer();
+  el("btn-tools-close").onclick = () => toggleToolsDrawer(false);
+  el("btn-quick-drc").onclick = () => toggleToolsDrawer(true, "drc");
+  for (const tab of document.querySelectorAll("#tools-tabs .tool-tab")) {
+    tab.onclick = () => switchToolTab(tab.dataset.tool);
+  }
+
+  // Play / Pause SVG toggle
+  el("btn-play").onclick = () => {
+    state.running = !state.running;
+    el("icon-play-svg").innerHTML = state.running
+      ? `<line x1="5.5" y1="3.5" x2="5.5" y2="12.5"/><line x1="10.5" y1="3.5" x2="10.5" y2="12.5"/>`
+      : `<polygon points="4.5,3 12.5,8 4.5,13" fill="currentColor" stroke="none"/>`;
+  };
+
+  el("btn-step").onclick = () => {
+    const frame = JSON.parse(state.engine.step_once(0.004));
+    ingestFrame(frame);
+    renderSchematicSvg();
+  };
+
+  el("btn-reset").onclick = () => {
+    state.engine.reset_simulation();
+    state.compHistory.clear();
+    const warm = JSON.parse(state.engine.warmup_history_json(60, 0.004));
+    for (const f of warm) ingestFrame(f);
+    refreshEngineeringReports();
+    setWhisper("Simulation reset");
+  };
+
+  el("speed-slider").oninput = (e) => applySimSpeed(parseFloat(e.target.value));
+
+  // Render Modes (with light/dark surface tone switching)
+  for (const btn of document.querySelectorAll("#render-mode-group .mode-btn")) {
+    btn.onclick = () => {
+      document.querySelectorAll("#render-mode-group .mode-btn").forEach((b) => b.classList.remove("active"));
+      btn.classList.add("active");
+      state.activeRenderMode = btn.dataset.mode;
+      document.body.dataset.canvasTone = DARK_MODES.has(state.activeRenderMode) ? "dark" : "light";
+      state.engine.set_render_settings_json(JSON.stringify({ mode: state.activeRenderMode }));
+    };
+  }
+
+  // View Switch (3D / 2D / Split)
+  for (const btn of document.querySelectorAll("#view-tab-group .view-btn")) {
+    btn.onclick = () => {
+      document.querySelectorAll("#view-tab-group .view-btn").forEach((b) => b.classList.remove("active"));
+      btn.classList.add("active");
+      state.activeView = btn.dataset.view;
+      el("viewport-area").dataset.layout = state.activeView;
+      requestAnimationFrame(() => {
+        syncCanvasSize(canvas);
+        renderSchematicSvg();
+      });
+    };
+  }
+
+  for (const btn of document.querySelectorAll(".text-action[data-cam]")) {
+    btn.onclick = () => state.engine.set_camera_preset(btn.dataset.cam);
+  }
+
+  // Component DSO Controls
+  el("btn-dso-close").onclick = () => closeComponentDso(true);
+
+  for (const btn of document.querySelectorAll("#dso-trigger-group button")) {
+    btn.onclick = () => {
+      document.querySelectorAll("#dso-trigger-group button").forEach((b) => b.classList.remove("active"));
+      btn.classList.add("active");
+      state.dsoTrigMode = btn.dataset.trig;
+      el("dso-trig-info").textContent = `TRIG: ${state.dsoTrigMode.toUpperCase()}`;
+    };
+  }
+
+  el("dso-timebase").onchange = (e) => {
+    state.dsoWindowLen = Number(e.target.value);
+  };
+
+  el("btn-dso-hold").onclick = () => {
+    state.dsoHeld = !state.dsoHeld;
+    const sel = state.engine.selected_component();
+    state.dsoHeldSamples = state.dsoHeld && sel ? [...(state.compHistory.get(sel) || [])] : null;
+    el("btn-dso-hold").classList.toggle("held", state.dsoHeld);
+    el("btn-dso-hold").textContent = state.dsoHeld ? "HELD" : "HOLD";
+  };
+
+  el("btn-comp-rotate").onclick = () => {
+    const sel = state.engine.selected_component();
+    if (!sel) return;
+    const comp = state.circuit.components.find((c) => c.id === sel);
+    if (!comp) return;
+    applyComponentPatch(sel, { rotation_deg: (comp.rotation_deg + 90) % 360 });
+  };
+
+  // Interactive DSO Sample Scrubber & Delta Measurement Cursor
+  const dsoCanvas = el("dso-canvas");
+  dsoCanvas.addEventListener("pointermove", (e) => {
+    const rect = dsoCanvas.getBoundingClientRect();
+    state.dsoCursorU = (e.clientX - rect.left) / Math.max(1, rect.width);
+  });
+  dsoCanvas.addEventListener("pointerdown", (e) => {
+    const rect = dsoCanvas.getBoundingClientRect();
+    state.dsoDragStartU = (e.clientX - rect.left) / Math.max(1, rect.width);
+  });
+  dsoCanvas.addEventListener("pointerup", () => {
+    state.dsoDragStartU = null;
+  });
+  dsoCanvas.addEventListener("pointerleave", () => {
+    state.dsoCursorU = null;
+    state.dsoDragStartU = null;
+    el("dso-cursor-readout").classList.add("hidden");
+  });
+
+  // Placement Optimizer & Scramble
+  const runOptimize = () => {
+    const strat = el("opt-strategy").value;
+    const m = JSON.parse(state.engine.optimize_placement_json(strat));
+    state.circuit = JSON.parse(state.engine.get_circuit_json());
+    el("yaml-editor").value = state.engine.export_yaml();
+    refreshEngineeringReports();
+    renderSchematicSvg();
+    const sign = m.wirelength_reduction_pct >= 0 ? "-" : "+";
+    const pct = Math.abs(m.wirelength_reduction_pct).toFixed(1);
+    el("layout-metrics-card").innerHTML = `
+      <strong>${strat.replace("_", " ")}</strong><br/>
+      HPWL: ${m.wirelength_before_mm.toFixed(0)} → ${m.wirelength_after_mm.toFixed(0)}mm (${sign}${pct}%)<br/>
+      Overlaps: ${m.overlaps_before} → ${m.overlaps_after} · Copper: ${m.total_trace_length_mm.toFixed(0)}mm · ${m.via_count} vias
+    `;
+    setWhisper(`Optimized (${sign}${pct}% HPWL · ${m.overlaps_after} overlaps)`);
+  };
+
+  const runScramble = () => {
+    state.scrambleSeed += 7;
+    const info = JSON.parse(state.engine.scramble_placement_json(state.scrambleSeed));
+    state.circuit = JSON.parse(state.engine.get_circuit_json());
+    refreshEngineeringReports();
+    renderSchematicSvg();
+    el("layout-metrics-card").innerHTML = `
+      <strong>Scrambled Layout</strong><br/>
+      HPWL: ${info.hpwl_mm.toFixed(0)}mm · Overlaps: ${info.overlaps} · Copper: ${info.trace_length_mm.toFixed(0)}mm
+    `;
+    setWhisper(`Scrambled (${info.overlaps} overlaps)`);
+  };
+
+  el("btn-opt-run").onclick = runOptimize;
+  el("btn-quick-optimize").onclick = runOptimize;
+  el("btn-opt-scramble").onclick = runScramble;
+  el("btn-autoroute").onclick = () => {
+    state.engine.autoroute();
+    state.circuit = JSON.parse(state.engine.get_circuit_json());
+    refreshEngineeringReports();
+    renderSchematicSvg();
+    setWhisper(`Routed ${state.circuit.traces.length} traces`);
+  };
+
+  // Engineering tools controls
+  el("btn-drc-refresh").onclick = () => {
+    refreshEngineeringReports();
+    setWhisper(`DRC: ${state.drcReport.error_count}E · ${state.drcReport.warning_count}W`);
+  };
+
+  el("sweep-comp").onchange = (e) => {
+    const c = state.circuit.components.find((x) => x.id === e.target.value);
+    if (c) {
+      const v = Math.max(1, c.params.primary_value);
+      el("sweep-start").value = (v * 0.25).toPrecision(3);
+      el("sweep-stop").value = (v * 3.0).toPrecision(3);
+    }
+  };
+
+  el("btn-run-sweep").onclick = () => {
+    const cid = el("sweep-comp").value;
+    const start = parseFloat(el("sweep-start").value) || 10;
+    const stop = parseFloat(el("sweep-stop").value) || 1000;
+    state.sweepResult = JSON.parse(state.engine.run_parametric_sweep_json(cid, start, stop, 24));
+    drawParametricSweep();
+  };
+
+  el("btn-run-mc").onclick = () => {
+    state.mcResult = JSON.parse(state.engine.run_monte_carlo_json(25, Math.floor(Math.random() * 10000)));
+    renderMonteCarloTable();
+  };
+
+  el("btn-export-bom").onclick = () => downloadText(`${state.circuit.id}_bom.csv`, state.engine.export_bom_csv(), "text/csv");
+  el("btn-export-spice").onclick = () => downloadText(`${state.circuit.id}.cir`, state.engine.export_spice_netlist(), "text/plain");
+  el("btn-export-yaml").onclick = () => downloadText(`${state.circuit.id}.oc.yaml`, state.engine.export_yaml(), "text/yaml");
+
+  el("btn-yaml-apply").onclick = () => {
+    try {
+      const res = JSON.parse(state.engine.compile_yaml(el("yaml-editor").value));
+      refreshCircuitState(true);
+      el("yaml-status").textContent = res.diagnostics.length === 0 ? "Compiled cleanly" : `${res.diagnostics.length} notice(s)`;
+      setWhisper(`Compiled YAML: ${state.circuit.name}`);
+    } catch (err) {
+      el("yaml-status").textContent = `Error: ${err}`;
+    }
+  };
+
+  // Shader controls
+  const pushRender = (p) => state.engine.set_render_settings_json(JSON.stringify(p));
+  el("chk-flow").onchange = (e) => pushRender({ show_current_flow: e.target.checked });
+  el("rng-flow").oninput = (e) => pushRender({ current_flow_intensity: parseFloat(e.target.value) });
+  el("chk-thermal").onchange = (e) => pushRender({ show_thermal_overlay: e.target.checked });
+  el("rng-thermal").oninput = (e) => pushRender({ thermal_blend: parseFloat(e.target.value) });
+  el("rng-bloom").oninput = (e) => pushRender({ bloom_intensity: parseFloat(e.target.value) });
+  el("rng-exposure").oninput = (e) => pushRender({ exposure: parseFloat(e.target.value) });
+  el("chk-grid").onchange = (e) => pushRender({ show_grid: e.target.checked });
+  el("chk-labels").onchange = (e) => {
+    state.showAllLabels = e.target.checked;
+    if (!state.showAllLabels) el("labels-overlay").innerHTML = "";
+  };
+
+  el("btn-sync").onclick = syncWithConnectGateway;
+
+  // 3D Viewport Gestures + Interactive PCB Drag-Move + Click-to-Probe Component DSO!
+  canvas.addEventListener("contextmenu", (e) => e.preventDefault());
+  canvas.addEventListener("pointerdown", (e) => {
+    canvas.setPointerCapture(e.pointerId);
+    state.dragMoved = false;
+    state.lastPointer = { x: e.clientX, y: e.clientY };
+    if (state.moveMode && e.button === 0) {
+      const rect = canvas.getBoundingClientRect();
+      const uvX = (e.clientX - rect.left) / Math.max(rect.width, 1);
+      const uvY = (e.clientY - rect.top) / Math.max(rect.height, 1);
+      const hit = state.engine.hit_test_component(uvX, uvY);
+      if (hit) {
+        state.dragging = "move_comp";
+        state.draggingCompId = hit;
+        setWhisper(`Dragging ${hit} (0.5mm snap grid)…`);
+        return;
+      }
+    }
+    state.dragging = e.button === 2 || e.button === 1 || e.shiftKey ? "pan" : "orbit";
+  });
+  canvas.addEventListener("pointermove", (e) => {
+    if (!state.dragging) return;
+    const dx = e.clientX - state.lastPointer.x;
+    const dy = e.clientY - state.lastPointer.y;
+    if (Math.abs(dx) + Math.abs(dy) > 2) state.dragMoved = true;
+    state.lastPointer = { x: e.clientX, y: e.clientY };
+    if (state.dragging === "move_comp" && state.draggingCompId) {
+      const rect = canvas.getBoundingClientRect();
+      const uvX = (e.clientX - rect.left) / Math.max(rect.width, 1);
+      const uvY = (e.clientY - rect.top) / Math.max(rect.height, 1);
+      const pt = JSON.parse(state.engine.screen_uv_to_board_mm_json(uvX, uvY));
+      if (pt) {
+        state.circuit = JSON.parse(state.engine.move_component_live(state.draggingCompId, pt.x, pt.y, false));
+        renderSchematicSvg();
+      }
+      return;
+    }
+    if (state.dragging === "orbit") state.engine.orbit(dx, dy);
+    else state.engine.pan(dx, dy);
+  });
+  canvas.addEventListener("pointerup", (e) => {
+    if (state.dragging === "move_comp" && state.draggingCompId) {
+      const cid = state.draggingCompId;
+      const comp = state.circuit.components.find((c) => c.id === cid);
+      if (comp && state.dragMoved) {
+        state.circuit = JSON.parse(state.engine.move_component_live(cid, comp.position_mm.x, comp.position_mm.y, true));
+        el("yaml-editor").value = state.engine.export_yaml();
+        refreshEngineeringReports();
+        renderSchematicSvg();
+        setWhisper(`Moved ${cid} to (${comp.position_mm.x.toFixed(1)}, ${comp.position_mm.y.toFixed(1)})mm & rerouted`);
+      } else {
+        openComponentDso(cid);
+      }
+      state.draggingCompId = null;
+      state.dragging = null;
+      return;
+    }
+    if (!state.dragMoved && e.button === 0) {
+      const rect = canvas.getBoundingClientRect();
+      const uvX = (e.clientX - rect.left) / Math.max(rect.width, 1);
+      const uvY = (e.clientY - rect.top) / Math.max(rect.height, 1);
+      const hit = state.engine.pick_component(uvX, uvY);
+      if (hit) {
+        openComponentDso(hit);
+      } else if (el("stage").dataset.splitOpen === "true") {
+        closeComponentDso(true);
+      }
+    }
+    state.dragging = null;
+  });
+  canvas.addEventListener(
+    "wheel",
+    (e) => {
+      e.preventDefault();
+      state.engine.zoom(-e.deltaY * 0.008);
+    },
+    { passive: false },
+  );
+}
+
+function applyComponentPatch(compId, patch) {
+  state.circuit = JSON.parse(state.engine.update_component_json(compId, JSON.stringify(patch)));
+  state.acSweep = JSON.parse(state.engine.run_ac_sweep_json());
+  el("yaml-editor").value = state.engine.export_yaml();
+  refreshEngineeringReports();
+  renderSchematicSvg();
+}
+
+function ingestFrame(frame) {
+  state.lastFrame = frame;
+  const t = frame.time_s ?? 0;
+  const volts = frame.node_voltages_v || {};
+  const compStates = frame.component_states || {};
+
+  state.netHistory.push({ t, volts });
+  if (state.netHistory.length > MAX_COMP_SAMPLES) state.netHistory.shift();
+
+  for (const comp of state.circuit.components) {
+    const st = compStates[comp.id];
+    if (!st) continue;
+    let buf = state.compHistory.get(comp.id);
+    if (!buf) {
+      buf = [];
+      state.compHistory.set(comp.id, buf);
+    }
+    const pinVoltages = {};
+    for (const pin of comp.pins) {
+      pinVoltages[pin.name] = volts[pin.net_name] ?? 0;
+    }
+    buf.push({
+      t,
+      v: st.voltage_drop_v,
+      iMa: st.current_a * 1000,
+      pMw: st.power_w * 1000,
+      tempC: st.temperature_c,
+      lum: st.luminance,
+      pinVoltages,
+    });
+    if (buf.length > MAX_COMP_SAMPLES) buf.shift();
+  }
+}
+
+let frameCounter = 0;
+
+function loop() {
+  requestAnimationFrame(loop);
+  if (!state.engine) return;
+
+  if (state.running) state.animTime += (1 / 60) * state.speed;
+  const raw = state.engine.step_and_render(0.004 * state.speed, state.animTime, state.running);
+  const frame = JSON.parse(raw);
+  if (state.running || !state.lastFrame) ingestFrame(frame);
+
+  // Quiet top telemetry line
+  const peakT = frame.peak_temperature_c ?? 25;
+  el("circuit-meta").textContent = `${(frame.total_power_w ?? 0).toFixed(2)}W · ${peakT.toFixed(1)}°C · ${state.engine.backend_info()}`;
+
+  // Update 3D probe leader line & live DSO sampler when split panel is open!
+  const splitOpen = el("stage").dataset.splitOpen === "true";
+  if (splitOpen) {
+    drawProbeLeader();
+    updateLiveDsoCanvases();
+  }
+
+  if (state.showAllLabels && state.activeView !== "2d") {
+    render3DLabels();
+  }
+
+  frameCounter++;
+  if (frameCounter % 6 === 0) {
+    if (splitOpen) renderDsoPanel(false);
+    if (state.activeView !== "3d") renderSchematicSvg();
+    if (el("stage").dataset.toolsOpen === "true" && state.activeToolTab === "parts") renderOutliner();
+  }
+}
+
+function drawProbeLeader() {
+  const svg = el("probe-leader-svg");
+  const anchor = JSON.parse(state.engine.selected_anchor_uv_json());
+  if (!anchor || state.activeView === "2d") {
+    svg.innerHTML = "";
+    return;
+  }
+  const rect = svg.getBoundingClientRect();
+  const x0 = anchor.u * rect.width;
+  const y0 = anchor.v * rect.height;
+  const xEnd = rect.width;
+  const yEnd = Math.min(Math.max(y0 - 24, 52), rect.height - 90);
+  const xMid = Math.min(xEnd - 28, x0 + (xEnd - x0) * 0.55);
+
+  svg.innerHTML = `
+    <circle cx="${x0.toFixed(1)}" cy="${y0.toFixed(1)}" r="10" fill="none" stroke="#dc3826" stroke-width="1.2" opacity="0.45"/>
+    <circle cx="${x0.toFixed(1)}" cy="${y0.toFixed(1)}" r="3.5" fill="#dc3826"/>
+    <polyline points="${x0.toFixed(1)},${y0.toFixed(1)} ${xMid.toFixed(1)},${yEnd.toFixed(1)} ${xEnd.toFixed(1)},${yEnd.toFixed(1)}"
+      fill="none" stroke="#dc3826" stroke-width="1.25" stroke-dasharray="3,2"/>
+    <circle cx="${(xEnd - 1).toFixed(1)}" cy="${yEnd.toFixed(1)}" r="3" fill="#dc3826"/>
+  `;
+}
+
+function updateLiveDsoCanvases() {
+  const selId = state.engine.selected_component();
+  if (!selId) return;
+  const comp = state.circuit.components.find((c) => c.id === selId);
+  if (!comp) return;
+
+  const samples = state.dsoHeld && state.dsoHeldSamples
+    ? state.dsoHeldSamples
+    : state.compHistory.get(selId) || [];
+
+  const sampled = drawComponentDso(el("dso-canvas"), samples, {
+    windowLen: state.dsoWindowLen,
+    trigMode: state.dsoTrigMode,
+    cursorU: state.dsoCursorU,
+    dragStartU: state.dsoDragStartU,
+    refNetName: state.dsoRefNet,
+    netHistory: state.netHistory,
+  });
+
+  const readout = el("dso-cursor-readout");
+  if (sampled) {
+    let txt = `t=${(sampled.t * 1000).toFixed(1)}ms · ${sampled.v.toFixed(2)}V · ${sampled.iMa.toFixed(1)}mA`;
+    if (sampled.refV !== null && sampled.refV !== undefined) {
+      txt += ` · ${sampled.refNetName}=${sampled.refV.toFixed(2)}V`;
+    } else {
+      txt += ` · ${sampled.pMw.toFixed(1)}mW`;
+    }
+    if (sampled.delta && Math.abs(sampled.delta.dtMs) > 0.2) {
+      const f = Math.abs(1000 / sampled.delta.dtMs);
+      txt += `  |  Δt=${sampled.delta.dtMs.toFixed(1)}ms (${f.toFixed(1)}Hz) ΔV=${sampled.delta.dv.toFixed(2)}V`;
+    }
+    readout.textContent = txt;
+    readout.classList.remove("hidden");
+  } else {
+    readout.classList.add("hidden");
+  }
+
+  const charMeta = drawCharacteristicGraph(el("char-canvas"), comp, samples, state.acSweep, state.lastFrame);
+  if (charMeta) {
+    el("char-title").textContent = charMeta.title;
+    el("char-subtitle").textContent = charMeta.subtitle;
+  }
+}
+
+function renderDsoPanel(forceRebuild) {
+  const selId = state.engine.selected_component();
+  if (!selId) return;
+  const comp = state.circuit.components.find((c) => c.id === selId);
+  if (!comp) return;
+  const st = state.lastFrame?.component_states?.[selId];
+  const volts = state.lastFrame?.node_voltages_v || {};
+  const samples = state.compHistory.get(selId) || [];
+  const stats = computeDsoStats(samples.slice(-state.dsoWindowLen));
+
+  // Dynamic physical state label
+  let physState = "ACTIVE";
+  if (st?.thermal_warning) physState = `THERMAL WARN · ${st.temperature_c.toFixed(0)}°C`;
+  else if (comp.kind === "led") physState = st?.luminance > 0.08 ? `EMITTING · ${(st.luminance * 100).toFixed(0)}% FLUX` : "DARK / REVERSE";
+  else if (comp.kind === "mosfet_n" || comp.kind === "mosfet_p") physState = Math.abs(st?.current_a ?? 0) > 0.005 ? "CONDUCTING" : "CUTOFF";
+  else if (comp.kind === "switch") physState = comp.params.state_active ? "CLOSED (ON)" : "OPEN (OFF)";
+  else if (st?.logic_output && st.logic_output !== "undefined") physState = `LOGIC ${st.logic_output.toUpperCase()}`;
+
+  el("dso-comp-id").textContent = comp.id;
+  el("dso-comp-name").textContent = `${comp.kind.replace("_", " ").toUpperCase()} · ${comp.part_number}`;
+  el("dso-comp-state").textContent = physState;
+
+  const maxT = comp.params.thermal?.max_temp_c || 125;
+  const curT = st ? st.temperature_c : 25;
+  el("dso-metrics").innerHTML = `
+    <div class="dso-metric-cell"><span class="dso-metric-label">Vpp / Vrms</span><span class="dso-metric-val">${stats.vpp.toFixed(2)} / ${stats.vrms.toFixed(2)}V</span></div>
+    <div class="dso-metric-cell"><span class="dso-metric-label">I Peak</span><span class="dso-metric-val">${stats.iPeakMa.toFixed(1)} mA</span></div>
+    <div class="dso-metric-cell"><span class="dso-metric-label">Freq / Pwr</span><span class="dso-metric-val">${stats.freqHz > 0.2 ? `${stats.freqHz.toFixed(1)}Hz` : `${(st?.power_w * 1000 || 0).toFixed(0)}mW`}</span></div>
+    <div class="dso-metric-cell"><span class="dso-metric-label">Junction</span><span class="dso-metric-val ${st?.thermal_warning ? "hot" : ""}">${curT.toFixed(1)} / ${maxT.toFixed(0)}°C</span></div>
+  `;
+
+  // Update live pin voltages without clobbering focused inputs
+  if (!forceRebuild && state.dsoFormCompId === selId) {
+    for (const pin of comp.pins) {
+      const pv = el(`dso-pv-${pin.name}`);
+      if (pv) {
+        const nv = volts[pin.net_name] ?? 0;
+        pv.textContent = `${nv >= 0 ? "+" : ""}${nv.toFixed(2)}V`;
+      }
+    }
+    return;
+  }
+
+  state.dsoFormCompId = selId;
+  el("dso-pins-row").innerHTML = comp.pins
+    .map((pin) => {
+      const nv = volts[pin.net_name] ?? 0;
+      return `<div class="pin-chip">
+        <span class="pin-chip-name">${pin.name}</span>
+        <span id="dso-pv-${pin.name}" class="pin-chip-v">${nv >= 0 ? "+" : ""}${nv.toFixed(2)}V</span>
+        <input data-pin-net="${pin.name}" value="${pin.net_name}" />
+      </div>`;
+    })
+    .join("");
+
+  const rgb = comp.params.emission_color || { r: 1, g: 0.55, b: 0.1 };
+  const hexColor =
+    "#" + [rgb.r, rgb.g, rgb.b].map((c) => Math.round(Math.min(1, Math.max(0, c)) * 255).toString(16).padStart(2, "0")).join("");
+
+  const isDynamicSrc =
+    (comp.kind === "clock" || comp.kind === "voltage_source") &&
+    (comp.params.secondary_value > 0.05 || comp.params.waveform !== "dc");
+  const maxSrcHz = Math.max(40, (comp.params.secondary_value || 5) * 3);
+
+  el("dso-params-form").innerHTML = `
+    ${
+      isDynamicSrc
+        ? `<div class="dso-live-sliders">
+             <div class="pop-row"><span>Live Frequency</span><span id="dso-live-f-val" class="mono">${comp.params.secondary_value.toFixed(1)} Hz</span></div>
+             <input id="dso-live-freq" type="range" min="0.5" max="${maxSrcHz.toFixed(0)}" step="0.5" value="${comp.params.secondary_value}" />
+             <div class="pop-row"><span>Live Duty Cycle</span><span id="dso-live-d-val" class="mono">${Math.round(comp.params.duty_cycle * 100)}%</span></div>
+             <input id="dso-live-duty" type="range" min="10" max="90" step="2" value="${Math.round(comp.params.duty_cycle * 100)}" />
+           </div>`
+        : ""
+    }
+    <div class="param-field"><label>Primary Value</label><input id="ed-val" class="swiss-input mono" type="number" step="any" value="${comp.params.primary_value}" /></div>
+    <div class="param-field"><label>Label</label><input id="ed-label" class="swiss-input" value="${comp.label}" /></div>
+    ${
+      comp.kind === "voltage_source" || comp.kind === "clock"
+        ? `<div class="param-field"><label>Frequency (Hz)</label><input id="ed-freq" class="swiss-input mono" type="number" step="0.5" value="${comp.params.secondary_value}" /></div>
+           <div class="param-field"><label>Duty Cycle</label><input id="ed-duty" class="swiss-input mono" type="number" min="0.05" max="0.95" step="0.05" value="${comp.params.duty_cycle}" /></div>`
+        : ""
+    }
+    ${
+      comp.kind === "switch"
+        ? `<div class="param-field"><label>Switch Contact</label><button id="ed-sw" class="${comp.params.state_active ? "btn-solid" : "btn-hairline"}">${comp.params.state_active ? "CLOSED (ON)" : "OPEN (OFF)"}</button></div>`
+        : ""
+    }
+    ${
+      comp.kind === "led"
+        ? `<div class="param-field"><label>Emission Spectrum</label><input id="ed-color" class="swiss-input" style="height:32px;padding:2px" type="color" value="${hexColor}" /></div>`
+        : ""
+    }
+    <div class="param-field"><label>Tolerance (%)</label><input id="ed-tol" class="swiss-input mono" type="number" step="0.5" value="${((comp.params.parasitics?.tolerance_ratio ?? 0.01) * 100).toFixed(1)}" /></div>
+    <div class="param-field"><label>Thermal RθJA (°C/W)</label><input id="ed-rth" class="swiss-input mono" type="number" step="5" value="${(comp.params.thermal?.r_theta_ja ?? 120).toFixed(0)}" /></div>
+    <div class="param-field"><label>PCB X (mm)</label><input id="ed-x" class="swiss-input mono" type="number" step="1" value="${comp.position_mm.x.toFixed(1)}" /></div>
+    <div class="param-field"><label>PCB Y (mm)</label><input id="ed-y" class="swiss-input mono" type="number" step="1" value="${comp.position_mm.y.toFixed(1)}" /></div>
+    <button id="ed-remove" class="btn-danger-subtle">Remove Component from Board</button>
+  `;
+
+  el("ed-val").onchange = (e) => applyComponentPatch(selId, { primary_value: parseFloat(e.target.value) });
+  if (el("dso-live-freq")) {
+    el("dso-live-freq").oninput = (e) => {
+      const hz = parseFloat(e.target.value);
+      el("dso-live-f-val").textContent = `${hz.toFixed(1)} Hz`;
+      if (el("ed-freq")) el("ed-freq").value = String(hz);
+      state.circuit = JSON.parse(state.engine.set_source_excitation_json(selId, hz, null, null));
+      updateFlowBadgeLabel();
+    };
+  }
+  if (el("dso-live-duty")) {
+    el("dso-live-duty").oninput = (e) => {
+      const pct = parseFloat(e.target.value);
+      el("dso-live-d-val").textContent = `${pct.toFixed(0)}%`;
+      if (el("ed-duty")) el("ed-duty").value = (pct / 100).toFixed(2);
+      state.circuit = JSON.parse(state.engine.set_source_excitation_json(selId, null, pct / 100, null));
+    };
+  }
+  el("ed-label").onchange = (e) => applyComponentPatch(selId, { label: e.target.value });
+  if (el("ed-freq")) el("ed-freq").onchange = (e) => applyComponentPatch(selId, { secondary_value: parseFloat(e.target.value) });
+  if (el("ed-duty")) el("ed-duty").onchange = (e) => applyComponentPatch(selId, { duty_cycle: parseFloat(e.target.value) });
+  if (el("ed-sw")) {
+    el("ed-sw").onclick = () => {
+      applyComponentPatch(selId, { state_active: !comp.params.state_active });
+      renderDsoPanel(true);
+    };
+  }
+  if (el("ed-color")) {
+    el("ed-color").oninput = (e) => {
+      const h = e.target.value;
+      applyComponentPatch(selId, {
+        emission_rgb: [parseInt(h.slice(1, 3), 16) / 255, parseInt(h.slice(3, 5), 16) / 255, parseInt(h.slice(5, 7), 16) / 255],
+      });
+    };
+  }
+  el("ed-tol").onchange = (e) => applyComponentPatch(selId, { tolerance_ratio: parseFloat(e.target.value) / 100 });
+  el("ed-rth").onchange = (e) => applyComponentPatch(selId, { r_theta_ja: parseFloat(e.target.value) });
+  el("ed-x").onchange = (e) => applyComponentPatch(selId, { x: parseFloat(e.target.value) });
+  el("ed-y").onchange = (e) => applyComponentPatch(selId, { y: parseFloat(e.target.value) });
+  for (const inp of el("dso-pins-row").querySelectorAll("input[data-pin-net]")) {
+    inp.onchange = (e) => applyComponentPatch(selId, { pin_nets: { [e.target.dataset.pinNet]: e.target.value.trim() } });
+  }
+  el("ed-remove").onclick = () => {
+    state.engine.remove_component(selId);
+    closeComponentDso(true);
+    refreshCircuitState(false);
+    setWhisper(`Removed ${selId}`);
+  };
+}
+
+function render3DLabels() {
+  const overlay = el("labels-overlay");
+  const labels = JSON.parse(state.engine.project_labels_json());
+  overlay.innerHTML = labels
+    .map(
+      (l) =>
+        `<div class="tag-3d ${l.selected ? "selected" : ""}" style="left:${(l.u * 100).toFixed(2)}%;top:${(l.v * 100).toFixed(2)}%">${l.id}</div>`,
+    )
+    .join("");
+}
+
+function renderOutliner() {
+  const list = el("outliner-list");
+  if (!list || !state.circuit) return;
+  const sel = state.engine.selected_component();
+  const states = state.lastFrame?.component_states || {};
+  list.innerHTML = "";
+  for (const comp of state.circuit.components) {
+    const st = states[comp.id];
+    const row = document.createElement("div");
+    row.className = `outliner-row ${sel === comp.id ? "selected" : ""}`;
+    row.innerHTML = `<span>${comp.id} · ${comp.label}</span><span>${st ? `${(Math.abs(st.current_a) * 1000).toFixed(1)}mA · ${st.temperature_c.toFixed(0)}°C` : ""}</span>`;
+    row.onclick = () => openComponentDso(comp.id);
+    list.appendChild(row);
+  }
+}
+
+function renderDrcPanel() {
+  const rep = state.drcReport;
+  if (!rep) return;
+  const issues = rep.error_count + rep.warning_count;
+  el("tools-drc-count").textContent = String(issues);
+  el("btn-quick-drc").textContent = rep.passed ? `DRC ✓` : `DRC ${rep.error_count}E`;
+  const dot = el("drc-dot");
+  dot.className = `status-dot ${rep.error_count > 0 ? "err" : rep.warning_count > 0 ? "warn" : ""}`;
+  el("drc-summary").textContent = rep.passed
+    ? `PASSED · 0 errors, ${rep.warning_count} warnings`
+    : `FAILED · ${rep.error_count} errors, ${rep.warning_count} warnings`;
+
+  const box = el("drc-content");
+  if (rep.violations.length === 0) {
+    box.innerHTML = `<div class="mono-box">All PCB Design Rules, Electrical Rules, and Thermal limits passed cleanly.</div>`;
+    return;
+  }
+  box.innerHTML = rep.violations
+    .map(
+      (v, i) => `<div class="drc-row ${v.severity}" data-idx="${i}"><span class="drc-code">${v.code}</span><span>${v.message}</span></div>`,
+    )
+    .join("");
+  for (const row of box.querySelectorAll(".drc-row")) {
+    row.onclick = () => {
+      const v = rep.violations[Number(row.dataset.idx)];
+      if (v?.component_id) openComponentDso(v.component_id);
+    };
+  }
+}
+
+function renderCamPanel() {
+  const pkg = state.camPackage;
+  if (!pkg) return;
+  el("cam-summary-box").textContent =
+    `${pkg.board_width_mm}×${pkg.board_height_mm}mm · ${pkg.layer_count}L FR4 · ${pkg.total_pads} pads · ${pkg.total_vias} vias · ${pkg.total_drill_hits} drill hits`;
+  const list = el("cam-files-list");
+  const prev = el("cam-preview-pre");
+  list.innerHTML = pkg.files
+    .map(
+      (f, idx) => `<div class="cam-file-row">
+        <div class="cam-file-meta">
+          <span class="cam-file-name mono">${f.filename}</span>
+          <span class="muted-sm">${f.format} · ${f.layer_role} (${f.line_count} lines)</span>
+        </div>
+        <div class="cam-file-actions">
+          <button class="mini-btn" data-cam-view="${idx}">Inspect</button>
+          <button class="mini-btn" data-cam-dl="${idx}">Download</button>
+        </div>
+      </div>`,
+    )
+    .join("");
+  for (const b of list.querySelectorAll("[data-cam-view]")) {
+    b.onclick = () => {
+      const f = pkg.files[Number(b.dataset.camView)];
+      prev.textContent = f.content.split("\n").slice(0, 60).join("\n");
+      prev.classList.remove("hidden");
+    };
+  }
+  for (const b of list.querySelectorAll("[data-cam-dl]")) {
+    b.onclick = () => {
+      const f = pkg.files[Number(b.dataset.camDl)];
+      downloadText(f.filename, f.content, "text/plain");
+    };
+  }
+}
+
+function renderStackupAndNetsPanel() {
+  const si = state.stackupAnalysis;
+  if (!si) return;
+  const layerRows = si.layers
+    .map(
+      (l) => `<tr><td><strong>${l.name}</strong></td><td>${l.material}</td><td>${l.thickness_mm.toFixed(3)}mm</td><td>${l.copper_oz > 0 ? `${l.copper_oz}oz` : `εr ${l.epsilon_r.toFixed(1)}`}</td></tr>`,
+    )
+    .join("");
+  el("stackup-layers-table").innerHTML =
+    `<table class="eng-table"><thead><tr><th>Layer</th><th>Material</th><th>Thick</th><th>Spec</th></tr></thead><tbody>${layerRows}</tbody></table>`;
+
+  const netRows = si.nets
+    .map((n) => {
+      const hl = state.highlightedNet === n.net_name;
+      return `<tr class="net-row ${hl ? "hl" : ""}" data-net-hl="${n.net_name}">
+        <td><strong>${n.net_name}</strong></td>
+        <td>${n.live_voltage_v.toFixed(2)}V</td>
+        <td>${(n.peak_current_a * 1000).toFixed(0)}mA</td>
+        <td>${n.total_length_mm.toFixed(0)}mm</td>
+        <td>${n.microstrip_z0_ohms.toFixed(0)}Ω</td>
+        <td><span class="${n.ampacity_ok ? "badge-pass" : "badge-fail"}">${n.ampacity_ok ? `${n.ipc2221_ampacity_a.toFixed(1)}A ✓` : "OVER!"}</span></td>
+      </tr>`;
+    })
+    .join("");
+  const box = el("net-integrity-table");
+  box.innerHTML =
+    `<table class="eng-table"><thead><tr><th>Net</th><th>V</th><th>I</th><th>Len</th><th>Z₀</th><th>IPC-2221</th></tr></thead><tbody>${netRows}</tbody></table>`;
+
+  for (const row of box.querySelectorAll("tr[data-net-hl]")) {
+    row.onclick = () => {
+      const name = row.dataset.netHl;
+      state.highlightedNet = state.highlightedNet === name ? null : name;
+      state.engine.set_render_settings_json(JSON.stringify({ highlighted_net: state.highlightedNet || "" }));
+      renderStackupAndNetsPanel();
+      if (state.highlightedNet) setWhisper(`Highlighted net ${state.highlightedNet}`);
+    };
+  }
+}
+
+function renderBomPanel() {
+  const bom = state.bom;
+  if (!bom) return;
+  el("bom-summary-line").textContent = `${bom.total_components} parts (${bom.unique_lines} unique lines) · Est. BOM: $${bom.estimated_bom_cost_usd.toFixed(2)}`;
+  const rows = bom.lines
+    .map(
+      (l) => `<tr><td>${l.quantity}</td><td><strong>${l.designators.join(", ")}</strong></td><td>${l.part_number}</td><td>${l.value}</td><td>$${l.extended_cost_usd.toFixed(2)}</td></tr>`,
+    )
+    .join("");
+  el("bom-content").innerHTML = `<table class="eng-table"><thead><tr><th>Qty</th><th>Ref</th><th>Part</th><th>Val</th><th>Ext</th></tr></thead><tbody>${rows}</tbody></table>`;
+}
+
+function renderMonteCarloTable() {
+  const mc = state.mcResult;
+  if (!mc) return;
+  const rows = [mc.total_power, mc.peak_temperature, ...mc.net_stats.slice(0, 5)]
+    .map(
+      (s) => `<tr><td><strong>${s.name}</strong></td><td>${s.nominal.toFixed(2)}</td><td>${s.min.toFixed(2)}–${s.max.toFixed(2)}</td><td>±${s.std_dev.toFixed(3)}</td></tr>`,
+    )
+    .join("");
+  el("mc-table").innerHTML = `<table class="eng-table"><thead><tr><th>Metric</th><th>Nom</th><th>Min–Max</th><th>σ</th></tr></thead><tbody>${rows}</tbody></table>`;
+}
+
+function drawParametricSweep() {
+  const res = state.sweepResult;
+  const canvas = el("sweep-canvas");
+  if (!res || !res.points?.length) return;
+  const rect = canvas.parentElement.getBoundingClientRect();
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  const w = Math.max(120, Math.round(rect.width * dpr));
+  const h = Math.max(80, Math.round(rect.height * dpr));
+  canvas.width = w;
+  canvas.height = h;
+  const ctx = canvas.getContext("2d");
+  ctx.fillStyle = "#fbfbf9";
+  ctx.fillRect(0, 0, w, h);
+
+  const padL = 42 * dpr, padR = 14 * dpr, padT = 18 * dpr, padB = 20 * dpr;
+  const pw = w - padL - padR, ph = h - padT - padB;
+  const xMin = res.points[0].param_value;
+  const xMax = res.points[res.points.length - 1].param_value;
+  const iMax = Math.max(1, ...res.points.map((p) => p.component_current_ma)) * 1.12;
+  const tMax = Math.max(40, ...res.points.map((p) => p.peak_temperature_c)) * 1.12;
+
+  ctx.strokeStyle = "#e8e8e3";
+  for (let i = 0; i <= 4; i++) {
+    const y = padT + (ph * i) / 4;
+    ctx.beginPath(); ctx.moveTo(padL, y); ctx.lineTo(w - padR, y); ctx.stroke();
+  }
+
+  ctx.strokeStyle = "#1d4ed8";
+  ctx.lineWidth = 2 * dpr;
+  ctx.beginPath();
+  res.points.forEach((p, idx) => {
+    const x = padL + ((p.param_value - xMin) / Math.max(1e-6, xMax - xMin)) * pw;
+    const y = padT + (1 - p.component_current_ma / iMax) * ph;
+    if (idx === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+  });
+  ctx.stroke();
+
+  ctx.strokeStyle = "#dc3826";
+  ctx.lineWidth = 1.6 * dpr;
+  ctx.beginPath();
+  res.points.forEach((p, idx) => {
+    const x = padL + ((p.param_value - xMin) / Math.max(1e-6, xMax - xMin)) * pw;
+    const y = padT + (1 - p.peak_temperature_c / tMax) * ph;
+    if (idx === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+  });
+  ctx.stroke();
+
+  ctx.font = `${9.5 * dpr}px ui-monospace, monospace`;
+  ctx.fillStyle = "#1d4ed8"; ctx.fillText(`I(${res.component_id}) max ${iMax.toFixed(0)}mA`, padL, 12 * dpr);
+  ctx.fillStyle = "#dc3826"; ctx.fillText(`Temp max ${tMax.toFixed(0)}°C`, padL + 135 * dpr, 12 * dpr);
+  ctx.fillStyle = "#787873";
+  ctx.fillText(`${xMin.toFixed(0)}${res.unit}`, padL, h - 5 * dpr);
+  ctx.fillText(`${xMax.toFixed(0)}${res.unit}`, w - padR - 40 * dpr, h - 5 * dpr);
+}
+
+function renderSchematicSvg() {
+  const svg = el("schematic-svg");
+  if (!state.circuit) return;
+  const bw = state.circuit.board.width_mm || 92;
+  const bh = state.circuit.board.height_mm || 64;
+  const pad = 12;
+  svg.setAttribute("viewBox", `${-bw / 2 - pad} ${-bh / 2 - pad} ${bw + pad * 2} ${bh + pad * 2}`);
+
+  const volts = state.lastFrame?.node_voltages_v || {};
+  const states = state.lastFrame?.component_states || {};
+  const sel = state.engine.selected_component();
+
+  const wireColor = (net) => {
+    if (!net || net.toUpperCase() === "GND") return "#a3a39e";
+    const v = volts[net] ?? 0;
+    if (v > 4.0) return "#dc3826";
+    if (v > 0.2) return "#1d4ed8";
+    return "#52524e";
+  };
+
+  let out = `<defs><pattern id="schgrid" width="5" height="5" patternUnits="userSpaceOnUse"><path d="M 5 0 L 0 0 0 5" fill="none" stroke="#efefec" stroke-width="0.25"/></pattern></defs>`;
+  out += `<rect x="${-bw / 2 - pad}" y="${-bh / 2 - pad}" width="${bw + pad * 2}" height="${bh + pad * 2}" fill="url(#schgrid)"/>`;
+  out += `<rect x="${-bw / 2}" y="${-bh / 2}" width="${bw}" height="${bh}" rx="1.5" fill="rgba(255,255,255,0.8)" stroke="#d6d6d0" stroke-width="0.5" />`;
+
+  for (const tr of state.circuit.traces) {
+    const pts = tr.points_mm.map((p) => `${p.x.toFixed(2)},${p.y.toFixed(2)}`).join(" ");
+    out += `<polyline points="${pts}" fill="none" stroke="${wireColor(tr.net_name)}" stroke-width="${tr.layer === "bottom" ? 0.45 : 0.75}" stroke-dasharray="${tr.layer === "bottom" ? "1.2,0.8" : "none"}" stroke-linecap="round" stroke-linejoin="round" />`;
+  }
+
+  for (const c of state.circuit.components) {
+    const cx = c.position_mm.x, cy = c.position_mm.y;
+    const isSel = sel === c.id;
+    const st = states[c.id];
+    const stroke = isSel ? "#dc3826" : "#1a1a1a";
+    const sw = isSel ? 0.65 : 0.42;
+
+    let sym = "";
+    if (c.kind === "resistor") {
+      sym = `<polyline points="${cx - 3.6},${cy} ${cx - 2.4},${cy - 1.3} ${cx - 1.2},${cy + 1.3} ${cx},${cy - 1.3} ${cx + 1.2},${cy + 1.3} ${cx + 2.4},${cy - 1.3} ${cx + 3.6},${cy}" fill="none" stroke="${stroke}" stroke-width="${sw}" stroke-linejoin="round"/>`;
+    } else if (c.kind === "capacitor") {
+      sym = `<line x1="${cx - 3.2}" y1="${cy}" x2="${cx - 0.7}" y2="${cy}" stroke="${stroke}" stroke-width="${sw}"/><line x1="${cx + 0.7}" y1="${cy}" x2="${cx + 3.2}" y2="${cy}" stroke="${stroke}" stroke-width="${sw}"/><line x1="${cx - 0.7}" y1="${cy - 2}" x2="${cx - 0.7}" y2="${cy + 2}" stroke="${stroke}" stroke-width="${sw * 1.4}"/><line x1="${cx + 0.7}" y1="${cy - 2}" x2="${cx + 0.7}" y2="${cy + 2}" stroke="${stroke}" stroke-width="${sw * 1.4}"/>`;
+    } else if (c.kind === "inductor") {
+      sym = `<path d="M ${cx - 3.6} ${cy} Q ${cx - 2.7} ${cy - 2.4} ${cx - 1.8} ${cy} Q ${cx - 0.9} ${cy - 2.4} ${cx} ${cy} Q ${cx + 0.9} ${cy - 2.4} ${cx + 1.8} ${cy} Q ${cx + 2.7} ${cy - 2.4} ${cx + 3.6} ${cy}" fill="none" stroke="${stroke}" stroke-width="${sw}"/>`;
+    } else if (c.kind === "led" || c.kind === "diode") {
+      const col = c.params.emission_color || { r: 1, g: 0.4, b: 0.1 };
+      const lum = Math.min(1.5, st?.luminance ?? 0);
+      const fill = c.kind === "led" && lum > 0.08
+        ? `rgba(${Math.round(col.r * 255)},${Math.round(col.g * 255)},${Math.round(col.b * 255)},0.75)`
+        : "#ffffff";
+      sym = `<polygon points="${cx - 1.8},${cy - 1.7} ${cx - 1.8},${cy + 1.7} ${cx + 1.8},${cy}" fill="${fill}" stroke="${stroke}" stroke-width="${sw}"/><line x1="${cx + 1.8}" y1="${cy - 1.7}" x2="${cx + 1.8}" y2="${cy + 1.7}" stroke="${stroke}" stroke-width="${sw * 1.3}"/>`;
+    } else if (c.kind === "op_amp") {
+      sym = `<polygon points="${cx - 3.2},${cy - 3} ${cx - 3.2},${cy + 3} ${cx + 3.4},${cy}" fill="#ffffff" stroke="${stroke}" stroke-width="${sw}"/>`;
+    } else if (c.kind === "voltage_source" || c.kind === "clock") {
+      sym = `<circle cx="${cx}" cy="${cy}" r="3.0" fill="#ffffff" stroke="${stroke}" stroke-width="${sw}"/><text x="${cx}" y="${cy + 0.8}" text-anchor="middle" fill="${stroke}" font-size="1.9" font-family="monospace">${c.kind === "clock" ? "CLK" : "+/-"}</text>`;
+    } else {
+      sym = `<rect x="${cx - 3.4}" y="${cy - 2.4}" width="6.8" height="4.8" rx="0.6" fill="#ffffff" stroke="${stroke}" stroke-width="${sw}"/><text x="${cx}" y="${cy + 0.8}" text-anchor="middle" fill="${stroke}" font-size="1.8" font-family="monospace">${c.id}</text>`;
+    }
+
+    const selRing = isSel ? `<circle cx="${cx}" cy="${cy}" r="5.2" fill="none" stroke="#dc3826" stroke-width="0.45" stroke-dasharray="1.2,0.8"/>` : "";
+    const currTxt = st ? `${(Math.abs(st.current_a) * 1000).toFixed(0)}mA` : "";
+    out += `<g data-comp="${c.id}" style="cursor:pointer">${selRing}${sym}<text x="${cx}" y="${cy - 4.0}" text-anchor="middle" fill="${isSel ? "#dc3826" : "#1a1a1a"}" font-size="2.05" font-family="monospace">${c.id}</text><text x="${cx}" y="${cy + 5.2}" text-anchor="middle" fill="#787873" font-size="1.7" font-family="monospace">${currTxt}</text></g>`;
+  }
+
+  svg.innerHTML = out;
+  for (const g of svg.querySelectorAll("g[data-comp]")) {
+    g.onclick = () => openComponentDso(g.dataset.comp);
+  }
+}
+
+async function syncWithConnectGateway() {
+  const baseUrl = el("server-url").value.trim().replace(/\/$/, "");
+  const statusEl = el("server-status");
+  try {
+    const yamlSource = state.engine.export_yaml();
+    const resp = await fetch(`${baseUrl}/opencircuit.v1.CircuitService/CompileYaml`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "Connect-Protocol-Version": "1" },
+      body: JSON.stringify({ yamlSource, persist: true }),
+    });
+    if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+    const data = await resp.json();
+    statusEl.textContent = `Synced (${data.circuit?.id || "ok"})`;
+    setWhisper(`Synced with Connect-Go Gateway`);
+  } catch (err) {
+    statusEl.textContent = `Offline — running locally in WASM`;
+    setWhisper(`Connect-Go offline (local WASM active)`);
+  }
+}
+
+function downloadText(filename, content, mime) {
+  const blob = new Blob([content], { type: mime });
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = filename;
+  a.click();
+  URL.revokeObjectURL(a.href);
+  setWhisper(`Exported ${filename}`);
+}
+
+let whisperTimer = null;
+function setWhisper(msg) {
+  const node = el("toast-whisper");
+  if (!msg) {
+    node.classList.add("hidden");
+    return;
+  }
+  node.textContent = msg;
+  node.classList.remove("hidden");
+  clearTimeout(whisperTimer);
+  whisperTimer = setTimeout(() => node.classList.add("hidden"), 3200);
+}
+
+boot();

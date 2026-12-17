@@ -1,0 +1,84 @@
+version: "3"
+
+tasks:
+  setup:
+    desc: Install dependencies for Go, TypeScript, and Python SDKs
+    cmds:
+      - task: setup:go
+      - task: setup:ts
+      - task: setup:py
+
+  setup:go:
+    desc: Resolve Go SDK dependencies
+    dir: sdks/go
+    cmds:
+      - go mod tidy
+
+  setup:ts:
+    desc: Install TypeScript SDK packages and compile dist/
+    dir: sdks/typescript
+    cmds:
+      - pnpm install --ignore-scripts
+      - ./node_modules/.bin/tsc -p tsconfig.json
+
+  setup:py:
+    desc: Create Python SDK virtualenv and install protobuf, pyyaml, pytest
+    dir: sdks/python
+    cmds:
+      - uv venv .venv
+      - uv pip install --python .venv/bin/python protobuf pyyaml pytest
+
+  build:ts:
+    desc: Compile TypeScript SDK with tsc
+    dir: sdks/typescript
+    cmds:
+      - ./node_modules/.bin/tsc -p tsconfig.json
+
+  test:
+    desc: Run unit tests across Go, TypeScript, and Python SDKs
+    cmds:
+      - task: test:go
+      - task: test:ts
+      - task: test:py
+
+  test:go:
+    desc: Run Go SDK unit tests
+    dir: sdks/go
+    cmds:
+      - go test -v ./...
+
+  test:ts:
+    desc: Build and run TypeScript SDK tests
+    dir: sdks/typescript
+    cmds:
+      - ./node_modules/.bin/tsc -p tsconfig.json
+      - node --test tests/sdk.test.mjs
+
+  test:py:
+    desc: Run Python SDK pytest suite
+    dir: sdks/python
+    cmds:
+      - .venv/bin/pytest -v
+
+  e2e:
+    desc: Run all SDK live integration examples against a running Connect-Go gateway (:8080)
+    cmds:
+      - task: e2e:go
+      - task: e2e:ts
+      - task: e2e:py
+
+  e2e:go:
+    desc: Run live Go SDK example against :8080
+    dir: sdks/go
+    cmds:
+      - RENDER_OUT=../../renders/e2e_go.png go run ../../examples/go_e2e/main.go
+
+  e2e:ts:
+    desc: Run live TypeScript SDK example against :8080
+    cmds:
+      - RENDER_OUT=renders/e2e_ts.png node examples/ts_e2e.mjs
+
+  e2e:py:
+    desc: Run live Python + YAML SDK example against :8080
+    cmds:
+      - RENDER_OUT=renders/e2e_python_yaml.png sdks/python/.venv/bin/python examples/python_e2e.py

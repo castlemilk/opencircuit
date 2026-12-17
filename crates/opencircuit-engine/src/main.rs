@@ -1,0 +1,599 @@
+use anyhow::Result;
+use clap::{Parser, Subcommand};
+use opencircuit_core as core;
+use opencircuit_proto as pb;
+use opencircuit_proto::circuit_service_server::{CircuitService, CircuitServiceServer};
+use opencircuit_proto::render_service_server::{RenderService, RenderServiceServer};
+use opencircuit_proto::simulation_service_server::{SimulationService, SimulationServiceServer};
+use opencircuit_render::{HeadlessRenderer, OrbitCamera};
+use opencircuit_sim::{run_simulation, LiveSimulator};
+use std::collections::BTreeMap;
+use std::net::SocketAddr;
+use std::path::PathBuf;
+use std::sync::{Arc, Mutex, RwLock};
+use std::time::Duration;
+use tokio::sync::mpsc;
+use tokio_stream::wrappers::ReceiverStream;
+use tonic::{transport::Server, Request, Response, Status};
+use tracing::info;
+
+#[derive(Parser)]
+#[command(
+    name = "opencircuit-engine",
+    about = "OpenCircuit Rust Core Engine Daemon & CLI (Simulation + Stylized wgpu Renderer)"
+)]
+struct Cli {
+    #[command(subcommand)]
+    command: Option<Commands>,
+}
+
+#[derive(Subcommand)]
+enum Commands {
+    /// Start the gRPC core engine daemon (consumed by the Connect-Go API server).
+    Serve {
+        #[arg(long, default_value = "127.0.0.1:50051")]
+        addr: SocketAddr,
+    },
+    /// Compile and simulate a YAML circuit or built-in preset and print JSON summary.
+    Simulate {
+        /// Path to a .yaml circuit file or preset id (e.g., mosfet_led_driver).
+        target: String,
+        #[arg(long, default_value = "transient")]
+        mode: String,
+        #[arg(long, default_value_t = 0.2)]
+        duration_s: f64,
+        #[arg(long, default_value_t = 0.002)]
+        step_s: f64,
+    },
+    /// Render a stylized 3D hardware PNG snapshot using the wgpu engine.
+    Render {
+        /// Path to a .yaml circuit file or preset id (e.g., mosfet_led_driver).
+        target: String,
+        #[arg(short, long, default_value = "render.png")]
+        out: PathBuf,
+        /// studio | thermal | xray | blueprint
+        #[arg(long, default_value = "studio")]
+        mode: String,
+        #[arg(long, default_value_t = 1280)]
+        width: u32,
+        #[arg(long, default_value_t = 720)]
+        height: u32,
+        #[arg(long, default_value_t = 0.08)]
+        sim_time_s: f64,
+        #[arg(long)]
+        thermal_overlay: bool,
+    },
+}
+
+struct EngineState {
+    circuits: RwLock<BTreeMap<String, core::Circuit>>,
+    renderer: Mutex<Option<HeadlessRenderer>>,
+}
+
+impl EngineState {
+    fn new() -> Self {
+        let mut map = BTreeMap::new();
+        for preset in core::list_presets() {
+            if let Some(c) = core::load_preset(preset.id) {
+                map.insert(c.id.clone(), c);
+            }
+        }
+        Self {
+            circuits: RwLock::new(map),
+            renderer: Mutex::new(None),
+        }
+    }
+
+    fn resolve_circuit(
+        &self,
+        circuit_id: &str,
+        inline: Option<pb::Circuit>,
+    ) -> Result<core::Circuit, Status> {
+        if let Some(pb_c) = inline {
+            let mut c: core::Circuit = pb_c.into();
+            if c.traces.is_empty() {
+                core::autoroute_board(&mut c);
+            }
+            return Ok(c);
+        }
+        if circuit_id.is_empty() {
+            return Err(Status::invalid_argument(
+                "either circuit_id or inline_circuit must be provided",
+            ));
+        }
+        let guard = self
+            .circuits
+            .read()
+            .map_err(|_| Status::internal("lock poisoned"))?;
+        if let Some(c) = guard.get(circuit_id) {
+            return Ok(c.clone());
+        }
+        drop(guard);
+        if let Some(preset) = core::load_preset(circuit_id) {
+            return Ok(preset);
+        }
+        Err(Status::not_found(format!(
+            "circuit '{circuit_id}' not found"
+        )))
+    }
+}
+
+#[derive(Clone)]
+struct EngineService {
+    state: Arc<EngineState>,
+}
+
+#[tonic::async_trait]
+impl CircuitService for EngineService {
+    async fn create_circuit(
+        &self,
+        request: Request<pb::CreateCircuitRequest>,
+    ) -> Result<Response<pb::CreateCircuitResponse>, Status> {
+        let req = request.into_inner();
+        let pb_c = req
+            .circuit
+            .ok_or_else(|| Status::invalid_argument("circuit is required"))?;
+        let mut c: core::Circuit = pb_c.into();
+        if c.id.is_empty() {
+            c.id = format!("oc-{}", &uuid::Uuid::new_v4().to_string()[..8]);
+        }
+        if c.traces.is_empty() {
+            core::autoroute_board(&mut c);
+        } else {
+            c.rebuild_nets_from_pins();
+        }
+        let mut guard = self
+            .state
+            .circuits
+            .write()
+            .map_err(|_| Status::internal("lock poisoned"))?;
+        guard.insert(c.id.clone(), c.clone());
+        Ok(Response::new(pb::CreateCircuitResponse {
+            circuit: Some(c.into()),
+        }))
+    }
+
+    async fn get_circuit(
+        &self,
+        request: Request<pb::GetCircuitRequest>,
+    ) -> Result<Response<pb::GetCircuitResponse>, Status> {
+        let id = request.into_inner().circuit_id;
+        let c = self.state.resolve_circuit(&id, None)?;
+        Ok(Response::new(pb::GetCircuitResponse {
+            circuit: Some(c.into()),
+        }))
+    }
+
+    async fn list_circuits(
+        &self,
+        _request: Request<pb::ListCircuitsRequest>,
+    ) -> Result<Response<pb::ListCircuitsResponse>, Status> {
+        let guard = self
+            .state
+            .circuits
+            .read()
+            .map_err(|_| Status::internal("lock poisoned"))?;
+        let circuits = guard
+            .values()
+            .map(|c| pb::CircuitSummary {
+                id: c.id.clone(),
+                name: c.name.clone(),
+                description: c.description.clone(),
+                component_count: c.components.len() as u32,
+                net_count: c.nets.len() as u32,
+                revision: c.revision,
+            })
+            .collect();
+        Ok(Response::new(pb::ListCircuitsResponse { circuits }))
+    }
+
+    async fn update_circuit(
+        &self,
+        request: Request<pb::UpdateCircuitRequest>,
+    ) -> Result<Response<pb::UpdateCircuitResponse>, Status> {
+        let pb_c = request
+            .into_inner()
+            .circuit
+            .ok_or_else(|| Status::invalid_argument("circuit is required"))?;
+        let mut c: core::Circuit = pb_c.into();
+        if c.id.is_empty() {
+            return Err(Status::invalid_argument("circuit.id is required"));
+        }
+        c.rebuild_nets_from_pins();
+        if c.traces.is_empty() {
+            core::autoroute_board(&mut c);
+        }
+        c.revision += 1;
+        let mut guard = self
+            .state
+            .circuits
+            .write()
+            .map_err(|_| Status::internal("lock poisoned"))?;
+        guard.insert(c.id.clone(), c.clone());
+        Ok(Response::new(pb::UpdateCircuitResponse {
+            circuit: Some(c.into()),
+        }))
+    }
+
+    async fn delete_circuit(
+        &self,
+        request: Request<pb::DeleteCircuitRequest>,
+    ) -> Result<Response<pb::DeleteCircuitResponse>, Status> {
+        let id = request.into_inner().circuit_id;
+        let mut guard = self
+            .state
+            .circuits
+            .write()
+            .map_err(|_| Status::internal("lock poisoned"))?;
+        let deleted = guard.remove(&id).is_some();
+        Ok(Response::new(pb::DeleteCircuitResponse { deleted }))
+    }
+
+    async fn upsert_component(
+        &self,
+        request: Request<pb::UpsertComponentRequest>,
+    ) -> Result<Response<pb::UpsertComponentResponse>, Status> {
+        let req = request.into_inner();
+        let pb_comp = req
+            .component
+            .ok_or_else(|| Status::invalid_argument("component is required"))?;
+        let comp: core::Component = pb_comp.into();
+
+        let mut guard = self
+            .state
+            .circuits
+            .write()
+            .map_err(|_| Status::internal("lock poisoned"))?;
+        let circuit = guard
+            .get_mut(&req.circuit_id)
+            .ok_or_else(|| Status::not_found(format!("circuit '{}' not found", req.circuit_id)))?;
+
+        if let Some(existing) = circuit.component_mut(&comp.id) {
+            *existing = comp;
+        } else {
+            circuit.components.push(comp);
+        }
+        core::autoroute_board(circuit);
+        Ok(Response::new(pb::UpsertComponentResponse {
+            circuit: Some(circuit.clone().into()),
+        }))
+    }
+
+    async fn auto_route_board(
+        &self,
+        request: Request<pb::AutoRouteBoardRequest>,
+    ) -> Result<Response<pb::AutoRouteBoardResponse>, Status> {
+        let id = request.into_inner().circuit_id;
+        let mut guard = self
+            .state
+            .circuits
+            .write()
+            .map_err(|_| Status::internal("lock poisoned"))?;
+        let circuit = guard
+            .get_mut(&id)
+            .ok_or_else(|| Status::not_found(format!("circuit '{id}' not found")))?;
+        core::autoroute_board(circuit);
+        Ok(Response::new(pb::AutoRouteBoardResponse {
+            circuit: Some(circuit.clone().into()),
+        }))
+    }
+
+    async fn compile_yaml(
+        &self,
+        request: Request<pb::CompileYamlRequest>,
+    ) -> Result<Response<pb::CompileYamlResponse>, Status> {
+        let req = request.into_inner();
+        let (circuit, diagnostics) = core::compile_yaml(&req.yaml_source)
+            .map_err(|e| Status::invalid_argument(e.to_string()))?;
+        if req.persist {
+            let mut guard = self
+                .state
+                .circuits
+                .write()
+                .map_err(|_| Status::internal("lock poisoned"))?;
+            guard.insert(circuit.id.clone(), circuit.clone());
+        }
+        Ok(Response::new(pb::CompileYamlResponse {
+            circuit: Some(circuit.into()),
+            diagnostics,
+        }))
+    }
+
+    async fn export_yaml(
+        &self,
+        request: Request<pb::ExportYamlRequest>,
+    ) -> Result<Response<pb::ExportYamlResponse>, Status> {
+        let id = request.into_inner().circuit_id;
+        let circuit = self.state.resolve_circuit(&id, None)?;
+        let yaml_source = core::export_yaml(&circuit)
+            .map_err(|e| Status::internal(format!("yaml export failed: {e}")))?;
+        Ok(Response::new(pb::ExportYamlResponse { yaml_source }))
+    }
+
+    async fn list_presets(
+        &self,
+        _request: Request<pb::ListPresetsRequest>,
+    ) -> Result<Response<pb::ListPresetsResponse>, Status> {
+        let presets = core::list_presets()
+            .into_iter()
+            .map(|p| pb::PresetInfo {
+                id: p.id.to_string(),
+                name: p.name.to_string(),
+                description: p.description.to_string(),
+                category: p.category.to_string(),
+            })
+            .collect();
+        Ok(Response::new(pb::ListPresetsResponse { presets }))
+    }
+
+    async fn load_preset(
+        &self,
+        request: Request<pb::LoadPresetRequest>,
+    ) -> Result<Response<pb::LoadPresetResponse>, Status> {
+        let preset_id = request.into_inner().preset_id;
+        let circuit = core::load_preset(&preset_id)
+            .ok_or_else(|| Status::not_found(format!("preset '{preset_id}' not found")))?;
+        let mut guard = self
+            .state
+            .circuits
+            .write()
+            .map_err(|_| Status::internal("lock poisoned"))?;
+        guard.insert(circuit.id.clone(), circuit.clone());
+        Ok(Response::new(pb::LoadPresetResponse {
+            circuit: Some(circuit.into()),
+        }))
+    }
+}
+
+#[tonic::async_trait]
+impl SimulationService for EngineService {
+    type StreamSimulationStream = ReceiverStream<Result<pb::StreamSimulationResponse, Status>>;
+
+    async fn run_simulation(
+        &self,
+        request: Request<pb::RunSimulationRequest>,
+    ) -> Result<Response<pb::RunSimulationResponse>, Status> {
+        let req = request.into_inner();
+        let circuit = self
+            .state
+            .resolve_circuit(&req.circuit_id, req.inline_circuit)?;
+        let config: core::SimulationConfig = req.config.map(Into::into).unwrap_or_default();
+        let result = tokio::task::spawn_blocking(move || run_simulation(&circuit, &config))
+            .await
+            .map_err(|e| Status::internal(format!("simulation task failed: {e}")))?;
+        Ok(Response::new(pb::RunSimulationResponse {
+            result: Some(result.into()),
+        }))
+    }
+
+    async fn stream_simulation(
+        &self,
+        request: Request<pb::StreamSimulationRequest>,
+    ) -> Result<Response<Self::StreamSimulationStream>, Status> {
+        let req = request.into_inner();
+        let circuit = self
+            .state
+            .resolve_circuit(&req.circuit_id, req.inline_circuit)?;
+        let config: core::SimulationConfig = req.config.map(Into::into).unwrap_or_default();
+        let frame_count = if req.frame_count == 0 {
+            120
+        } else {
+            req.frame_count.min(2000)
+        };
+        let target_fps = req.target_fps;
+
+        let (tx, rx) = mpsc::channel(32);
+        tokio::spawn(async move {
+            let mut sim = LiveSimulator::new(circuit, config.clone());
+            let dt = config.time_step_s.clamp(1e-6, 0.05);
+            let _ = sim.solve_dc_operating_point();
+
+            for idx in 0..frame_count {
+                let frame = sim.step(dt);
+                let msg = pb::StreamSimulationResponse {
+                    frame: Some(frame.into()),
+                    frame_index: idx,
+                };
+                if tx.send(Ok(msg)).await.is_err() {
+                    break;
+                }
+                if target_fps > 0.0 {
+                    let sleep_s = (1.0 / target_fps).clamp(0.001, 1.0);
+                    tokio::time::sleep(Duration::from_secs_f64(sleep_s)).await;
+                }
+            }
+        });
+
+        Ok(Response::new(ReceiverStream::new(rx)))
+    }
+
+    async fn evaluate_operating_point(
+        &self,
+        request: Request<pb::EvaluateOperatingPointRequest>,
+    ) -> Result<Response<pb::EvaluateOperatingPointResponse>, Status> {
+        let req = request.into_inner();
+        let circuit = self
+            .state
+            .resolve_circuit(&req.circuit_id, req.inline_circuit)?;
+        let mut cfg = core::SimulationConfig {
+            mode: core::AnalysisMode::DcOperatingPoint,
+            ..Default::default()
+        };
+        if req.ambient_temp_c > -50.0 && req.ambient_temp_c != 0.0 {
+            cfg.ambient_temp_c = req.ambient_temp_c;
+        }
+        let mut sim = LiveSimulator::new(circuit, cfg);
+        let frame = sim.solve_dc_operating_point();
+        Ok(Response::new(pb::EvaluateOperatingPointResponse {
+            frame: Some(frame.into()),
+        }))
+    }
+}
+
+#[tonic::async_trait]
+impl RenderService for EngineService {
+    async fn render_snapshot(
+        &self,
+        request: Request<pb::RenderSnapshotRequest>,
+    ) -> Result<Response<pb::RenderSnapshotResponse>, Status> {
+        let req = request.into_inner();
+        let circuit = self
+            .state
+            .resolve_circuit(&req.circuit_id, req.inline_circuit)?;
+        let camera_state: core::CameraState = req.camera.map(Into::into).unwrap_or_default();
+        let settings: core::RenderSettings = req.settings.map(Into::into).unwrap_or_default();
+        let sim_frame: Option<core::SimulationFrame> = req.sim_frame.map(Into::into);
+        let state = self.state.clone();
+
+        let (png_bytes, w, h) = tokio::task::spawn_blocking(move || -> Result<(Vec<u8>, u32, u32)> {
+            // If no sim frame provided, run a quick DC + short transient warm-up so LEDs & currents shine!
+            let frame = match sim_frame {
+                Some(f) => f,
+                None => {
+                    let mut sim = LiveSimulator::new(circuit.clone(), core::SimulationConfig::default());
+                    let _ = sim.solve_dc_operating_point();
+                    let mut last = sim.step(0.005);
+                    for _ in 0..16 {
+                        last = sim.step(0.005);
+                    }
+                    last
+                }
+            };
+            let cam = OrbitCamera::from_state(camera_state);
+            let mut guard = state
+                .renderer
+                .lock()
+                .map_err(|_| anyhow::anyhow!("renderer lock poisoned"))?;
+            if guard.is_none() {
+                *guard = Some(HeadlessRenderer::new(settings.width_px, settings.height_px)?);
+            }
+            let renderer = guard.as_mut().unwrap();
+            let png = renderer.render_png(&circuit, Some(&frame), &cam, &settings, frame.time_s as f32)?;
+            Ok((png, settings.width_px, settings.height_px))
+        })
+        .await
+        .map_err(|e| Status::internal(format!("render task panicked: {e}")))?
+        .map_err(|e| Status::internal(format!("render failed: {e}")))?;
+
+        Ok(Response::new(pb::RenderSnapshotResponse {
+            png_bytes,
+            width_px: w,
+            height_px: h,
+        }))
+    }
+}
+
+fn load_target_circuit(target: &str) -> Result<core::Circuit> {
+    if let Some(preset) = core::load_preset(target) {
+        return Ok(preset);
+    }
+    let src = std::fs::read_to_string(target)?;
+    let (circuit, diags) = core::compile_yaml(&src)?;
+    for d in diags {
+        eprintln!("warning: {d}");
+    }
+    Ok(circuit)
+}
+
+#[tokio::main]
+async fn main() -> Result<()> {
+    tracing_subscriber::fmt()
+        .with_env_filter(
+            tracing_subscriber::EnvFilter::try_from_default_env()
+                .unwrap_or_else(|_| "opencircuit_engine=info,info".into()),
+        )
+        .init();
+
+    let cli = Cli::parse();
+    match cli.command.unwrap_or(Commands::Serve {
+        addr: "127.0.0.1:50051".parse()?,
+    }) {
+        Commands::Serve { addr } => {
+            let service = EngineService {
+                state: Arc::new(EngineState::new()),
+            };
+            info!("OpenCircuit Rust Engine gRPC daemon listening on {addr}");
+            Server::builder()
+                .add_service(CircuitServiceServer::new(service.clone()))
+                .add_service(SimulationServiceServer::new(service.clone()))
+                .add_service(RenderServiceServer::new(service))
+                .serve(addr)
+                .await?;
+        }
+        Commands::Simulate {
+            target,
+            mode,
+            duration_s,
+            step_s,
+        } => {
+            let circuit = load_target_circuit(&target)?;
+            let analysis = match mode.to_ascii_lowercase().as_str() {
+                "dc" => core::AnalysisMode::DcOperatingPoint,
+                "ac" => core::AnalysisMode::AcSweep,
+                _ => core::AnalysisMode::Transient,
+            };
+            let cfg = core::SimulationConfig {
+                mode: analysis,
+                time_step_s: step_s,
+                duration_s,
+                ..Default::default()
+            };
+            let result = run_simulation(&circuit, &cfg);
+            println!("{}", serde_json::to_string_pretty(&result)?);
+        }
+        Commands::Render {
+            target,
+            out,
+            mode,
+            width,
+            height,
+            sim_time_s,
+            thermal_overlay,
+        } => {
+            let circuit = load_target_circuit(&target)?;
+            let mut sim = LiveSimulator::new(circuit.clone(), core::SimulationConfig::default());
+            let mut frame = sim.solve_dc_operating_point();
+            let steps = ((sim_time_s / 0.004).ceil() as usize).max(1);
+            for _ in 0..steps {
+                frame = sim.step(0.004);
+            }
+
+            let render_mode = match mode.to_ascii_lowercase().as_str() {
+                "thermal" => core::RenderMode::ThermalVision,
+                "xray" => core::RenderMode::XrayCopper,
+                "blueprint" => core::RenderMode::TechnicalBlueprint,
+                "stipple" | "monograph" => core::RenderMode::MonographStipple,
+                _ => core::RenderMode::StudioPbr,
+            };
+
+            let settings = core::RenderSettings {
+                mode: render_mode,
+                show_thermal_overlay: thermal_overlay,
+                width_px: width,
+                height_px: height,
+                ..Default::default()
+            };
+            let cam = OrbitCamera::preset_iso();
+            let mut renderer = HeadlessRenderer::new(width, height)?;
+            let png = renderer.render_png(&circuit, Some(&frame), &cam, &settings, sim_time_s as f32)?;
+            if let Some(parent) = out.parent() {
+                if !parent.as_os_str().is_empty() {
+                    std::fs::create_dir_all(parent)?;
+                }
+            }
+            std::fs::write(&out, png)?;
+            println!(
+                "Rendered {} ({}x{}, mode={:?}, peak_temp={:.1}°C, power={:.2}W) -> {}",
+                circuit.name,
+                width,
+                height,
+                render_mode,
+                frame.peak_temperature_c,
+                frame.total_power_w,
+                out.display()
+            );
+        }
+    }
+
+    Ok(())
+}

@@ -1,0 +1,1019 @@
+use bytemuck::{Pod, Zeroable};
+use glam::{Mat3, Vec3};
+use opencircuit_core::*;
+use std::collections::HashMap;
+use std::f32::consts::PI;
+
+pub const MAX_HEAT_SOURCES: usize = 24;
+
+#[repr(C)]
+#[derive(Debug, Clone, Copy, Pod, Zeroable)]
+pub struct HardwareVertex {
+    pub position: [f32; 3],
+    pub _pad0: f32,
+    pub normal: [f32; 3],
+    pub _pad1: f32,
+    pub color: [f32; 4],
+    pub emissive: [f32; 3],
+    pub _pad2: f32,
+    /// [metallic, roughness, thermal_norm, material_id]
+    /// material_id: 0=FR4/Mask, 1=CopperTrace, 2=Metal/Gold, 3=Epoxy/Ceramic, 4=LedLens, 5=Silkscreen/UI
+    pub material: [f32; 4],
+    /// [arc_length_mm, signed_current_a, node_voltage_v, is_selected]
+    pub flow_data: [f32; 4],
+}
+
+#[derive(Debug, Clone)]
+pub struct PickBox {
+    pub component_id: String,
+    pub min: Vec3,
+    pub max: Vec3,
+}
+
+#[derive(Debug, Clone)]
+pub struct BuiltScene {
+    pub vertices: Vec<HardwareVertex>,
+    pub indices: Vec<u32>,
+    /// Up to MAX_HEAT_SOURCES: [world_x, world_z, temp_norm, radius_mm]
+    pub heat_sources: [[f32; 4]; MAX_HEAT_SOURCES],
+    pub heat_source_count: u32,
+    pub pick_boxes: Vec<PickBox>,
+}
+
+struct MeshBuilder {
+    vertices: Vec<HardwareVertex>,
+    indices: Vec<u32>,
+}
+
+impl MeshBuilder {
+    fn new() -> Self {
+        Self {
+            vertices: Vec::with_capacity(16_384),
+            indices: Vec::with_capacity(32_768),
+        }
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn push_vertex(
+        &mut self,
+        pos: Vec3,
+        norm: Vec3,
+        color: [f32; 4],
+        emissive: [f32; 3],
+        material: [f32; 4],
+        flow: [f32; 4],
+    ) -> u32 {
+        let idx = self.vertices.len() as u32;
+        self.vertices.push(HardwareVertex {
+            position: pos.to_array(),
+            _pad0: 0.0,
+            normal: norm.normalize_or_zero().to_array(),
+            _pad1: 0.0,
+            color,
+            emissive,
+            _pad2: 0.0,
+            material,
+            flow_data: flow,
+        });
+        idx
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn add_quad(
+        &mut self,
+        p0: Vec3,
+        p1: Vec3,
+        p2: Vec3,
+        p3: Vec3,
+        norm: Vec3,
+        color: [f32; 4],
+        emissive: [f32; 3],
+        material: [f32; 4],
+        flow: [f32; 4],
+    ) {
+        let i0 = self.push_vertex(p0, norm, color, emissive, material, flow);
+        let i1 = self.push_vertex(p1, norm, color, emissive, material, flow);
+        let i2 = self.push_vertex(p2, norm, color, emissive, material, flow);
+        let i3 = self.push_vertex(p3, norm, color, emissive, material, flow);
+        self.indices.extend_from_slice(&[i0, i1, i2, i0, i2, i3]);
+    }
+
+    /// Adds an oriented 3D box centered at `center` with `half_extents` rotated around Y by `yaw_rad`.
+    #[allow(clippy::too_many_arguments)]
+    fn add_box(
+        &mut self,
+        center: Vec3,
+        half: Vec3,
+        yaw_rad: f32,
+        color: [f32; 4],
+        emissive: [f32; 3],
+        material: [f32; 4],
+        flow: [f32; 4],
+    ) {
+        let rot = Mat3::from_rotation_y(yaw_rad);
+        let corners = [
+            Vec3::new(-half.x, -half.y, -half.z),
+            Vec3::new(half.x, -half.y, -half.z),
+            Vec3::new(half.x, half.y, -half.z),
+            Vec3::new(-half.x, half.y, -half.z),
+            Vec3::new(-half.x, -half.y, half.z),
+            Vec3::new(half.x, -half.y, half.z),
+            Vec3::new(half.x, half.y, half.z),
+            Vec3::new(-half.x, half.y, half.z),
+        ]
+        .map(|v| center + rot * v);
+
+        let faces: [([usize; 4], Vec3); 6] = [
+            ([3, 2, 6, 7], Vec3::Y),   // top
+            ([0, 4, 5, 1], -Vec3::Y),  // bottom
+            ([4, 7, 6, 5], Vec3::Z),   // front
+            ([1, 2, 3, 0], -Vec3::Z),  // back
+            ([5, 6, 2, 1], Vec3::X),   // right
+            ([0, 3, 7, 4], -Vec3::X),  // left
+        ];
+
+        for (idxs, n_local) in faces {
+            let n = rot * n_local;
+            self.add_quad(
+                corners[idxs[0]],
+                corners[idxs[1]],
+                corners[idxs[2]],
+                corners[idxs[3]],
+                n,
+                color,
+                emissive,
+                material,
+                flow,
+            );
+        }
+    }
+
+    /// Adds a vertical cylinder centered at `base_center` rising along +Y to `height`.
+    #[allow(clippy::too_many_arguments)]
+    fn add_cylinder_y(
+        &mut self,
+        base_center: Vec3,
+        radius_bottom: f32,
+        radius_top: f32,
+        height: f32,
+        segments: u32,
+        color: [f32; 4],
+        emissive: [f32; 3],
+        material: [f32; 4],
+        flow: [f32; 4],
+    ) {
+        let top_center = base_center + Vec3::Y * height;
+        for i in 0..segments {
+            let a0 = (i as f32 / segments as f32) * 2.0 * PI;
+            let a1 = ((i + 1) as f32 / segments as f32) * 2.0 * PI;
+            let (s0, c0) = a0.sin_cos();
+            let (s1, c1) = a1.sin_cos();
+
+            let b0 = base_center + Vec3::new(c0 * radius_bottom, 0.0, s0 * radius_bottom);
+            let b1 = base_center + Vec3::new(c1 * radius_bottom, 0.0, s1 * radius_bottom);
+            let t0 = top_center + Vec3::new(c0 * radius_top, 0.0, s0 * radius_top);
+            let t1 = top_center + Vec3::new(c1 * radius_top, 0.0, s1 * radius_top);
+
+            let n0 = Vec3::new(c0, 0.0, s0);
+            let n1 = Vec3::new(c1, 0.0, s1);
+
+            let ib0 = self.push_vertex(b0, n0, color, emissive, material, flow);
+            let ib1 = self.push_vertex(b1, n1, color, emissive, material, flow);
+            let it1 = self.push_vertex(t1, n1, color, emissive, material, flow);
+            let it0 = self.push_vertex(t0, n0, color, emissive, material, flow);
+            self.indices
+                .extend_from_slice(&[ib0, it0, it1, ib0, it1, ib1]);
+
+            // Top cap
+            let ic_top = self.push_vertex(top_center, Vec3::Y, color, emissive, material, flow);
+            let it0c = self.push_vertex(t0, Vec3::Y, color, emissive, material, flow);
+            let it1c = self.push_vertex(t1, Vec3::Y, color, emissive, material, flow);
+            self.indices.extend_from_slice(&[ic_top, it1c, it0c]);
+        }
+    }
+
+    /// Adds a horizontal cylinder along local X axis rotated around Y by `yaw_rad`.
+    #[allow(clippy::too_many_arguments)]
+    fn add_cylinder_x(
+        &mut self,
+        center: Vec3,
+        radius: f32,
+        length: f32,
+        yaw_rad: f32,
+        segments: u32,
+        color: [f32; 4],
+        emissive: [f32; 3],
+        material: [f32; 4],
+        flow: [f32; 4],
+    ) {
+        let rot = Mat3::from_rotation_y(yaw_rad);
+        let half_l = length * 0.5;
+        for i in 0..segments {
+            let a0 = (i as f32 / segments as f32) * 2.0 * PI;
+            let a1 = ((i + 1) as f32 / segments as f32) * 2.0 * PI;
+            let (s0, c0) = a0.sin_cos();
+            let (s1, c1) = a1.sin_cos();
+
+            let l0 = center + rot * Vec3::new(-half_l, c0 * radius, s0 * radius);
+            let l1 = center + rot * Vec3::new(-half_l, c1 * radius, s1 * radius);
+            let r0 = center + rot * Vec3::new(half_l, c0 * radius, s0 * radius);
+            let r1 = center + rot * Vec3::new(half_l, c1 * radius, s1 * radius);
+
+            let n0 = rot * Vec3::new(0.0, c0, s0);
+            let n1 = rot * Vec3::new(0.0, c1, s1);
+
+            let il0 = self.push_vertex(l0, n0, color, emissive, material, flow);
+            let il1 = self.push_vertex(l1, n1, color, emissive, material, flow);
+            let ir1 = self.push_vertex(r1, n1, color, emissive, material, flow);
+            let ir0 = self.push_vertex(r0, n0, color, emissive, material, flow);
+            self.indices
+                .extend_from_slice(&[il0, ir0, ir1, il0, ir1, il1]);
+
+            // End caps
+            let nl = rot * (-Vec3::X);
+            let nr = rot * Vec3::X;
+            let cl = self.push_vertex(center + rot * Vec3::new(-half_l, 0.0, 0.0), nl, color, emissive, material, flow);
+            let el0 = self.push_vertex(l0, nl, color, emissive, material, flow);
+            let el1 = self.push_vertex(l1, nl, color, emissive, material, flow);
+            self.indices.extend_from_slice(&[cl, el0, el1]);
+
+            let cr = self.push_vertex(center + rot * Vec3::new(half_l, 0.0, 0.0), nr, color, emissive, material, flow);
+            let er0 = self.push_vertex(r0, nr, color, emissive, material, flow);
+            let er1 = self.push_vertex(r1, nr, color, emissive, material, flow);
+            self.indices.extend_from_slice(&[cr, er1, er0]);
+        }
+    }
+
+    /// Adds a smooth LED hemispherical dome seated atop `base_center`.
+    #[allow(clippy::too_many_arguments)]
+    fn add_hemisphere(
+        &mut self,
+        base_center: Vec3,
+        radius: f32,
+        rings: u32,
+        segments: u32,
+        color: [f32; 4],
+        emissive: [f32; 3],
+        material: [f32; 4],
+        flow: [f32; 4],
+    ) {
+        for r in 0..rings {
+            let phi0 = (r as f32 / rings as f32) * (PI * 0.5);
+            let phi1 = ((r + 1) as f32 / rings as f32) * (PI * 0.5);
+            let (sp0, cp0) = phi0.sin_cos();
+            let (sp1, cp1) = phi1.sin_cos();
+
+            for s in 0..segments {
+                let th0 = (s as f32 / segments as f32) * 2.0 * PI;
+                let th1 = ((s + 1) as f32 / segments as f32) * 2.0 * PI;
+                let (st0, ct0) = th0.sin_cos();
+                let (st1, ct1) = th1.sin_cos();
+
+                let n00 = Vec3::new(cp0 * ct0, sp0, cp0 * st0);
+                let n01 = Vec3::new(cp0 * ct1, sp0, cp0 * st1);
+                let n10 = Vec3::new(cp1 * ct0, sp1, cp1 * st0);
+                let n11 = Vec3::new(cp1 * ct1, sp1, cp1 * st1);
+
+                let i00 = self.push_vertex(base_center + n00 * radius, n00, color, emissive, material, flow);
+                let i01 = self.push_vertex(base_center + n01 * radius, n01, color, emissive, material, flow);
+                let i10 = self.push_vertex(base_center + n10 * radius, n10, color, emissive, material, flow);
+                let i11 = self.push_vertex(base_center + n11 * radius, n11, color, emissive, material, flow);
+                self.indices
+                    .extend_from_slice(&[i00, i10, i11, i00, i11, i01]);
+            }
+        }
+    }
+
+    /// Adds a beveled 3D copper trace segment with continuous arc length for animated current flow!
+    #[allow(clippy::too_many_arguments)]
+    fn add_trace_ribbon_sel(
+        &mut self,
+        p0: Vec3,
+        p1: Vec3,
+        width: f32,
+        thickness: f32,
+        arc0: f32,
+        arc1: f32,
+        color: [f32; 4],
+        emissive: [f32; 3],
+        material: [f32; 4],
+        current_a: f32,
+        voltage_v: f32,
+        sel_flag: f32,
+    ) {
+        let dir = p1 - p0;
+        let len = dir.length();
+        if len < 0.05 {
+            return;
+        }
+        let fwd = dir / len;
+        let right = Vec3::new(-fwd.z, 0.0, fwd.x).normalize_or_zero() * (width * 0.5);
+        let up = Vec3::Y * thickness;
+
+        let f0 = [arc0, current_a, voltage_v, sel_flag];
+        let f1 = [arc1, current_a, voltage_v, sel_flag];
+
+        let b0l = p0 - right;
+        let b0r = p0 + right;
+        let b1l = p1 - right;
+        let b1r = p1 + right;
+        let t0l = b0l + up;
+        let t0r = b0r + up;
+        let t1l = b1l + up;
+        let t1r = b1r + up;
+
+        let it0l = self.push_vertex(t0l, Vec3::Y, color, emissive, material, f0);
+        let it0r = self.push_vertex(t0r, Vec3::Y, color, emissive, material, f0);
+        let it1r = self.push_vertex(t1r, Vec3::Y, color, emissive, material, f1);
+        let it1l = self.push_vertex(t1l, Vec3::Y, color, emissive, material, f1);
+        self.indices
+            .extend_from_slice(&[it0l, it1l, it1r, it0l, it1r, it0r]);
+
+        let nl = -right.normalize_or_zero();
+        let il0 = self.push_vertex(b0l, nl, color, emissive, material, f0);
+        let il1 = self.push_vertex(b1l, nl, color, emissive, material, f1);
+        let il2 = self.push_vertex(t1l, nl, color, emissive, material, f1);
+        let il3 = self.push_vertex(t0l, nl, color, emissive, material, f0);
+        self.indices
+            .extend_from_slice(&[il0, il1, il2, il0, il2, il3]);
+
+        let nr = right.normalize_or_zero();
+        let ir0 = self.push_vertex(b1r, nr, color, emissive, material, f1);
+        let ir1 = self.push_vertex(b0r, nr, color, emissive, material, f0);
+        let ir2 = self.push_vertex(t0r, nr, color, emissive, material, f0);
+        let ir3 = self.push_vertex(t1r, nr, color, emissive, material, f1);
+        self.indices
+            .extend_from_slice(&[ir0, ir1, ir2, ir0, ir2, ir3]);
+    }
+}
+
+/// Normalizes temperature (25°C..260°C) smoothly with soft compression so hot zones show rich Inferno gradients.
+fn temp_to_norm(temp_c: f64, ambient_c: f64) -> f32 {
+    let delta = (temp_c - ambient_c).max(0.0);
+    // Smooth logarithmic-style knee: 80°C -> ~0.55, 160°C -> ~0.82, 300°C -> ~0.98
+    ((1.0 - (-delta / 95.0).exp()) as f32).clamp(0.0, 1.0)
+}
+
+/// Computes classic 4-band EIA resistor color stripes from an ohmic value.
+fn resistor_color_bands(ohms: f64) -> [[f32; 4]; 4] {
+    let palette: [[f32; 4]; 10] = [
+        [0.06, 0.06, 0.07, 1.0], // 0 Black
+        [0.42, 0.18, 0.07, 1.0], // 1 Brown
+        [0.82, 0.10, 0.08, 1.0], // 2 Red
+        [0.95, 0.42, 0.04, 1.0], // 3 Orange
+        [0.96, 0.84, 0.06, 1.0], // 4 Yellow
+        [0.08, 0.62, 0.22, 1.0], // 5 Green
+        [0.10, 0.34, 0.85, 1.0], // 6 Blue
+        [0.52, 0.14, 0.78, 1.0], // 7 Violet
+        [0.48, 0.50, 0.52, 1.0], // 8 Grey
+        [0.92, 0.92, 0.92, 1.0], // 9 White
+    ];
+    let val = ohms.max(1.0);
+    let exp = (val.log10().floor() as i32 - 1).clamp(0, 7);
+    let sig = (val / 10f64.powi(exp)).round() as usize;
+    let d1 = (sig / 10).min(9);
+    let d2 = (sig % 10).min(9);
+    let gold = [0.85, 0.68, 0.22, 1.0];
+    [palette[d1], palette[d2], palette[exp as usize], gold]
+}
+
+/// Builds the complete 3D stylized hardware mesh from a `Circuit` + live `SimulationFrame`.
+pub fn build_circuit_scene(
+    circuit: &Circuit,
+    sim_frame: Option<&SimulationFrame>,
+    selected_id: Option<&str>,
+    settings: &RenderSettings,
+) -> BuiltScene {
+    let mut mb = MeshBuilder::new();
+    let mut pick_boxes = Vec::new();
+
+    let bw = circuit.board.width_mm as f32;
+    let bh = circuit.board.height_mm as f32;
+    let bt = circuit.board.thickness_mm as f32;
+    let top_y = bt * 0.5;
+    let explode = settings.layer_explode.clamp(0.0, 1.0);
+    let y_mask_off = explode * 2.6;
+    let y_cu_off = explode * 5.8;
+    let y_comp_off = explode * 11.2;
+    let ambient = circuit.board.ambient_temp_c;
+
+    // 1. Collect heat sources for board-wide thermal diffusion
+    let mut heat_sources = [[0.0f32; 4]; MAX_HEAT_SOURCES];
+    let mut heat_count = 0usize;
+    if let Some(frame) = sim_frame {
+        let mut ranked: Vec<(&Component, f32)> = circuit
+            .components
+            .iter()
+            .filter_map(|comp| {
+                let st = frame.component_states.get(&comp.id)?;
+                let tn = temp_to_norm(st.temperature_c, ambient);
+                if tn > 0.015 {
+                    Some((comp, tn))
+                } else {
+                    None
+                }
+            })
+            .collect();
+        ranked.sort_by(|a, b| b.1.total_cmp(&a.1));
+        for (comp, tn) in ranked.into_iter().take(MAX_HEAT_SOURCES) {
+            let radius = match comp.footprint {
+                PackageFootprint::To220 | PackageFootprint::AxialTht => 12.5,
+                PackageFootprint::InductorShielded | PackageFootprint::Soic8 => 10.5,
+                _ => 8.5,
+            };
+            heat_sources[heat_count] = [
+                comp.position_mm.x as f32,
+                comp.position_mm.y as f32,
+                tn,
+                radius,
+            ];
+            heat_count += 1;
+        }
+    }
+
+    // 2. Sculpted Multi-Layer PCB Board (FR4 translucent fiberglass core + Solder Mask skins + Corner Mounts)
+    let mask_rgb = circuit.board.solder_mask.albedo_rgb();
+    let mask_color = [mask_rgb[0], mask_rgb[1], mask_rgb[2], 1.0];
+    let fr4_core_color = [0.24, 0.23, 0.14, 1.0]; // Warm olive-amber fiberglass core edge
+    let fr4_mat = [0.04, 0.58, 0.0, 0.0];
+    let core_mat = [0.04, 0.62, 0.0, 0.0];
+    let gold_color = [0.92, 0.72, 0.24, 1.0];
+    let gold_mat = [0.90, 0.28, 0.0, 2.0];
+    let copper_color = [0.85, 0.48, 0.24, 1.0];
+    let copper_mat = [0.88, 0.30, 0.0, 1.0];
+    let silk_color = if circuit.board.solder_mask == SolderMaskColor::ArcticWhite {
+        [0.14, 0.16, 0.20, 1.0]
+    } else {
+        [0.88, 0.90, 0.92, 1.0]
+    };
+    let silk_mat = [0.02, 0.65, 0.0, 5.0];
+
+    // FR4 core slab
+    mb.add_box(
+        Vec3::ZERO,
+        Vec3::new(bw * 0.5, bt * 0.38, bh * 0.5),
+        0.0,
+        fr4_core_color,
+        [0.0; 3],
+        core_mat,
+        [0.0; 4],
+    );
+    // Internal L2 GND & L3 PWR copper reference planes visible during 3D Layer Stackup Explode!
+    if explode > 0.02 && circuit.board.layer_count >= 4 {
+        let gnd_plane_col = [0.76, 0.52, 0.24, 1.0];
+        let pwr_plane_col = [0.58, 0.36, 0.22, 1.0];
+        mb.add_box(
+            Vec3::new(0.0, bt * 0.25 + explode * 1.15, 0.0),
+            Vec3::new(bw * 0.465, 0.05, bh * 0.465),
+            0.0,
+            gnd_plane_col,
+            [0.0; 3],
+            [0.86, 0.34, 0.0, 2.0],
+            [0.0; 4],
+        );
+        mb.add_box(
+            Vec3::new(0.0, -bt * 0.25 - explode * 1.15, 0.0),
+            Vec3::new(bw * 0.465, 0.05, bh * 0.465),
+            0.0,
+            pwr_plane_col,
+            [0.0; 3],
+            [0.84, 0.36, 0.0, 2.0],
+            [0.0; 4],
+        );
+    }
+    // Top solder mask skin (lifts cleanly during 3D Stackup Explode)
+    mb.add_box(
+        Vec3::new(0.0, bt * 0.44 + y_mask_off, 0.0),
+        Vec3::new(bw * 0.496, bt * 0.07, bh * 0.496),
+        0.0,
+        mask_color,
+        [0.0; 3],
+        fr4_mat,
+        [0.0; 4],
+    );
+    // Bottom solder mask skin
+    mb.add_box(
+        Vec3::new(0.0, -bt * 0.44 - y_mask_off, 0.0),
+        Vec3::new(bw * 0.496, bt * 0.07, bh * 0.496),
+        0.0,
+        mask_color,
+        [0.0; 3],
+        fr4_mat,
+        [0.0; 4],
+    );
+
+    // Subtle silkscreen border framing + corner fiducials
+    if settings.show_silkscreen {
+        let inset_x = bw * 0.5 - 2.2;
+        let inset_z = bh * 0.5 - 2.2;
+        let line_w = 0.22;
+        let y_silk = top_y + y_mask_off + 0.03;
+        mb.add_box(
+            Vec3::new(0.0, y_silk, -inset_z),
+            Vec3::new(inset_x, 0.02, line_w * 0.5),
+            0.0,
+            silk_color,
+            [0.0; 3],
+            silk_mat,
+            [0.0; 4],
+        );
+        mb.add_box(
+            Vec3::new(0.0, y_silk, inset_z),
+            Vec3::new(inset_x, 0.02, line_w * 0.5),
+            0.0,
+            silk_color,
+            [0.0; 3],
+            silk_mat,
+            [0.0; 4],
+        );
+        mb.add_box(
+            Vec3::new(-inset_x, y_silk, 0.0),
+            Vec3::new(line_w * 0.5, 0.02, inset_z),
+            0.0,
+            silk_color,
+            [0.0; 3],
+            silk_mat,
+            [0.0; 4],
+        );
+        mb.add_box(
+            Vec3::new(inset_x, y_silk, 0.0),
+            Vec3::new(line_w * 0.5, 0.02, inset_z),
+            0.0,
+            silk_color,
+            [0.0; 3],
+            silk_mat,
+            [0.0; 4],
+        );
+    }
+
+    // 4 brass/ENIG corner mounting standoffs & holes (stretch cleanly across exploded stackup)
+    let mx = bw * 0.5 - 4.2;
+    let mz = bh * 0.5 - 4.2;
+    let barrel_h = bt + 0.12 + y_cu_off * 2.0;
+    for (sx, sz) in [(-mx, -mz), (mx, -mz), (mx, mz), (-mx, mz)] {
+        mb.add_cylinder_y(
+            Vec3::new(sx, -top_y - y_cu_off - 0.06, sz),
+            2.3,
+            2.3,
+            barrel_h,
+            16,
+            gold_color,
+            [0.0; 3],
+            gold_mat,
+            [0.0; 4],
+        );
+        mb.add_cylinder_y(
+            Vec3::new(sx, -top_y - y_cu_off - 0.10, sz),
+            1.25,
+            1.25,
+            barrel_h + 0.08,
+            14,
+            [0.03, 0.03, 0.04, 1.0],
+            [0.0; 3],
+            [0.1, 0.8, 0.0, 3.0],
+            [0.0; 4],
+        );
+    }
+
+    // 3. Build net current/voltage lookup for animated copper traces
+    let mut flow_by_net: HashMap<&str, (f32, f32)> = HashMap::new();
+    if let Some(frame) = sim_frame {
+        for tf in &frame.trace_flows {
+            flow_by_net.insert(tf.net_name.as_str(), (tf.current_a as f32, tf.voltage_v as f32));
+        }
+    }
+
+    // Collect nets directly attached to the selected component OR explicitly highlighted in Net Inspector!
+    let mut selected_nets: std::collections::HashSet<&str> = std::collections::HashSet::new();
+    if let Some(sel_id) = selected_id {
+        if let Some(sel_comp) = circuit.component(sel_id) {
+            for pin in &sel_comp.pins {
+                if !pin.net_name.is_empty() && !pin.net_name.eq_ignore_ascii_case("GND") {
+                    selected_nets.insert(pin.net_name.as_str());
+                }
+            }
+        }
+    }
+    if let Some(ref net_hl) = settings.highlighted_net {
+        if !net_hl.is_empty() {
+            selected_nets.insert(net_hl.as_str());
+        }
+    }
+
+    // Copper traces with smooth continuous arc-length parameterization
+    for trace in &circuit.traces {
+        let is_top = trace.layer != CopperLayer::Bottom;
+        if is_top && !settings.show_top_copper {
+            continue;
+        }
+        if !is_top && !settings.show_bottom_copper {
+            continue;
+        }
+        let (curr_a, volt_v) = flow_by_net
+            .get(trace.net_name.as_str())
+            .copied()
+            .unwrap_or((0.0, 0.0));
+        let trace_sel = if selected_nets.contains(trace.net_name.as_str()) {
+            0.55f32
+        } else {
+            0.0f32
+        };
+        let y = if is_top {
+            top_y + 0.03 + y_cu_off
+        } else {
+            -top_y - 0.11 - y_cu_off
+        };
+        let trace_color = if is_top {
+            copper_color
+        } else {
+            [0.35, 0.62, 0.85, 1.0]
+        };
+        let w = (trace.width_mm as f32).clamp(0.32, 1.6) * if trace_sel > 0.2 { 1.35 } else { 1.0 };
+        let mut arc = 0.0f32;
+        for seg in trace.points_mm.windows(2) {
+            let p0 = Vec3::new(seg[0].x as f32, y, seg[0].y as f32);
+            let p1 = Vec3::new(seg[1].x as f32, y, seg[1].y as f32);
+            let seg_len = p0.distance(p1);
+            mb.add_trace_ribbon_sel(
+                p0,
+                p1,
+                w,
+                0.09,
+                arc,
+                arc + seg_len,
+                trace_color,
+                [0.0; 3],
+                copper_mat,
+                curr_a,
+                volt_v,
+                trace_sel,
+            );
+            mb.add_cylinder_y(
+                p1,
+                w * 0.52,
+                w * 0.52,
+                0.09,
+                8,
+                trace_color,
+                [0.0; 3],
+                copper_mat,
+                [arc + seg_len, curr_a, volt_v, trace_sel],
+            );
+            arc += seg_len;
+        }
+    }
+
+    // Plated through-hole vias (stretch cleanly across exploded layers)
+    let via_h = bt + 0.10 + y_cu_off * 2.0;
+    for via in &circuit.vias {
+        let pos = Vec3::new(via.position_mm.x as f32, -top_y - y_cu_off - 0.05, via.position_mm.y as f32);
+        let r_out = (via.outer_diameter_mm as f32 * 0.5).max(0.5);
+        let r_in = (via.drill_diameter_mm as f32 * 0.5).max(0.25);
+        mb.add_cylinder_y(pos, r_out, r_out, via_h, 12, gold_color, [0.0; 3], gold_mat, [0.0; 4]);
+        mb.add_cylinder_y(
+            pos - Vec3::Y * 0.03,
+            r_in,
+            r_in,
+            via_h + 0.06,
+            10,
+            [0.03, 0.03, 0.04, 1.0],
+            [0.0; 3],
+            [0.1, 0.85, 0.0, 3.0],
+            [0.0; 4],
+        );
+    }
+
+    // 4. Sculpted 3D Electronic Components
+    let comp_top_y = top_y + y_comp_off;
+    for comp in &circuit.components {
+        let st = sim_frame.and_then(|f| f.component_states.get(&comp.id));
+        let temp_norm = st
+            .map(|s| temp_to_norm(s.temperature_c, ambient))
+            .unwrap_or(0.0);
+        let luminance = st.map(|s| s.luminance as f32).unwrap_or(0.0);
+        let thermal_warn = st.map(|s| s.thermal_warning).unwrap_or(false);
+        let is_selected = selected_id == Some(comp.id.as_str());
+        let sel_flag = if is_selected { 1.0 } else { 0.0 };
+
+        let cx = comp.position_mm.x as f32;
+        let cz = comp.position_mm.y as f32;
+        let yaw = -(comp.rotation_deg as f32).to_radians();
+        let base = Vec3::new(cx, comp_top_y, cz);
+
+        // ENIG Gold pads under every pin (always shown on top copper layer)
+        if settings.show_top_copper {
+            for pin in &comp.pins {
+                let wp = pin
+                    .local_position_mm
+                    .rotate_deg(comp.rotation_deg)
+                    .add(comp.position_mm);
+                let pad_sel = if selected_nets.contains(pin.net_name.as_str()) { 0.6 } else { sel_flag };
+                let pad_pos = Vec3::new(wp.x as f32, top_y + y_cu_off + 0.06, wp.y as f32);
+                mb.add_box(
+                    pad_pos,
+                    Vec3::new(0.95, 0.07, 0.95),
+                    yaw,
+                    gold_color,
+                    [0.0; 3],
+                    [0.95, 0.18, temp_norm * 0.6, 2.0],
+                    [0.0, 0.0, 0.0, pad_sel],
+                );
+            }
+        }
+
+        if !settings.show_components {
+            continue;
+        }
+
+        let pick_half = add_component_geometry(
+            &mut mb,
+            comp,
+            base,
+            yaw,
+            temp_norm,
+            luminance,
+            thermal_warn,
+            sel_flag,
+        );
+
+        // Crisp precision Swiss probe reticle + animated focus pad on PCB when selected!
+        if is_selected {
+            let rx = pick_half.x + 1.8;
+            let rz = pick_half.z + 1.8;
+            let sel_col = [0.92, 0.24, 0.16, 1.0]; // Braun/Swiss instrument vermilion
+            let sel_em = [1.45, 0.34, 0.20];
+            let sel_mat = [0.0, 0.25, 0.0, 6.0]; // material_id 6 = animated focus reticle!
+            let y_ring = comp_top_y + 0.16;
+            let tick = (rx.min(rz) * 0.55).clamp(1.6, 3.2);
+            // 4 crisp architectural corner L-brackets
+            for (sx, sz) in [(-1.0f32, -1.0f32), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)] {
+                let cx_c = cx + sx * rx;
+                let cz_c = cz + sz * rz;
+                mb.add_box(Vec3::new(cx_c - sx * tick * 0.5, y_ring, cz_c), Vec3::new(tick * 0.5, 0.10, 0.22), 0.0, sel_col, sel_em, sel_mat, [0.0, 0.0, 0.0, 1.0]);
+                mb.add_box(Vec3::new(cx_c, y_ring, cz_c - sz * tick * 0.5), Vec3::new(0.22, 0.10, tick * 0.5), 0.0, sel_col, sel_em, sel_mat, [0.0, 0.0, 0.0, 1.0]);
+            }
+            // Concentric circular probe pad aura directly under the component
+            mb.add_cylinder_y(
+                Vec3::new(cx, comp_top_y + 0.05, cz),
+                rx.max(rz) * 1.12,
+                rx.max(rz) * 1.05,
+                0.04,
+                32,
+                [0.92, 0.26, 0.18, 0.22],
+                [0.45, 0.12, 0.08],
+                sel_mat,
+                [0.0, 0.0, 0.0, 1.0],
+            );
+        }
+
+        pick_boxes.push(PickBox {
+            component_id: comp.id.clone(),
+            min: base + Vec3::new(-pick_half.x, 0.0, -pick_half.z),
+            max: base + Vec3::new(pick_half.x, pick_half.y * 2.0 + 1.5, pick_half.z),
+        });
+    }
+
+    BuiltScene {
+        vertices: mb.vertices,
+        indices: mb.indices,
+        heat_sources,
+        heat_source_count: heat_count as u32,
+        pick_boxes,
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn add_component_geometry(
+    mb: &mut MeshBuilder,
+    comp: &Component,
+    base: Vec3,
+    yaw: f32,
+    temp_norm: f32,
+    luminance: f32,
+    thermal_warn: bool,
+    sel_flag: f32,
+) -> Vec3 {
+    let silver = [0.82, 0.84, 0.88, 1.0];
+    let silver_mat = [0.92, 0.22, temp_norm * 0.7, 2.0];
+    let epoxy_dark = [0.09, 0.10, 0.12, 1.0];
+    let epoxy_mat = [0.08, 0.36, temp_norm, 3.0];
+    let hot_emissive = if thermal_warn {
+        [1.4, 0.22, 0.04]
+    } else if temp_norm > 0.45 {
+        [(temp_norm - 0.45) * 1.1, (temp_norm - 0.45) * 0.22, 0.0]
+    } else {
+        [0.0; 3]
+    };
+    let flow = [0.0, 0.0, 0.0, sel_flag];
+
+    match comp.footprint {
+        PackageFootprint::Smd0603 | PackageFootprint::Smd0805 | PackageFootprint::Smd1206 => {
+            let (hx, hy, hz) = match comp.footprint {
+                PackageFootprint::Smd0603 => (1.5, 0.55, 0.85),
+                PackageFootprint::Smd0805 => (2.0, 0.70, 1.10),
+                _ => (2.6, 0.85, 1.35),
+            };
+            // Ceramic body
+            let body_col = if comp.kind == ComponentKind::Diode {
+                [0.10, 0.10, 0.12, 1.0]
+            } else {
+                [0.13, 0.15, 0.19, 1.0]
+            };
+            mb.add_box(base + Vec3::Y * hy, Vec3::new(hx * 0.76, hy, hz), yaw, body_col, hot_emissive, epoxy_mat, flow);
+            // Shiny metallic solder end-caps
+            let cap_x = hx * 0.84;
+            let rot = Mat3::from_rotation_y(yaw);
+            mb.add_box(base + rot * Vec3::new(-cap_x, hy, 0.0), Vec3::new(hx * 0.22, hy * 1.04, hz * 1.03), yaw, silver, [0.0; 3], silver_mat, flow);
+            mb.add_box(base + rot * Vec3::new(cap_x, hy, 0.0), Vec3::new(hx * 0.22, hy * 1.04, hz * 1.03), yaw, silver, [0.0; 3], silver_mat, flow);
+            // Cathode band on diodes or precision film top inlay on resistors
+            if comp.kind == ComponentKind::Diode {
+                mb.add_box(base + rot * Vec3::new(hx * 0.42, hy * 2.02, 0.0), Vec3::new(hx * 0.14, 0.04, hz * 0.96), yaw, [0.88, 0.90, 0.92, 1.0], [0.0; 3], [0.1, 0.5, temp_norm, 5.0], flow);
+            } else {
+                mb.add_box(base + Vec3::Y * (hy * 2.02), Vec3::new(hx * 0.52, 0.04, hz * 0.74), yaw, [0.22, 0.27, 0.34, 1.0], hot_emissive, epoxy_mat, flow);
+            }
+            Vec3::new(hx, hy, hz)
+        }
+        PackageFootprint::AxialTht => {
+            // Classic cylindrical power resistor with real EIA color bands!
+            let rot = Mat3::from_rotation_y(yaw);
+            let r_body = 1.65;
+            let len = 6.8;
+            let y_axis = 2.1;
+            let body_col = [0.76, 0.65, 0.46, 1.0]; // Warm precision ceramic tan
+            // End leads going down into board pads
+            mb.add_cylinder_x(base + Vec3::Y * y_axis, 0.36, 10.2, yaw, 10, silver, [0.0; 3], silver_mat, flow);
+            mb.add_cylinder_y(base + rot * Vec3::new(-5.0, 0.0, 0.0), 0.36, 0.36, y_axis, 10, silver, [0.0; 3], silver_mat, flow);
+            mb.add_cylinder_y(base + rot * Vec3::new(5.0, 0.0, 0.0), 0.36, 0.36, y_axis, 10, silver, [0.0; 3], silver_mat, flow);
+            // Sculpted ceramic barrel + end bulges
+            mb.add_cylinder_x(base + Vec3::Y * y_axis, r_body, len, yaw, 18, body_col, hot_emissive, [0.05, 0.42, temp_norm, 3.0], flow);
+            mb.add_cylinder_x(base + rot * Vec3::new(-len * 0.42, y_axis, 0.0), r_body * 1.12, 1.2, yaw, 18, body_col, hot_emissive, [0.05, 0.42, temp_norm, 3.0], flow);
+            mb.add_cylinder_x(base + rot * Vec3::new(len * 0.42, y_axis, 0.0), r_body * 1.12, 1.2, yaw, 18, body_col, hot_emissive, [0.05, 0.42, temp_norm, 3.0], flow);
+            // 4 EIA Color Code Rings!
+            let bands = resistor_color_bands(comp.params.primary_value);
+            let band_xs = [-1.85f32, -0.65, 0.55, 1.95];
+            for (bx, col) in band_xs.into_iter().zip(bands) {
+                mb.add_cylinder_x(
+                    base + rot * Vec3::new(bx, y_axis, 0.0),
+                    r_body * 1.03,
+                    0.58,
+                    yaw,
+                    18,
+                    col,
+                    [0.0; 3],
+                    [0.12, 0.38, temp_norm, 3.0],
+                    flow,
+                );
+            }
+            Vec3::new(5.2, y_axis + r_body, 2.2)
+        }
+        PackageFootprint::ElectrolyticRadial => {
+            // Iconic vertical electrolytic capacitor can with silver aluminum top & cathode stripe
+            let r = 3.4;
+            let h = 7.8;
+            let sleeve_col = [0.06, 0.14, 0.28, 1.0]; // Deep studio navy sleeve
+            mb.add_cylinder_y(base + Vec3::Y * 0.25, r, r, h, 24, sleeve_col, hot_emissive, [0.14, 0.28, temp_norm, 3.0], flow);
+            // Brushed aluminum scored top cap
+            mb.add_cylinder_y(base + Vec3::Y * (h + 0.18), r * 0.88, r * 0.88, 0.35, 24, silver, [0.0; 3], [0.95, 0.18, temp_norm * 0.8, 2.0], flow);
+            // Cathode vertical silver stripe on right flank
+            let rot = Mat3::from_rotation_y(yaw);
+            mb.add_box(base + rot * Vec3::new(r * 0.94, h * 0.5 + 0.25, 0.0), Vec3::new(0.18, h * 0.44, 0.85), yaw, [0.86, 0.88, 0.92, 1.0], [0.0; 3], [0.3, 0.4, temp_norm, 5.0], flow);
+            Vec3::new(r, h * 0.5, r)
+        }
+        PackageFootprint::InductorShielded => {
+            // Sculpted shielded ferrite power inductor
+            let h = 4.6;
+            let ferrite = [0.16, 0.17, 0.20, 1.0];
+            mb.add_box(base + Vec3::Y * (h * 0.5), Vec3::new(4.2, h * 0.5, 4.2), yaw, ferrite, hot_emissive, [0.22, 0.45, temp_norm, 3.0], flow);
+            // Inner copper coil band visible on rim
+            mb.add_cylinder_y(base + Vec3::Y * 0.6, 3.6, 3.6, h - 1.2, 20, [0.76, 0.38, 0.16, 1.0], hot_emissive, [0.88, 0.28, temp_norm, 2.0], flow);
+            // Top chamfered ferrite shield disc
+            mb.add_cylinder_y(base + Vec3::Y * (h - 0.5), 3.7, 3.3, 0.8, 20, [0.24, 0.25, 0.29, 1.0], hot_emissive, [0.30, 0.38, temp_norm, 3.0], flow);
+            Vec3::new(4.5, h * 0.5, 4.5)
+        }
+        PackageFootprint::Led5mm | PackageFootprint::LedSmd => {
+            // Tactile glowing LED with semiconductor die, reflector base, and optical translucent dome!
+            let col = comp.params.emission_color;
+            let lum = luminance.clamp(0.0, 2.4);
+            let led_rgb = [col.r, col.g, col.b];
+            // Unlit glass tint + HDR emissive when powered!
+            let dome_col = [
+                0.08 + led_rgb[0] * (0.55 + 0.35 * lum.min(1.0)),
+                0.08 + led_rgb[1] * (0.55 + 0.35 * lum.min(1.0)),
+                0.08 + led_rgb[2] * (0.55 + 0.35 * lum.min(1.0)),
+                0.94,
+            ];
+            let dome_emissive = [
+                led_rgb[0] * lum * 1.15,
+                led_rgb[1] * lum * 1.15,
+                led_rgb[2] * lum * 1.15,
+            ];
+            let core_emissive = [
+                led_rgb[0] * lum * 2.1 + lum * 0.12,
+                led_rgb[1] * lum * 2.1 + lum * 0.12,
+                led_rgb[2] * lum * 2.1 + lum * 0.12,
+            ];
+            let r = 2.45;
+            let stem_h = 3.2;
+
+            // Base flange collar
+            mb.add_cylinder_y(base + Vec3::Y * 0.1, r * 1.15, r * 1.12, 0.8, 20, [0.12, 0.13, 0.15, 1.0], [0.0; 3], epoxy_mat, flow);
+            // LED cylinder barrel
+            mb.add_cylinder_y(base + Vec3::Y * 0.9, r, r, stem_h, 22, dome_col, dome_emissive, [0.05, 0.12, temp_norm, 4.0], flow);
+            // Glowing semiconductor core die right at top center
+            mb.add_cylinder_y(base + Vec3::Y * (stem_h * 0.65), r * 0.46, r * 0.56, 1.2, 16, [1.0, 1.0, 1.0, 1.0], core_emissive, [0.0, 0.1, temp_norm, 4.0], flow);
+            // Hemispherical optical lens dome
+            mb.add_hemisphere(base + Vec3::Y * (0.9 + stem_h), r, 8, 22, dome_col, dome_emissive, [0.05, 0.08, temp_norm, 4.0], flow);
+
+            // Subtle colored light spill disc on PCB surface around lit LED
+            if lum > 0.08 {
+                let spill_em = [led_rgb[0] * lum * 0.32, led_rgb[1] * lum * 0.32, led_rgb[2] * lum * 0.32];
+                mb.add_cylinder_y(
+                    base + Vec3::Y * 0.04,
+                    r * 1.75,
+                    r * 1.45,
+                    0.04,
+                    18,
+                    [led_rgb[0] * 0.6, led_rgb[1] * 0.6, led_rgb[2] * 0.6, 0.38],
+                    spill_em,
+                    [0.0, 0.85, 0.0, 4.0],
+                    flow,
+                );
+            }
+            Vec3::new(r * 1.2, (stem_h + r) * 0.6, r * 1.2)
+        }
+        PackageFootprint::To220 => {
+            // Power MOSFET TO-220 with brushed aluminum heatsink tab, mounting hole & 3 bent pins!
+            let rot = Mat3::from_rotation_y(yaw);
+            // 3 metallic leads rising from pads
+            for lx in [-2.54f32, 0.0, 2.54] {
+                mb.add_box(base + rot * Vec3::new(lx, 1.6, 1.4), Vec3::new(0.32, 1.6, 0.22), yaw, silver, [0.0; 3], silver_mat, flow);
+            }
+            // Molded dark epoxy MOSFET body
+            mb.add_box(base + rot * Vec3::new(0.0, 5.2, 0.5), Vec3::new(4.6, 3.2, 1.8), yaw, epoxy_dark, hot_emissive, epoxy_mat, flow);
+            // Tall brushed metal heatsink tab on back
+            mb.add_box(base + rot * Vec3::new(0.0, 7.6, -1.55), Vec3::new(4.7, 5.4, 0.52), yaw, [0.78, 0.82, 0.86, 1.0], hot_emissive, [0.94, 0.24, temp_norm, 2.0], flow);
+            // Mounting bolt cutout on heatsink tab
+            mb.add_box(base + rot * Vec3::new(0.0, 10.6, -1.55), Vec3::new(1.3, 1.3, 0.62), yaw, [0.06, 0.07, 0.09, 1.0], [0.0; 3], epoxy_mat, flow);
+            Vec3::new(5.0, 6.5, 3.0)
+        }
+        PackageFootprint::Sot23 => {
+            let rot = Mat3::from_rotation_y(yaw);
+            mb.add_box(base + Vec3::Y * 0.85, Vec3::new(1.8, 0.7, 1.1), yaw, epoxy_dark, hot_emissive, epoxy_mat, flow);
+            for (lx, lz) in [(-1.2f32, 1.35f32), (1.2, 1.35), (0.0, -1.35)] {
+                mb.add_box(base + rot * Vec3::new(lx, 0.35, lz), Vec3::new(0.32, 0.35, 0.45), yaw, silver, [0.0; 3], silver_mat, flow);
+            }
+            Vec3::new(2.2, 1.1, 2.0)
+        }
+        PackageFootprint::Soic8 | PackageFootprint::Dip8 | PackageFootprint::Qfp32 => {
+            // Sleek IC chip package with gull-wing metallic leads + Pin-1 recessed dot!
+            let rot = Mat3::from_rotation_y(yaw);
+            let (hx, hy, hz, pins_per_side) = match comp.footprint {
+                PackageFootprint::Qfp32 => (5.0, 1.1, 5.0, 6),
+                PackageFootprint::Dip8 => (4.5, 1.8, 3.2, 4),
+                _ => (3.0, 1.05, 3.4, 4),
+            };
+            // IC epoxy body
+            mb.add_box(base + Vec3::Y * (hy + 0.3), Vec3::new(hx, hy, hz), yaw, epoxy_dark, hot_emissive, epoxy_mat, flow);
+            // Laser-etched Pin 1 circle dot on top-left corner
+            mb.add_cylinder_y(base + rot * Vec3::new(-hx * 0.62, hy * 2.0 + 0.32, -hz * 0.62), 0.42, 0.42, 0.08, 12, [0.78, 0.82, 0.86, 1.0], [0.0; 3], [0.1, 0.5, temp_norm, 5.0], flow);
+            // Silver metallic gull-wing leads along left & right flanks
+            for side in [-1.0f32, 1.0] {
+                for p in 0..pins_per_side {
+                    let t = if pins_per_side > 1 {
+                        (p as f32 / (pins_per_side - 1) as f32) * 2.0 - 1.0
+                    } else {
+                        0.0
+                    };
+                    let pz = t * (hz * 0.72);
+                    mb.add_box(
+                        base + rot * Vec3::new(side * (hx + 0.65), 0.42, pz),
+                        Vec3::new(0.70, 0.20, 0.26),
+                        yaw,
+                        silver,
+                        [0.0; 3],
+                        silver_mat,
+                        flow,
+                    );
+                }
+            }
+            Vec3::new(hx + 1.1, hy + 0.4, hz + 0.6)
+        }
+        PackageFootprint::Terminal2P => {
+            // Precision industrial power/signal terminal block with brass screw terminals
+            let rot = Mat3::from_rotation_y(yaw);
+            let housing_col = if comp.kind == ComponentKind::Clock {
+                [0.14, 0.24, 0.48, 1.0] // Cobalt oscillator terminal
+            } else {
+                [0.08, 0.34, 0.22, 1.0] // Classic Phoenix green power block
+            };
+            mb.add_box(base + Vec3::Y * 3.2, Vec3::new(3.4, 3.2, 4.8), yaw, housing_col, hot_emissive, [0.08, 0.42, temp_norm, 3.0], flow);
+            // Twin recessed brass screw heads on top
+            for pz in [-2.35f32, 2.35] {
+                mb.add_cylinder_y(base + rot * Vec3::new(0.0, 6.35, pz), 1.35, 1.35, 0.35, 16, [0.85, 0.70, 0.28, 1.0], [0.0; 3], [0.92, 0.24, temp_norm, 2.0], flow);
+                // Screw slot
+                mb.add_box(base + rot * Vec3::new(0.0, 6.72, pz), Vec3::new(1.05, 0.08, 0.16), yaw, [0.15, 0.12, 0.06, 1.0], [0.0; 3], epoxy_mat, flow);
+            }
+            Vec3::new(3.8, 3.6, 5.2)
+        }
+    }
+}

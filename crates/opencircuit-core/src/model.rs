@@ -1,0 +1,756 @@
+use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
+
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, Default)]
+pub struct Vec2 {
+    pub x: f64,
+    pub y: f64,
+}
+
+impl Vec2 {
+    pub const fn new(x: f64, y: f64) -> Self {
+        Self { x, y }
+    }
+
+    pub fn dist(self, other: Self) -> f64 {
+        ((self.x - other.x).powi(2) + (self.y - other.y).powi(2)).sqrt()
+    }
+
+    pub fn rotate_deg(self, deg: f64) -> Self {
+        let rad = deg.to_radians();
+        let (s, c) = rad.sin_cos();
+        Self {
+            x: self.x * c - self.y * s,
+            y: self.x * s + self.y * c,
+        }
+    }
+
+    pub fn add(self, other: Self) -> Self {
+        Self {
+            x: self.x + other.x,
+            y: self.y + other.y,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, Default)]
+pub struct Vec3 {
+    pub x: f64,
+    pub y: f64,
+    pub z: f64,
+}
+
+impl Vec3 {
+    pub const fn new(x: f64, y: f64, z: f64) -> Self {
+        Self { x, y, z }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct ColorRgba {
+    pub r: f32,
+    pub g: f32,
+    pub b: f32,
+    pub a: f32,
+}
+
+impl ColorRgba {
+    pub const fn new(r: f32, g: f32, b: f32, a: f32) -> Self {
+        Self { r, g, b, a }
+    }
+
+    pub const fn rgb(r: f32, g: f32, b: f32) -> Self {
+        Self { r, g, b, a: 1.0 }
+    }
+
+    pub fn as_array(self) -> [f32; 4] {
+        [self.r, self.g, self.b, self.a]
+    }
+}
+
+impl Default for ColorRgba {
+    fn default() -> Self {
+        Self::rgb(1.0, 0.55, 0.12)
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ComponentKind {
+    Resistor,
+    Capacitor,
+    Inductor,
+    VoltageSource,
+    CurrentSource,
+    Diode,
+    Led,
+    MosfetN,
+    MosfetP,
+    BjtNpn,
+    OpAmp,
+    Switch,
+    LogicAnd,
+    LogicOr,
+    LogicNot,
+    LogicNand,
+    LogicXor,
+    Clock,
+    Ground,
+    Probe,
+}
+
+impl ComponentKind {
+    pub fn display_name(self) -> &'static str {
+        match self {
+            Self::Resistor => "Resistor",
+            Self::Capacitor => "Capacitor",
+            Self::Inductor => "Inductor",
+            Self::VoltageSource => "Voltage Source",
+            Self::CurrentSource => "Current Source",
+            Self::Diode => "Diode",
+            Self::Led => "LED",
+            Self::MosfetN => "N-MOSFET",
+            Self::MosfetP => "P-MOSFET",
+            Self::BjtNpn => "NPN BJT",
+            Self::OpAmp => "Op-Amp",
+            Self::Switch => "Switch",
+            Self::LogicAnd => "AND Gate",
+            Self::LogicOr => "OR Gate",
+            Self::LogicNot => "NOT Gate",
+            Self::LogicNand => "NAND Gate",
+            Self::LogicXor => "XOR Gate",
+            Self::Clock => "Clock Source",
+            Self::Ground => "Ground",
+            Self::Probe => "Probe",
+        }
+    }
+
+    pub fn designator_prefix(self) -> &'static str {
+        match self {
+            Self::Resistor => "R",
+            Self::Capacitor => "C",
+            Self::Inductor => "L",
+            Self::VoltageSource => "V",
+            Self::CurrentSource => "I",
+            Self::Diode => "D",
+            Self::Led => "LED",
+            Self::MosfetN | Self::MosfetP | Self::BjtNpn => "Q",
+            Self::OpAmp
+            | Self::LogicAnd
+            | Self::LogicOr
+            | Self::LogicNot
+            | Self::LogicNand
+            | Self::LogicXor => "U",
+            Self::Switch => "SW",
+            Self::Clock => "CLK",
+            Self::Ground => "GND",
+            Self::Probe => "TP",
+        }
+    }
+
+    pub fn primary_unit(self) -> &'static str {
+        match self {
+            Self::Resistor => "Ω",
+            Self::Capacitor => "F",
+            Self::Inductor => "H",
+            Self::VoltageSource | Self::Clock => "V",
+            Self::CurrentSource => "A",
+            Self::Diode | Self::Led => "Vf",
+            Self::MosfetN | Self::MosfetP => "Vth",
+            Self::BjtNpn => "β",
+            Self::OpAmp => "Av",
+            Self::Switch => "R_on",
+            Self::LogicAnd
+            | Self::LogicOr
+            | Self::LogicNot
+            | Self::LogicNand
+            | Self::LogicXor => "Vdd",
+            Self::Ground | Self::Probe => "",
+        }
+    }
+
+    pub fn all_placeable() -> &'static [ComponentKind] {
+        &[
+            Self::Resistor,
+            Self::Capacitor,
+            Self::Inductor,
+            Self::Led,
+            Self::Diode,
+            Self::MosfetN,
+            Self::BjtNpn,
+            Self::OpAmp,
+            Self::VoltageSource,
+            Self::Clock,
+            Self::Switch,
+            Self::LogicAnd,
+            Self::LogicNand,
+            Self::LogicXor,
+            Self::LogicNot,
+        ]
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PackageFootprint {
+    Smd0603,
+    Smd0805,
+    Smd1206,
+    AxialTht,
+    ElectrolyticRadial,
+    Led5mm,
+    LedSmd,
+    Sot23,
+    To220,
+    Soic8,
+    Dip8,
+    Qfp32,
+    Terminal2P,
+    InductorShielded,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum WaveformKind {
+    #[default]
+    Dc,
+    Sine,
+    Square,
+    Pwm,
+    Pulse,
+    Triangle,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum SolderMaskColor {
+    #[default]
+    MatteObsidian,
+    Emerald,
+    Cobalt,
+    Crimson,
+    ArcticWhite,
+    AmberPolyimide,
+}
+
+impl SolderMaskColor {
+    pub fn albedo_rgb(self) -> [f32; 3] {
+        match self {
+            Self::MatteObsidian => [0.024, 0.028, 0.038],
+            Self::Emerald => [0.035, 0.21, 0.125],
+            Self::Cobalt => [0.045, 0.12, 0.30],
+            Self::Crimson => [0.32, 0.045, 0.06],
+            Self::ArcticWhite => [0.84, 0.85, 0.86],
+            Self::AmberPolyimide => [0.46, 0.26, 0.04],
+        }
+    }
+
+    pub fn display_name(self) -> &'static str {
+        match self {
+            Self::MatteObsidian => "Matte Obsidian",
+            Self::Emerald => "Classic Emerald",
+            Self::Cobalt => "Royal Cobalt",
+            Self::Crimson => "Studio Crimson",
+            Self::ArcticWhite => "Arctic White",
+            Self::AmberPolyimide => "Kapton Amber",
+        }
+    }
+
+    pub fn all() -> &'static [SolderMaskColor] {
+        &[
+            Self::MatteObsidian,
+            Self::Emerald,
+            Self::Cobalt,
+            Self::Crimson,
+            Self::ArcticWhite,
+            Self::AmberPolyimide,
+        ]
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum CopperLayer {
+    #[default]
+    Top,
+    Inner1,
+    Inner2,
+    Bottom,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct ThermalSpec {
+    pub r_theta_ja: f64,
+    pub thermal_capacitance: f64,
+    pub max_temp_c: f64,
+    pub rated_power_w: f64,
+}
+
+impl Default for ThermalSpec {
+    fn default() -> Self {
+        Self {
+            r_theta_ja: 120.0,
+            thermal_capacitance: 0.08,
+            max_temp_c: 125.0,
+            rated_power_w: 0.25,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct ParasiticSpec {
+    pub tolerance_ratio: f64,
+    pub esr_ohms: f64,
+    pub esl_henries: f64,
+    pub tempco_ppm: f64,
+}
+
+impl Default for ParasiticSpec {
+    fn default() -> Self {
+        Self {
+            tolerance_ratio: 0.01,
+            esr_ohms: 0.0,
+            esl_henries: 0.0,
+            tempco_ppm: 50.0,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ComponentParams {
+    pub primary_value: f64,
+    pub secondary_value: f64,
+    pub duty_cycle: f64,
+    pub offset_value: f64,
+    pub waveform: WaveformKind,
+    pub emission_color: ColorRgba,
+    pub gain: f64,
+    pub state_active: bool,
+    pub parasitics: ParasiticSpec,
+    pub thermal: ThermalSpec,
+}
+
+impl Default for ComponentParams {
+    fn default() -> Self {
+        Self {
+            primary_value: 1000.0,
+            secondary_value: 0.0,
+            duty_cycle: 0.5,
+            offset_value: 0.0,
+            waveform: WaveformKind::Dc,
+            emission_color: ColorRgba::rgb(1.0, 0.55, 0.12),
+            gain: 1.0,
+            state_active: true,
+            parasitics: ParasiticSpec::default(),
+            thermal: ThermalSpec::default(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Pin {
+    pub name: String,
+    pub local_position_mm: Vec2,
+    pub net_name: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Component {
+    pub id: String,
+    pub label: String,
+    pub kind: ComponentKind,
+    pub footprint: PackageFootprint,
+    pub position_mm: Vec2,
+    pub rotation_deg: f64,
+    pub params: ComponentParams,
+    pub pins: Vec<Pin>,
+    pub part_number: String,
+    pub metadata: BTreeMap<String, String>,
+}
+
+impl Component {
+    pub fn pin_world_position(&self, pin_name: &str) -> Option<Vec2> {
+        self.pins
+            .iter()
+            .find(|p| p.name.eq_ignore_ascii_case(pin_name))
+            .map(|p| {
+                p.local_position_mm
+                    .rotate_deg(self.rotation_deg)
+                    .add(self.position_mm)
+            })
+    }
+
+    pub fn pin_net(&self, pin_name: &str) -> Option<&str> {
+        self.pins
+            .iter()
+            .find(|p| p.name.eq_ignore_ascii_case(pin_name))
+            .map(|p| p.net_name.as_str())
+            .filter(|n| !n.is_empty())
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Net {
+    pub name: String,
+    pub connections: Vec<String>,
+    pub is_ground: bool,
+    pub is_power_rail: bool,
+    pub color: Option<ColorRgba>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct TraceSegment {
+    pub net_name: String,
+    pub layer: CopperLayer,
+    pub width_mm: f64,
+    pub points_mm: Vec<Vec2>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Via {
+    pub net_name: String,
+    pub position_mm: Vec2,
+    pub outer_diameter_mm: f64,
+    pub drill_diameter_mm: f64,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct BoardConfig {
+    pub width_mm: f64,
+    pub height_mm: f64,
+    pub thickness_mm: f64,
+    pub solder_mask: SolderMaskColor,
+    pub layer_count: u32,
+    pub ambient_temp_c: f64,
+    pub silkscreen_title: String,
+}
+
+impl Default for BoardConfig {
+    fn default() -> Self {
+        Self {
+            width_mm: 92.0,
+            height_mm: 64.0,
+            thickness_mm: 1.6,
+            solder_mask: SolderMaskColor::MatteObsidian,
+            layer_count: 4,
+            ambient_temp_c: 25.0,
+            silkscreen_title: "OPENCIRCUIT REV 1.0".to_string(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Circuit {
+    pub id: String,
+    pub name: String,
+    pub description: String,
+    pub board: BoardConfig,
+    pub components: Vec<Component>,
+    pub nets: Vec<Net>,
+    pub traces: Vec<TraceSegment>,
+    pub vias: Vec<Via>,
+    pub revision: u64,
+}
+
+impl Circuit {
+    pub fn new(id: impl Into<String>, name: impl Into<String>) -> Self {
+        Self {
+            id: id.into(),
+            name: name.into(),
+            description: String::new(),
+            board: BoardConfig::default(),
+            components: Vec::new(),
+            nets: Vec::new(),
+            traces: Vec::new(),
+            vias: Vec::new(),
+            revision: 1,
+        }
+    }
+
+    pub fn component(&self, id: &str) -> Option<&Component> {
+        self.components.iter().find(|c| c.id == id)
+    }
+
+    pub fn component_mut(&mut self, id: &str) -> Option<&mut Component> {
+        self.components.iter_mut().find(|c| c.id == id)
+    }
+
+    /// Synchronizes `Net.connections` from `Component.pins[*].net_name`.
+    pub fn rebuild_nets_from_pins(&mut self) {
+        let mut net_map: BTreeMap<String, Vec<String>> = BTreeMap::new();
+        for comp in &self.components {
+            for pin in &comp.pins {
+                if !pin.net_name.is_empty() {
+                    net_map
+                        .entry(pin.net_name.clone())
+                        .or_default()
+                        .push(format!("{}.{}", comp.id, pin.name));
+                }
+            }
+        }
+
+        let existing_colors: BTreeMap<String, Option<ColorRgba>> = self
+            .nets
+            .iter()
+            .map(|n| (n.name.clone(), n.color))
+            .collect();
+
+        self.nets = net_map
+            .into_iter()
+            .map(|(name, connections)| {
+                let upper = name.to_ascii_uppercase();
+                let is_ground = upper == "GND" || upper == "0" || upper == "VSS";
+                let is_power_rail = upper.starts_with("VCC")
+                    || upper.starts_with("VDD")
+                    || upper.starts_with("VIN")
+                    || upper.ends_with("V");
+                Net {
+                    color: existing_colors.get(&name).copied().flatten(),
+                    name,
+                    connections,
+                    is_ground,
+                    is_power_rail,
+                }
+            })
+            .collect();
+    }
+
+    /// Applies `Net.connections` back onto `Component.pins[*].net_name`.
+    pub fn apply_nets_to_pins(&mut self) {
+        for comp in &mut self.components {
+            for pin in &mut comp.pins {
+                pin.net_name.clear();
+            }
+        }
+        let nets_snapshot = self.nets.clone();
+        for net in &nets_snapshot {
+            for conn in &net.connections {
+                if let Some((comp_id, pin_name)) = conn.split_once('.') {
+                    if let Some(comp) = self.component_mut(comp_id) {
+                        if let Some(pin) = comp
+                            .pins
+                            .iter_mut()
+                            .find(|p| p.name.eq_ignore_ascii_case(pin_name))
+                        {
+                            pin.net_name = net.name.clone();
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum AnalysisMode {
+    DcOperatingPoint,
+    #[default]
+    Transient,
+    AcSweep,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum LogicLevel {
+    #[default]
+    Undefined,
+    Low,
+    High,
+    HighZ,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct SimulationConfig {
+    pub mode: AnalysisMode,
+    pub time_step_s: f64,
+    pub duration_s: f64,
+    pub ambient_temp_c: f64,
+    pub include_parasitics: bool,
+    pub include_thermal: bool,
+    pub ac_start_hz: f64,
+    pub ac_stop_hz: f64,
+    pub ac_points_per_decade: u32,
+    pub max_iterations: u32,
+}
+
+impl Default for SimulationConfig {
+    fn default() -> Self {
+        Self {
+            mode: AnalysisMode::Transient,
+            time_step_s: 0.002,
+            duration_s: 0.4,
+            ambient_temp_c: 25.0,
+            include_parasitics: true,
+            include_thermal: true,
+            ac_start_hz: 10.0,
+            ac_stop_hz: 100_000.0,
+            ac_points_per_decade: 12,
+            max_iterations: 40,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+pub struct ComponentState {
+    pub component_id: String,
+    pub voltage_drop_v: f64,
+    pub current_a: f64,
+    pub power_w: f64,
+    pub temperature_c: f64,
+    pub luminance: f64,
+    pub thermal_warning: bool,
+    pub logic_output: LogicLevel,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+pub struct TraceFlow {
+    pub net_name: String,
+    pub current_a: f64,
+    pub voltage_v: f64,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+pub struct SimulationFrame {
+    pub time_s: f64,
+    pub node_voltages_v: BTreeMap<String, f64>,
+    pub component_states: BTreeMap<String, ComponentState>,
+    pub trace_flows: Vec<TraceFlow>,
+    pub total_power_w: f64,
+    pub peak_temperature_c: f64,
+    pub solver_iterations: u32,
+    pub converged: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+pub struct AcFrequencyPoint {
+    pub frequency_hz: f64,
+    pub magnitude_db: BTreeMap<String, f64>,
+    pub phase_deg: BTreeMap<String, f64>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+pub struct SimulationResult {
+    pub circuit_id: String,
+    pub mode: AnalysisMode,
+    pub frames: Vec<SimulationFrame>,
+    pub ac_sweep: Vec<AcFrequencyPoint>,
+    pub warnings: Vec<String>,
+    pub wall_time_ms: f64,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum RenderMode {
+    #[default]
+    StudioPbr,
+    MonographStipple,
+    ThermalVision,
+    XrayCopper,
+    TechnicalBlueprint,
+}
+
+impl RenderMode {
+    pub fn display_name(self) -> &'static str {
+        match self {
+            Self::StudioPbr => "Studio",
+            Self::MonographStipple => "Stipple",
+            Self::ThermalVision => "Thermal",
+            Self::XrayCopper => "X-Ray",
+            Self::TechnicalBlueprint => "Blueprint",
+        }
+    }
+
+    pub fn all() -> &'static [RenderMode] {
+        &[
+            Self::StudioPbr,
+            Self::MonographStipple,
+            Self::ThermalVision,
+            Self::XrayCopper,
+            Self::TechnicalBlueprint,
+        ]
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct CameraState {
+    pub target: Vec3,
+    pub yaw_rad: f32,
+    pub pitch_rad: f32,
+    pub distance: f32,
+    pub fov_deg: f32,
+}
+
+impl Default for CameraState {
+    fn default() -> Self {
+        Self {
+            target: Vec3::new(0.0, 1.5, 0.0),
+            yaw_rad: 0.62,
+            pitch_rad: 0.68,
+            distance: 96.0,
+            fov_deg: 38.0,
+        }
+    }
+}
+
+fn default_one_f32() -> f32 {
+    1.0
+}
+
+fn default_true() -> bool {
+    true
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct RenderSettings {
+    pub mode: RenderMode,
+    pub show_current_flow: bool,
+    pub current_flow_intensity: f32,
+    #[serde(default = "default_one_f32")]
+    pub flow_speed: f32,
+    #[serde(default = "default_one_f32")]
+    pub flow_density: f32,
+    #[serde(default)]
+    pub layer_explode: f32,
+    #[serde(default = "default_true")]
+    pub show_top_copper: bool,
+    #[serde(default = "default_true")]
+    pub show_bottom_copper: bool,
+    #[serde(default = "default_true")]
+    pub show_components: bool,
+    #[serde(default)]
+    pub highlighted_net: Option<String>,
+    pub show_thermal_overlay: bool,
+    pub thermal_blend: f32,
+    pub show_grid: bool,
+    pub show_silkscreen: bool,
+    pub bloom_intensity: f32,
+    pub exposure: f32,
+    pub width_px: u32,
+    pub height_px: u32,
+}
+
+impl Default for RenderSettings {
+    fn default() -> Self {
+        Self {
+            mode: RenderMode::StudioPbr,
+            show_current_flow: true,
+            current_flow_intensity: 1.0,
+            flow_speed: 1.0,
+            flow_density: 1.0,
+            layer_explode: 0.0,
+            show_top_copper: true,
+            show_bottom_copper: true,
+            show_components: true,
+            highlighted_net: None,
+            show_thermal_overlay: false,
+            thermal_blend: 0.72,
+            show_grid: true,
+            show_silkscreen: true,
+            bloom_intensity: 0.85,
+            exposure: 1.15,
+            width_px: 1280,
+            height_px: 720,
+        }
+    }
+}

@@ -1,0 +1,88 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://opencircuit.dev/schemas/opencircuit.v1.schema.json",
+  "title": "OpenCircuit Hardware Circuit DSL (v1)",
+  "description": "Declarative hardware circuit, PCB layout, and real-world physical simulation specification for OpenCircuit.",
+  "type": "object",
+  "required": ["name", "components"],
+  "properties": {
+    "opencircuit": {
+      "type": "string",
+      "const": "v1",
+      "default": "v1"
+    },
+    "id": { "type": "string" },
+    "name": { "type": "string" },
+    "description": { "type": "string" },
+    "board": {
+      "type": "object",
+      "properties": {
+        "width_mm": { "type": "number", "minimum": 10, "default": 92 },
+        "height_mm": { "type": "number", "minimum": 10, "default": 64 },
+        "thickness_mm": { "type": "number", "minimum": 0.4, "default": 1.6 },
+        "solder_mask": {
+          "type": "string",
+          "enum": ["matte_obsidian", "emerald", "cobalt", "crimson", "arctic_white", "amber_polyimide"]
+        },
+        "layers": { "type": "integer", "enum": [2, 4, 6, 8], "default": 4 },
+        "ambient_temp_c": { "type": "number", "default": 25.0 },
+        "silkscreen": { "type": "string" }
+      }
+    },
+    "components": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "object",
+        "required": ["type"],
+        "properties": {
+          "type": {
+            "type": "string",
+            "enum": [
+              "resistor", "capacitor", "inductor", "voltage_source", "current_source",
+              "diode", "led", "mosfet_n", "mosfet_p", "bjt_npn", "op_amp", "switch",
+              "logic_and", "logic_or", "logic_not", "logic_nand", "logic_xor",
+              "clock", "ground", "probe"
+            ]
+          },
+          "value": { "oneOf": [{ "type": "number" }, { "type": "string" }] },
+          "frequency": { "oneOf": [{ "type": "number" }, { "type": "string" }] },
+          "duty_cycle": { "type": "number", "minimum": 0.01, "maximum": 0.99 },
+          "offset": { "oneOf": [{ "type": "number" }, { "type": "string" }] },
+          "waveform": { "type": "string", "enum": ["dc", "sine", "square", "pwm", "pulse", "triangle"] },
+          "gain": { "type": "number" },
+          "color": { "type": "string" },
+          "footprint": {
+            "type": "string",
+            "enum": [
+              "smd0603", "smd0805", "smd1206", "axial_tht", "electrolytic_radial",
+              "led5mm", "led_smd", "sot23", "to220", "soic8", "dip8", "qfp32",
+              "terminal2p", "inductor_shielded"
+            ]
+          },
+          "position": {
+            "type": "array",
+            "items": { "type": "number" },
+            "minItems": 2,
+            "maxItems": 2
+          },
+          "rotation": { "type": "number" },
+          "label": { "type": "string" },
+          "part_number": { "type": "string" },
+          "pins": { "type": "object", "additionalProperties": { "type": "string" } },
+          "esr": { "oneOf": [{ "type": "number" }, { "type": "string" }] },
+          "tolerance": { "type": "number" },
+          "r_theta_ja": { "type": "number" },
+          "rated_power_w": { "type": "number" },
+          "closed": { "type": "boolean" }
+        }
+      }
+    },
+    "nets": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "array",
+        "items": { "type": "string", "pattern": "^[^.]+\\.[^.]+$" }
+      }
+    }
+  }
+}

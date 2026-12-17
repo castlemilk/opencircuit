@@ -1,0 +1,21 @@
+/* Alternate exploration palettes. Keep art in a separate, replaceable file. */
+:root[data-brand="copper-index"] {
+  --paper:#f8f3eb;--white:#fffdf8;--wash:#efe9df;--ink:#211c19;
+  --muted:#58504a;--rule:#d5cabd;--copper:#962f16;--copper-hover:#792610;--green:#272320;
+}
+:root[data-brand="vermilion-live"] {
+  color-scheme:dark;
+  --paper:#181a20;--white:#22242c;--wash:#20232b;--ink:#faf1e8;
+  --muted:#c5c0b8;--rule:#54545d;--copper:#ff725f;--copper-hover:#ff9989;--green:#292028;
+  --action-text:#181a20;--code-label:#a8ceb6;
+}
+:root[data-brand="blue-transfer"] {
+  --paper:#e8f1f2;--white:#f6fbfc;--wash:#dde8ed;--ink:#102d4c;
+  --muted:#40586b;--rule:#adbec8;--copper:#006469;--copper-hover:#004d50;--green:#102d4c;
+  --code-label:#1c5a62;
+}
+:root[data-brand="fired-substrate"] {
+  --paper:#f5e8dc;--white:#fff7ee;--wash:#edddce;--ink:#31251e;
+  --muted:#5f5148;--rule:#cdb9a8;--copper:#963820;--copper-hover:#772c19;--green:#342722;
+  --code-label:#61583a;
+}

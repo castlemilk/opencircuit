@@ -282,7 +282,57 @@
           <svg id="route-overlay-svg" class="probe-leader-svg"></svg>
           <svg id="probe-leader-svg" class="probe-leader-svg"></svg>
           <div id="labels-overlay" class="labels-overlay"></div>
-          <div id="hover-hud" class="hover-hud mono hidden" aria-hidden="true"></div>
+          <div id="hover-hud" class="hover-hud hidden" aria-hidden="true">
+            <div class="hh-head">
+              <div class="hh-thumb-wrap" id="hh-thumb-wrap">
+                <img id="hh-thumb" class="hh-thumb" src="./assets/components/mosfet_n.png" alt="" />
+              </div>
+              <div class="hh-ident">
+                <div class="hh-title-row">
+                  <span id="hh-id" class="hh-id mono">Q1</span>
+                  <span id="hh-kind" class="hh-kind">N-MOSFET</span>
+                </div>
+                <div id="hh-sub" class="hh-sub">IRLZ44N</div>
+              </div>
+              <span id="hh-badge" class="hh-badge mono">
+                <span class="hh-dot"></span>
+                <span id="hh-badge-txt">ACTIVE</span>
+              </span>
+            </div>
+
+            <div class="hh-metrics mono">
+              <div class="hh-mcell">
+                <span class="hh-mlbl" id="hh-m0-lbl">VOLTAGE</span>
+                <span class="hh-mval" id="hh-m0-val">0.00V</span>
+              </div>
+              <div class="hh-mcell">
+                <span class="hh-mlbl" id="hh-m1-lbl">CURRENT</span>
+                <span class="hh-mval" id="hh-m1-val">0.0mA</span>
+              </div>
+              <div class="hh-mcell">
+                <span class="hh-mlbl" id="hh-m2-lbl">TEMP</span>
+                <span class="hh-mval" id="hh-m2-val">25°C</span>
+              </div>
+            </div>
+
+            <div class="hh-scope-wrap" id="hh-scope-wrap">
+              <div class="hh-scope-bar mono">
+                <div class="hh-scope-tags">
+                  <span class="hh-ch ch1" id="hh-ch1-tag">CH1 V</span>
+                  <span class="hh-ch ch2" id="hh-ch2-tag">CH2 mA</span>
+                </div>
+                <span id="hh-scope-stat" class="hh-scope-stat">LIVE</span>
+              </div>
+              <canvas id="hh-spark-canvas" class="hh-spark-canvas" width="484" height="112"></canvas>
+            </div>
+
+            <div class="hh-aux hidden" id="hh-aux"></div>
+
+            <div class="hh-foot mono" id="hh-foot">
+              <div class="hh-pins" id="hh-pins"></div>
+              <span class="hh-hint" id="hh-hint">Click for DSO</span>
+            </div>
+          </div>
 
           <!-- Quiet Floating Status Whisper (auto-fades) -->
           <div id="toast-whisper" class="toast-whisper mono hidden"></div>

@@ -114,6 +114,8 @@ const state = {
   pendingPngExport: false,
   perfOpen: false,
   lastHoverCheckMs: 0,
+  hoverTarget: null, // { type: "comp", id } | { type: "pin", comp_id, pin_name, net_name }
+  hoverRenderedKey: "",
   perfSnap: null,
 
   dragging: null,
@@ -358,6 +360,8 @@ function populateSavedProjectsStrip() {
 }
 
 function hideHoverHud() {
+  state.hoverTarget = null;
+  state.hoverRenderedKey = "";
   const hud = el("hover-hud");
   if (hud && !hud.classList.contains("hidden")) {
     hud.classList.add("hidden");
@@ -366,9 +370,344 @@ function hideHoverHud() {
 
 function formatHoverCurrent(amps) {
   const abs = Math.abs(amps || 0);
-  if (abs >= 1.0) return `${abs.toFixed(2)}A`;
-  if (abs >= 0.001) return `${(abs * 1000).toFixed(1)}mA`;
-  return `${(abs * 1e6).toFixed(0)}µA`;
+  if (abs >= 1.0) return `${abs.toFixed(2)} A`;
+  if (abs >= 0.001) return `${(abs * 1000).toFixed(1)} mA`;
+  return `${(abs * 1e6).toFixed(0)} µA`;
+}
+
+function formatHoverPower(watts) {
+  const abs = Math.abs(watts || 0);
+  if (abs >= 1.0) return `${abs.toFixed(2)} W`;
+  return `${(abs * 1000).toFixed(0)} mW`;
+}
+
+function positionHoverHud(e, canvas, hud) {
+  const rect = canvas.getBoundingClientRect();
+  const cardW = hud.offsetWidth || 268;
+  const cardH = hud.offsetHeight || 204;
+  const cx = e.clientX - rect.left;
+  const cy = e.clientY - rect.top;
+
+  // Flip left if card would overflow right edge; clamp vertically inside viewport stage
+  let px = cx + 18;
+  if (px + cardW > rect.width - 12) {
+    px = Math.max(12, cx - cardW - 18);
+  }
+  let py = cy - Math.round(cardH * 0.42);
+  py = Math.max(12, Math.min(rect.height - cardH - 14, py));
+  hud.style.transform = `translate3d(${px.toFixed(0)}px, ${py.toFixed(0)}px, 0)`;
+}
+
+function drawHoverMiniDso(vSeries, iSeries, isDark, isRunning, singleChannel) {
+  const canvas = el("hh-spark-canvas");
+  if (!canvas) return;
+  const ctx = canvas.getContext("2d");
+  if (!ctx) return;
+  const w = canvas.width;
+  const h = canvas.height;
+  ctx.clearRect(0, 0, w, h);
+
+  // Subtle precision Swiss graticule (4 cols × 2 rows)
+  ctx.strokeStyle = isDark ? "rgba(255,255,255,0.07)" : "rgba(24,24,27,0.07)";
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  for (let gx = 1; gx < 4; gx++) {
+    const x = Math.round((w * gx) / 4) + 0.5;
+    ctx.moveTo(x, 0);
+    ctx.lineTo(x, h);
+  }
+  const midY = Math.round(h * 0.5) + 0.5;
+  ctx.moveTo(0, midY);
+  ctx.lineTo(w, midY);
+  ctx.stroke();
+
+  const n = vSeries.length;
+  if (n < 2) return;
+
+  const padT = 10;
+  const padB = 10;
+  const usableH = h - padT - padB;
+  const padL = 4;
+  const padR = 10;
+  const usableW = w - padL - padR;
+
+  const plotTrace = (arr, strokeCol, fillTopCol, fillBotCol, lineW, withFill) => {
+    let minV = Infinity;
+    let maxV = -Infinity;
+    for (let k = 0; k < arr.length; k++) {
+      const val = arr[k];
+      if (val < minV) minV = val;
+      if (val > maxV) maxV = val;
+    }
+    const span = maxV - minV;
+    const minSpan = Math.max(0.4, Math.abs(maxV) * 0.12);
+    if (span < minSpan) {
+      const mid = (minV + maxV) * 0.5;
+      minV = mid - minSpan * 0.5;
+      maxV = mid + minSpan * 0.5;
+    } else {
+      const margin = span * 0.12;
+      minV -= margin;
+      maxV += margin;
+    }
+    const range = Math.max(1e-6, maxV - minV);
+    const yAt = (val) => padT + usableH - ((val - minV) / range) * usableH;
+
+    // Optional soft gradient fill beneath CH1 trace
+    if (withFill) {
+      const grad = ctx.createLinearGradient(0, padT, 0, h - padB);
+      grad.addColorStop(0, fillTopCol);
+      grad.addColorStop(1, fillBotCol);
+      ctx.beginPath();
+      for (let k = 0; k < arr.length; k++) {
+        const x = padL + (k / (arr.length - 1)) * usableW;
+        const y = yAt(arr[k]);
+        if (k === 0) ctx.moveTo(x, y);
+        else ctx.lineTo(x, y);
+      }
+      ctx.lineTo(padL + usableW, h - padB + 4);
+      ctx.lineTo(padL, h - padB + 4);
+      ctx.closePath();
+      ctx.fillStyle = grad;
+      ctx.fill();
+    }
+
+    // Crisp anti-aliased oscilloscope trace
+    ctx.beginPath();
+    for (let k = 0; k < arr.length; k++) {
+      const x = padL + (k / (arr.length - 1)) * usableW;
+      const y = yAt(arr[k]);
+      if (k === 0) ctx.moveTo(x, y);
+      else ctx.lineTo(x, y);
+    }
+    ctx.strokeStyle = strokeCol;
+    ctx.lineWidth = lineW;
+    ctx.lineJoin = "round";
+    ctx.lineCap = "round";
+    ctx.stroke();
+
+    // Live glowing leading-edge phosphor cursor dot when running
+    const lastX = padL + usableW;
+    const lastY = yAt(arr[arr.length - 1]);
+    if (isRunning) {
+      ctx.beginPath();
+      ctx.arc(lastX, lastY, 5.5, 0, Math.PI * 2);
+      ctx.fillStyle = fillTopCol;
+      ctx.fill();
+    }
+    ctx.beginPath();
+    ctx.arc(lastX, lastY, 2.7, 0, Math.PI * 2);
+    ctx.fillStyle = strokeCol;
+    ctx.fill();
+  };
+
+  // CH2 Current (drawn underneath CH1 so Voltage pops crisply in front)
+  if (!singleChannel && iSeries && iSeries.length >= 2) {
+    plotTrace(
+      iSeries,
+      isDark ? "#38bdf8" : "#1d4ed8",
+      isDark ? "rgba(56,189,248,0.22)" : "rgba(29,78,216,0.16)",
+      "rgba(29,78,216,0.0)",
+      2.1,
+      false,
+    );
+  }
+  // CH1 Voltage (primary Swiss vermilion / coral)
+  plotTrace(
+    vSeries,
+    isDark ? "#f87171" : "#dc3826",
+    isDark ? "rgba(248,113,113,0.22)" : "rgba(220,56,38,0.14)",
+    "rgba(220,56,38,0.0)",
+    2.6,
+    true,
+  );
+}
+
+function renderHoverHudContents(targetChanged = false) {
+  const hud = el("hover-hud");
+  const target = state.hoverTarget;
+  if (!hud || !target || !state.circuit || hud.classList.contains("hidden")) return;
+
+  const isDark = document.body.dataset.canvasTone === "dark";
+  const volts = state.lastFrame?.node_voltages_v || {};
+
+  if (target.type === "comp") {
+    const comp = state.circuit.components.find((c) => c.id === target.id);
+    if (!comp) {
+      hideHoverHud();
+      return;
+    }
+    const st = state.lastFrame?.component_states?.[comp.id];
+    const hist = state.compHistory.get(comp.id) || [];
+    const windowN = Math.min(hist.length, 76);
+    const slice = windowN > 0 ? hist.slice(hist.length - windowN) : [];
+
+    hud.classList.remove("pin-mode");
+    el("hh-thumb-wrap").classList.remove("hidden");
+
+    if (targetChanged) {
+      el("hh-id").textContent = comp.id;
+      el("hh-kind").textContent = comp.kind.replace("_", " ");
+      el("hh-sub").textContent = comp.part_number && comp.part_number !== comp.label
+        ? `${comp.label} · ${comp.part_number}`
+        : comp.label;
+      const src = componentThumbSrc(comp.kind);
+      const img = el("hh-thumb");
+      if (img && !img.getAttribute("src")?.endsWith(src.slice(1))) img.src = src;
+    }
+
+    // Operating state pill
+    const badge = el("hh-badge");
+    const badgeTxt = el("hh-badge-txt");
+    let bCls = "hh-badge mono";
+    let bLabel = state.running ? "LIVE" : "HOLD";
+    if (st?.thermal_warning) {
+      bCls += " warn";
+      bLabel = `HOT ${st.temperature_c.toFixed(0)}°C`;
+    } else if (comp.kind === "switch") {
+      const on = Boolean(comp.params?.state_active);
+      bCls += on ? " live" : " muted";
+      bLabel = on ? "CLOSED" : "OPEN";
+    } else if (comp.kind === "led") {
+      const lit = (st?.luminance ?? 0) > 0.08;
+      bCls += lit ? " live" : " muted";
+      bLabel = lit ? "EMITTING" : "DARK";
+    } else if (comp.kind === "mosfet_n" || comp.kind === "mosfet_p") {
+      const on = Math.abs(st?.current_a ?? 0) > 0.004;
+      bCls += on ? " live" : " muted";
+      bLabel = on ? "ON" : "CUTOFF";
+    } else if (st?.logic_output && st.logic_output !== "undefined") {
+      const hi = st.logic_output === "high";
+      bCls += hi ? " live" : " muted";
+      bLabel = hi ? "HIGH" : "LOW";
+    } else if (state.running && Math.abs(st?.current_a ?? 0) > 1e-4) {
+      bCls += " live";
+      bLabel = "ACTIVE";
+    } else {
+      bCls += " muted";
+    }
+    badge.className = bCls;
+    badgeTxt.textContent = bLabel;
+
+    // 3-Column Live Metrics
+    const vDrop = st?.voltage_drop_v ?? 0;
+    const curA = st?.current_a ?? 0;
+    const pwrW = st?.power_w ?? 0;
+    const tempC = st?.temperature_c ?? 25.0;
+
+    el("hh-m0-lbl").textContent = comp.kind === "mosfet_n" || comp.kind === "mosfet_p" ? "Vds" : "VOLTAGE";
+    el("hh-m0-val").textContent = `${vDrop >= 0 ? "" : "-"}${Math.abs(vDrop).toFixed(2)} V`;
+    el("hh-m0-val").className = "hh-mval";
+
+    el("hh-m1-lbl").textContent = "CURRENT";
+    el("hh-m1-val").textContent = formatHoverCurrent(curA);
+    el("hh-m1-val").className = Math.abs(curA) > 0.005 ? "hh-mval on" : "hh-mval";
+
+    if (tempC >= 45 || st?.thermal_warning) {
+      el("hh-m2-lbl").textContent = "JUNCTION";
+      el("hh-m2-val").textContent = `${tempC.toFixed(1)}°C`;
+      el("hh-m2-val").className = st?.thermal_warning || tempC >= 70 ? "hh-mval hot" : "hh-mval";
+    } else {
+      el("hh-m2-lbl").textContent = "POWER";
+      el("hh-m2-val").textContent = formatHoverPower(pwrW);
+      el("hh-m2-val").className = "hh-mval";
+    }
+
+    // Mini-DSO Live Oscilloscope Waveform!
+    const vSeries = slice.map((s) => s.v);
+    const iSeries = slice.map((s) => s.iMa);
+    el("hh-ch1-tag").textContent = "CH1 V";
+    el("hh-ch2-tag").classList.remove("hidden");
+    el("hh-ch2-tag").textContent = "CH2 mA";
+
+    let vMin = Infinity;
+    let vMax = -Infinity;
+    for (const v of vSeries) {
+      if (v < vMin) vMin = v;
+      if (v > vMax) vMax = v;
+    }
+    const vpp = vSeries.length >= 2 ? vMax - vMin : 0;
+    const modePrefix = state.running ? "LIVE" : "HOLD";
+    el("hh-scope-stat").textContent =
+      vpp > 0.15 ? `${modePrefix} · ${vpp.toFixed(1)}Vpp` : `${modePrefix} · DC ${vDrop.toFixed(2)}V`;
+
+    drawHoverMiniDso(vSeries, iSeries, isDark, state.running, false);
+
+    // Optional LED Optical Flux or Switch Contact Bar
+    const aux = el("hh-aux");
+    if (comp.kind === "led") {
+      const lumPct = Math.round(Math.min(100, Math.max(0, (st?.luminance ?? 0) * 100)));
+      const ec = comp.params?.emission_color || { r: 0.2, g: 0.9, b: 0.5 };
+      const colRgb = `rgb(${Math.round(ec.r * 255)}, ${Math.round(ec.g * 255)}, ${Math.round(ec.b * 255)})`;
+      aux.classList.remove("hidden");
+      aux.innerHTML = `
+        <div class="hh-flux-row mono"><span>OPTICAL FLUX</span><span>${lumPct}%</span></div>
+        <div class="hh-flux-track"><div class="hh-flux-fill" style="width:${lumPct}%;background:${colRgb}"></div></div>
+      `;
+    } else if (comp.kind === "switch") {
+      const on = Boolean(comp.params?.state_active);
+      aux.classList.remove("hidden");
+      aux.innerHTML = `
+        <div class="hh-flux-row mono"><span>CONTACT STATE</span><span>${on ? "0.05 Ω CLOSED" : "1 GΩ OPEN"}</span></div>
+        <div class="hh-flux-track"><div class="hh-flux-fill" style="width:${on ? 100 : 0}%;background:var(--emerald)"></div></div>
+      `;
+    } else {
+      aux.classList.add("hidden");
+    }
+
+    // Live Pin Voltage Chips Footer
+    const pinsHtml = comp.pins
+      .slice(0, 3)
+      .map((p) => {
+        const pv = volts[p.net_name] ?? 0;
+        return `<span class="hh-pin-chip"><b>${p.name}</b> ${pv >= 0 ? "+" : ""}${pv.toFixed(1)}V</span>`;
+      })
+      .join("");
+    el("hh-pins").innerHTML = pinsHtml;
+    el("hh-hint").textContent = comp.kind === "switch" ? "Click to toggle" : "Click for DSO";
+  } else if (target.type === "pin") {
+    const netName = target.net_name;
+    const vNow = volts[netName] ?? 0;
+    const tf = state.lastFrame?.trace_flows?.find((f) => f.net_name === netName);
+    const iNet = tf?.current_a ?? 0;
+
+    hud.classList.add("pin-mode");
+    el("hh-thumb-wrap").classList.add("hidden");
+    el("hh-aux").classList.add("hidden");
+
+    if (targetChanged) {
+      el("hh-id").textContent = `${target.comp_id}.${target.pin_name}`;
+      el("hh-kind").textContent = "PIN PAD";
+      el("hh-sub").textContent = `Net · ${netName}`;
+    }
+
+    const badge = el("hh-badge");
+    badge.className = state.running ? "hh-badge mono live" : "hh-badge mono muted";
+    el("hh-badge-txt").textContent = state.running ? "PROBE" : "HOLD";
+
+    el("hh-m0-lbl").textContent = "NODE V";
+    el("hh-m0-val").textContent = `${vNow >= 0 ? "+" : ""}${vNow.toFixed(2)} V`;
+    el("hh-m0-val").className = "hh-mval";
+
+    el("hh-m1-lbl").textContent = "NET I";
+    el("hh-m1-val").textContent = formatHoverCurrent(iNet);
+    el("hh-m1-val").className = Math.abs(iNet) > 0.005 ? "hh-mval on" : "hh-mval";
+
+    el("hh-m2-lbl").textContent = "STATE";
+    el("hh-m2-val").textContent = Math.abs(vNow) > 2.2 ? "HIGH" : Math.abs(vNow) < 0.4 ? "LOW" : "MID";
+    el("hh-m2-val").className = Math.abs(vNow) > 2.2 ? "hh-mval on" : "hh-mval";
+
+    const nh = state.netHistory;
+    const winN = Math.min(nh.length, 76);
+    const vSeries = winN > 0 ? nh.slice(nh.length - winN).map((s) => s.volts?.[netName] ?? 0) : [];
+    el("hh-ch1-tag").textContent = netName;
+    el("hh-ch2-tag").classList.add("hidden");
+    el("hh-scope-stat").textContent = `${state.running ? "LIVE" : "HOLD"} · ${vNow >= 0 ? "+" : ""}${vNow.toFixed(2)}V`;
+    drawHoverMiniDso(vSeries, null, isDark, state.running, true);
+
+    el("hh-pins").innerHTML = `<span class="hh-pin-chip"><b>NET</b> ${netName}</span>`;
+    el("hh-hint").textContent = state.routeMode ? "Click to wire" : "Pin probe";
+  }
 }
 
 function update3DHoverHud(e, canvas) {
@@ -377,8 +716,14 @@ function update3DHoverHud(e, canvas) {
     hideHoverHud();
     return;
   }
+
+  // Always keep card smoothly anchored to pointer even between throttled raycasts
+  if (state.hoverTarget && !hud.classList.contains("hidden")) {
+    positionHoverHud(e, canvas, hud);
+  }
+
   const now = performance.now();
-  if (now - state.lastHoverCheckMs < 40) return;
+  if (now - state.lastHoverCheckMs < 36) return;
   state.lastHoverCheckMs = now;
 
   const rect = canvas.getBoundingClientRect();
@@ -389,26 +734,11 @@ function update3DHoverHud(e, canvas) {
     return;
   }
 
-  let html = "";
+  let nextTarget = null;
   const hitId = !state.routeMode && !state.measureMode ? state.engine.hit_test_component(uvX, uvY) : null;
   if (hitId) {
-    const comp = state.circuit.components.find((c) => c.id === hitId);
-    const st = state.lastFrame?.component_states?.[hitId];
-    if (comp) {
-      canvas.style.cursor = "pointer";
-      const safeLabel = String(comp.label || comp.kind).replace(/[<>&]/g, "");
-      if (comp.kind === "switch") {
-        const on = Boolean(comp.params?.state_active);
-        html = `<span class="hh-id">${comp.id}</span><span class="hh-sep">·</span><span class="${on ? "hh-on" : "hh-muted"}">${on ? "CLOSED" : "OPEN"}</span><span class="hh-sep">·</span><span class="hh-muted">click to toggle</span>`;
-      } else if (comp.kind === "led") {
-        const lum = st?.luminance ?? 0;
-        html = `<span class="hh-id">${comp.id}</span><span class="hh-sep">·</span><span class="hh-val">${formatHoverCurrent(st?.current_a)}</span><span class="hh-sep">·</span><span class="${lum > 0.08 ? "hh-on" : "hh-muted"}">${lum > 0.08 ? "LIT" : "OFF"}</span>`;
-      } else {
-        const temp = st?.temperature_c ?? 25.0;
-        const warnCls = st?.thermal_warning ? "hh-warn" : "";
-        html = `<span class="hh-id">${comp.id}</span><span class="hh-sep">·</span><span>${safeLabel}</span><span class="hh-sep">·</span><span class="hh-val">${formatHoverCurrent(st?.current_a)}</span><span class="hh-sep">·</span><span class="${warnCls}">${temp.toFixed(0)}°C</span>`;
-      }
-    }
+    canvas.style.cursor = "pointer";
+    nextTarget = { type: "comp", id: hitId };
   } else {
     if (!state.routeMode && !state.measureMode && !state.moveMode) {
       canvas.style.cursor = "";
@@ -417,23 +747,23 @@ function update3DHoverHud(e, canvas) {
     if (pt) {
       const pin = JSON.parse(state.engine.nearest_pin_at_board_mm_json(pt.x, pt.y, 1.9));
       if (pin) {
-        const v = state.lastFrame?.node_voltages_v?.[pin.net_name] ?? 0;
-        const sign = v >= 0 ? "+" : "";
-        html = `<span class="hh-id">${pin.comp_id}.${pin.pin_name}</span><span class="hh-sep">·</span><span>${pin.net_name}</span><span class="hh-sep">·</span><span class="hh-val">${sign}${v.toFixed(2)}V</span>`;
+        nextTarget = { type: "pin", comp_id: pin.comp_id, pin_name: pin.pin_name, net_name: pin.net_name };
       }
     }
   }
 
-  if (!html) {
+  if (!nextTarget) {
     hideHoverHud();
     return;
   }
 
-  hud.innerHTML = html;
+  const key = nextTarget.type === "comp" ? `c:${nextTarget.id}` : `p:${nextTarget.comp_id}.${nextTarget.pin_name}`;
+  const changed = key !== state.hoverRenderedKey;
+  state.hoverTarget = nextTarget;
+  state.hoverRenderedKey = key;
   hud.classList.remove("hidden");
-  const px = Math.min(rect.width - (hud.offsetWidth || 160) - 10, Math.max(10, e.clientX - rect.left + 14));
-  const py = Math.max(10, Math.min(rect.height - 34, e.clientY - rect.top - 12));
-  hud.style.transform = `translate3d(${px.toFixed(0)}px, ${py.toFixed(0)}px, 0)`;
+  renderHoverHudContents(changed);
+  positionHoverHud(e, canvas, hud);
 }
 
 function populatePalette() {
@@ -727,6 +1057,7 @@ function setActiveTool(tool) {
 
 function openComponentDso(compId) {
   if (!compId) return;
+  hideHoverHud();
   state.engine.select_component(compId);
   state.dsoHeld = false;
   state.dsoHeldSamples = null;
@@ -2442,6 +2773,7 @@ function bindEvents(canvas) {
     "wheel",
     (e) => {
       e.preventDefault();
+      hideHoverHud();
       const rect = canvas.getBoundingClientRect();
       const uvX = Math.max(0.02, Math.min(0.98, (e.clientX - rect.left) / Math.max(rect.width, 1)));
       const uvY = Math.max(0.02, Math.min(0.98, (e.clientY - rect.top) / Math.max(rect.height, 1)));
@@ -2668,6 +3000,9 @@ function loop() {
   }
 
   frameCounter++;
+  if (frameCounter % 3 === 0 && state.hoverTarget) {
+    renderHoverHudContents(false);
+  }
   if (frameCounter % 6 === 0) {
     if (inspecting) renderDsoPanel(false);
     if (state.activeView !== "3d") renderSchematicSvg();

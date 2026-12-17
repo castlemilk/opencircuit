@@ -1,0 +1,4 @@
+# Lattice iCEstick EB82, iCE40HX1K-TQ144: oscillator and LED1 only.
+set_io clk 21
+set_io led 99
+set_frequency clk 12

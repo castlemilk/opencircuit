@@ -10,6 +10,7 @@ pub mod enclosure;
 pub mod export;
 pub mod hierarchy;
 pub mod ipc2581;
+pub mod ir_preview;
 pub mod kicad;
 pub mod layout;
 pub mod library;

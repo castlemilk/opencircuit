@@ -1,0 +1,373 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>OpenCircuit Documentation — Engine, Studio, SDKs &amp; MCP</title>
+  <meta name="description" content="Complete engineering reference for OpenCircuit: Rust/WebGPU engine architecture, YAML DSL, ocspec/v1 datasheet ingest, MNA simulation, DRC/CAM, polyglot SDKs, and 20-tool MCP." />
+  <link rel="icon" type="image/svg+xml" href="./assets/brand/opencircuit-mark.svg" />
+  <link rel="stylesheet" href="./site/font.css" />
+  <link rel="stylesheet" href="./site/docs.css" />
+  <script src="./site/docs.js" defer></script>
+</head>
+<body>
+  <header class="docs-header">
+    <div class="docs-header-left">
+      <button id="btn-docs-menu" type="button" class="docs-mobile-btn" aria-label="Toggle navigation menu" aria-expanded="false">Menu</button>
+      <a href="./landing.html" class="docs-brand">
+        <img src="./assets/brand/opencircuit-mark.svg" width="22" height="22" alt="" aria-hidden="true" />
+        <span>OpenCircuit</span>
+      </a>
+      <span class="docs-slash" aria-hidden="true">/</span>
+      <span class="docs-crumb">Documentation</span>
+    </div>
+
+    <div class="docs-search-wrap">
+      <input id="docs-search" type="search" placeholder="Search documentation (/) — YAML, DRC-301, MCP, WebGPU…" aria-label="Search documentation" />
+      <span id="docs-search-count" class="docs-search-count" aria-live="polite"></span>
+    </div>
+
+    <nav class="docs-header-right" aria-label="Documentation links">
+      <a href="./landing.html">Overview</a>
+      <a href="https://github.com/castlemilk/opencircuit" target="_blank" rel="noopener noreferrer">GitHub</a>
+      <a href="./" class="docs-cta">Open Studio</a>
+    </nav>
+  </header>
+
+  <div class="docs-shell">
+    <aside id="docs-sidebar" class="docs-sidebar" aria-label="Documentation sections">
+      <div class="nav-group">
+        <div class="nav-group-title">Start</div>
+        <a href="#quickstart" class="nav-link active">Quickstart &amp; Local Environment</a>
+        <a href="#architecture" class="nav-link">Engine Architecture</a>
+      </div>
+      <div class="nav-group">
+        <div class="nav-group-title">Authoring</div>
+        <a href="#projects-yaml" class="nav-link">Projects &amp; YAML DSL (v1)</a>
+        <a href="#component-specs" class="nav-link">Component Specs (ocspec/v1)</a>
+      </div>
+      <div class="nav-group">
+        <div class="nav-group-title">Simulation &amp; Hardware</div>
+        <a href="#simulation-emc" class="nav-link">MNA Physics, DSO &amp; EMC Lab</a>
+        <a href="#layout-drc-cam" class="nav-link">Layout, Keepout DRC &amp; CAM</a>
+      </div>
+      <div class="nav-group">
+        <div class="nav-group-title">APIs &amp; AI Agents</div>
+        <a href="#sdks-gateway" class="nav-link">SDKs, Connect-Go &amp; REST</a>
+        <a href="#mcp-server" class="nav-link">MCP Server (20 Tools) &amp; Live Sync</a>
+      </div>
+      <div class="nav-group">
+        <div class="nav-group-title">Performance</div>
+        <a href="#profiling" class="nav-link">Benchmarks &amp; Browser Profiling</a>
+      </div>
+    </aside>
+
+    <main id="docs-content" class="docs-main">
+      <!-- 1. QUICKSTART -->
+      <section id="quickstart" class="doc-section" data-search="quickstart install taskfile local environment cli wasm desktop web studio">
+        <h1>OpenCircuit Documentation</h1>
+        <p class="lead">
+          OpenCircuit is a Rust and WebGPU hardware CAD engine, real-time circuit simulator, and polyglot API platform. The same Rust core runs natively as a gRPC/MCP daemon, a desktop application, and a 120 FPS browser WebAssembly studio.
+        </p>
+
+        <h2>Local setup with Taskfile</h2>
+        <p>Run the full local stack (Rust engine, Connect-Go API gateway on <code>:8080</code>, and browser WebGPU studio on <code>:5178</code>) using Task:</p>
+        <pre><code># Stand up Rust engine, Connect-Go gateway (:8080) &amp; WebGPU Studio (:5178)
+task up
+
+# Or build &amp; serve only the browser WASM Studio locally
+task web:build
+task web:dev
+
+# Launch native Rust desktop workstation (winit + wgpu)
+task desktop
+
+# Run the 22-benchmark release performance gate
+task bench</code></pre>
+
+        <h3>Direct studio routes</h3>
+        <table class="doc-table">
+          <thead>
+            <tr>
+              <th>Route</th>
+              <th>Surface</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr><td><code>http://127.0.0.1:5178/</code> or <code>/studio</code></td><td>WebGPU Hardware Studio (Projects, 3D/2D canvas, DSO, EMC, DRC, CAM)</td></tr>
+            <tr><td><code>http://127.0.0.1:5178/landing</code></td><td>Product overview &amp; interactive shader/SDK showcase</td></tr>
+            <tr><td><code>http://127.0.0.1:5178/docs</code></td><td>Searchable engineering documentation portal</td></tr>
+            <tr><td><code>http://127.0.0.1:8080/docs</code></td><td>Connect-Go Gateway interactive REST &amp; OpenAPI 3.1 reference</td></tr>
+            <tr><td><code>http://127.0.0.1:8080/mcp</code></td><td>Streamable HTTP MCP JSON-RPC 2.0 endpoint (20 tools)</td></tr>
+          </tbody>
+        </table>
+      </section>
+
+      <!-- 2. ARCHITECTURE -->
+      <section id="architecture" class="doc-section" data-search="architecture rust crates core sim render wasm desktop engine proto connect-go protobuf buf">
+        <h2>Engine Architecture</h2>
+        <p>
+          OpenCircuit separates electrical physics, board geometry, stylized 3D rendering, and API transport into clean Rust crates and a Connect-Go gateway driven by Protobuf schemas in <code>proto/opencircuit/v1/</code>.
+        </p>
+
+        <table class="doc-table">
+          <thead>
+            <tr>
+              <th>Crate / Module</th>
+              <th>Responsibility</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr><td><code>crates/opencircuit-core</code></td><td>Circuit IR, YAML compiler, 100-part catalog, <code>ocspec/v1</code> datasheet parser, placement optimizer, keepout-aware octilinear autorouter, DRC/ERC/DFM rules, IPC-2141 stackup, Gerber/Excellon/CPL/STEP/IPC-2581 exporters, and profiler.</td></tr>
+            <tr><td><code>crates/opencircuit-sim</code></td><td>Modified Nodal Analysis (MNA) DC/transient Newton-Raphson solver, coupled thermal model, AC Bode sweep, Monte Carlo, 2D Thermal/PDN FEM, VNA S-parameters, TDR, Eye diagrams, spatial EMI coupling, FMEA faults, and 6-gate sign-off reports.</td></tr>
+            <tr><td><code>crates/opencircuit-render</code></td><td>Stylized PBR <code>wgpu</code> renderer (Studio, Stipple, Thermal, X-Ray, Blueprint), procedural 3D packages (PCB, Breadboard, Perfboard, Flex FPC), 4 KB zero-vertex-write GPU telemetry uniform patching, and smooth 24×16 surface thermal/PDN heatmaps.</td></tr>
+            <tr><td><code>crates/opencircuit-wasm</code></td><td><code>wasm-bindgen</code> bridge compiling <code>core + sim + render</code> directly to WebGPU/WebGL2 inside modern browsers with exact linear-memory introspection.</td></tr>
+            <tr><td><code>crates/opencircuit-engine</code></td><td>Native gRPC server, CLI benchmark &amp; design review runner (<code>bench</code>, <code>review</code>), and native 20-tool stdio MCP server (<code>opencircuit-engine mcp</code>).</td></tr>
+            <tr><td><code>server/</code></td><td>Connect-Go HTTP/2 gateway exposing Connect-RPC, gRPC-Web, REST <code>/api/v1/*</code>, OpenAPI 3.1, Streamable HTTP MCP, and live SSE collaboration &amp; AI sync rooms (<code>/collab/stream</code>).</td></tr>
+          </tbody>
+        </table>
+
+        <figure class="doc-figure">
+          <img src="./site/media/studio-live-flow.gif" width="900" height="533" alt="Animated capture of OpenCircuit WebGPU showing glowing current streamlines and four-layer PCB stackup explode" loading="lazy" />
+          <figcaption>Real-time 4 KB GPU uniform telemetry updates keep current streamlines and optical LED bloom smooth during stackup peel.</figcaption>
+        </figure>
+      </section>
+
+      <!-- 3. PROJECTS & YAML DSL -->
+      <section id="projects-yaml" class="doc-section" data-search="projects circuits bootstrap blank default library yaml dsl keepouts mounting holes spatial noise">
+        <h2>Projects &amp; OpenCircuit YAML DSL (v1)</h2>
+        <p>
+          The Studio uses a project-first workspace stored locally under <code>opencircuit_projects_v2</code>. Open the <strong>Project</strong> tab in the left sidebar or click the top-left project breadcrumb to switch projects, initialize a new blank project or 10-circuit default library project, or bootstrap circuits from blank substrates, starter templates, or imported CAD files.
+        </p>
+
+        <h3>Declarative circuit format</h3>
+        <p>
+          Every board property — including <code>keepouts</code>, <code>mounting_holes</code>, <code>gnd_copper_pour</code>, <code>style</code>, and localized <code>spatial_noise_probes</code> — round-trips losslessly through <code>compile_yaml</code> and <code>export_yaml</code>:
+        </p>
+        <pre><code>opencircuit: v1
+name: RF Sensor Node Rev A
+board:
+  width_mm: 96
+  height_mm: 64
+  thickness_mm: 1.6
+  layers: 4
+  solder_mask: matte_obsidian   # matte_obsidian | emerald | cobalt | crimson | arctic_white | amber_polyimide
+  style: pcb                    # pcb | breadboard | perfboard | flex_fpc
+  gnd_copper_pour: true
+  keepouts:
+    - id: KO1
+      label: 2.4GHz BLE Antenna
+      kind: rf_antenna          # rf_antenna | copper_keepout | courtyard_keepout
+      center_mm: { x: 36, y: -23.5 }
+      width_mm: 17
+      height_mm: 11
+  mounting_holes:
+    - id: MH1
+      position_mm: { x: -43.2, y: -27.2 }
+      drill_mm: 3.2
+      pad_mm: 6.2
+      plated: true
+components:
+  V1: { type: voltage_source, value: 5V, position: [-34, -14] }
+  R1: { type: resistor, value: 330R, tolerance: 0.01, position: [0, 0] }
+  LED1: { type: led, value: 2.1V, color: "#22d3ee", position: [14, 0] }
+nets:
+  VCC_5V: [V1.+, R1.1]
+  ANODE:  [R1.2, LED1.A]
+  GND:    [V1.-, LED1.K]
+spatial_noise_probes:
+  - id: EMI1
+    label: Switching Inductor EMI
+    kind: emi_radiator          # emi_radiator | thermal_hotspot | ground_bounce | esd_zap
+    position_mm: { x: 6, y: -4 }
+    radius_mm: 14
+    amplitude_v: 1.8
+    frequency_hz: 120
+    enabled: true</code></pre>
+      </section>
+
+      <!-- 4. COMPONENT SPECS & VAULT -->
+      <section id="component-specs" class="doc-section" data-search="component vault 100 parts catalog ocspec v1 datasheet ingest esp32 stm32 tolerances parametric 3d">
+        <h2>Component Specs (<code>ocspec/v1</code>)</h2>
+        <p>
+          OpenCircuit ships with a normalized 100-part hardware catalog (MCUs including ESP32-WROOM-32E, STM32F411, RP2040, power MOSFETs, buck/LDO regulators, op-amps, sensors, connectors, and SMD passives) plus the <strong>Spec Forge</strong> (press <code>B</code> in Studio) to define custom YAML/JSON specs or auto-parse raw vendor datasheets into validated 3D components.
+        </p>
+
+        <pre><code>schema: ocspec/v1
+part_id: esp32_c6_wroom_1
+mpn: ESP32-C6-WROOM-1-N8
+manufacturer: Espressif Systems
+category: MCU / Wireless RF
+package:
+  footprint: Module
+  body_style: rf_shield_module
+  body_size_mm: [18.0, 25.5, 3.2]
+  pin_pitch_mm: 1.27
+ratings:
+  v_nom_v: 3.3
+  v_max_v: 3.6
+  i_max_a: 0.50
+  p_max_w: 1.65
+  t_max_c: 85.0
+tolerances:
+  primary_pct: 2.0
+  tempco_ppm_c: 50.0
+simulation:
+  kind: subcircuit_module
+  primary_value: 3.3</code></pre>
+        <p>
+          Any validated <code>ocspec/v1</code> part can be instantiated directly onto the active PCB and renders its parametric 3D geometry (shielded RF cans, QFN/SOIC leads, heatsinks, or passives) automatically.
+        </p>
+      </section>
+
+      <!-- 5. SIMULATION, DSO & EMC -->
+      <section id="simulation-emc" class="doc-section" data-search="simulation mna newton raphson dso oscilloscope fft trigger emc noise esd fmea fault thermal fem sparam tdr eye">
+        <h2>MNA Physics, DSO Sampler &amp; EMC Lab</h2>
+        <p>
+          The solver runs coupled electrical and thermal Modified Nodal Analysis at each frame with sparse-column in-place Gaussian elimination and Newton-Raphson iterations for diodes, LEDs, MOSFETs, BJTs, and CMOS logic gates.
+        </p>
+
+        <ul>
+          <li><strong>DSO Signal Sampler:</strong> Click any component to inspect synchronized voltage (CH1), current (CH2), optional reference net (CH3), Auto/Normal/Single-Shot edge triggering, persistence trails, Hann-windowed FFT spectrum, and device I–V characteristic curves.</li>
+          <li><strong>Multi-Channel Scope Bench (<code>S</code>):</strong> Watch up to four board nets stacked simultaneously along the bottom of the viewport.</li>
+          <li><strong>Movable Board Noise Components:</strong> Place <code>EMI</code>, <code>THM</code>, <code>GBN</code>, or <code>ESD</code> components anywhere on the PCB (<code>N</code> or Components tab). Coupling into nearby nets uses inverse-square near-field distance attenuation directly inside the MNA right-hand side.</li>
+          <li><strong>FMEA Fault Injection:</strong> Right-click any component (or invoke MCP Tool #17) to inject <code>normal</code>, <code>open</code> (1 GΩ disconnect), or <code>short</code> (0.05 Ω bridge) failures and observe live thermal/current cascades.</li>
+          <li><strong>Signal Integrity &amp; Thermal FEM:</strong> Solve 36×24 2D heat diffusion and PDN IR-drop PDEs, 1 MHz–5 GHz S11/S21 VNA curves, 50 ps TDR impedance profiles, PRBS-7 Eye diagrams, and 25-trial tolerance Monte Carlo sweeps.</li>
+        </ul>
+
+        <figure class="doc-figure">
+          <img src="./site/media/dso-emc-bench.gif" width="860" height="538" alt="Live OpenCircuit DSO Signal Sampler responding to a 4.5 volt ESD pulse" loading="lazy" />
+          <figcaption>Real-time DSO sweep capturing a +4.5 V ESD surge across active circuit nodes.</figcaption>
+        </figure>
+      </section>
+
+      <!-- 6. LAYOUT, DRC & CAM -->
+      <section id="layout-drc-cam" class="doc-section" data-search="layout placement autorouter keepout drc 301 dfm 302 auto fix impedance ipc-2141 gerber excellon step ipc2581 signoff">
+        <h2>Layout, Keepout-Aware DRC &amp; CAM Fabrication</h2>
+        <p>
+          OpenCircuit combines force-directed placement optimization, keepout-aware 45° octilinear autorouting, high-speed differential pair &amp; serpentine length-tuning tools, IPC-2141 microstrip/stripline impedance calculators, and a configurable DRC/DFM rule matrix.
+        </p>
+
+        <table class="doc-table">
+          <thead>
+            <tr>
+              <th>Rule Code</th>
+              <th>Severity</th>
+              <th>Enforcement &amp; Auto-Fix</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr><td><code>ERC-001..003</code></td><td>Error / Warn</td><td>Missing GND reference, floating unconnected pins, and single-pin dangling nets.</td></tr>
+            <tr><td><code>DRC-101..106</code></td><td>Error / Warn</td><td>Courtyard overlap collisions, board-edge keepout, minimum trace width, IPC-2152 ampacity, and trace-to-pad clearance.</td></tr>
+            <tr><td><code>DFM-201..204</code></td><td>Error / Warn</td><td>Acute &lt;85° acid traps, solder-mask slivers, via drill &amp; annular ring minimums, and Power Net-Class width minimums.</td></tr>
+            <tr><td><code>DRC-301</code></td><td>Error</td><td>Component courtyard or copper trace intruding into an RF Antenna, Copper, or Courtyard Keepout Zone. Auto-Fix pushes components clear and detours copper around keepouts.</td></tr>
+            <tr><td><code>DFM-302</code></td><td>Warning</td><td>Component violating plated/NPTH mounting-hole mechanical screw-head clearance (<code>pad/2 + 1.2 mm</code>).</td></tr>
+            <tr><td><code>THM-201..202</code></td><td>Error / Warn</td><td>Junction temperature exceeding maximum rating or thermal power derating threshold.</td></tr>
+          </tbody>
+        </table>
+
+        <h3>CLI Design Sign-Off Dossier</h3>
+        <pre><code># Generate 6-gate fabrication sign-off report (Electrical, Thermal, EMC, DRC, BOM, CAM)
+cargo run --manifest-path crates/Cargo.toml --release -p opencircuit-engine -- review mosfet_led_driver</code></pre>
+      </section>
+
+      <!-- 7. SDKS & CONNECT-GO GATEWAY -->
+      <section id="sdks-gateway" class="doc-section" data-search="sdks typescript python go connect-go grpc rest openapi impedance">
+        <h2>Polyglot SDKs, Connect-Go &amp; REST API</h2>
+        <p>
+          The Connect-Go gateway (<code>server/</code>) serves Connect-RPC (HTTP/2 gRPC + JSON), REST JSON under <code>/api/v1/*</code>, OpenAPI 3.1 at <code>/openapi.json</code>, and Streamable HTTP MCP at <code>POST /mcp</code>. First-party SDKs live in <code>sdks/typescript</code>, <code>sdks/python</code>, and <code>sdks/go</code>.
+        </p>
+
+        <table class="doc-table">
+          <thead>
+            <tr>
+              <th>Endpoint</th>
+              <th>Purpose</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr><td><code>GET /api/v1/presets</code></td><td>List built-in reference circuits</td></tr>
+            <tr><td><code>POST /api/v1/circuits/compile</code></td><td>Compile and autoroute OpenCircuit YAML</td></tr>
+            <tr><td><code>POST /api/v1/simulate</code></td><td>Run MNA DC, transient, or AC sweep simulation</td></tr>
+            <tr><td><code>POST /api/v1/impedance</code></td><td>IPC-2141 microstrip/stripline Z₀, Zdiff &amp; IPC-2221 ampacity</td></tr>
+            <tr><td><code>POST /api/v1/mcp/tools/{tool}</code></td><td>Invoke any of the 20 MCP tools over REST (auto-broadcasts SSE sync)</td></tr>
+            <tr><td><code>GET /collab/stream?room=studio-live</code></td><td>Server-Sent Events live stream for multi-user &amp; AI agent sync</td></tr>
+            <tr><td><code>GET /openapi.json</code></td><td>Machine-readable OpenAPI 3.1.0 schema</td></tr>
+          </tbody>
+        </table>
+      </section>
+
+      <!-- 8. MCP SERVER (20 TOOLS) -->
+      <section id="mcp-server" class="doc-section" data-search="mcp model context protocol 20 tools claude cursor antigravity stdio sse live sync">
+        <h2>AI Agent MCP Server (20 Tools) &amp; Live 3D Sync</h2>
+        <p>
+          Connect Claude Desktop, Cursor, or Antigravity directly over stdio with zero network overhead, or connect over Streamable HTTP (<code>POST http://127.0.0.1:8080/mcp</code>). When <strong>Live Sync</strong> is enabled inside the Studio MCP modal, mutating MCP calls stream YAML updates over SSE directly onto the live 3D WebGPU board without resetting camera framing.
+        </p>
+
+        <pre><code>{
+  "mcpServers": {
+    "opencircuit": {
+      "command": "opencircuit-engine",
+      "args": ["mcp"]
+    }
+  }
+}</code></pre>
+
+        <h3>Exposed MCP tool catalog</h3>
+        <table class="doc-table">
+          <thead>
+            <tr>
+              <th>Tool Name</th>
+              <th>Capability</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr><td><code>list_presets</code> / <code>load_preset</code></td><td>Inspect and load built-in reference circuits into the active workspace</td></tr>
+            <tr><td><code>list_workspace_circuits</code></td><td>Enumerate active circuits in the session</td></tr>
+            <tr><td><code>compile_yaml_circuit</code> / <code>export_circuit_yaml</code></td><td>Compile declarative YAML or export lossless YAML (including keepouts &amp; noise spots)</td></tr>
+            <tr><td><code>search_component_catalog</code></td><td>Search the 100-part normalized library with datasheets and tolerances</td></tr>
+            <tr><td><code>ingest_datasheet_to_spec</code></td><td>Auto-process raw vendor datasheets into validated <code>ocspec/v1</code> and optionally place on PCB</td></tr>
+            <tr><td><code>add_or_move_component</code></td><td>Insert catalog/primitive parts or move, rotate, tune values, and wire pin nets</td></tr>
+            <tr><td><code>add_noise_emitter</code></td><td>Place, move, mute, or tune localized EMI, thermal, ground-bounce, or ESD emitters</td></tr>
+            <tr><td><code>add_keepout_zone</code></td><td>Place RF antenna, copper, or courtyard keepout zones and verify <code>DRC-301</code></td></tr>
+            <tr><td><code>add_mounting_holes</code></td><td>Place 4× M2/M2.5/M3 corner holes or custom plated/NPTH holes and verify <code>DFM-302</code></td></tr>
+            <tr><td><code>analyze_circuit_performance</code></td><td>Efficiency, power/thermal budget, per-net SNR, AC Bode -3 dB bandwidth &amp; insights</td></tr>
+            <tr><td><code>calculate_trace_impedance</code></td><td>IPC-2141 microstrip/stripline Z₀, Zdiff, 50 Ω width solver &amp; ampacity</td></tr>
+            <tr><td><code>run_monte_carlo</code></td><td>Component tolerance Monte Carlo sweep across randomized trials</td></tr>
+            <tr><td><code>analyze_si_and_thermal_fem</code></td><td>2D Thermal/PDN FEM, S11/S21 VNA, TDR profile &amp; PRBS-7 Eye diagram</td></tr>
+            <tr><td><code>optimize_layout_and_drc</code> / <code>auto_fix_drc</code></td><td>Force-directed placement optimization, keepout-aware routing &amp; Smart DRC Auto-Fix</td></tr>
+            <tr><td><code>inject_component_fault</code></td><td>FMEA hardware failure injector (<code>normal</code> / <code>open</code> / <code>short</code>)</td></tr>
+            <tr><td><code>export_fabrication</code></td><td>Gerber/Excellon/CPL manifest, BOM CSV, SPICE <code>.cir</code>, IPC-2581 XML, STEP AP214</td></tr>
+            <tr><td><code>generate_design_review</code></td><td>6-gate Engineering Design Sign-Off Dossier with Markdown report</td></tr>
+          </tbody>
+        </table>
+      </section>
+
+      <!-- 9. PROFILING & BENCHMARKS -->
+      <section id="profiling" class="doc-section" data-search="profiling benchmarks browser memory leak webgpu heap dom perf hud perfetto trace">
+        <h2>Benchmarks &amp; Browser Memory Profiling</h2>
+        <p>
+          OpenCircuit treats performance and leak hygiene as continuous release gates on both native Rust and browser WebGPU.
+        </p>
+
+        <ul>
+          <li><strong>Native 22-Benchmark Gate:</strong> Runs on every CI commit (<code>--fail-on-regression 100</code>) covering MNA scaling up to 102 components, AC Bode, Monte Carlo, FEM, RF S-parameters, 3D mesh builds across all 4 board styles, GPU 4 KB telemetry patches, autorouting, DRC, and CAM/STEP export.</li>
+          <li><strong>Zero-GC Browser Studio Loop:</strong> Pre-allocated <code>RingHistory</code> buffers eliminate per-frame <code>Array.shift()</code> and object churn; paused frames skip WASM→JS JSON serialization; SVG 2D schematic &amp; sidebar readouts patch in-place; <code>wgpu::Buffer</code> and resize render textures explicitly call <code>.destroy()</code>; <code>visibilitychange</code> pauses background tabs and <code>pagehide</code> deterministically releases WebGPU &amp; SSE handles.</li>
+          <li><strong>Built-In Engine Profiler HUD (<code>P</code>):</strong> Click the live telemetry bar in Studio (or press <code>P</code>) to inspect real-time FPS, WASM+GPU P50/P95, JS loop P50/P95, frame pacing, WASM linear memory, JS heap, DOM node count, export Perfetto Chrome traces, or run the built-in multi-preset <strong>Leak Check</strong> (<code>window.__opencircuitProfile()</code>).</li>
+        </ul>
+
+        <pre><code># Run native Rust release benchmarks
+cargo run --manifest-path crates/Cargo.toml --release -p opencircuit-engine -- bench --label local
+
+# Run live Browser Leak &amp; Performance Soak from Chrome DevTools Console
+await window.__opencircuitProfile(100)</code></pre>
+      </section>
+    </main>
+
+    <aside class="docs-toc" aria-label="On this page">
+      <div class="toc-title">On this page</div>
+      <nav id="docs-toc-nav"></nav>
+    </aside>
+  </div>
+</body>
+</html>

@@ -16,7 +16,25 @@ const MIME = {
   ".json": "application/json; charset=utf-8",
   ".svg": "image/svg+xml",
   ".png": "image/png",
+  ".jpg": "image/jpeg",
+  ".jpeg": "image/jpeg",
+  ".webp": "image/webp",
+  ".gif": "image/gif",
+  ".mp4": "video/mp4",
+  ".webm": "video/webm",
+  ".woff2": "font/woff2",
+  ".txt": "text/plain; charset=utf-8",
   ".yaml": "text/yaml; charset=utf-8",
+};
+
+const ROUTE_ALIASES = {
+  "/": "index.html",
+  "/studio": "index.html",
+  "/studio/": "index.html",
+  "/landing": "landing.html",
+  "/landing/": "landing.html",
+  "/docs": "docs.html",
+  "/docs/": "docs.html",
 };
 
 const server = http.createServer((req, res) => {
@@ -26,7 +44,7 @@ const server = http.createServer((req, res) => {
     res.end(JSON.stringify({ ok: true, app: "opencircuit-web-studio" }));
     return;
   }
-  const rel = urlPath === "/" ? "index.html" : urlPath.replace(/^\/+/, "");
+  const rel = ROUTE_ALIASES[urlPath] || urlPath.replace(/^\/+/, "");
   const fullPath = path.resolve(WEB_DIR, rel);
 
   if (!fullPath.startsWith(WEB_DIR) || !existsSync(fullPath) || statSync(fullPath).isDirectory()) {
@@ -36,11 +54,36 @@ const server = http.createServer((req, res) => {
   }
 
   const ext = path.extname(fullPath);
-  res.writeHead(200, {
-    "Content-Type": MIME[ext] || "application/octet-stream",
+  const stat = statSync(fullPath);
+  const contentType = MIME[ext] || "application/octet-stream";
+  const baseHeaders = {
+    "Content-Type": contentType,
+    "Accept-Ranges": "bytes",
     "Cache-Control": "no-cache",
     "Cross-Origin-Opener-Policy": "same-origin",
     "Cross-Origin-Embedder-Policy": "require-corp",
+    "Cross-Origin-Resource-Policy": "same-origin",
+  };
+
+  const rangeHeader = req.headers.range;
+  if (rangeHeader && /^bytes=\d*-\d*$/.test(rangeHeader)) {
+    const [startStr, endStr] = rangeHeader.replace(/^bytes=/, "").split("-");
+    const start = startStr ? Math.min(Number(startStr), stat.size - 1) : 0;
+    const end = endStr ? Math.min(Number(endStr), stat.size - 1) : stat.size - 1;
+    if (start <= end && start >= 0) {
+      res.writeHead(206, {
+        ...baseHeaders,
+        "Content-Range": `bytes ${start}-${end}/${stat.size}`,
+        "Content-Length": end - start + 1,
+      });
+      createReadStream(fullPath, { start, end }).pipe(res);
+      return;
+    }
+  }
+
+  res.writeHead(200, {
+    ...baseHeaders,
+    "Content-Length": stat.size,
   });
   createReadStream(fullPath).pipe(res);
 });

@@ -2,11 +2,21 @@ use crate::model::*;
 use std::collections::BTreeMap;
 
 /// Automatically routes crisp 45-degree chamfered Manhattan PCB traces & vias
-/// for every net in the circuit using Prim's minimum spanning tree per net.
+/// for every net in the circuit using Prim's minimum spanning tree per net,
+/// automatically detouring around RF Antenna & Copper Keepout Zones (`DRC-301`).
 pub fn autoroute_board(circuit: &mut Circuit) {
     circuit.rebuild_nets_from_pins();
     circuit.traces.clear();
     circuit.vias.clear();
+
+    let half_bw = (circuit.board.width_mm * 0.5 - 1.5).max(8.0);
+    let half_bh = (circuit.board.height_mm * 0.5 - 1.5).max(8.0);
+    let copper_keepouts: Vec<&KeepoutZone> = circuit
+        .board
+        .keepouts
+        .iter()
+        .filter(|k| matches!(k.kind, KeepoutKind::RfAntenna | KeepoutKind::CopperKeepout))
+        .collect();
 
     // Collect world coordinates of every pin grouped by net
     let mut net_pins: BTreeMap<String, Vec<Vec2>> = BTreeMap::new();
@@ -44,6 +54,20 @@ pub fn autoroute_board(circuit: &mut Circuit) {
             CopperLayer::Top
         };
 
+        // Precompute inflated AABBs for this trace width if keepouts exist
+        let boxes: Vec<(f64, f64, f64, f64)> = copper_keepouts
+            .iter()
+            .map(|kz| {
+                let pad = trace_width * 0.5 + 0.55;
+                (
+                    kz.center_mm.x - kz.width_mm * 0.5 - pad,
+                    kz.center_mm.x + kz.width_mm * 0.5 + pad,
+                    kz.center_mm.y - kz.height_mm * 0.5 - pad,
+                    kz.center_mm.y + kz.height_mm * 0.5 + pad,
+                )
+            })
+            .collect();
+
         // Prim's MST over pin points
         let n = points.len();
         let mut visited = vec![false; n];
@@ -74,7 +98,7 @@ pub fn autoroute_board(circuit: &mut Circuit) {
             let a = points[best_u];
             let b = points[best_v];
             let chamfer_offset = ((net_idx % 5) as f64 - 2.0) * 0.65;
-            let poly = route_octilinear(a, b, chamfer_offset);
+            let poly = route_octilinear_keepout_aware(a, b, chamfer_offset, &boxes, half_bw, half_bh);
 
             circuit.traces.push(TraceSegment {
                 net_name: net_name.clone(),
@@ -84,12 +108,18 @@ pub fn autoroute_board(circuit: &mut Circuit) {
             });
         }
 
-        // Add plated through-hole vias at each ground pin landing
+        // Add plated through-hole vias at each ground pin landing (avoiding keepout zones)
         if is_gnd {
             for pt in &points {
+                let offsets = [(1.1, 1.1), (-1.1, 1.1), (1.1, -1.1), (-1.1, -1.1)];
+                let chosen = offsets
+                    .iter()
+                    .map(|&(ox, oy)| Vec2::new(pt.x + ox, pt.y + oy))
+                    .find(|v| !point_in_any_box(*v, &boxes))
+                    .unwrap_or(Vec2::new(pt.x + 1.1, pt.y + 1.1));
                 circuit.vias.push(Via {
                     net_name: net_name.clone(),
-                    position_mm: Vec2::new(pt.x + 1.1, pt.y + 1.1),
+                    position_mm: chosen,
                     outer_diameter_mm: 1.2,
                     drill_diameter_mm: 0.6,
                 });
@@ -99,6 +129,116 @@ pub fn autoroute_board(circuit: &mut Circuit) {
     }
 
     circuit.revision += 1;
+}
+
+fn point_in_any_box(p: Vec2, boxes: &[(f64, f64, f64, f64)]) -> bool {
+    boxes
+        .iter()
+        .any(|&(min_x, max_x, min_y, max_y)| p.x >= min_x && p.x <= max_x && p.y >= min_y && p.y <= max_y)
+}
+
+fn segment_hits_aabb(a: Vec2, b: Vec2, min_x: f64, max_x: f64, min_y: f64, max_y: f64) -> bool {
+    let mut t0 = 0.0f64;
+    let mut t1 = 1.0f64;
+    let dx = b.x - a.x;
+    let dy = b.y - a.y;
+    for &(p, q) in &[
+        (-dx, a.x - min_x),
+        (dx, max_x - a.x),
+        (-dy, a.y - min_y),
+        (dy, max_y - a.y),
+    ] {
+        if p.abs() < 1e-12 {
+            if q < 0.0 {
+                return false;
+            }
+        } else {
+            let r = q / p;
+            if p < 0.0 {
+                if r > t1 {
+                    return false;
+                }
+                if r > t0 {
+                    t0 = r;
+                }
+            } else {
+                if r < t0 {
+                    return false;
+                }
+                if r < t1 {
+                    t1 = r;
+                }
+            }
+        }
+    }
+    t0 <= t1
+}
+
+fn first_hit_box(pts: &[Vec2], boxes: &[(f64, f64, f64, f64)]) -> Option<(f64, f64, f64, f64)> {
+    for seg in pts.windows(2) {
+        for &b in boxes {
+            if segment_hits_aabb(seg[0], seg[1], b.0, b.1, b.2, b.3) {
+                return Some(b);
+            }
+        }
+    }
+    None
+}
+
+fn polyline_len(pts: &[Vec2]) -> f64 {
+    pts.windows(2).map(|w| w[0].dist(w[1])).sum()
+}
+
+fn route_octilinear_keepout_aware(
+    a: Vec2,
+    b: Vec2,
+    lane_offset: f64,
+    boxes: &[(f64, f64, f64, f64)],
+    half_bw: f64,
+    half_bh: f64,
+) -> Vec<Vec2> {
+    let default_poly = route_octilinear(a, b, lane_offset);
+    if boxes.is_empty() {
+        return default_poly;
+    }
+    let Some(hit) = first_hit_box(&default_poly, boxes) else {
+        return default_poly;
+    };
+
+    let mut candidates: Vec<Vec<Vec2>> = Vec::with_capacity(10);
+    // Clean single-elbow L alternatives
+    candidates.push(vec![a, Vec2::new(b.x, a.y), b]);
+    candidates.push(vec![a, Vec2::new(a.x, b.y), b]);
+
+    // 4-sided U/Z detours around the obstructing keepout zone with 0.85mm clearance
+    let (min_x, max_x, min_y, max_y) = hit;
+    let margin = 0.85;
+    let y_bot = (min_y - margin).clamp(-half_bh, half_bh);
+    let y_top = (max_y + margin).clamp(-half_bh, half_bh);
+    let x_left = (min_x - margin).clamp(-half_bw, half_bw);
+    let x_right = (max_x + margin).clamp(-half_bw, half_bw);
+
+    candidates.push(vec![a, Vec2::new(a.x, y_bot), Vec2::new(b.x, y_bot), b]);
+    candidates.push(vec![a, Vec2::new(a.x, y_top), Vec2::new(b.x, y_top), b]);
+    candidates.push(vec![a, Vec2::new(x_left, a.y), Vec2::new(x_left, b.y), b]);
+    candidates.push(vec![a, Vec2::new(x_right, a.y), Vec2::new(x_right, b.y), b]);
+    // Corner-wrap detours for endpoints tucked beside the keepout edge
+    candidates.push(vec![a, Vec2::new(x_left, a.y), Vec2::new(x_left, y_top), Vec2::new(b.x, y_top), b]);
+    candidates.push(vec![a, Vec2::new(x_left, a.y), Vec2::new(x_left, y_bot), Vec2::new(b.x, y_bot), b]);
+    candidates.push(vec![a, Vec2::new(x_right, a.y), Vec2::new(x_right, y_top), Vec2::new(b.x, y_top), b]);
+    candidates.push(vec![a, Vec2::new(x_right, a.y), Vec2::new(x_right, y_bot), Vec2::new(b.x, y_bot), b]);
+
+    let mut best_clean: Option<(f64, Vec<Vec2>)> = None;
+    for cand in candidates {
+        if first_hit_box(&cand, boxes).is_none() {
+            let len = polyline_len(&cand);
+            if best_clean.as_ref().map_or(true, |(bl, _)| len < *bl) {
+                best_clean = Some((len, cand));
+            }
+        }
+    }
+
+    best_clean.map(|(_, p)| p).unwrap_or(default_poly)
 }
 
 /// Builds a clean 45-degree chamfered PCB trace path between `a` and `b`.
@@ -134,5 +274,47 @@ fn route_octilinear(a: Vec2, b: Vec2, lane_offset: f64) -> Vec<Vec2> {
         } else {
             vec![a, corner1, corner2, b]
         }
+    }
+}
+
+#[cfg(test)]
+mod keepout_route_tests {
+    use super::*;
+
+    #[test]
+    fn keepout_aware_autorouter_detours_traces_with_zero_drc_301() {
+        let mut circuit = crate::presets::load_preset("mosfet_led_driver").unwrap();
+        let bw = circuit.board.width_mm;
+        let bh = circuit.board.height_mm;
+        circuit.board.add_corner_mounting_holes("M3");
+        circuit.board.keepouts.push(KeepoutZone {
+            id: "KO1".into(),
+            label: "2.4GHz RF Antenna".into(),
+            kind: KeepoutKind::RfAntenna,
+            center_mm: Vec2::new(bw * 0.5 - 12.0, -bh * 0.5 + 8.5),
+            width_mm: 17.0,
+            height_mm: 11.0,
+        });
+        circuit.board.keepouts.push(KeepoutZone {
+            id: "KO2".into(),
+            label: "HV Copper Keepout".into(),
+            kind: KeepoutKind::CopperKeepout,
+            center_mm: Vec2::new(-bw * 0.5 + 13.0, bh * 0.5 - 9.5),
+            width_mm: 15.0,
+            height_mm: 10.0,
+        });
+
+        let rules = crate::drc::DesignRules::default();
+        let fix = crate::drc::auto_fix_drc_with_rules(&mut circuit, None, &rules);
+        let drc301: Vec<_> = fix
+            .report_after
+            .violations
+            .iter()
+            .filter(|v| v.code == "DRC-301")
+            .collect();
+        assert!(
+            drc301.is_empty(),
+            "expected keepout-aware autorouter + auto-fix to yield 0 DRC-301 errors, got: {drc301:#?}"
+        );
     }
 }

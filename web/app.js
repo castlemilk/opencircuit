@@ -100,11 +100,17 @@ const state = {
     seed: 1,
   },
 
-  // 100-Component Normalized OpenCircuit Hardware Vault & Datasheet Explorer State
+  // 100-Component Normalized OpenCircuit Hardware Vault & Spec Forge (`ocspec/v1`) State
   catalog: [],
+  customSpecIds: new Set(),
+  sampleDatasheets: [],
   catalogCategory: "All",
   catalogSelectedId: "esp32_wroom_32e",
   catalogOpen: false,
+  vaultTab: "vault",      // vault | forge
+  forgeMode: "ingest",    // ingest | yaml | json
+  forgeResult: null,      // latest parsed/validated { ok, spec, validation, yaml, json, extracted_fields, source_format }
+  dsSpecFormat: "yaml",   // yaml | json
 
   // Configurable Studio Preferences (persisted to localStorage)
   prefs: {
@@ -185,7 +191,8 @@ async function boot() {
     const engine = await OpenCircuitBrowserEngine.create(canvas);
     state.engine = engine;
     state.presets = JSON.parse(engine.list_presets_json());
-    state.catalog = JSON.parse(engine.list_component_catalog_json());
+    state.sampleDatasheets = JSON.parse(engine.list_sample_datasheets_json());
+    refreshCatalogFromEngine();
     el("total-index-num").textContent = String(state.presets.length).padStart(2, "0");
 
     // Set crisp gallery exposure defaults & balanced framing for 3-zone spatial canvas
@@ -2285,8 +2292,9 @@ function bindEvents(canvas) {
   el("btn-spatial-scatter").onclick = () => scatterRandomSpatialNoise(3);
   el("btn-spatial-clear").onclick = () => clearSpatialNoiseProbes();
 
-  // 100-Component Normalized Hardware Vault & Datasheet Explorer
-  el("btn-open-vault").onclick = () => openCatalogModal();
+  // 100-Component Normalized Hardware Vault & Spec Forge (`ocspec/v1`)
+  el("btn-open-vault").onclick = () => openCatalogModal(null, null, "vault");
+  el("btn-open-forge").onclick = () => openCatalogModal(null, null, "forge");
   el("btn-catalog-close").onclick = () => closeCatalogModal();
   el("catalog-modal").onclick = (e) => {
     if (e.target === el("catalog-modal")) closeCatalogModal();
@@ -2296,6 +2304,58 @@ function bindEvents(canvas) {
     const selId = state.engine?.selected_component();
     const comp = state.circuit?.components?.find((c) => c.id === selId);
     openDatasheetForComponent(comp);
+  };
+  for (const btn of document.querySelectorAll("#vault-mode-tabs button")) {
+    btn.onclick = () => switchVaultTab(btn.dataset.vaultTab);
+  }
+  for (const btn of document.querySelectorAll("#forge-input-tabs button")) {
+    btn.onclick = () => switchForgeMode(btn.dataset.forgeMode);
+  }
+  el("btn-forge-autoprocess").onclick = () => runDatasheetAutoIngest();
+  el("forge-spec-editor").addEventListener("input", () => validateForgeEditorLive());
+  el("btn-forge-to-yaml").onclick = () => {
+    if (state.forgeResult?.yaml) {
+      el("forge-spec-editor").value = state.forgeResult.yaml;
+      switchForgeMode("yaml", false);
+      validateForgeEditorLive();
+    }
+  };
+  el("btn-forge-to-json").onclick = () => {
+    if (state.forgeResult?.json) {
+      el("forge-spec-editor").value = state.forgeResult.json;
+      switchForgeMode("json", false);
+      validateForgeEditorLive();
+    }
+  };
+  el("input-forge-file").onchange = async (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const text = await file.text();
+    e.target.value = "";
+    const low = file.name.toLowerCase();
+    if (low.endsWith(".ocspec.yaml") || low.endsWith(".ocspec.json") || (text.includes("ocspec") && text.includes("ratings"))) {
+      el("forge-spec-editor").value = text;
+      switchForgeMode(text.trim().startsWith("{") ? "json" : "yaml", false);
+      validateForgeEditorLive();
+      setWhisper(`Loaded ${file.name} into Spec Forge`);
+    } else {
+      el("forge-raw-input").value = text;
+      switchForgeMode("ingest", false);
+      runDatasheetAutoIngest();
+      setWhisper(`Auto-processed ${file.name} into OpenCircuit spec`);
+    }
+  };
+  el("btn-forge-render").onclick = () => commitForgeSpec(true);
+  el("btn-forge-save").onclick = () => commitForgeSpec(false);
+  el("btn-forge-dl-yaml").onclick = () => {
+    if (!state.forgeResult?.yaml || !state.forgeResult?.spec) return;
+    downloadText(`${state.forgeResult.spec.part_id}.ocspec.yaml`, state.forgeResult.yaml, "text/yaml");
+    setWhisper(`Exported ${state.forgeResult.spec.part_id}.ocspec.yaml`);
+  };
+  el("btn-forge-dl-json").onclick = () => {
+    if (!state.forgeResult?.json || !state.forgeResult?.spec) return;
+    downloadText(`${state.forgeResult.spec.part_id}.ocspec.json`, state.forgeResult.json, "application/json");
+    setWhisper(`Exported ${state.forgeResult.spec.part_id}.ocspec.json`);
   };
 
   const applySimSpeed = (val) => {
@@ -5201,7 +5261,18 @@ function buildCmdKCatalog() {
       keywords: "vault catalog 100 components library datasheet tolerance esp32 stm32 rp2040",
       badge: "VAULT",
       kbd: "B",
-      run: () => openCatalogModal(),
+      run: () => openCatalogModal(null, null, "vault"),
+    },
+    {
+      group: "EMC · Noise & Fault Injection",
+      tag: "SPEC FORGE",
+      icon: "parts",
+      title: "Spec Forge: Auto-Process Datasheet → OpenCircuit Spec",
+      sub: "Paste PDF datasheet text or vendor JSON/YAML dataspec → validate & render in 3D",
+      desc: "Converts raw manufacturer datasheets or semi-structured vendor JSON/YAML dataspecs into 12-check validated ocspec/v1 component specs with parametric 3D rendering.",
+      keywords: "datasheet ingest auto process dataspec spec forge yaml json custom component",
+      badge: "INGEST",
+      run: () => openCatalogModal(null, null, "forge"),
     },
     {
       group: "Viewport & Platforms",
@@ -5828,10 +5899,19 @@ function renderSidebarVaultMatches(query) {
   }
 }
 
-function openCatalogModal(selectPartId = null, initialQuery = null) {
+function refreshCatalogFromEngine() {
+  if (!state.engine) return;
+  state.catalog = JSON.parse(state.engine.list_component_catalog_json());
+  const customIds = JSON.parse(state.engine.list_custom_spec_ids_json());
+  state.customSpecIds = new Set(customIds.map((s) => s.toLowerCase()));
+  if (el("vault-total-num")) el("vault-total-num").textContent = String(state.catalog.length);
+}
+
+function openCatalogModal(selectPartId = null, initialQuery = null, initialTab = "vault") {
   const modal = el("catalog-modal");
   if (!modal || !state.catalog?.length) return;
   state.catalogOpen = true;
+  refreshCatalogFromEngine();
   if (selectPartId) {
     state.catalogSelectedId = selectPartId;
     state.catalogCategory = "All";
@@ -5840,10 +5920,285 @@ function openCatalogModal(selectPartId = null, initialQuery = null) {
     el("catalog-search").value = initialQuery;
   }
   modal.classList.remove("hidden");
-  renderCatalogModal();
-  setTimeout(() => {
-    if (!selectPartId) el("catalog-search")?.focus();
-  }, 40);
+  switchVaultTab(initialTab);
+  if (initialTab === "vault") {
+    renderCatalogModal();
+    setTimeout(() => {
+      if (!selectPartId) el("catalog-search")?.focus();
+    }, 40);
+  }
+}
+
+function switchVaultTab(tab) {
+  state.vaultTab = tab === "forge" ? "forge" : "vault";
+  document.querySelectorAll("#vault-mode-tabs button").forEach((b) => {
+    b.classList.toggle("active", b.dataset.vaultTab === state.vaultTab);
+  });
+  el("catalog-pane-vault")?.classList.toggle("hidden", state.vaultTab !== "vault");
+  el("catalog-pane-forge")?.classList.toggle("hidden", state.vaultTab !== "forge");
+  el("catalog-count-pill")?.classList.toggle("hidden", state.vaultTab !== "vault");
+  if (state.vaultTab === "vault") {
+    renderCatalogModal();
+  } else {
+    initForgeSamples();
+    if (!state.forgeResult && state.sampleDatasheets.length > 0) {
+      el("forge-raw-input").value = state.sampleDatasheets[0].raw_content;
+      runDatasheetAutoIngest();
+    } else {
+      renderForgeRightPane();
+    }
+  }
+}
+
+function switchForgeMode(mode, syncEditor = true) {
+  state.forgeMode = mode;
+  document.querySelectorAll("#forge-input-tabs button").forEach((b) => {
+    b.classList.toggle("active", b.dataset.forgeMode === mode);
+  });
+  el("forge-ingest-panel")?.classList.toggle("hidden", mode !== "ingest");
+  el("forge-spec-panel")?.classList.toggle("hidden", mode === "ingest");
+  if (mode !== "ingest") {
+    if (el("forge-spec-fmt-lbl")) {
+      el("forge-spec-fmt-lbl").textContent = mode === "json" ? "ocspec/v1 JSON · Live Compliance Validation" : "ocspec/v1 YAML · Live Compliance Validation";
+    }
+    if (syncEditor && state.forgeResult) {
+      const nextText = mode === "json" ? state.forgeResult.json : state.forgeResult.yaml;
+      if (nextText) el("forge-spec-editor").value = nextText;
+    }
+    validateForgeEditorLive();
+  }
+}
+
+function initForgeSamples() {
+  const bar = el("forge-sample-pills");
+  if (!bar || bar.childElementCount > 0 || !state.sampleDatasheets.length) return;
+  bar.innerHTML = "";
+  for (const s of state.sampleDatasheets) {
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "mono";
+    btn.textContent = s.title.split(" (")[0];
+    btn.title = `${s.title} — ${s.subtitle}`;
+    btn.onclick = () => {
+      bar.querySelectorAll("button").forEach((b) => b.classList.remove("active"));
+      btn.classList.add("active");
+      el("forge-raw-input").value = s.raw_content;
+      runDatasheetAutoIngest();
+    };
+    bar.appendChild(btn);
+  }
+  bar.firstElementChild?.classList.add("active");
+}
+
+function runDatasheetAutoIngest() {
+  if (!state.engine) return;
+  const raw = (el("forge-raw-input")?.value || "").trim();
+  if (!raw) {
+    setWhisper("Paste datasheet text or a vendor JSON/YAML dataspec first");
+    return;
+  }
+  const res = JSON.parse(state.engine.auto_process_datasheet_json(raw));
+  state.forgeResult = { ok: true, ...res };
+  if (el("forge-spec-editor")) {
+    el("forge-spec-editor").value = state.forgeMode === "json" ? res.json : res.yaml;
+  }
+  const fmtLabels = {
+    datasheet_text: "PDF / Raw Datasheet Text",
+    vendor_dataspec_json: "Vendor JSON Dataspec",
+    vendor_dataspec_yaml: "Vendor YAML Dataspec",
+    ocspec_v1: "OpenCircuit ocspec/v1",
+  };
+  if (el("forge-source-fmt")) {
+    el("forge-source-fmt").textContent = fmtLabels[res.source_format] || res.source_format;
+  }
+  if (el("forge-ingest-status")) {
+    el("forge-ingest-status").textContent = `Extracted ${res.extracted_fields.length} fields -> ${res.spec.mpn} (${res.validation.compliance_score_pct}% spec compliant)`;
+  }
+  const traceWrap = el("forge-trace-wrap");
+  const traceTable = el("forge-trace-table");
+  if (traceWrap && traceTable) {
+    traceWrap.classList.remove("hidden");
+    traceTable.innerHTML = res.extracted_fields
+      .map(
+        (tr) => `<div class="forge-trace-row">
+          <span class="forge-trace-field">${escAttr(tr.field)}</span>
+          <span class="forge-trace-val" title="${escAttr(tr.raw_match)}">${escAttr(tr.normalized_value)}</span>
+          <span class="forge-trace-conf">${tr.confidence_pct}%</span>
+        </div>`,
+      )
+      .join("");
+  }
+  renderForgeRightPane();
+}
+
+function validateForgeEditorLive() {
+  if (!state.engine) return;
+  const src = el("forge-spec-editor")?.value || "";
+  const parsed = JSON.parse(state.engine.validate_component_spec_str(src));
+  state.forgeResult = {
+    ...(state.forgeResult || {}),
+    ...parsed,
+  };
+  renderForgeRightPane();
+}
+
+function drawParametricPackageSvg(spec) {
+  if (!spec?.package) {
+    return `<div class="muted-xs mono" style="padding:48px 12px;text-align:center;color:#94a3b8">Enter or auto-process a valid component spec to preview its 3D parametric geometry.</div>`;
+  }
+  const [dx, dz, dy] = spec.package.dimensions_mm || [8, 8, 1.6];
+  const bodyHex = spec.package.body_color_hex || "#1e2430";
+  const hasShield = Boolean(spec.package.has_rf_shield || spec.package.body_style === "ic_module_rf");
+  const style = spec.package.body_style || "ic_package";
+  const pinN = Math.max(2, Math.min(24, (spec.pins || []).length));
+
+  // Scale top view cleanly into left box (220x136) and side elevation into right box (140x136)
+  const scale = Math.min(118 / Math.max(dx, 2), 92 / Math.max(dz, 2));
+  const w = Math.max(24, dx * scale);
+  const h = Math.max(20, dz * scale);
+  const cx = 112;
+  const cy = 74;
+  const x0 = cx - w / 2;
+  const y0 = cy - h / 2;
+
+  let topGeom = "";
+  if (style === "radial_can" || style === "led_dome") {
+    const r = Math.min(w, h) * 0.48;
+    const fillCol = style === "led_dome" && spec.simulation?.emission_color ? spec.simulation.emission_color : bodyHex;
+    topGeom = `<circle cx="${cx}" cy="${cy}" r="${r.toFixed(1)}" fill="${escAttr(fillCol)}" stroke="#94a3b8" stroke-width="1.4"/>
+      <circle cx="${cx}" cy="${cy}" r="${(r * 0.42).toFixed(1)}" fill="rgba(255,255,255,0.22)"/>`;
+  } else {
+    topGeom = `<rect x="${x0.toFixed(1)}" y="${y0.toFixed(1)}" width="${w.toFixed(1)}" height="${h.toFixed(1)}" rx="3" fill="${escAttr(bodyHex)}" stroke="#64748b" stroke-width="1.3"/>`;
+    if (hasShield) {
+      const shY = y0 + h * 0.30;
+      const shH = h * 0.66;
+      const shX = x0 + w * 0.08;
+      const shW = w * 0.84;
+      topGeom += `
+        <rect x="${shX.toFixed(1)}" y="${shY.toFixed(1)}" width="${shW.toFixed(1)}" height="${shH.toFixed(1)}" rx="2" fill="#cbd5e1" stroke="#f8fafc" stroke-width="1"/>
+        <text x="${cx}" y="${(shY + shH * 0.54).toFixed(1)}" text-anchor="middle" fill="#0f172a" font-size="8" font-family="monospace" font-weight="700">${escAttr((spec.mpn || "RF").slice(0, 14))}</text>
+        <path d="M ${(x0 + w * 0.14).toFixed(1)} ${(y0 + h * 0.22).toFixed(1)} V ${(y0 + h * 0.09).toFixed(1)} H ${(x0 + w * 0.38).toFixed(1)} V ${(y0 + h * 0.22).toFixed(1)} H ${(x0 + w * 0.62).toFixed(1)} V ${(y0 + h * 0.09).toFixed(1)} H ${(x0 + w * 0.86).toFixed(1)} V ${(y0 + h * 0.22).toFixed(1)}" fill="none" stroke="#eab308" stroke-width="2.1" stroke-linecap="square"/>
+      `;
+    } else {
+      topGeom += `<circle cx="${(x0 + 8).toFixed(1)}" cy="${(y0 + 8).toFixed(1)}" r="2.6" fill="#cbd5e1"/>
+        <text x="${cx}" y="${cy + 3}" text-anchor="middle" fill="#e2e8f0" font-size="8" font-family="monospace" font-weight="600">${escAttr((spec.mpn || "").slice(0, 12))}</text>`;
+    }
+    const perSide = Math.max(1, Math.min(8, Math.ceil(pinN / 2)));
+    for (let i = 0; i < perSide; i++) {
+      const py = y0 + (perSide === 1 ? h * 0.5 : (h * 0.18 + (i / (perSide - 1)) * h * 0.64));
+      topGeom += `<rect x="${(x0 - 6).toFixed(1)}" y="${(py - 2).toFixed(1)}" width="6" height="4" fill="#eab308" rx="0.8"/>`;
+      topGeom += `<rect x="${(x0 + w).toFixed(1)}" y="${(py - 2).toFixed(1)}" width="6" height="4" fill="#eab308" rx="0.8"/>`;
+    }
+  }
+
+  // Side elevation (right side)
+  const sW = Math.min(92, Math.max(30, w * 0.72));
+  const sH = Math.min(54, Math.max(10, dy * 6.5));
+  const sx = 310 - sW / 2;
+  const sy = 104 - sH;
+
+  return `<svg class="forge-blueprint-svg" viewBox="0 0 390 162" aria-label="Parametric Package Blueprint">
+    <defs>
+      <pattern id="bpgrid" width="14" height="14" patternUnits="userSpaceOnUse">
+        <path d="M 14 0 L 0 0 0 14" fill="none" stroke="rgba(148,163,184,0.12)" stroke-width="0.7"/>
+      </pattern>
+    </defs>
+    <rect width="390" height="162" fill="url(#bpgrid)"/>
+    <line x1="226" y1="12" x2="226" y2="150" stroke="rgba(148,163,184,0.22)" stroke-dasharray="3 3"/>
+    <text x="12" y="18" fill="#94a3b8" font-size="8.5" font-family="monospace">TOP PLAN · ${escAttr(style.toUpperCase())}</text>
+    <text x="238" y="18" fill="#94a3b8" font-size="8.5" font-family="monospace">SIDE ELEVATION</text>
+    ${topGeom}
+    <text x="${cx}" y="${(y0 + h + 16).toFixed(1)}" text-anchor="middle" fill="#38bdf8" font-size="8.5" font-family="monospace">X ${dx.toFixed(1)} mm</text>
+    <text x="${(x0 - 12).toFixed(1)}" y="${cy}" text-anchor="middle" fill="#38bdf8" font-size="8.5" font-family="monospace" transform="rotate(-90 ${(x0 - 12).toFixed(1)} ${cy})">Z ${dz.toFixed(1)} mm</text>
+    <line x1="242" y1="106" x2="378" y2="106" stroke="#334155" stroke-width="1.2"/>
+    <rect x="${sx.toFixed(1)}" y="${sy.toFixed(1)}" width="${sW.toFixed(1)}" height="${sH.toFixed(1)}" rx="2" fill="${hasShield ? "#cbd5e1" : escAttr(bodyHex)}" stroke="#94a3b8" stroke-width="1.2"/>
+    ${hasShield ? `<rect x="${(sx - 4).toFixed(1)}" y="100" width="${(sW + 8).toFixed(1)}" height="5.5" rx="1" fill="${escAttr(bodyHex)}" stroke="#64748b" stroke-width="0.8"/>` : ""}
+    <text x="310" y="126" text-anchor="middle" fill="#fbbf24" font-size="8.5" font-family="monospace">H ${dy.toFixed(1)} mm · ${pinN} pins</text>
+    <text x="310" y="142" text-anchor="middle" fill="#94a3b8" font-size="8" font-family="monospace">${hasShield ? "RF SHIELD + PCB ANT" : escAttr(spec.package.name || "")}</text>
+  </svg>`;
+}
+
+function renderForgeRightPane() {
+  const banner = el("forge-compliance-banner");
+  const issuesEl = el("forge-issues-list");
+  const bpCard = el("forge-blueprint-card");
+  const digest = el("forge-props-digest");
+  const dimsLbl = el("forge-pkg-dims-lbl");
+  const btnRender = el("btn-forge-render");
+  const btnSave = el("btn-forge-save");
+  if (!banner || !bpCard || !digest) return;
+
+  const res = state.forgeResult;
+  const val = res?.validation;
+  const spec = res?.spec;
+  const valid = Boolean(res?.ok && val?.valid && spec);
+
+  banner.className = `forge-compliance-banner mono ${valid ? "" : "fail"}`;
+  banner.innerHTML = valid
+    ? `<span>✓ SPEC COMPLIANT · ${val.checks_passed}/${val.checks_total} CHECKS</span><span>${val.compliance_score_pct}% PASS</span>`
+    : `<span>✕ SPEC VIOLATIONS · ${val?.checks_passed ?? 0}/${val?.checks_total ?? 12} CHECKS</span><span>FIX TO RENDER</span>`;
+
+  const issues = val?.issues || [];
+  if (issues.length > 0) {
+    issuesEl.classList.remove("hidden");
+    issuesEl.innerHTML = issues
+      .map(
+        (iss) => `<div class="forge-issue-item ${iss.severity === "warning" ? "warning" : ""}">
+          <b class="mono">[${iss.severity.toUpperCase()}] ${escAttr(iss.field)}</b>: ${escAttr(iss.message)}
+          <div class="muted-xs" style="margin-top:2px">→ ${escAttr(iss.remediation)}</div>
+        </div>`,
+      )
+      .join("");
+  } else {
+    issuesEl.classList.add("hidden");
+    issuesEl.innerHTML = "";
+  }
+
+  if (dimsLbl) {
+    dimsLbl.textContent = spec?.package?.dimensions_mm
+      ? `${spec.package.dimensions_mm[0].toFixed(1)} × ${spec.package.dimensions_mm[1].toFixed(1)} × ${spec.package.dimensions_mm[2].toFixed(1)} mm`
+      : "—";
+  }
+  bpCard.innerHTML = drawParametricPackageSvg(spec);
+
+  if (spec) {
+    digest.innerHTML = `
+      <div class="forge-prop-cell"><span class="forge-prop-k">MPN / Vendor</span><span class="forge-prop-v">${escAttr(spec.mpn)} · ${escAttr(spec.manufacturer)}</span></div>
+      <div class="forge-prop-cell"><span class="forge-prop-k">MNA Model</span><span class="forge-prop-v">${escAttr(spec.simulation.kind)} · val=${spec.simulation.primary_value}</span></div>
+      <div class="forge-prop-cell"><span class="forge-prop-k">Voltage Envelope</span><span class="forge-prop-v">${spec.ratings.v_supply_nom_v.toFixed(1)}V (Abs ${spec.ratings.v_abs_max_v.toFixed(1)}V)</span></div>
+      <div class="forge-prop-cell"><span class="forge-prop-k">Process Tolerance</span><span class="forge-prop-v">±${spec.tolerances.tolerance_pct}% · ${spec.tolerances.tempco_ppm.toFixed(0)} ppm/°C</span></div>
+      <div class="forge-prop-cell"><span class="forge-prop-k">Thermal / ESD</span><span class="forge-prop-v">${spec.ratings.r_theta_ja_c_w.toFixed(0)}°C/W · ±${spec.ratings.esd_hbm_kv.toFixed(1)}kV</span></div>
+      <div class="forge-prop-cell"><span class="forge-prop-k">3D Geometry</span><span class="forge-prop-v">${escAttr(spec.package.body_style)} · ${spec.pins.length} pins</span></div>
+    `;
+  } else {
+    digest.innerHTML = "";
+  }
+
+  if (btnRender) btnRender.disabled = !valid;
+  if (btnSave) btnSave.disabled = !valid;
+}
+
+function commitForgeSpec(placeOnBoard) {
+  if (!state.engine || !state.forgeResult?.ok || !state.forgeResult?.validation?.valid) return;
+  const specSrc = state.forgeMode === "ingest"
+    ? state.forgeResult.yaml
+    : el("forge-spec-editor")?.value || state.forgeResult.yaml;
+  try {
+    const out = JSON.parse(state.engine.register_component_spec_json(specSrc, placeOnBoard, Number.NaN, Number.NaN));
+    refreshCatalogFromEngine();
+    if (placeOnBoard && out.id) {
+      closeCatalogModal();
+      refreshCircuitState(false);
+      openComponentDso(out.id);
+      setWhisper(`Validated & rendered ${out.id} (${out.mpn}) from ocspec/v1 spec onto 3D board!`);
+    } else {
+      state.catalogSelectedId = out.part_id;
+      switchVaultTab("vault");
+      setWhisper(`Saved validated spec ${out.mpn} to Hardware Vault (${state.catalog.length} parts)`);
+    }
+  } catch (err) {
+    setWhisper(`Spec compliance rejected: ${err}`);
+  }
 }
 
 function closeCatalogModal() {
@@ -5920,6 +6275,7 @@ function renderCatalogModal() {
   }
 
   for (const p of filtered) {
+    const isCustom = state.customSpecIds.has(p.part_id.toLowerCase());
     const row = document.createElement("button");
     row.type = "button";
     row.className = `cat-part-row ${p.part_id === state.catalogSelectedId ? "active" : ""}`;
@@ -5932,6 +6288,7 @@ function renderCatalogModal() {
         </div>
         <div class="cat-part-name">${p.name}</div>
         <div class="cat-part-meta mono">
+          ${isCustom ? `<span class="cat-custom-tag">SPEC</span>` : ""}
           <span>${p.manufacturer}</span>
           <span>·</span>
           <span>${p.package}</span>
@@ -5962,7 +6319,11 @@ function renderCatalogDetail(part) {
   const hiVal = part.primary_value * (1 + tol / 100);
   const loTxt = formatVaultPrimaryValue({ ...part, primary_value: loVal });
   const hiTxt = formatVaultPrimaryValue({ ...part, primary_value: hiVal });
-  const yamlSrc = state.engine ? state.engine.get_catalog_part_yaml(part.part_id) : "";
+  const specBundle = state.engine ? JSON.parse(state.engine.get_catalog_part_spec_json(part.part_id)) : null;
+  const specYaml = specBundle?.yaml || (state.engine ? state.engine.get_catalog_part_yaml(part.part_id) : "");
+  const specJson = specBundle?.json || "";
+  const specVal = specBundle?.validation;
+  const shownSpecSrc = state.dsSpecFormat === "json" ? specJson : specYaml;
 
   pane.innerHTML = `
     <div class="ds-hero">
@@ -5974,7 +6335,7 @@ function renderCatalogDetail(part) {
           <div class="ds-mpn mono">${part.mpn}</div>
           <div class="ds-title">${part.name} · ${part.manufacturer}</div>
           <div class="ds-badges mono">
-            <span class="ds-badge active">${part.lifecycle.toUpperCase()} · RoHS</span>
+            <span class="ds-badge active">${specVal?.valid ? `✓ ${specVal.checks_passed}/${specVal.checks_total} SPEC PASS` : `${part.lifecycle.toUpperCase()} · RoHS`}</span>
             <span class="ds-badge">${part.category}</span>
             <span class="ds-badge">${part.package}</span>
             <span class="ds-badge">LCSC ${part.lcsc_part}</span>
@@ -5984,7 +6345,8 @@ function renderCatalogDetail(part) {
       </div>
       <div class="ds-hero-actions">
         <button id="btn-ds-place" class="btn-solid">+ Place on Board</button>
-        <a class="btn-hairline" style="text-align:center;text-decoration:none" href="${escAttr(s.datasheet_url)}" target="_blank" rel="noopener noreferrer">Official PDF Datasheet ↗</a>
+        <button id="btn-ds-fork-forge" class="btn-hairline">Edit in Spec Forge</button>
+        ${s.datasheet_url ? `<a class="mini-btn" style="text-align:center;text-decoration:none" href="${escAttr(s.datasheet_url)}" target="_blank" rel="noopener noreferrer">Official PDF Datasheet ↗</a>` : ""}
       </div>
     </div>
 
@@ -6083,19 +6445,39 @@ function renderCatalogDetail(part) {
     </table>
 
     <div class="ds-section-title">
-      <span>Normalized OpenCircuit v1 Format (.oc.yaml)</span>
-      <button id="btn-ds-copy-yaml" class="mini-btn mono">Copy .oc.yaml</button>
+      <span>Declarative OpenCircuit Spec (ocspec/v1)</span>
+      <div style="display:flex;align-items:center;gap:5px">
+        <div class="mini-seg" id="ds-spec-fmt-seg">
+          <button data-fmt="yaml" class="${state.dsSpecFormat !== "json" ? "active" : ""}">YAML</button>
+          <button data-fmt="json" class="${state.dsSpecFormat === "json" ? "active" : ""}">JSON</button>
+        </div>
+        <button id="btn-ds-copy-yaml" class="mini-btn mono">Copy</button>
+      </div>
     </div>
-    <pre class="ds-yaml-pre mono">${escAttr(yamlSrc)}</pre>
+    <pre class="ds-yaml-pre mono">${escAttr(shownSpecSrc)}</pre>
   `;
 
   el("btn-ds-place").onclick = () => placeCatalogPart(part.part_id);
+  el("btn-ds-fork-forge").onclick = () => {
+    if (!specBundle) return;
+    state.forgeResult = { ok: true, ...specBundle };
+    el("forge-spec-editor").value = state.dsSpecFormat === "json" ? specJson : specYaml;
+    switchVaultTab("forge");
+    switchForgeMode(state.dsSpecFormat === "json" ? "json" : "yaml", false);
+    setWhisper(`Forked ${part.mpn} into Spec Forge — edit YAML/JSON properties & render in 3D`);
+  };
+  for (const b of pane.querySelectorAll("#ds-spec-fmt-seg button")) {
+    b.onclick = () => {
+      state.dsSpecFormat = b.dataset.fmt;
+      renderCatalogDetail(part);
+    };
+  }
   el("btn-ds-copy-yaml").onclick = async () => {
     try {
-      await navigator.clipboard.writeText(yamlSrc);
-      setWhisper(`Copied normalized ${part.mpn} .oc.yaml to clipboard`);
+      await navigator.clipboard.writeText(shownSpecSrc);
+      setWhisper(`Copied ${part.mpn} ocspec/v1 ${state.dsSpecFormat.toUpperCase()} to clipboard`);
     } catch {
-      setWhisper(`Normalized ${part.mpn} YAML ready`);
+      setWhisper(`Normalized ${part.mpn} spec ready`);
     }
   };
 }

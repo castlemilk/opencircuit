@@ -106,6 +106,7 @@ mod browser {
         profiler: PerfProfiler,
         undo_stack: Vec<Circuit>,
         redo_stack: Vec<Circuit>,
+        custom_specs: Vec<ComponentSpec>,
     }
 
     #[wasm_bindgen]
@@ -239,6 +240,7 @@ mod browser {
                 profiler: PerfProfiler::new(),
                 undo_stack: Vec::new(),
                 redo_stack: Vec::new(),
+                custom_specs: Vec::new(),
             })
         }
 
@@ -1288,37 +1290,179 @@ mod browser {
             serde_json::to_string(&out).unwrap_or_else(|_| "[]".into())
         }
 
-        /// Returns the full 100-component normalized OpenCircuit Hardware Vault & Datasheet database.
+        /// Returns the full 100-component normalized OpenCircuit Hardware Vault + any registered custom YAML/JSON specs.
         pub fn list_component_catalog_json(&self) -> String {
-            serde_json::to_string(&component_catalog()).unwrap_or_else(|_| "[]".into())
+            let mut list: Vec<CatalogPart> = self
+                .custom_specs
+                .iter()
+                .map(ComponentSpec::to_catalog_part)
+                .collect();
+            let custom_ids: std::collections::HashSet<String> = list
+                .iter()
+                .map(|p| p.part_id.to_ascii_lowercase())
+                .collect();
+            for p in component_catalog() {
+                if !custom_ids.contains(&p.part_id.to_ascii_lowercase()) {
+                    list.push(p);
+                }
+            }
+            serde_json::to_string(&list).unwrap_or_else(|_| "[]".into())
+        }
+
+        pub fn list_custom_spec_ids_json(&self) -> String {
+            let ids: Vec<&str> = self.custom_specs.iter().map(|s| s.part_id.as_str()).collect();
+            serde_json::to_string(&ids).unwrap_or_else(|_| "[]".into())
+        }
+
+        /// Returns the full `ocspec/v1` specification (struct + YAML + JSON + 12-check validation report)
+        /// for any built-in catalog component or custom registered spec.
+        pub fn get_catalog_part_spec_json(&self, part_id: &str) -> Result<String, JsValue> {
+            let (spec, is_custom) = if let Some(cs) = self
+                .custom_specs
+                .iter()
+                .find(|s| s.part_id.eq_ignore_ascii_case(part_id) || s.mpn.eq_ignore_ascii_case(part_id))
+            {
+                (cs.clone(), true)
+            } else {
+                let part = find_catalog_part(part_id)
+                    .ok_or_else(|| JsValue::from_str(&format!("catalog part '{part_id}' not found")))?;
+                (ComponentSpec::from_catalog_part(&part), false)
+            };
+            let validation = validate_component_spec(&spec);
+            let yaml = spec.to_yaml().unwrap_or_default();
+            let json = spec.to_json_pretty().unwrap_or_default();
+            Ok(serde_json::json!({
+                "is_custom": is_custom,
+                "spec": spec,
+                "validation": validation,
+                "yaml": yaml,
+                "json": json,
+            })
+            .to_string())
+        }
+
+        /// Parses a YAML or JSON `ocspec/v1` component definition and strictly validates all properties.
+        pub fn validate_component_spec_str(&self, spec_src: &str) -> String {
+            match parse_component_spec(spec_src) {
+                Ok(spec) => {
+                    let validation = validate_component_spec(&spec);
+                    let yaml = spec.to_yaml().unwrap_or_default();
+                    let json = spec.to_json_pretty().unwrap_or_default();
+                    serde_json::json!({
+                        "ok": true,
+                        "error": serde_json::Value::Null,
+                        "spec": spec,
+                        "validation": validation,
+                        "yaml": yaml,
+                        "json": json,
+                    })
+                    .to_string()
+                }
+                Err(err) => serde_json::json!({
+                    "ok": false,
+                    "error": err,
+                    "spec": serde_json::Value::Null,
+                    "validation": {
+                        "valid": false,
+                        "compliance_score_pct": 0,
+                        "checks_passed": 0,
+                        "checks_total": 12,
+                        "issues": [{
+                            "severity": "error",
+                            "field": "syntax",
+                            "message": err,
+                            "remediation": "Fix YAML/JSON syntax or use Auto-Process Datasheet to generate a compliant ocspec/v1 spec."
+                        }]
+                    },
+                    "yaml": "",
+                    "json": "",
+                })
+                .to_string(),
+            }
+        }
+
+        /// Auto-processes raw datasheet text (PDF copy-paste) or vendor JSON/YAML dataspecs into a
+        /// normalized, validated OpenCircuit `ocspec/v1` specification with extraction provenance traces.
+        pub fn auto_process_datasheet_json(&self, raw_input: &str) -> String {
+            let res = auto_process_datasheet_to_spec(raw_input);
+            serde_json::to_string(&res).unwrap_or_else(|_| "{}".into())
+        }
+
+        /// Returns 5 built-in real-world sample datasheets and vendor JSON dataspecs for quick testing.
+        pub fn list_sample_datasheets_json(&self) -> String {
+            serde_json::to_string(&sample_datasheet_presets()).unwrap_or_else(|_| "[]".into())
+        }
+
+        /// Strictly validates a YAML/JSON `ocspec/v1` component spec, registers it into the live Hardware Vault,
+        /// and optionally places & renders its exact parametric 3D model directly onto the active board.
+        pub fn register_component_spec_json(
+            &mut self,
+            spec_src: &str,
+            place_on_board: bool,
+            x_mm: f64,
+            y_mm: f64,
+        ) -> Result<String, JsValue> {
+            let spec = parse_component_spec(spec_src).map_err(|e| JsValue::from_str(&e))?;
+            let validation = validate_component_spec(&spec);
+            if !validation.valid {
+                let first_err = validation
+                    .issues
+                    .iter()
+                    .find(|i| i.severity == SpecIssueSeverity::Error)
+                    .map(|i| format!("{}: {}", i.field, i.message))
+                    .unwrap_or_else(|| "spec failed validation".into());
+                return Err(JsValue::from_str(&format!(
+                    "Spec compliance failed ({}/{} checks): {first_err}",
+                    validation.checks_passed, validation.checks_total
+                )));
+            }
+
+            // Upsert into live custom spec registry
+            self.custom_specs
+                .retain(|s| !s.part_id.eq_ignore_ascii_case(&spec.part_id));
+            self.custom_specs.insert(0, spec.clone());
+
+            let placed_id = if place_on_board {
+                Some(self.place_spec_internal(&spec, x_mm, y_mm))
+            } else {
+                None
+            };
+
+            Ok(serde_json::json!({
+                "id": placed_id,
+                "part_id": spec.part_id,
+                "mpn": spec.mpn,
+                "validation": validation,
+                "catalog_part": spec.to_catalog_part(),
+                "circuit": &self.circuit,
+            })
+            .to_string())
         }
 
         /// Returns a normalized OpenCircuit v1 `.oc.yaml` definition for a specific catalog part.
         pub fn get_catalog_part_yaml(&self, part_id: &str) -> Result<String, JsValue> {
+            if let Some(cs) = self
+                .custom_specs
+                .iter()
+                .find(|s| s.part_id.eq_ignore_ascii_case(part_id) || s.mpn.eq_ignore_ascii_case(part_id))
+            {
+                return cs.to_yaml().map_err(|e| JsValue::from_str(&e));
+            }
             let part = find_catalog_part(part_id)
                 .ok_or_else(|| JsValue::from_str(&format!("catalog part '{part_id}' not found")))?;
             Ok(part.to_opencircuit_yaml())
         }
 
-        /// Normalizes and places a real-world component from the 100-part Hardware Vault onto the board.
-        /// Pass `x_mm` / `y_mm` as finite coordinates to drop at a specific point, or NaN for automatic clear placement.
-        pub fn place_catalog_part_json(
-            &mut self,
-            part_id: &str,
-            x_mm: f64,
-            y_mm: f64,
-        ) -> Result<String, JsValue> {
-            let part = find_catalog_part(part_id)
-                .ok_or_else(|| JsValue::from_str(&format!("catalog part '{part_id}' not found")))?;
+        fn place_spec_internal(&mut self, spec: &ComponentSpec, x_mm: f64, y_mm: f64) -> String {
             self.push_undo_internal();
 
-            let prefix = if part.category == "MCUs & Wireless"
-                || part.category == "Power & PMIC"
-                || part.category == "Sensors & MEMS"
+            let prefix = if spec.category == "MCUs & Wireless"
+                || spec.category == "Power & PMIC"
+                || spec.category == "Sensors & MEMS"
             {
                 "U"
             } else {
-                part.kind.designator_prefix()
+                spec.simulation.kind.designator_prefix()
             };
             let mut idx = 1usize;
             while self.circuit.component(&format!("{prefix}{idx}")).is_some() {
@@ -1326,14 +1470,13 @@ mod browser {
             }
             let new_id = format!("{prefix}{idx}");
 
-            let max_x = (self.circuit.board.width_mm * 0.5 - 8.0).max(6.0);
-            let max_y = (self.circuit.board.height_mm * 0.5 - 8.0).max(6.0);
+            let max_x = (self.circuit.board.width_mm * 0.5 - 9.0).max(6.0);
+            let max_y = (self.circuit.board.height_mm * 0.5 - 9.0).max(6.0);
             let pitch = self.circuit.board.style.grid_pitch_mm();
 
             let mut pos = if x_mm.is_finite() && y_mm.is_finite() {
                 Vec2::new(x_mm.clamp(-max_x, max_x), y_mm.clamp(-max_y, max_y))
             } else {
-                // Find a clean unoccupied grid slot spiraling out from board center
                 let n = self.circuit.components.len();
                 let mut best = Vec2::new(0.0, 0.0);
                 for slot in 0..32 {
@@ -1341,14 +1484,14 @@ mod browser {
                     let col = (k % 5) as f64 - 2.0;
                     let row = ((k / 5) % 4) as f64 - 1.5;
                     let cand = Vec2::new(
-                        (col * 16.0).clamp(-max_x, max_x),
-                        (row * 14.0).clamp(-max_y, max_y),
+                        (col * 17.0).clamp(-max_x, max_x),
+                        (row * 15.0).clamp(-max_y, max_y),
                     );
                     let clear = self
                         .circuit
                         .components
                         .iter()
-                        .all(|c| c.position_mm.dist(cand) > 10.5);
+                        .all(|c| c.position_mm.dist(cand) > 12.0);
                     if clear {
                         best = cand;
                         break;
@@ -1360,12 +1503,20 @@ mod browser {
             pos.x = (pos.x / pitch).round() * pitch;
             pos.y = (pos.y / pitch).round() * pitch;
 
-            let mut comp = part.to_opencircuit_component(&new_id, pos);
-            // Automatically reference ground-return pin on power/clock sources to GND so blank-slate builds simulate seamlessly!
+            let mut comp = spec.to_opencircuit_component(&new_id, pos);
             if matches!(
                 comp.kind,
                 ComponentKind::VoltageSource | ComponentKind::Clock | ComponentKind::CurrentSource
             ) {
+                if let Some(pos_pin) = comp.pins.iter_mut().find(|p| p.name == "+") {
+                    if pos_pin.net_name.is_empty() {
+                        pos_pin.net_name = if comp.kind == ComponentKind::Clock {
+                            format!("{new_id}_PWM")
+                        } else {
+                            format!("{new_id}_OUT")
+                        };
+                    }
+                }
                 if let Some(neg) = comp.pins.iter_mut().find(|p| p.name == "-") {
                     neg.net_name = "GND".into();
                 }
@@ -1378,10 +1529,34 @@ mod browser {
             let _ = self.simulator.solve_dc_operating_point();
             self.selected_id = Some(new_id.clone());
             self.mesh_dirty = true;
+            new_id
+        }
+
+        /// Normalizes and places a real-world component from the 100-part Hardware Vault (or custom specs) onto the board.
+        /// Pass `x_mm` / `y_mm` as finite coordinates to drop at a specific point, or NaN for automatic clear placement.
+        pub fn place_catalog_part_json(
+            &mut self,
+            part_id: &str,
+            x_mm: f64,
+            y_mm: f64,
+        ) -> Result<String, JsValue> {
+            let spec = if let Some(cs) = self
+                .custom_specs
+                .iter()
+                .find(|s| s.part_id.eq_ignore_ascii_case(part_id) || s.mpn.eq_ignore_ascii_case(part_id))
+            {
+                cs.clone()
+            } else {
+                let part = find_catalog_part(part_id)
+                    .ok_or_else(|| JsValue::from_str(&format!("catalog part '{part_id}' not found")))?;
+                ComponentSpec::from_catalog_part(&part)
+            };
+
+            let new_id = self.place_spec_internal(&spec, x_mm, y_mm);
             Ok(serde_json::json!({
                 "id": new_id,
-                "part_id": part.part_id,
-                "mpn": part.mpn,
+                "part_id": spec.part_id,
+                "mpn": spec.mpn,
                 "circuit": &self.circuit,
             })
             .to_string())

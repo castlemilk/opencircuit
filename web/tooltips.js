@@ -222,8 +222,14 @@ const TOOLTIP_CATALOG = [
     sel: "#btn-open-vault",
     tag: "COMPONENT VAULT",
     title: "100-Part Normalized Hardware Vault",
-    body: "Browse 100 real-world components (ESP32, RP2040, STM32, MOSFETs, Op-Amps, Sensors, Passives) with full datasheets, ±% tolerances, pinouts & YAML.",
+    body: "Browse 100 real-world components (ESP32, RP2040, STM32, MOSFETs, Op-Amps, Sensors, Passives) with full datasheets, ±% tolerances, pinouts & ocspec/v1 YAML/JSON.",
     kbd: "B",
+  },
+  {
+    sel: "#btn-open-forge",
+    tag: "SPEC FORGE",
+    title: "Datasheet → Spec Forge (YAML / JSON)",
+    body: "Auto-process raw manufacturer datasheets or vendor JSON/YAML dataspecs into validated ocspec/v1 component specs, then render parametrically in 3D.",
   },
   {
     sel: "#btn-comp-datasheet",

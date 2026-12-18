@@ -5,7 +5,6 @@
 //! passives, connectors, and switches) normalized into OpenCircuit's native `Component` format
 //! with complete datasheet limits, process tolerances, tempco, ESD HBM ratings, and pinout specs.
 
-use crate::library::{default_pins_for as footprint_pins_for, make_component};
 use crate::model::*;
 use serde::{Deserialize, Serialize};
 
@@ -64,52 +63,11 @@ pub struct CatalogPart {
 }
 
 impl CatalogPart {
-    /// Normalizes this catalog entry directly into a fully simulatable, routable,
-    /// renderable OpenCircuit `Component` preserving datasheet parasitics & tolerances.
+    /// Normalizes this catalog entry via `ComponentSpec` (`ocspec/v1`) directly into a fully
+    /// simulatable, routable, parametrically 3D-rendered OpenCircuit `Component`.
     pub fn to_opencircuit_component(&self, designator: &str, pos: Vec2) -> Component {
-        let mut comp = make_component(designator, self.kind, pos);
-        comp.label = self.name.clone();
-        comp.part_number = self.mpn.clone();
-        comp.footprint = self.footprint;
-        comp.pins = footprint_pins_for(self.kind, self.footprint);
-        comp.params.primary_value = self.primary_value;
-        comp.params.secondary_value = self.secondary_value;
-        comp.params.gain = self.gain;
-        comp.params.duty_cycle = self.duty_cycle;
-        comp.params.waveform = self.waveform;
-        if let Some(col) = self.emission_color {
-            comp.params.emission_color = col;
-        }
-        comp.params.parasitics = ParasiticSpec {
-            tolerance_ratio: (self.specs.tolerance_pct / 100.0).clamp(0.0005, 0.4),
-            esr_ohms: self.esr_ohms,
-            esl_henries: match self.footprint {
-                PackageFootprint::Smd0603 => 0.45e-9,
-                PackageFootprint::Smd0805 => 0.70e-9,
-                PackageFootprint::To220 => 4.50e-9,
-                PackageFootprint::Qfp32 => 1.80e-9,
-                _ => 1.40e-9,
-            },
-            tempco_ppm: self.specs.tempco_ppm,
-        };
-        comp.params.thermal = ThermalSpec {
-            r_theta_ja: self.specs.r_theta_ja_c_w.max(8.0),
-            thermal_capacitance: match self.footprint {
-                PackageFootprint::To220 | PackageFootprint::InductorShielded => 0.45,
-                PackageFootprint::Qfp32 | PackageFootprint::ElectrolyticRadial => 0.25,
-                _ => 0.08,
-            },
-            max_temp_c: self.specs.temp_max_c.max(70.0),
-            rated_power_w: self.specs.p_max_w.max(0.05),
-        };
-        comp.metadata.insert("catalog_id".into(), self.part_id.clone());
-        comp.metadata.insert("manufacturer".into(), self.manufacturer.clone());
-        comp.metadata.insert("package".into(), self.package.clone());
-        comp.metadata.insert("lcsc_part".into(), self.lcsc_part.clone());
-        comp.metadata.insert("datasheet_url".into(), self.specs.datasheet_url.clone());
-        comp.metadata.insert("tolerance_pct".into(), format!("{:.2}", self.specs.tolerance_pct));
-        comp.metadata.insert("esd_hbm_kv".into(), format!("{:.1}", self.specs.esd_hbm_kv));
-        comp
+        crate::component_spec::ComponentSpec::from_catalog_part(self)
+            .to_opencircuit_component(designator, pos)
     }
 
     /// Exports this catalog part as a standalone normalized OpenCircuit v1 `.oc.yaml` definition.

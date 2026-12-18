@@ -790,16 +790,22 @@ impl LiveSimulator {
                                 v_src += next_hash_jitter(time_s, idx) * (thermal_mv * 0.25e-3);
                             }
                         }
-                        if np > 0 {
-                            a[(np - 1) * dim + row] += 1.0;
-                            a[row * dim + (np - 1)] += 1.0;
+                        if np == nn {
+                            // Unwired/floating voltage source (both pins unconnected or same node): zero short-circuit current!
+                            a[row * dim + row] -= 1.0;
+                            rhs[row] = 0.0;
+                        } else {
+                            if np > 0 {
+                                a[(np - 1) * dim + row] += 1.0;
+                                a[row * dim + (np - 1)] += 1.0;
+                            }
+                            if nn > 0 {
+                                a[(nn - 1) * dim + row] -= 1.0;
+                                a[row * dim + (nn - 1)] -= 1.0;
+                            }
+                            a[row * dim + row] -= 1e-3;
+                            rhs[row] = v_src;
                         }
-                        if nn > 0 {
-                            a[(nn - 1) * dim + row] -= 1.0;
-                            a[row * dim + (nn - 1)] -= 1.0;
-                        }
-                        a[row * dim + row] -= 1e-3;
-                        rhs[row] = v_src;
                     }
                     ComponentKind::CurrentSource => {
                         let i_src = Self::eval_source_voltage(comp, time_s, is_dc_op);

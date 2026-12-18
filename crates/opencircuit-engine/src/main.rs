@@ -91,6 +91,35 @@ enum Commands {
         #[arg(long)]
         trace_out: Option<PathBuf>,
     },
+    /// Declarative YAML/JSON component specs (`ocspec/v1`): auto-ingest datasheets, validate & export catalog.
+    Spec {
+        #[command(subcommand)]
+        action: SpecCommands,
+    },
+}
+
+#[derive(Subcommand)]
+enum SpecCommands {
+    /// Auto-process raw datasheet text or vendor JSON/YAML dataspec into a validated OpenCircuit `ocspec/v1` spec.
+    Ingest {
+        /// Path to datasheet text / vendor JSON / YAML file, or built-in sample id (e.g. esp32_c6_wroom_1).
+        input: String,
+        /// Output format: yaml | json
+        #[arg(long, default_value = "yaml")]
+        format: String,
+        #[arg(short, long)]
+        out: Option<PathBuf>,
+    },
+    /// Strictly validate a YAML or JSON `ocspec/v1` component specification file.
+    Validate {
+        file: PathBuf,
+    },
+    /// Export all 100 built-in catalog components as individual validated `ocspec/v1` YAML/JSON files.
+    ExportCatalog {
+        dir: PathBuf,
+        #[arg(long, default_value = "yaml")]
+        format: String,
+    },
 }
 
 struct EngineState {
@@ -645,6 +674,83 @@ async fn main() -> Result<()> {
         } => {
             bench::run_profile_session(&target, frames, trace_out)?;
         }
+        Commands::Spec { action } => match action {
+            SpecCommands::Ingest { input, format, out } => {
+                let raw = if let Some(sample) = core::sample_datasheet_presets()
+                    .into_iter()
+                    .find(|s| s.id.eq_ignore_ascii_case(&input))
+                {
+                    sample.raw_content
+                } else {
+                    std::fs::read_to_string(&input)?
+                };
+                let res = core::auto_process_datasheet_to_spec(&raw);
+                let text = if format.eq_ignore_ascii_case("json") {
+                    res.json.clone()
+                } else {
+                    res.yaml.clone()
+                };
+                if let Some(path) = out {
+                    if let Some(parent) = path.parent() {
+                        if !parent.as_os_str().is_empty() {
+                            std::fs::create_dir_all(parent)?;
+                        }
+                    }
+                    std::fs::write(&path, &text)?;
+                    eprintln!(
+                        "✓ Auto-processed ({}) -> {} ({}/{} checks · {}% compliant) -> {}",
+                        res.source_format,
+                        res.spec.mpn,
+                        res.validation.checks_passed,
+                        res.validation.checks_total,
+                        res.validation.compliance_score_pct,
+                        path.display()
+                    );
+                } else {
+                    println!("{text}");
+                }
+            }
+            SpecCommands::Validate { file } => {
+                let raw = std::fs::read_to_string(&file)?;
+                let spec = core::parse_component_spec(&raw)
+                    .map_err(|e| anyhow::anyhow!("Spec parse error: {e}"))?;
+                let rep = core::validate_component_spec(&spec);
+                println!("{}", serde_json::to_string_pretty(&rep)?);
+                if !rep.valid {
+                    anyhow::bail!(
+                        "Component spec '{}' failed compliance ({}/{} checks)",
+                        spec.mpn,
+                        rep.checks_passed,
+                        rep.checks_total
+                    );
+                }
+            }
+            SpecCommands::ExportCatalog { dir, format } => {
+                std::fs::create_dir_all(&dir)?;
+                let is_json = format.eq_ignore_ascii_case("json");
+                let ext = if is_json { "ocspec.json" } else { "ocspec.yaml" };
+                let cat = core::component_catalog();
+                for part in &cat {
+                    let spec = core::ComponentSpec::from_catalog_part(part);
+                    let rep = core::validate_component_spec(&spec);
+                    if !rep.valid {
+                        anyhow::bail!("built-in part {} failed validation", part.part_id);
+                    }
+                    let body = if is_json {
+                        spec.to_json_pretty().map_err(|e| anyhow::anyhow!(e))?
+                    } else {
+                        spec.to_yaml().map_err(|e| anyhow::anyhow!(e))?
+                    };
+                    std::fs::write(dir.join(format!("{}.{ext}", spec.part_id)), body)?;
+                }
+                println!(
+                    "✓ Exported {} validated ocspec/v1 {} files to {}",
+                    cat.len(),
+                    format.to_uppercase(),
+                    dir.display()
+                );
+            }
+        },
     }
 
     Ok(())

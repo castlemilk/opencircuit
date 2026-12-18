@@ -1750,6 +1750,223 @@ fn add_component_geometry(
     };
     let flow = [0.0, 0.0, 0.0, sel_flag];
 
+    // Spec-Driven Parametric 3D Geometry (`ocspec/v1` metadata: RF shield modules, custom IC dimensions & sensor lids)
+    if let Some(body_style) = comp.metadata.get("spec_body_style").map(String::as_str) {
+        let dim_x = comp
+            .metadata
+            .get("spec_dim_x")
+            .and_then(|s| s.parse::<f32>().ok())
+            .unwrap_or(9.0)
+            .clamp(1.6, 36.0);
+        let dim_z = comp
+            .metadata
+            .get("spec_dim_z")
+            .and_then(|s| s.parse::<f32>().ok())
+            .unwrap_or(9.0)
+            .clamp(1.6, 36.0);
+        let dim_y = comp
+            .metadata
+            .get("spec_dim_y")
+            .and_then(|s| s.parse::<f32>().ok())
+            .unwrap_or(1.8)
+            .clamp(0.6, 16.0);
+        let body_rgb = comp
+            .metadata
+            .get("spec_body_color")
+            .and_then(|hex| parse_hex_rgb(hex))
+            .unwrap_or([0.11, 0.13, 0.17]);
+        let body_col = [body_rgb[0], body_rgb[1], body_rgb[2], 1.0];
+        let has_rf_shield = comp
+            .metadata
+            .get("spec_rf_shield")
+            .map(|v| v == "true")
+            .unwrap_or(false);
+        let pin_count = comp
+            .metadata
+            .get("spec_pin_count")
+            .and_then(|s| s.parse::<usize>().ok())
+            .unwrap_or(8)
+            .clamp(2, 48);
+
+        if body_style == "ic_module_rf" {
+            let rot = Mat3::from_rotation_y(yaw);
+            let hx = (dim_x * 0.5).clamp(4.5, 14.0);
+            let hz = (dim_z * 0.5).clamp(5.5, 16.0);
+            let pcb_h = 0.82f32;
+            let can_h = (dim_y - pcb_h).clamp(1.3, 4.2);
+            let gold = [0.92, 0.72, 0.24, 1.0];
+            let gold_mat = [0.92, 0.24, temp_norm * 0.4, 2.0];
+            let shield_col = [0.76, 0.79, 0.84, 1.0];
+            let shield_mat = [0.92, 0.24, temp_norm * 0.7, 2.0];
+
+            // 1. Dark matte carrier PCB substrate slab
+            mb.add_box(
+                base + Vec3::Y * (pcb_h * 0.5 + 0.05),
+                Vec3::new(hx, pcb_h * 0.5, hz),
+                yaw,
+                body_col,
+                hot_emissive,
+                epoxy_mat,
+                flow,
+            );
+            // 2. Stamped brushed-nickel RF EMI Shield Can (bottom ~68% of module)
+            if has_rf_shield {
+                let can_hz = hz * 0.64;
+                let can_cz = hz * 0.28;
+                mb.add_box(
+                    base + rot * Vec3::new(0.0, pcb_h + can_h * 0.5, can_cz),
+                    Vec3::new(hx * 0.84, can_h * 0.5, can_hz),
+                    yaw,
+                    shield_col,
+                    hot_emissive,
+                    shield_mat,
+                    flow,
+                );
+                // Chamfered shield crown rim
+                mb.add_box(
+                    base + rot * Vec3::new(0.0, pcb_h + can_h + 0.08, can_cz),
+                    Vec3::new(hx * 0.78, 0.08, can_hz * 0.94),
+                    yaw,
+                    [0.83, 0.86, 0.90, 1.0],
+                    [0.0; 3],
+                    shield_mat,
+                    flow,
+                );
+                // Laser-etched Pin-1 fiducial circle on RF shield corner
+                mb.add_cylinder_y(
+                    base + rot * Vec3::new(-hx * 0.62, pcb_h + can_h + 0.16, can_cz - can_hz * 0.74),
+                    0.45,
+                    0.45,
+                    0.06,
+                    12,
+                    [0.20, 0.22, 0.26, 1.0],
+                    [0.0; 3],
+                    epoxy_mat,
+                    flow,
+                );
+            }
+            // 3. Sculpted ENIG Gold 2.4 GHz Meandering Inverted-F PCB Antenna in keep-out zone
+            let ant_y = pcb_h + 0.10;
+            let ant_z0 = -hz * 0.84;
+            let ant_z1 = -hz * 0.44;
+            let ant_mid = (ant_z0 + ant_z1) * 0.5;
+            mb.add_box(
+                base + rot * Vec3::new(0.0, ant_y, ant_z0),
+                Vec3::new(hx * 0.72, 0.05, 0.24),
+                yaw,
+                gold,
+                [0.0; 3],
+                gold_mat,
+                flow,
+            );
+            for ix in [-0.62f32, -0.22, 0.18, 0.58] {
+                mb.add_box(
+                    base + rot * Vec3::new(hx * ix, ant_y, ant_mid),
+                    Vec3::new(0.24, 0.05, (ant_z1 - ant_z0) * 0.5),
+                    yaw,
+                    gold,
+                    [0.0; 3],
+                    gold_mat,
+                    flow,
+                );
+            }
+            mb.add_box(
+                base + rot * Vec3::new(-hx * 0.42, ant_y, ant_z1),
+                Vec3::new(hx * 0.22, 0.05, 0.24),
+                yaw,
+                gold,
+                [0.0; 3],
+                gold_mat,
+                flow,
+            );
+            mb.add_box(
+                base + rot * Vec3::new(hx * 0.38, ant_y, ant_z1),
+                Vec3::new(hx * 0.22, 0.05, 0.24),
+                yaw,
+                gold,
+                [0.0; 3],
+                gold_mat,
+                flow,
+            );
+            // 4. Castellated gold half-moon perimeter pads along left & right edges
+            let pads_side = (pin_count / 2).clamp(6, 12);
+            for side in [-1.0f32, 1.0] {
+                for p in 0..pads_side {
+                    let frac = (p as f32 / (pads_side - 1).max(1) as f32) * 2.0 - 1.0;
+                    let pz = hz * 0.24 + frac * (hz * 0.64);
+                    mb.add_box(
+                        base + rot * Vec3::new(side * (hx + 0.16), pcb_h * 0.5, pz),
+                        Vec3::new(0.32, pcb_h * 0.48, 0.26),
+                        yaw,
+                        gold,
+                        [0.0; 3],
+                        gold_mat,
+                        flow,
+                    );
+                }
+            }
+            return (Vec3::new(hx + 0.7, (pcb_h + can_h) * 0.6, hz + 0.7), None, None, None);
+        }
+
+        if (body_style == "ic_package" && comp.footprint != PackageFootprint::Sot23)
+            || body_style == "custom_box"
+        {
+            let rot = Mat3::from_rotation_y(yaw);
+            let hx = (dim_x * 0.5).clamp(2.0, 14.0);
+            let hz = (dim_z * 0.5).clamp(2.0, 14.0);
+            let hy = (dim_y * 0.5).clamp(0.45, 6.0);
+            let is_metal_lid = (body_rgb[0] + body_rgb[1] + body_rgb[2]) > 1.3;
+            let body_mat = if is_metal_lid {
+                [0.86, 0.28, temp_norm, 2.0]
+            } else {
+                epoxy_mat
+            };
+
+            mb.add_box(
+                base + Vec3::Y * (hy + 0.25),
+                Vec3::new(hx, hy, hz),
+                yaw,
+                body_col,
+                hot_emissive,
+                body_mat,
+                flow,
+            );
+            // Laser-etched Pin 1 circle dot on top-left corner
+            mb.add_cylinder_y(
+                base + rot * Vec3::new(-hx * 0.62, hy * 2.0 + 0.28, -hz * 0.62),
+                (hx.min(hz) * 0.10).clamp(0.24, 0.5),
+                (hx.min(hz) * 0.10).clamp(0.24, 0.5),
+                0.08,
+                12,
+                if is_metal_lid { [0.14, 0.16, 0.20, 1.0] } else { [0.80, 0.84, 0.88, 1.0] },
+                [0.0; 3],
+                [0.1, 0.5, temp_norm, 5.0],
+                flow,
+            );
+            let per_side = (pin_count / 2).clamp(2, 10);
+            for side in [-1.0f32, 1.0] {
+                for p in 0..per_side {
+                    let t = if per_side > 1 {
+                        (p as f32 / (per_side - 1) as f32) * 2.0 - 1.0
+                    } else {
+                        0.0
+                    };
+                    let pz = t * (hz * 0.72);
+                    mb.add_box(
+                        base + rot * Vec3::new(side * (hx + 0.52), 0.36, pz),
+                        Vec3::new(0.58, 0.18, 0.22),
+                        yaw,
+                        silver,
+                        [0.0; 3],
+                        silver_mat,
+                        flow,
+                    );
+                }
+            }
+            return (Vec3::new(hx + 0.9, hy + 0.4, hz + 0.6), None, None, None);
+        }
+    }
+
     // Sculpted Dieter Rams / Braun 3D Tactile Push/Toggle Switch with live physical ON/OFF depression & status ring!
     if comp.kind == ComponentKind::Switch {
         let rot = Mat3::from_rotation_y(yaw);
@@ -2097,5 +2314,28 @@ mod tests {
         assert!(scene.vertices[ds..de]
             .iter()
             .all(|v| (v.comp_idx - led_idx as f32).abs() < 1e-4 && (v.dyn_role - 3.0).abs() < 1e-4));
+    }
+
+    #[test]
+    fn spec_driven_rf_module_builds_parametric_3d_geometry() {
+        let presets = sample_datasheet_presets();
+        let ingest = auto_process_datasheet_to_spec(&presets[0].raw_content);
+        assert!(ingest.validation.valid);
+        let mut circuit = Circuit::new("rf_spec_test", "ESP32-C6 Spec Board");
+        circuit.components.push(
+            ingest
+                .spec
+                .to_opencircuit_component("U1", opencircuit_core::Vec2::new(0.0, 0.0)),
+        );
+        let scene = build_circuit_scene(&circuit, None, Some("U1"), &RenderSettings::default());
+        assert_eq!(scene.pick_boxes.len(), 1);
+        let pb = &scene.pick_boxes[0];
+        // Verify pick box reflects parametric 18×25.5mm module dimensions (width >= 16mm)
+        assert!(
+            (pb.max.x - pb.min.x) >= 16.0 && (pb.max.z - pb.min.z) >= 22.0,
+            "expected parametric RF module pick box >= 16×22mm, got {:.1}×{:.1}mm",
+            pb.max.x - pb.min.x,
+            pb.max.z - pb.min.z
+        );
     }
 }

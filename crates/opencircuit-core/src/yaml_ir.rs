@@ -143,6 +143,8 @@ pub struct YamlComponent {
     pub rated_power_w: Option<f64>,
     #[serde(default)]
     pub closed: Option<bool>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub metadata: BTreeMap<String, String>,
 }
 
 fn parse_color_hex_or_name(s: &str) -> ColorRgba {
@@ -278,6 +280,9 @@ pub fn compile_yaml(yaml_source: &str) -> Result<(Circuit, Vec<String>), YamlCom
         }
         if let Some(closed) = yc.closed {
             comp.params.state_active = closed;
+        }
+        if !yc.metadata.is_empty() {
+            comp.metadata.extend(yc.metadata);
         }
 
         // Inline component pin-to-net bindings
@@ -427,6 +432,7 @@ pub fn export_yaml(circuit: &Circuit) -> Result<String, serde_yaml::Error> {
                 } else {
                     None
                 },
+                metadata: c.metadata.clone(),
             },
         );
     }

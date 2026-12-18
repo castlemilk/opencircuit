@@ -433,6 +433,12 @@
               </span>
               <span class="vault-launch-kbd mono">B</span>
             </button>
+            <button id="btn-open-forge" class="forge-launch-btn" type="button">
+              <svg width="13.5" height="13.5" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5">
+                <path d="M8 2.5v11M2.5 8h11"/>
+              </svg>
+              <span>Datasheet → Spec Forge (YAML / JSON)</span>
+            </button>
             <div id="sidebar-vault-matches" class="sidebar-vault-matches hidden"></div>
           </section>
 
@@ -1178,18 +1184,22 @@
     </div>
   </div>
 
-  <!-- 100-Component Normalized Hardware Vault & Interactive Datasheet / Process Tolerance Explorer -->
-  <div id="catalog-modal" class="catalog-backdrop hidden" aria-label="100-Component Hardware Vault and Datasheet Explorer">
+  <!-- 100-Component Normalized Hardware Vault + Spec Forge & Datasheet Auto-Processor -->
+  <div id="catalog-modal" class="catalog-backdrop hidden" aria-label="100-Component Hardware Vault and Spec Forge">
     <div class="catalog-dialog">
       <div class="catalog-head">
         <div class="catalog-head-left">
-          <div class="catalog-head-badge mono">OPENCIRCUIT VAULT</div>
+          <div class="catalog-head-badge mono">OPENCIRCUIT SPEC</div>
           <div>
-            <h2 class="catalog-h2">Normalized Component Library &amp; Datasheet Explorer</h2>
-            <p class="catalog-sub">100 real-world parts normalized into OpenCircuit v1 format with process tolerances, thermal envelopes &amp; pinouts.</p>
+            <h2 class="catalog-h2">Component Vault &amp; Spec Forge <span class="mono muted-xs" style="font-weight:500">(ocspec/v1)</span></h2>
+            <p class="catalog-sub">Define components via YAML/JSON, auto-process datasheets &amp; dataspecs into validated specs, and render parametrically in 3D.</p>
           </div>
         </div>
         <div class="catalog-head-right">
+          <div class="mini-seg vault-mode-seg" id="vault-mode-tabs">
+            <button data-vault-tab="vault" class="active">Vault (<span id="vault-total-num">100</span>)</button>
+            <button data-vault-tab="forge">Spec Forge &amp; Ingest</button>
+          </div>
           <span id="catalog-count-pill" class="count-pill mono">100 / 100</span>
           <button id="btn-catalog-close" class="icon-btn" aria-label="Close Component Vault">
             <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5">
@@ -1199,21 +1209,91 @@
         </div>
       </div>
 
-      <div class="catalog-body">
-        <!-- Left Pane: Search + Category Filter + Scrollable 100-Part Index -->
+      <!-- TAB 1: 100+ NORMALIZED HARDWARE VAULT & DATASHEET EXPLORER -->
+      <div id="catalog-pane-vault" class="catalog-body">
+        <!-- Left Pane: Search + Category Filter + Scrollable Part Index -->
         <div class="catalog-list-pane">
           <div class="catalog-search-box">
             <svg width="13.5" height="13.5" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5">
               <circle cx="7" cy="7" r="4.8"/><line x1="10.6" y1="10.6" x2="14" y2="14"/>
             </svg>
-            <input id="catalog-search" type="search" placeholder="Search 100 parts: ESP32, RP2040, STM32, MOSFET, 10kΩ, BME280…" autocomplete="off" />
+            <input id="catalog-search" type="search" placeholder="Search 100+ parts: ESP32, RP2040, STM32, MOSFET, 10kΩ, BME280…" autocomplete="off" />
           </div>
           <div id="catalog-cats" class="catalog-cats"></div>
           <div id="catalog-part-list" class="catalog-part-list"></div>
         </div>
 
-        <!-- Right Pane: Per-Component Interactive Datasheet, Tolerances, Pinout & OpenCircuit YAML -->
+        <!-- Right Pane: Per-Component Interactive Datasheet, Tolerances, Pinout & ocspec/v1 YAML/JSON -->
         <div id="catalog-detail-pane" class="catalog-detail-pane"></div>
+      </div>
+
+      <!-- TAB 2: SPEC FORGE (DATASHEET / DATASPEC AUTO-INGEST + YAML/JSON SPEC EDITOR + COMPLIANCE GATE) -->
+      <div id="catalog-pane-forge" class="forge-body hidden">
+        <!-- Left Pane: Datasheet Auto-Ingest OR YAML/JSON ocspec/v1 Editor -->
+        <div class="forge-left-pane">
+          <div class="forge-toolbar">
+            <div class="mini-seg" id="forge-input-tabs">
+              <button data-forge-mode="ingest" class="active">Datasheet Auto-Ingest</button>
+              <button data-forge-mode="yaml">YAML Spec</button>
+              <button data-forge-mode="json">JSON Spec</button>
+            </div>
+            <label class="mini-btn mono" for="input-forge-file" style="cursor:pointer">Upload File…</label>
+            <input id="input-forge-file" type="file" accept=".txt,.md,.yaml,.yml,.json,.csv,.ocspec,.spec" class="hidden" />
+          </div>
+
+          <!-- Sub-view A: Raw Datasheet / Vendor Dataspec Auto-Processor -->
+          <div id="forge-ingest-panel" class="forge-subpanel">
+            <div class="forge-sample-bar">
+              <span class="muted-xs mono" style="flex:0 0 auto">Samples:</span>
+              <div id="forge-sample-pills" class="forge-sample-pills"></div>
+            </div>
+            <textarea id="forge-raw-input" class="forge-code-area mono" spellcheck="false" placeholder="Paste raw manufacturer datasheet text (PDF excerpt) OR DigiKey/LCSC/Octopart JSON/YAML dataspec here…"></textarea>
+            <div class="forge-ingest-actions">
+              <span id="forge-ingest-status" class="muted-xs mono">Auto-detects datasheet text, vendor JSON/YAML dataspecs &amp; ocspec/v1</span>
+              <button id="btn-forge-autoprocess" class="btn-solid">Auto-Process → Spec</button>
+            </div>
+            <div id="forge-trace-wrap" class="forge-trace-wrap hidden">
+              <div class="ds-section-title" style="margin:6px 0 5px">
+                <span>Auto-Extraction Provenance Trace</span>
+                <span id="forge-source-fmt" class="mono"></span>
+              </div>
+              <div id="forge-trace-table" class="forge-trace-table mono"></div>
+            </div>
+          </div>
+
+          <!-- Sub-view B: Declarative YAML / JSON ocspec/v1 Editor -->
+          <div id="forge-spec-panel" class="forge-subpanel hidden">
+            <div class="forge-spec-bar">
+              <span id="forge-spec-fmt-lbl" class="muted-xs mono">ocspec/v1 · Live Spec Validation</span>
+              <div style="display:flex;gap:5px">
+                <button id="btn-forge-to-yaml" class="mini-btn mono">Format YAML</button>
+                <button id="btn-forge-to-json" class="mini-btn mono">Convert JSON</button>
+              </div>
+            </div>
+            <textarea id="forge-spec-editor" class="forge-code-area forge-code-dark mono" spellcheck="false" placeholder="ocspec: v1&#10;part_id: my_custom_ic&#10;..."></textarea>
+          </div>
+        </div>
+
+        <!-- Right Pane: Live Compliance Gate + Parametric 3D Blueprint + Register & Render CTA -->
+        <div class="forge-right-pane">
+          <div id="forge-compliance-banner" class="forge-compliance-banner"></div>
+          <div id="forge-issues-list" class="forge-issues-list hidden"></div>
+
+          <div class="ds-section-title" style="margin-top:12px">
+            <span>Parametric 3D Package Blueprint</span>
+            <span id="forge-pkg-dims-lbl" class="mono">—</span>
+          </div>
+          <div id="forge-blueprint-card" class="forge-blueprint-card"></div>
+
+          <div id="forge-props-digest" class="forge-props-digest mono"></div>
+
+          <div class="forge-cta-bar">
+            <button id="btn-forge-render" class="btn-solid">Register &amp; Render on 3D Board</button>
+            <button id="btn-forge-save" class="btn-hairline">Save to Vault</button>
+            <button id="btn-forge-dl-yaml" class="mini-btn mono">.yaml</button>
+            <button id="btn-forge-dl-json" class="mini-btn mono">.json</button>
+          </div>
+        </div>
       </div>
     </div>
   </div>

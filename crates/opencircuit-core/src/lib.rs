@@ -2,6 +2,8 @@ pub mod altium;
 pub mod autorouter;
 pub mod cam;
 pub mod catalog;
+pub mod component_spec;
+pub mod datasheet_ingest;
 pub mod drc;
 pub mod eco;
 pub mod enclosure;
@@ -30,6 +32,15 @@ pub use cam::{
     CamPackage,
 };
 pub use catalog::{component_catalog, find_catalog_part, CatalogPart, CatalogPin, DatasheetSpecs};
+pub use component_spec::{
+    infer_package_geometry, parse_component_spec, parse_hex_rgb, validate_component_spec,
+    ComponentSpec, SpecBodyStyle, SpecIssueSeverity, SpecPackage, SpecPin, SpecRatings,
+    SpecSimulationModel, SpecTolerances, SpecValidationIssue, SpecValidationReport,
+};
+pub use datasheet_ingest::{
+    auto_process_datasheet_to_spec, sample_datasheet_presets, DatasheetIngestResult,
+    ExtractedFieldTrace, SampleDatasheetPreset,
+};
 pub use drc::{
     run_drc_erc, run_drc_erc_with_rules, DesignRules, DrcErcReport, RuleCategory, RuleSeverity,
     RuleViolation,

@@ -1,7 +1,7 @@
 use crate::library::format_si;
 use crate::model::*;
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct BomLine {
@@ -178,6 +178,27 @@ pub fn export_bom_csv(circuit: &Circuit) -> String {
     out
 }
 
+// SPICE dispatches on the first character of an element name. The PCB
+// clock designator (CLK…) would otherwise be parsed as a capacitor.
+fn spice_clock_name(id: &str, names: &mut BTreeSet<String>) -> String {
+    let token: String = id
+        .chars()
+        .map(|ch| if ch.is_ascii_alphanumeric() || ch == '_' { ch } else { '_' })
+        .collect();
+    let base = if token.len() > 1 && matches!(token.as_bytes()[0], b'V' | b'v') {
+        token
+    } else {
+        format!("V_{token}")
+    };
+    let mut name = base.clone();
+    let mut suffix = 2;
+    while !names.insert(name.to_ascii_uppercase()) {
+        name = format!("{base}_{suffix}");
+        suffix += 1;
+    }
+    name
+}
+
 /// Exports the circuit as a standard SPICE `.cir` netlist compatible with ngspice / LTspice.
 pub fn export_spice_netlist(circuit: &Circuit) -> String {
     let mut out = format!(
@@ -195,6 +216,12 @@ pub fn export_spice_netlist(circuit: &Circuit) -> String {
         }
     };
 
+    let mut spice_names: BTreeSet<_> = circuit
+        .components
+        .iter()
+        .filter(|comp| comp.kind != ComponentKind::Clock)
+        .map(|comp| comp.id.to_ascii_uppercase())
+        .collect();
     for comp in &circuit.components {
         let line = match comp.kind {
             ComponentKind::Resistor => format!(
@@ -219,19 +246,26 @@ pub fn export_spice_netlist(circuit: &Circuit) -> String {
                 comp.params.primary_value
             ),
             ComponentKind::VoltageSource | ComponentKind::Clock => {
+                let clock_name;
+                let name = if comp.kind == ComponentKind::Clock {
+                    clock_name = spice_clock_name(&comp.id, &mut spice_names);
+                    clock_name.as_str()
+                } else {
+                    comp.id.as_str()
+                };
                 let np = net_or_gnd(comp, "+");
                 let nn = net_or_gnd(comp, "-");
                 match comp.params.waveform {
                     WaveformKind::Sine => format!(
                         "{} {} {} SIN({} {} {})",
-                        comp.id, np, nn, comp.params.offset_value, comp.params.primary_value, comp.params.secondary_value
+                        name, np, nn, comp.params.offset_value, comp.params.primary_value, comp.params.secondary_value
                     ),
                     WaveformKind::Pwm | WaveformKind::Square | WaveformKind::Pulse => {
                         let period = 1.0 / comp.params.secondary_value.max(1.0);
                         let pw = period * comp.params.duty_cycle.clamp(0.05, 0.95);
                         format!(
                             "{} {} {} PULSE({} {} 0 1u 1u {:e} {:e})",
-                            comp.id,
+                            name,
                             np,
                             nn,
                             comp.params.offset_value,
@@ -242,7 +276,7 @@ pub fn export_spice_netlist(circuit: &Circuit) -> String {
                     }
                     _ => format!(
                         "{} {} {} DC {}",
-                        comp.id, np, nn, comp.params.primary_value
+                        name, np, nn, comp.params.primary_value
                     ),
                 }
             }

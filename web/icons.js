@@ -83,6 +83,64 @@ export function deviceIconSvg(kind) {
   }
 }
 
+export const NOISE_META = {
+  emi_radiator: {
+    label: "EMI Spot",
+    full: "EMI Near-Field Emitter",
+    sub: "60Hz · 2.0V",
+    color: "#ea580c",
+    bg: "rgba(234, 88, 12, 0.10)",
+    defaultAmp: 2.0,
+    defaultRad: 14,
+    defaultFreq: 60,
+  },
+  thermal_hotspot: {
+    label: "Thermal",
+    full: "Thermal Noise Hotspot",
+    sub: "Johnson Heat",
+    color: "#dc2626",
+    bg: "rgba(220, 38, 38, 0.10)",
+    defaultAmp: 1.8,
+    defaultRad: 15,
+    defaultFreq: 120,
+  },
+  ground_bounce: {
+    label: "Gnd Bounce",
+    full: "Ground Bounce Emitter",
+    sub: "120Hz Ripple",
+    color: "#9333ea",
+    bg: "rgba(147, 51, 234, 0.10)",
+    defaultAmp: 2.2,
+    defaultRad: 14,
+    defaultFreq: 120,
+  },
+  esd_zap: {
+    label: "ESD Arc",
+    full: "ESD Arc Impulse Emitter",
+    sub: "4Hz · 3.5V",
+    color: "#0891b2",
+    bg: "rgba(8, 145, 178, 0.10)",
+    defaultAmp: 3.5,
+    defaultRad: 12,
+    defaultFreq: 4,
+  },
+};
+
+export function noiseIconSvg(kind, size = 14) {
+  const m = NOISE_META[kind] || NOISE_META.emi_radiator;
+  const c = m.color;
+  switch (kind) {
+    case "thermal_hotspot":
+      return `<svg width="${size}" height="${size}" viewBox="0 0 16 16" fill="none" stroke="${c}" stroke-width="1.4" stroke-linecap="round"><path d="M8.5 1.8C8.5 4.8 5.2 6.2 5.2 9.4a3.3 3.3 0 0 0 6.6 0c0-2-1.4-3.3-1.4-5.2" fill="${c}" fill-opacity="0.14"/><circle cx="8.5" cy="10.2" r="1.2" fill="${c}" stroke="none"/></svg>`;
+    case "ground_bounce":
+      return `<svg width="${size}" height="${size}" viewBox="0 0 16 16" fill="none" stroke="${c}" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><polyline points="1.8,8.5 4.2,8.5 5.6,4.2 7.4,12 9.2,5.6 10.8,9.8 12.2,8.5 14.2,8.5"/><line x1="4" y1="13.8" x2="12" y2="13.8" stroke-opacity="0.45"/></svg>`;
+    case "esd_zap":
+      return `<svg width="${size}" height="${size}" viewBox="0 0 16 16" fill="none" stroke="${c}" stroke-width="1.45" stroke-linejoin="round"><polygon points="9.2,1.6 3.8,8.8 8.0,8.8 6.8,14.4 12.2,7.2 8.0,7.2" fill="${c}" fill-opacity="0.16"/></svg>`;
+    default:
+      return `<svg width="${size}" height="${size}" viewBox="0 0 16 16" fill="none" stroke="${c}" stroke-width="1.35"><circle cx="8" cy="8" r="1.7" fill="${c}" stroke="none"/><circle cx="8" cy="8" r="4.2" stroke-dasharray="2.4 1.6"/><circle cx="8" cy="8" r="6.5" stroke-dasharray="2.8 2.1" stroke-opacity="0.72"/></svg>`;
+  }
+}
+
 // Circuit topology signature components shown as tactile micro-emblems in the Circuit Library Index
 export const PRESET_SIGNATURE_PARTS = {
   mosfet_led_driver: ["mosfet_n", "led", "clock", "capacitor"],

@@ -619,8 +619,44 @@ mod browser {
             self.get_circuit_json()
         }
 
-        /// Duplicates an existing component (Cmd+D) with auto-incremented designator & offset placement.
+        /// Duplicates an existing component OR spatial noise emitter (Cmd+D) with auto-incremented designator & offset placement.
         pub fn duplicate_component_json(&mut self, comp_id: &str) -> Result<String, JsValue> {
+            if let Some(orig_p) = self
+                .circuit
+                .spatial_noise_probes
+                .iter()
+                .find(|p| p.id == comp_id)
+                .cloned()
+            {
+                self.push_undo_internal();
+                let prefix = orig_p.kind.designator_prefix();
+                let mut idx = 1usize;
+                while self
+                    .circuit
+                    .spatial_noise_probes
+                    .iter()
+                    .any(|p| p.id == format!("{prefix}{idx}"))
+                {
+                    idx += 1;
+                }
+                let new_id = format!("{prefix}{idx}");
+                let max_x = (self.circuit.board.width_mm * 0.5 - 4.0).max(5.0);
+                let max_y = (self.circuit.board.height_mm * 0.5 - 4.0).max(5.0);
+                let mut dup = orig_p;
+                dup.id = new_id.clone();
+                dup.position_mm.x = (dup.position_mm.x + 8.0).clamp(-max_x, max_x);
+                dup.position_mm.y = (dup.position_mm.y + 6.0).clamp(-max_y, max_y);
+                dup.label = format!("{} ({:.0}, {:.0})mm", dup.kind.display_name(), dup.position_mm.x, dup.position_mm.y);
+                self.circuit.spatial_noise_probes.push(dup);
+                self.simulator.update_circuit(self.circuit.clone());
+                self.selected_id = Some(new_id.clone());
+                self.mesh_dirty = true;
+                return Ok(serde_json::json!({
+                    "new_id": new_id,
+                    "circuit": &self.circuit,
+                })
+                .to_string());
+            }
             let orig = self
                 .circuit
                 .component(comp_id)
@@ -1154,7 +1190,7 @@ mod browser {
             serde_json::to_string(&report).unwrap_or_else(|_| "{}".into())
         }
 
-        /// Nudges a selected component by `(dx_mm, dy_mm)` snapped to the board's grid pitch with Undo + autoroute.
+        /// Nudges a selected component OR spatial noise emitter by `(dx_mm, dy_mm)` snapped to the board's grid pitch.
         pub fn nudge_component_json(
             &mut self,
             id: &str,
@@ -1164,6 +1200,19 @@ mod browser {
             let hw = (self.circuit.board.width_mm * 0.5 - 4.0).max(5.0);
             let hh = (self.circuit.board.height_mm * 0.5 - 4.0).max(5.0);
             let pitch = self.circuit.board.style.grid_pitch_mm();
+            if self.circuit.spatial_noise_probes.iter().any(|p| p.id == id) {
+                self.push_undo_internal();
+                if let Some(p) = self.circuit.spatial_noise_probes.iter_mut().find(|p| p.id == id) {
+                    let nx = (p.position_mm.x + dx_mm).clamp(-hw, hw);
+                    let ny = (p.position_mm.y + dy_mm).clamp(-hh, hh);
+                    p.position_mm.x = (nx / pitch).round() * pitch;
+                    p.position_mm.y = (ny / pitch).round() * pitch;
+                    p.label = format!("{} ({:.0}, {:.0})mm", p.kind.display_name(), p.position_mm.x, p.position_mm.y);
+                }
+                self.simulator.update_circuit(self.circuit.clone());
+                self.mesh_dirty = true;
+                return Ok(self.get_circuit_json());
+            }
             if self.circuit.component(id).is_none() {
                 return Err(JsValue::from_str(&format!("component '{id}' not found")));
             }
@@ -1180,7 +1229,7 @@ mod browser {
             Ok(self.get_circuit_json())
         }
 
-        /// Live-moves a component during interactive 3D/2D drag; set `autoroute_now=true` on release.
+        /// Live-moves a component OR spatial noise emitter during interactive 3D/2D drag; set `autoroute_now=true` on release.
         pub fn move_component_live(
             &mut self,
             id: &str,
@@ -1188,11 +1237,20 @@ mod browser {
             y_mm: f64,
             autoroute_now: bool,
         ) -> Result<String, JsValue> {
-            let hw = (self.circuit.board.width_mm * 0.5 - 4.0).max(5.0);
-            let hh = (self.circuit.board.height_mm * 0.5 - 4.0).max(5.0);
+            let hw = (self.circuit.board.width_mm * 0.5 - 3.0).max(5.0);
+            let hh = (self.circuit.board.height_mm * 0.5 - 3.0).max(5.0);
             let pitch = self.circuit.board.style.grid_pitch_mm();
             let snapped_x = (x_mm.clamp(-hw, hw) / pitch).round() * pitch;
             let snapped_y = (y_mm.clamp(-hh, hh) / pitch).round() * pitch;
+            if let Some(probe) = self.circuit.spatial_noise_probes.iter_mut().find(|p| p.id == id) {
+                probe.position_mm.x = snapped_x;
+                probe.position_mm.y = snapped_y;
+                probe.label = format!("{} ({:.0}, {:.0})mm", probe.kind.display_name(), snapped_x, snapped_y);
+                // Live-update simulator on every drag frame so trace noise responds smoothly as you move the emitter!
+                self.simulator.update_circuit(self.circuit.clone());
+                self.mesh_dirty = true;
+                return Ok(self.get_circuit_json());
+            }
             let comp = self
                 .circuit
                 .component_mut(id)
@@ -1593,8 +1651,17 @@ mod browser {
             let id = format!("{prefix}{idx}");
             let max_x = (self.circuit.board.width_mm * 0.5 - 3.0).max(4.0);
             let max_y = (self.circuit.board.height_mm * 0.5 - 3.0).max(4.0);
-            let cx = x_mm.clamp(-max_x, max_x);
-            let cy = y_mm.clamp(-max_y, max_y);
+            let pitch = self.circuit.board.style.grid_pitch_mm();
+            let (raw_x, raw_y) = if x_mm.is_finite() && y_mm.is_finite() {
+                (x_mm, y_mm)
+            } else {
+                // Auto-place cleanly near the active circuit area when added from the Component Palette
+                let n = self.circuit.spatial_noise_probes.len();
+                let ang = (n as f64) * 1.45 + 0.55;
+                (ang.cos() * 16.0, ang.sin() * 11.0)
+            };
+            let cx = (raw_x.clamp(-max_x, max_x) / pitch).round() * pitch;
+            let cy = (raw_y.clamp(-max_y, max_y) / pitch).round() * pitch;
             let probe = SpatialNoiseSource {
                 id: id.clone(),
                 label: format!("{} ({:.0}, {:.0})mm", kind.display_name(), cx, cy),
@@ -1606,6 +1673,7 @@ mod browser {
                 enabled: true,
             };
             self.circuit.spatial_noise_probes.push(probe.clone());
+            self.selected_id = Some(id);
             self.simulator.update_circuit(self.circuit.clone());
             self.mesh_dirty = true;
             serde_json::json!({
@@ -1614,6 +1682,74 @@ mod browser {
                 "circuit": &self.circuit,
             })
             .to_string()
+        }
+
+        /// Live-updates any property of a placed spatial noise component (`label`, `kind`, `x`, `y`, `radius_mm`, `amplitude_v`, `frequency_hz`, `enabled`).
+        pub fn update_spatial_noise_probe_json(
+            &mut self,
+            id: &str,
+            patch_json: &str,
+        ) -> Result<String, JsValue> {
+            #[derive(Deserialize, Default)]
+            struct SpatialProbePatch {
+                label: Option<String>,
+                kind: Option<String>,
+                x: Option<f64>,
+                y: Option<f64>,
+                radius_mm: Option<f64>,
+                amplitude_v: Option<f64>,
+                frequency_hz: Option<f64>,
+                enabled: Option<bool>,
+            }
+            let p: SpatialProbePatch = serde_json::from_str(patch_json)
+                .map_err(|e| JsValue::from_str(&format!("invalid noise probe patch: {e}")))?;
+            let max_x = (self.circuit.board.width_mm * 0.5 - 3.0).max(4.0);
+            let max_y = (self.circuit.board.height_mm * 0.5 - 3.0).max(4.0);
+            let probe = self
+                .circuit
+                .spatial_noise_probes
+                .iter_mut()
+                .find(|sp| sp.id == id)
+                .ok_or_else(|| JsValue::from_str(&format!("noise component '{id}' not found")))?;
+
+            if let Some(lbl) = p.label {
+                probe.label = lbl;
+            }
+            if let Some(k) = p.kind {
+                probe.kind = match k.as_str() {
+                    "thermal_hotspot" => NoiseSourceKind::ThermalHotspot,
+                    "ground_bounce" => NoiseSourceKind::GroundBounce,
+                    "esd_zap" => NoiseSourceKind::EsdZap,
+                    _ => NoiseSourceKind::EmiRadiator,
+                };
+            }
+            if let Some(x) = p.x {
+                probe.position_mm.x = x.clamp(-max_x, max_x);
+            }
+            if let Some(y) = p.y {
+                probe.position_mm.y = y.clamp(-max_y, max_y);
+            }
+            if let Some(r) = p.radius_mm {
+                probe.radius_mm = r.clamp(4.0, 48.0);
+            }
+            if let Some(a) = p.amplitude_v {
+                probe.amplitude_v = a.clamp(0.05, 12.0);
+            }
+            if let Some(f) = p.frequency_hz {
+                probe.frequency_hz = f.clamp(0.5, 20_000.0);
+            }
+            if let Some(en) = p.enabled {
+                probe.enabled = en;
+            }
+            let updated = probe.clone();
+            self.simulator.update_circuit(self.circuit.clone());
+            self.mesh_dirty = true;
+            Ok(serde_json::json!({
+                "probe": updated,
+                "probes": &self.circuit.spatial_noise_probes,
+                "circuit": &self.circuit,
+            })
+            .to_string())
         }
 
         /// Scatters `count` randomized spatial noise probes across random board locations
@@ -1743,6 +1879,16 @@ mod browser {
 
         pub fn remove_component(&mut self, id: &str) {
             self.push_undo_internal();
+            let prev_probes = self.circuit.spatial_noise_probes.len();
+            self.circuit.spatial_noise_probes.retain(|p| p.id != id);
+            if self.circuit.spatial_noise_probes.len() != prev_probes {
+                if self.selected_id.as_deref() == Some(id) {
+                    self.selected_id = None;
+                }
+                self.simulator.update_circuit(self.circuit.clone());
+                self.mesh_dirty = true;
+                return;
+            }
             self.circuit.components.retain(|c| c.id != id);
             if self.selected_id.as_deref() == Some(id) {
                 self.selected_id = None;
@@ -2008,15 +2154,26 @@ mod browser {
             });
         }
 
-        /// Smoothly glides the 3D camera to frame the selected component in focus (or resets to hero board view).
+        /// Smoothly glides the 3D camera to frame the selected component OR noise emitter in focus (or resets to hero board view).
         pub fn focus_component(&mut self, id: Option<String>) {
             self.selected_id = id.clone();
             self.mesh_dirty = true;
             if let Some(cid) = id {
-                if let Some(comp) = self.circuit.component(&cid) {
+                let pos_opt = self
+                    .circuit
+                    .component(&cid)
+                    .map(|c| c.position_mm)
+                    .or_else(|| {
+                        self.circuit
+                            .spatial_noise_probes
+                            .iter()
+                            .find(|p| p.id == cid)
+                            .map(|p| p.position_mm)
+                    });
+                if let Some(pos) = pos_opt {
                     let mut goal = self.camera;
                     let surf_y = self.circuit.board.surface_y_mm() as f32;
-                    goal.target = Vec3::new(comp.position_mm.x as f32, surf_y + 1.6, comp.position_mm.y as f32);
+                    goal.target = Vec3::new(pos.x as f32, surf_y + 1.6, pos.y as f32);
                     goal.distance = 62.0;
                     goal.pitch = 0.62;
                     self.camera_goal = Some(goal);
@@ -2040,18 +2197,29 @@ mod browser {
             self.focus_component(id);
         }
 
-        /// Projects the currently selected component's 3D anchor into normalized viewport UV `[u, v]` for SVG leader lines.
+        /// Projects the currently selected component or noise emitter's 3D anchor into normalized viewport UV `[u, v]` for SVG leader lines.
         pub fn selected_anchor_uv_json(&self) -> String {
             let Some(sel_id) = self.selected_id.as_deref() else {
                 return "null".into();
             };
-            let Some(comp) = self.circuit.component(sel_id) else {
+            let Some(pos) = self
+                .circuit
+                .component(sel_id)
+                .map(|c| c.position_mm)
+                .or_else(|| {
+                    self.circuit
+                        .spatial_noise_probes
+                        .iter()
+                        .find(|p| p.id == sel_id)
+                        .map(|p| p.position_mm)
+                })
+            else {
                 return "null".into();
             };
             let (w, h) = self.renderer.size();
             let aspect = w as f32 / h.max(1) as f32;
             let surf_y = self.circuit.board.surface_y_mm() as f32;
-            let world = Vec3::new(comp.position_mm.x as f32, surf_y + 2.8, comp.position_mm.y as f32);
+            let world = Vec3::new(pos.x as f32, surf_y + 2.8, pos.y as f32);
             if let Some((u, v)) = self.camera.project_to_uv(world, aspect) {
                 serde_json::json!({ "id": sel_id, "u": u, "v": v }).to_string()
             } else {
@@ -2067,12 +2235,12 @@ mod browser {
             let (w, h) = self.renderer.size();
             let aspect = w as f32 / h.max(1) as f32;
             let lf = self.simulator.last_frame();
-            let labels: Vec<ProjectedLabel> = self
+            let surf_y = self.circuit.board.surface_y_mm() as f32;
+            let mut labels: Vec<ProjectedLabel> = self
                 .circuit
                 .components
                 .iter()
                 .filter_map(|comp| {
-                    let surf_y = self.circuit.board.surface_y_mm() as f32;
                     let world = Vec3::new(comp.position_mm.x as f32, surf_y + 5.6, comp.position_mm.y as f32);
                     let (u, v) = self.camera.project_to_uv(world, aspect)?;
                     if !(0.02..=0.98).contains(&u) || !(0.02..=0.98).contains(&v) {
@@ -2090,6 +2258,22 @@ mod browser {
                     })
                 })
                 .collect();
+            for probe in &self.circuit.spatial_noise_probes {
+                let world = Vec3::new(probe.position_mm.x as f32, surf_y + 5.2, probe.position_mm.y as f32);
+                if let Some((u, v)) = self.camera.project_to_uv(world, aspect) {
+                    if (0.02..=0.98).contains(&u) && (0.02..=0.98).contains(&v) {
+                        labels.push(ProjectedLabel {
+                            id: probe.id.clone(),
+                            label: format!("{:.1}V r{:.0}", probe.amplitude_v, probe.radius_mm),
+                            u,
+                            v,
+                            temp_c: 25.0,
+                            selected: self.selected_id.as_deref() == Some(probe.id.as_str()),
+                            warning: probe.enabled,
+                        });
+                    }
+                }
+            }
             serde_json::to_string(&labels).unwrap_or_else(|_| "[]".into())
         }
 

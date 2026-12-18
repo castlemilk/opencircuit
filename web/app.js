@@ -5,6 +5,8 @@ import {
   EYE_OFF_SVG,
   EYE_OPEN_SVG,
   layerTypeIcon,
+  NOISE_META,
+  noiseIconSvg,
   PRESET_SIGNATURE_PARTS,
 } from "./icons.js";
 import { initShadcnUi } from "./shadcn.js";
@@ -589,6 +591,48 @@ function renderHoverHudContents(targetChanged = false) {
   const volts = state.lastFrame?.node_voltages_v || {};
 
   if (target.type === "comp") {
+    const noiseProbe = findNoiseProbe(target.id);
+    if (noiseProbe) {
+      const m = NOISE_META[noiseProbe.kind] || NOISE_META.emi_radiator;
+      const victims = computeCoupledVictimNets(noiseProbe);
+      hud.classList.remove("pin-mode");
+      el("hh-thumb-wrap").classList.add("hidden");
+      if (targetChanged) {
+        el("hh-id").textContent = noiseProbe.id;
+        el("hh-kind").textContent = m.label.toUpperCase();
+        el("hh-sub").textContent = `${m.full} · (${noiseProbe.position_mm.x.toFixed(0)}, ${noiseProbe.position_mm.y.toFixed(0)})mm`;
+      }
+      el("hh-badge").className = `hh-badge mono ${noiseProbe.enabled ? "warn" : "muted"}`;
+      el("hh-badge-txt").textContent = noiseProbe.enabled ? "RADIATING" : "MUTED";
+
+      el("hh-m0-lbl").textContent = "AMPLITUDE";
+      el("hh-m0-val").textContent = `${noiseProbe.amplitude_v.toFixed(1)} V`;
+      el("hh-m0-val").className = noiseProbe.enabled ? "hh-mval hot" : "hh-mval";
+      el("hh-m1-lbl").textContent = "RADIUS";
+      el("hh-m1-val").textContent = `${noiseProbe.radius_mm.toFixed(0)} mm`;
+      el("hh-m1-val").className = "hh-mval";
+      el("hh-m2-lbl").textContent = "VICTIMS";
+      el("hh-m2-val").textContent = `${victims.length} net${victims.length === 1 ? "" : "s"}`;
+      el("hh-m2-val").className = victims.length > 0 && noiseProbe.enabled ? "hh-mval on" : "hh-mval";
+
+      const primaryNet = victims[0]?.net || null;
+      const nh = state.netHistory;
+      const winN = Math.min(nh.length, 76);
+      const vSeries = primaryNet && winN >= 2 ? nh.slice(nh.length - winN).map((s) => s.volts?.[primaryNet] ?? 0) : [];
+      el("hh-ch1-tag").textContent = primaryNet ? `VICTIM ${primaryNet}` : `${noiseProbe.frequency_hz.toFixed(0)}Hz`;
+      el("hh-ch2-tag").classList.add("hidden");
+      el("hh-scope-stat").textContent = primaryNet
+        ? `k=${victims[0].kPct}% · d=${victims[0].distMm.toFixed(1)}mm`
+        : `${noiseProbe.frequency_hz.toFixed(0)}Hz · r${noiseProbe.radius_mm.toFixed(0)}mm`;
+      drawHoverMiniDso(vSeries, null, isDark, state.running, true);
+      el("hh-aux").classList.add("hidden");
+      el("hh-pins").innerHTML = victims
+        .slice(0, 3)
+        .map((vc) => `<span class="hh-pin-chip"><b>${vc.net}</b> ${vc.kPct}%</span>`)
+        .join("") || `<span class="hh-pin-chip"><b>CLEAR</b> Move nearer traces</span>`;
+      el("hh-hint").textContent = "Drag to move · Click to edit";
+      return;
+    }
     const comp = state.circuit.components.find((c) => c.id === target.id);
     if (!comp) {
       hideHoverHud();
@@ -826,6 +870,7 @@ function update3DHoverHud(e, canvas) {
 }
 
 function populatePalette() {
+  populateNoisePalette();
   const grid = el("palette-grid");
   if (!grid) return;
   const q = (state.sidebarQuery || "").trim().toLowerCase();
@@ -1280,6 +1325,7 @@ function stampHierarchicalBlock(blockId) {
     populateSpiceTargetDropdown();
     populateDsoRefNetDropdown();
     refreshEngineeringReports();
+    renderSpatialProbesList();
     renderOutliner();
     renderNetTree();
     renderSchematicSvg();
@@ -1630,7 +1676,7 @@ function applyEmcPatch(patch, activePreset = null) {
   if (el("rng-emc-sag")) el("rng-emc-sag").value = String(s);
   if (el("emc-sag-val")) el("emc-sag-val").textContent = `${s.toFixed(0)}%`;
 
-  const probesCount = state.circuit?.spatial_noise_probes?.length || 0;
+  const probesCount = (state.circuit?.spatial_noise_probes || []).filter((p) => p.enabled !== false).length;
   const active = t > 0.5 || e > 0.01 || r > 0.01 || s > 0.5 || probesCount > 0;
   const pill = el("btn-emc-pill");
   const lbl = el("emc-pill-label");
@@ -1659,21 +1705,142 @@ function renderSpatialProbesList() {
   } else {
     list.innerHTML = probes
       .map(
-        (p) => `<div class="spatial-probe-row">
+        (p) => `<div class="spatial-probe-row${p.enabled === false ? " is-muted" : ""}" data-select-probe="${p.id}" style="cursor:pointer;${p.enabled === false ? "opacity:0.55;" : ""}">
           <span class="spatial-probe-meta">
             <span class="spatial-dot ${p.kind}"></span>
             <b>${p.id}</b>
-            <span>(${p.position_mm.x.toFixed(0)}, ${p.position_mm.y.toFixed(0)})mm · ${p.amplitude_v.toFixed(1)}V · r${p.radius_mm.toFixed(0)}</span>
+            <span>(${p.position_mm.x.toFixed(0)}, ${p.position_mm.y.toFixed(0)})mm · ${p.amplitude_v.toFixed(1)}V · r${p.radius_mm.toFixed(0)}${p.enabled === false ? " · muted" : ""}</span>
           </span>
           <button class="spatial-probe-del" data-del-probe="${p.id}" title="Remove ${p.id}">×</button>
         </div>`,
       )
       .join("");
+    for (const row of list.querySelectorAll("[data-select-probe]")) {
+      row.onclick = (e) => {
+        if (e.target.closest("[data-del-probe]")) return;
+        openComponentDso(row.dataset.selectProbe);
+        closeAllPopovers();
+      };
+    }
     for (const btn of list.querySelectorAll("[data-del-probe]")) {
-      btn.onclick = () => removeSpatialNoiseProbe(btn.dataset.delProbe);
+      btn.onclick = (e) => {
+        e.stopPropagation();
+        removeSpatialNoiseProbe(btn.dataset.delProbe);
+      };
     }
   }
   applyEmcPatch({}, null);
+}
+
+function findNoiseProbe(id) {
+  if (!id || !state.circuit?.spatial_noise_probes) return null;
+  return state.circuit.spatial_noise_probes.find((p) => p.id === id) || null;
+}
+
+function computeCoupledVictimNets(probe) {
+  if (!probe || !state.circuit) return [];
+  const volts = state.lastFrame?.node_voltages_v || {};
+  const px = probe.position_mm.x;
+  const py = probe.position_mm.y;
+  const r = Math.max(2, probe.radius_mm || 14);
+  const rCut = r * 1.75;
+  const rHalf2 = (r * 0.45) * (r * 0.45);
+  const minD2ByNet = new Map();
+
+  for (const comp of state.circuit.components || []) {
+    const rad = ((comp.rotation_deg || 0) * Math.PI) / 180;
+    const cs = Math.cos(rad);
+    const sn = Math.sin(rad);
+    for (const pin of comp.pins || []) {
+      const n = pin.net_name;
+      if (!n || n.toUpperCase() === "GND" || n === "0") continue;
+      const wx = comp.position_mm.x + pin.local_position_mm.x * cs - pin.local_position_mm.y * sn;
+      const wy = comp.position_mm.y + pin.local_position_mm.x * sn + pin.local_position_mm.y * cs;
+      const d2 = (wx - px) ** 2 + (wy - py) ** 2;
+      if (!minD2ByNet.has(n) || d2 < minD2ByNet.get(n)) minD2ByNet.set(n, d2);
+    }
+  }
+  for (const tr of state.circuit.traces || []) {
+    const n = tr.net_name;
+    if (!n || n.toUpperCase() === "GND" || n === "0") continue;
+    for (const pt of tr.points_mm || []) {
+      const d2 = (pt.x - px) ** 2 + (pt.y - py) ** 2;
+      if (!minD2ByNet.has(n) || d2 < minD2ByNet.get(n)) minD2ByNet.set(n, d2);
+    }
+  }
+
+  const out = [];
+  for (const [net, d2] of minD2ByNet.entries()) {
+    const distMm = Math.sqrt(d2);
+    if (distMm <= rCut) {
+      const k = 1 / (1 + d2 / rHalf2);
+      out.push({
+        net,
+        distMm,
+        kPct: Math.round(k * 100),
+        vNow: volts[net] ?? 0,
+      });
+    }
+  }
+  out.sort((a, b) => a.distMm - b.distMm);
+  return out;
+}
+
+function populateNoisePalette() {
+  const grid = el("noise-palette-grid");
+  if (!grid) return;
+  const q = (state.sidebarQuery || "").trim().toLowerCase();
+  const entries = Object.entries(NOISE_META).filter(
+    ([kind, m]) => !q || `${kind} ${m.label} ${m.full} ${m.sub} noise emi thermal esd bounce`.toLowerCase().includes(q),
+  );
+  grid.innerHTML = "";
+  if (entries.length === 0) {
+    grid.innerHTML = `<div class="tree-empty" style="grid-column:1/-1">No matching noise emitters</div>`;
+    return;
+  }
+  for (const [kind, m] of entries) {
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "noise-asset-card";
+    btn.dataset.addNoise = kind;
+    btn.title = `Add movable ${m.full} component to board`;
+    btn.innerHTML = `
+      <span class="noise-asset-ico" style="background:${m.bg}">${noiseIconSvg(kind, 15)}</span>
+      <span class="noise-asset-copy">
+        <span class="noise-asset-name">${m.label}</span>
+        <span class="noise-asset-sub mono">${m.sub}</span>
+      </span>
+    `;
+    btn.onclick = () => addNoiseComponent(kind);
+    grid.appendChild(btn);
+  }
+}
+
+function addNoiseComponent(kind = "emi_radiator", xMm = Number.NaN, yMm = Number.NaN) {
+  if (!state.engine) return;
+  const m = NOISE_META[kind] || NOISE_META.emi_radiator;
+  const res = JSON.parse(
+    state.engine.add_spatial_noise_probe_json(kind, xMm, yMm, m.defaultRad, m.defaultAmp, m.defaultFreq),
+  );
+  state.circuit = res.circuit;
+  syncHistoryButtons();
+  renderSpatialProbesList();
+  renderOutliner();
+  renderSchematicSvg();
+  openComponentDso(res.probe.id);
+  setWhisper(`Added ${res.probe.id} (${m.full}) — drag anywhere on board or tune parameters`);
+}
+
+function updateNoiseProbePatch(id, patch, rebuildForm = false) {
+  if (!state.engine) return;
+  const res = JSON.parse(state.engine.update_spatial_noise_probe_json(id, JSON.stringify(patch)));
+  state.circuit = res.circuit;
+  renderOutliner();
+  renderSpatialProbesList();
+  renderSchematicSvg();
+  if (el("stage").dataset.inspecting === "true" && state.engine.selected_component() === id) {
+    renderDsoPanel(rebuildForm);
+  }
 }
 
 function placeSpatialNoiseAt(xMm, yMm) {
@@ -1686,7 +1853,9 @@ function placeSpatialNoiseAt(xMm, yMm) {
   state.circuit = res.circuit;
   syncHistoryButtons();
   renderSpatialProbesList();
+  renderOutliner();
   renderSchematicSvg();
+  openComponentDso(res.probe.id);
   setWhisper(`Dropped ${res.probe.id} (${kind.replace("_", " ")}) at (${res.probe.position_mm.x.toFixed(1)}, ${res.probe.position_mm.y.toFixed(1)})mm`);
 }
 
@@ -1699,28 +1868,36 @@ function scatterRandomSpatialNoise(count = 3) {
   state.circuit = res.circuit;
   syncHistoryButtons();
   renderSpatialProbesList();
+  renderOutliner();
   renderSchematicSvg();
   setWhisper(`Scattered ${count} localized noise spots across board (${res.probes.length} active) — inspect traces in DSO`);
 }
 
 function removeSpatialNoiseProbe(id) {
   if (!state.engine) return;
+  const wasSel = state.engine.selected_component() === id;
   const res = JSON.parse(state.engine.remove_spatial_noise_probe_json(id));
   state.circuit = res.circuit;
+  if (wasSel) closeComponentDso(false);
   syncHistoryButtons();
   renderSpatialProbesList();
+  renderOutliner();
   renderSchematicSvg();
-  setWhisper(`Removed spatial noise spot ${id}`);
+  setWhisper(`Removed noise component ${id}`);
 }
 
 function clearSpatialNoiseProbes() {
   if (!state.engine) return;
+  const selId = state.engine.selected_component();
+  const selWasProbe = Boolean(findNoiseProbe(selId));
   const res = JSON.parse(state.engine.clear_spatial_noise_probes_json());
   state.circuit = res.circuit;
+  if (selWasProbe) closeComponentDso(false);
   syncHistoryButtons();
   renderSpatialProbesList();
+  renderOutliner();
   renderSchematicSvg();
-  setWhisper("Cleared all localized board noise spots");
+  setWhisper("Cleared all localized board noise components");
 }
 
 function fireEsdPulse(amplitudeV) {
@@ -2023,10 +2200,14 @@ function bindEvents(canvas) {
         const dx = e.key === "ArrowRight" ? step : e.key === "ArrowLeft" ? -step : 0;
         const dy = e.key === "ArrowDown" ? step : e.key === "ArrowUp" ? -step : 0;
         state.circuit = JSON.parse(state.engine.nudge_component_json(sel, dx, dy));
-        const moved = state.circuit.components.find((c) => c.id === sel);
+        const moved = state.circuit.components.find((c) => c.id === sel) || findNoiseProbe(sel);
         el("yaml-editor").value = state.engine.export_yaml();
         if (el("ed-x") && moved) el("ed-x").value = moved.position_mm.x.toFixed(1);
         if (el("ed-y") && moved) el("ed-y").value = moved.position_mm.y.toFixed(1);
+        if (el("noise-x") && moved) el("noise-x").value = moved.position_mm.x.toFixed(1);
+        if (el("noise-y") && moved) el("noise-y").value = moved.position_mm.y.toFixed(1);
+        renderOutliner();
+        renderSpatialProbesList();
         refreshEngineeringReports();
         renderSchematicSvg();
         if (moved) setWhisper(`Nudged ${sel} → (${moved.position_mm.x.toFixed(1)}, ${moved.position_mm.y.toFixed(1)})mm`);
@@ -2140,6 +2321,7 @@ function bindEvents(canvas) {
     syncBoardPlatformUi();
     updateActiveMaskSwatch();
     refreshEngineeringReports();
+    renderSpatialProbesList();
     renderOutliner();
     renderNetTree();
     renderSwitchBench();
@@ -2560,6 +2742,7 @@ function bindEvents(canvas) {
     state.circuit = JSON.parse(state.engine.revert_to_eco_baseline_json());
     el("yaml-editor").value = state.engine.export_yaml();
     refreshEngineeringReports();
+    renderSpatialProbesList();
     renderOutliner();
     renderSchematicSvg();
     setWhisper("Reverted board to ECO baseline");
@@ -2914,6 +3097,7 @@ function bindEvents(canvas) {
     state.circuit = res.circuit;
     el("yaml-editor").value = state.engine.export_yaml();
     refreshEngineeringReports();
+    renderSpatialProbesList();
     renderOutliner();
     renderNetTree();
     renderSwitchBench();
@@ -3169,14 +3353,14 @@ function bindEvents(canvas) {
       return;
     }
 
-    // Direct grab-offset component drag in BOTH Move mode and default Probe/Select mode!
+    // Direct grab-offset component & noise-emitter drag in BOTH Move mode and default Probe/Select mode!
     if ((state.moveMode || state.activeTool === "select") && e.button === 0 && !e.shiftKey) {
       const hit = state.engine.hit_test_component(uvX, uvY);
       if (hit) {
         const pt = JSON.parse(state.engine.screen_uv_to_board_mm_json(uvX, uvY));
-        const comp = state.circuit?.components?.find((c) => c.id === hit);
-        const offsetX = comp && pt ? comp.position_mm.x - pt.x : 0;
-        const offsetY = comp && pt ? comp.position_mm.y - pt.y : 0;
+        const item = state.circuit?.components?.find((c) => c.id === hit) || findNoiseProbe(hit);
+        const offsetX = item && pt ? item.position_mm.x - pt.x : 0;
+        const offsetY = item && pt ? item.position_mm.y - pt.y : 0;
         state.pendingCompDrag = { id: hit, startX: e.clientX, startY: e.clientY, offsetX, offsetY };
         if (state.moveMode) {
           state.engine.push_undo_checkpoint();
@@ -3288,6 +3472,14 @@ function bindEvents(canvas) {
         const offX = state.pendingCompDrag?.offsetX || 0;
         const offY = state.pendingCompDrag?.offsetY || 0;
         state.circuit = JSON.parse(state.engine.move_component_live(state.draggingCompId, pt.x + offX, pt.y + offY, false));
+        const draggedNoise = findNoiseProbe(state.draggingCompId);
+        if (draggedNoise) {
+          if (el("noise-x")) el("noise-x").value = draggedNoise.position_mm.x.toFixed(1);
+          if (el("noise-y")) el("noise-y").value = draggedNoise.position_mm.y.toFixed(1);
+          if (el("stage").dataset.inspecting === "true" && state.engine.selected_component() === draggedNoise.id) {
+            renderDsoPanel(false);
+          }
+        }
         renderSchematicSvg();
       }
       state.lastPointer = { x: e.clientX, y: e.clientY };
@@ -3342,8 +3534,18 @@ function bindEvents(canvas) {
     }
     if (wasMode === "move_comp" && state.draggingCompId) {
       const cid = state.draggingCompId;
+      const noiseItem = findNoiseProbe(cid);
       const comp = state.circuit.components.find((c) => c.id === cid);
-      if (comp && state.dragMoved) {
+      if (noiseItem && state.dragMoved) {
+        state.circuit = JSON.parse(state.engine.move_component_live(cid, noiseItem.position_mm.x, noiseItem.position_mm.y, true));
+        renderOutliner();
+        renderSpatialProbesList();
+        renderSchematicSvg();
+        if (el("stage").dataset.inspecting === "true" && state.engine.selected_component() === cid) {
+          renderDsoPanel(false);
+        }
+        setWhisper(`Moved noise component ${cid} to (${noiseItem.position_mm.x.toFixed(1)}, ${noiseItem.position_mm.y.toFixed(1)})mm`);
+      } else if (comp && state.dragMoved) {
         state.circuit = JSON.parse(state.engine.move_component_live(cid, comp.position_mm.x, comp.position_mm.y, true));
         el("yaml-editor").value = state.engine.export_yaml();
         refreshEngineeringReports();
@@ -3856,6 +4058,81 @@ function drawProbeLeader() {
 function updateLiveDsoCanvases() {
   const selId = state.engine.selected_component();
   if (!selId) return;
+
+  const noiseProbe = findNoiseProbe(selId);
+  if (noiseProbe) {
+    const victims = computeCoupledVictimNets(noiseProbe);
+    const primaryNet = victims[0]?.net || null;
+    const nh = state.netHistory;
+    let samples = [];
+    if (primaryNet && nh.length >= 2) {
+      samples = nh.slice(-MAX_COMP_SAMPLES).map((s) => ({
+        t: s.t,
+        v: s.volts?.[primaryNet] ?? 0,
+        iMa: noiseProbe.enabled ? noiseProbe.amplitude_v * (victims[0].kPct / 100) : 0,
+        pMw: 0,
+        tempC: 25,
+        lum: 0,
+      }));
+    } else {
+      // Synthetic live emitter signature preview when emitter is far from nets
+      const nowT = state.lastFrame?.time_s ?? state.animTime;
+      const f = Math.max(1, noiseProbe.frequency_hz || 60);
+      const amp = noiseProbe.enabled ? noiseProbe.amplitude_v : 0;
+      for (let i = 0; i < state.dsoWindowLen; i++) {
+        const t = nowT - (state.dsoWindowLen - 1 - i) * 0.002;
+        const w = 2 * Math.PI * f * t;
+        let v = 0;
+        if (noiseProbe.kind === "thermal_hotspot") {
+          v = amp * 0.55 * Math.sin(w * 7.3 + i * 1.9) * Math.cos(i * 0.7);
+        } else if (noiseProbe.kind === "esd_zap") {
+          const per = 1 / Math.min(20, Math.max(0.5, f));
+          const ph = ((t % per) + per) % per;
+          const tau = Math.max(0.005, per * 0.14);
+          v = amp * Math.exp(-ph / tau) * (0.35 + 0.65 * Math.cos((2 * Math.PI * 0.45 * ph) / tau));
+        } else if (noiseProbe.kind === "ground_bounce") {
+          v = amp * (Math.sin(w) + 0.45 * Math.sin(2 * w));
+        } else {
+          v = amp * (Math.sin(w) + 0.32 * Math.sin(3 * w));
+        }
+        samples.push({ t, v, iMa: 0, pMw: 0, tempC: 25, lum: 0 });
+      }
+    }
+
+    const res = drawComponentDso(el("dso-canvas"), samples, {
+      windowLen: state.dsoWindowLen,
+      acqMode: state.dsoAcqMode,
+      trigSlope: state.dsoTrigSlope,
+      trigLevelV: state.dsoTrigLevel,
+      cursorU: state.dsoCursorU,
+      dragStartU: state.dsoDragStartU,
+      refNetName: state.dsoRefNet,
+      netHistory: state.netHistory,
+      darkScope: state.prefs.darkCharts,
+      persistTrails: [],
+      frozenWindow: state.dsoHeld ? state.dsoHeldSamples : null,
+    });
+    const st = res.windowSamples?.length ? computeDsoStats(res.windowSamples) : null;
+    if (el("dso-noise-readout") && st) {
+      el("dso-noise-readout").textContent = primaryNet
+        ? `Victim ${primaryNet} · Noise: ${st.noiseRmsMv.toFixed(1)}mV · SNR: ${st.snrDb.toFixed(0)}dB`
+        : `Emitter ${noiseProbe.id} · ${noiseProbe.amplitude_v.toFixed(1)}V · ${noiseProbe.frequency_hz.toFixed(0)}Hz`;
+    }
+    if (el("dso-trig-pill")) {
+      el("dso-trig-pill").className = `dso-status-pill mono ${noiseProbe.enabled ? "trigd" : "held"}`;
+      el("dso-trig-pill").textContent = noiseProbe.enabled ? (primaryNet ? `COUPLED` : "EMITTING") : "MUTED";
+    }
+    if (el("dso-trig-info")) {
+      el("dso-trig-info").textContent = primaryNet
+        ? `COUPLED NET: ${primaryNet} (k=${victims[0].kPct}%)`
+        : "DRAG NEAR TRACES TO COUPLE";
+    }
+    const fftMeta = drawFftSpectrum(el("char-canvas"), samples, state.prefs.darkCharts);
+    el("char-title").textContent = primaryNet ? `Victim Net FFT (${primaryNet})` : "Emitter Harmonic Spectrum";
+    el("char-subtitle").textContent = fftMeta.subtitle;
+    return;
+  }
+
   const comp = state.circuit.components.find((c) => c.id === selId);
   if (!comp) return;
 
@@ -3968,6 +4245,141 @@ function updateLiveDsoCanvases() {
 function renderDsoPanel(forceRebuild) {
   const selId = state.engine.selected_component();
   if (!selId) return;
+
+  const noiseProbe = findNoiseProbe(selId);
+  if (noiseProbe) {
+    const m = NOISE_META[noiseProbe.kind] || NOISE_META.emi_radiator;
+    const victims = computeCoupledVictimNets(noiseProbe);
+
+    el("dso-comp-id").textContent = noiseProbe.id;
+    el("dso-comp-name").textContent = `${m.full.toUpperCase()} · MOVABLE COMPONENT`;
+    el("dso-comp-state").textContent = noiseProbe.enabled
+      ? `RADIATING · ${victims.length} COUPLED NET${victims.length === 1 ? "" : "S"}`
+      : "MUTED / BYPASSED";
+
+    const thumb = el("dso-comp-thumb");
+    const specBadge = el("dso-noise-specimen");
+    if (thumb) thumb.classList.add("hidden");
+    if (specBadge) {
+      specBadge.classList.remove("hidden");
+      specBadge.style.background = m.bg;
+      specBadge.innerHTML = noiseIconSvg(noiseProbe.kind, 28);
+    }
+
+    el("btn-comp-datasheet")?.classList.add("hidden");
+    el("btn-comp-rotate")?.classList.add("hidden");
+    if (el("dso-params-title")) el("dso-params-title").textContent = "Noise Controls & Coupled Nets";
+
+    el("dso-metrics").innerHTML = `
+      <div class="dso-metric-cell"><span class="dso-metric-label">Amplitude</span><span class="dso-metric-val ${noiseProbe.enabled ? "hot" : ""}">${noiseProbe.amplitude_v.toFixed(2)} V</span></div>
+      <div class="dso-metric-cell"><span class="dso-metric-label">Radius</span><span class="dso-metric-val">${noiseProbe.radius_mm.toFixed(1)} mm</span></div>
+      <div class="dso-metric-cell"><span class="dso-metric-label">Freq</span><span class="dso-metric-val">${noiseProbe.frequency_hz.toFixed(0)} Hz</span></div>
+      <div class="dso-metric-cell"><span class="dso-metric-label">Coupled</span><span class="dso-metric-val">${victims.length} net${victims.length === 1 ? "" : "s"}</span></div>
+    `;
+
+    // Live clickable Coupled Victim Nets chips in #dso-pins-row
+    const pinsRow = el("dso-pins-row");
+    if (pinsRow) {
+      pinsRow.innerHTML = victims.length
+        ? victims
+            .slice(0, 6)
+            .map(
+              (vc) => `<button type="button" class="victim-chip mono" data-hl-victim="${vc.net}" title="Click to highlight ${vc.net} (${vc.distMm.toFixed(1)}mm away)">
+                <b>${vc.net}</b>
+                <span>${vc.distMm.toFixed(1)}mm</span>
+                <span class="victim-k">${vc.kPct}%</span>
+              </button>`,
+            )
+            .join("")
+        : `<div class="muted-xs mono" style="padding:3px 2px">No nets within ${(noiseProbe.radius_mm * 1.75).toFixed(0)}mm — drag ${noiseProbe.id} over traces or increase Radius.</div>`;
+      for (const vb of pinsRow.querySelectorAll("[data-hl-victim]")) {
+        vb.onclick = () => {
+          const net = vb.dataset.hlVictim;
+          state.highlightedNet = state.highlightedNet === net ? null : net;
+          state.engine.set_render_settings_json(JSON.stringify({ highlighted_net: state.highlightedNet || "" }));
+          renderNetTree();
+          setWhisper(state.highlightedNet ? `Highlighted coupled victim net ${net}` : "Cleared net highlight");
+        };
+      }
+    }
+
+    if (!forceRebuild && state.dsoFormCompId === `noise:${selId}`) {
+      if (el("noise-amp-val")) el("noise-amp-val").textContent = `${noiseProbe.amplitude_v.toFixed(2)} V`;
+      if (el("noise-rad-val")) el("noise-rad-val").textContent = `${noiseProbe.radius_mm.toFixed(1)} mm`;
+      if (el("noise-freq-val")) el("noise-freq-val").textContent = `${noiseProbe.frequency_hz.toFixed(0)} Hz`;
+      return;
+    }
+
+    state.dsoFormCompId = `noise:${selId}`;
+    el("dso-params-form").innerHTML = `
+      <button id="btn-noise-enabled" type="button" class="noise-enable-btn mono ${noiseProbe.enabled ? "is-on" : ""}">
+        ${noiseProbe.enabled ? "● RADIATING ON BOARD — Click to Mute" : "○ MUTED / BYPASSED — Click to Enable"}
+      </button>
+      <div class="dso-live-sliders">
+        <div class="pop-row"><span>Amplitude</span><span id="noise-amp-val" class="mono">${noiseProbe.amplitude_v.toFixed(2)} V</span></div>
+        <input id="noise-amp-rng" type="range" min="0.1" max="8.0" step="0.1" value="${noiseProbe.amplitude_v}" />
+        <div class="pop-row"><span>Coupling Radius</span><span id="noise-rad-val" class="mono">${noiseProbe.radius_mm.toFixed(1)} mm</span></div>
+        <input id="noise-rad-rng" type="range" min="4" max="42" step="0.5" value="${noiseProbe.radius_mm}" />
+        <div class="pop-row"><span>Frequency / Burst Rate</span><span id="noise-freq-val" class="mono">${noiseProbe.frequency_hz.toFixed(0)} Hz</span></div>
+        <input id="noise-freq-rng" type="range" min="1" max="1500" step="1" value="${Math.min(1500, noiseProbe.frequency_hz)}" />
+      </div>
+      <div class="param-field" style="grid-column:1/-1">
+        <label>Noise Mechanism</label>
+        <select id="noise-kind-sel" class="swiss-select">
+          <option value="emi_radiator" ${noiseProbe.kind === "emi_radiator" ? "selected" : ""}>EMI Near-Field Radiator (Mains / RFI)</option>
+          <option value="thermal_hotspot" ${noiseProbe.kind === "thermal_hotspot" ? "selected" : ""}>Thermal Noise Hotspot (Johnson + Heat)</option>
+          <option value="ground_bounce" ${noiseProbe.kind === "ground_bounce" ? "selected" : ""}>Ground Bounce (Return Impedance Ripple)</option>
+          <option value="esd_zap" ${noiseProbe.kind === "esd_zap" ? "selected" : ""}>ESD Arc Spot (Damped Ringing Pulse)</option>
+        </select>
+      </div>
+      <div class="param-field" style="grid-column:1/-1"><label>Component Label</label><input id="noise-label-in" class="swiss-input" value="${escAttr(noiseProbe.label)}" /></div>
+      <div class="param-field"><label>X Pos (mm)</label><input id="noise-x" class="swiss-input mono" type="number" step="0.5" value="${noiseProbe.position_mm.x.toFixed(1)}" /></div>
+      <div class="param-field"><label>Y Pos (mm)</label><input id="noise-y" class="swiss-input mono" type="number" step="0.5" value="${noiseProbe.position_mm.y.toFixed(1)}" /></div>
+      <button id="btn-noise-delete" type="button" class="btn-danger" style="grid-column:1/-1;margin-top:4px">Remove Noise Component</button>
+    `;
+
+    el("btn-noise-enabled").onclick = () => {
+      const cur = findNoiseProbe(selId);
+      if (cur) updateNoiseProbePatch(selId, { enabled: !cur.enabled }, true);
+    };
+    el("noise-amp-rng").oninput = (e) => {
+      const v = parseFloat(e.target.value);
+      if (el("noise-amp-val")) el("noise-amp-val").textContent = `${v.toFixed(2)} V`;
+      updateNoiseProbePatch(selId, { amplitude_v: v }, false);
+    };
+    el("noise-rad-rng").oninput = (e) => {
+      const v = parseFloat(e.target.value);
+      if (el("noise-rad-val")) el("noise-rad-val").textContent = `${v.toFixed(1)} mm`;
+      updateNoiseProbePatch(selId, { radius_mm: v }, false);
+    };
+    el("noise-freq-rng").oninput = (e) => {
+      const v = parseFloat(e.target.value);
+      if (el("noise-freq-val")) el("noise-freq-val").textContent = `${v.toFixed(0)} Hz`;
+      updateNoiseProbePatch(selId, { frequency_hz: v }, false);
+    };
+    el("noise-kind-sel").onchange = (e) => {
+      updateNoiseProbePatch(selId, { kind: e.target.value }, true);
+    };
+    el("noise-label-in").onchange = (e) => {
+      updateNoiseProbePatch(selId, { label: e.target.value.trim() || selId }, false);
+    };
+    el("noise-x").onchange = (e) => {
+      updateNoiseProbePatch(selId, { x: parseFloat(e.target.value) || 0 }, false);
+    };
+    el("noise-y").onchange = (e) => {
+      updateNoiseProbePatch(selId, { y: parseFloat(e.target.value) || 0 }, false);
+    };
+    el("btn-noise-delete").onclick = () => removeSpatialNoiseProbe(selId);
+    return;
+  }
+
+  // Restore standard hardware component specimen & action buttons
+  el("dso-comp-thumb")?.classList.remove("hidden");
+  el("dso-noise-specimen")?.classList.add("hidden");
+  el("btn-comp-datasheet")?.classList.remove("hidden");
+  el("btn-comp-rotate")?.classList.remove("hidden");
+  if (el("dso-params-title")) el("dso-params-title").textContent = "Live Pins & Parameters";
+
   const comp = state.circuit.components.find((c) => c.id === selId);
   if (!comp) return;
   const st = state.lastFrame?.component_states?.[selId];
@@ -4142,11 +4554,39 @@ function renderOutliner() {
   const comps = state.circuit.components.filter(
     (c) => !q || `${c.id} ${c.label} ${c.kind} ${c.part_number}`.toLowerCase().includes(q),
   );
-  if (el("comp-tree-count")) el("comp-tree-count").textContent = String(comps.length);
+  const probes = (state.circuit.spatial_noise_probes || []).filter((p) => {
+    const m = NOISE_META[p.kind] || NOISE_META.emi_radiator;
+    return !q || `${p.id} ${p.label} ${p.kind} ${m.label} ${m.full} noise emi`.toLowerCase().includes(q);
+  });
+  if (el("comp-tree-count")) el("comp-tree-count").textContent = String(comps.length + probes.length);
   list.innerHTML = "";
-  if (comps.length === 0) {
+  if (comps.length === 0 && probes.length === 0) {
     list.innerHTML = `<div class="tree-empty">No matching components</div>`;
     return;
+  }
+  // Render placed Noise & EMC Emitter components first at the top of the Left Components List
+  // so newly added or active noise sources are immediately visible and one click away!
+  for (const probe of probes) {
+    const m = NOISE_META[probe.kind] || NOISE_META.emi_radiator;
+    const row = document.createElement("div");
+    row.className = `tree-item is-noise ${probe.enabled ? "" : "muted"} ${sel === probe.id ? "selected" : ""}`;
+    row.dataset.compTreeId = probe.id;
+    row.dataset.noiseTreeId = probe.id;
+    row.innerHTML = `
+      <span class="tree-item-icon">${noiseIconSvg(probe.kind, 14)}</span>
+      <span class="tree-item-id">${probe.id}</span>
+      <span class="tree-item-label">${m.label} · ${probe.amplitude_v.toFixed(1)}V</span>
+      <button type="button" class="tree-noise-toggle mono ${probe.enabled ? "is-on" : ""}" data-tree-noise="${probe.id}" title="Mute / Enable ${probe.id}">${probe.enabled ? "ON" : "OFF"}</button>
+    `;
+    const mutBtn = row.querySelector("[data-tree-noise]");
+    if (mutBtn) {
+      mutBtn.onclick = (e) => {
+        e.stopPropagation();
+        updateNoiseProbePatch(probe.id, { enabled: !probe.enabled }, state.engine.selected_component() === probe.id);
+      };
+    }
+    row.onclick = () => openComponentDso(probe.id);
+    list.appendChild(row);
   }
   for (const comp of comps) {
     const st = states[comp.id];
@@ -4861,16 +5301,28 @@ function renderSchematicSvg() {
     }
   }
 
-  // Localized Spatial Noise / EMI Near-Field Rings on 2D Schematic
+  // Localized Spatial Noise / EMI Emitter Components on 2D Schematic (Clickable & Selectable!)
   for (const sp of state.circuit.spatial_noise_probes || []) {
-    if (!sp.enabled) continue;
     const sx = sp.position_mm.x, sy = sp.position_mm.y, sr = sp.radius_mm || 14;
-    const col = sp.kind === "thermal_hotspot" ? "#ef4444" : sp.kind === "ground_bounce" ? "#a855f7" : sp.kind === "esd_zap" ? "#06b6d4" : "#f97316";
-    out += `<g class="sch-spatial-probe">
-      <circle cx="${sx.toFixed(2)}" cy="${sy.toFixed(2)}" r="${sr.toFixed(2)}" fill="${col}" fill-opacity="0.09" stroke="${col}" stroke-width="0.45" stroke-dasharray="1.6,1.1"/>
-      <circle cx="${sx.toFixed(2)}" cy="${sy.toFixed(2)}" r="${(sr * 0.45).toFixed(2)}" fill="none" stroke="${col}" stroke-width="0.35" stroke-dasharray="1.0,0.8" opacity="0.8"/>
-      <circle cx="${sx.toFixed(2)}" cy="${sy.toFixed(2)}" r="1.15" fill="${col}"/>
-      <text x="${(sx + 1.8).toFixed(2)}" y="${(sy - 1.4).toFixed(2)}" fill="${col}" font-size="2.5" font-family="monospace" font-weight="700">${sp.id} · ${sp.amplitude_v.toFixed(1)}V</text>
+    const isSel = sel === sp.id;
+    const col = !sp.enabled
+      ? "#94a3b8"
+      : sp.kind === "thermal_hotspot"
+        ? "#ef4444"
+        : sp.kind === "ground_bounce"
+          ? "#a855f7"
+          : sp.kind === "esd_zap"
+            ? "#06b6d4"
+            : "#f97316";
+    const selRing = isSel
+      ? `<circle cx="${sx.toFixed(2)}" cy="${sy.toFixed(2)}" r="3.4" fill="none" stroke="#dc3826" stroke-width="0.55" stroke-dasharray="1.1,0.7"/>`
+      : "";
+    out += `<g class="sch-spatial-probe" data-comp="${sp.id}" style="cursor:pointer">
+      ${sp.enabled ? `<circle cx="${sx.toFixed(2)}" cy="${sy.toFixed(2)}" r="${sr.toFixed(2)}" fill="${col}" fill-opacity="0.09" stroke="${col}" stroke-width="0.45" stroke-dasharray="1.6,1.1"/>` : ""}
+      ${sp.enabled ? `<circle cx="${sx.toFixed(2)}" cy="${sy.toFixed(2)}" r="${(sr * 0.45).toFixed(2)}" fill="none" stroke="${col}" stroke-width="0.35" stroke-dasharray="1.0,0.8" opacity="0.8"/>` : ""}
+      ${selRing}
+      <circle cx="${sx.toFixed(2)}" cy="${sy.toFixed(2)}" r="1.45" fill="${col}" stroke="#ffffff" stroke-width="0.3"/>
+      <text x="${(sx + 2.0).toFixed(2)}" y="${(sy - 1.5).toFixed(2)}" fill="${col}" font-size="2.5" font-family="monospace" font-weight="700">${sp.id} · ${sp.enabled ? `${sp.amplitude_v.toFixed(1)}V` : "OFF"}</text>
     </g>`;
   }
 
@@ -5251,6 +5703,31 @@ function buildCmdKCatalog() {
       badge: "3×",
       run: () => scatterRandomSpatialNoise(3),
     },
+    ...Object.entries(NOISE_META).map(([kind, m]) => ({
+      group: "EMC · Noise & Fault Injection",
+      tag: "NOISE COMPONENT",
+      icon: "bolt",
+      title: `Add Noise Component: ${m.full}`,
+      sub: `Movable & configurable board component (${m.sub}, r${m.defaultRad}mm)`,
+      desc: `Places a movable ${m.full} component onto the board, lists it in the left Components outliner, and opens its live inspector to tune amplitude, radius & frequency.`,
+      keywords: `add noise component ${kind} ${m.label} ${m.full} emitter movable`,
+      badge: "+ PART",
+      run: () => addNoiseComponent(kind),
+    })),
+    ...(state.circuit?.spatial_noise_probes || []).map((p) => {
+      const m = NOISE_META[p.kind] || NOISE_META.emi_radiator;
+      return {
+        group: "Inspect Component (DSO)",
+        tag: "NOISE COMPONENT",
+        icon: "bolt",
+        title: `Configure ${p.id} — ${m.full}`,
+        sub: `${p.enabled ? "RADIATING" : "MUTED"} · ${p.amplitude_v.toFixed(1)}V · r${p.radius_mm.toFixed(0)}mm · (${p.position_mm.x.toFixed(0)}, ${p.position_mm.y.toFixed(0)})mm`,
+        desc: `Focuses ${p.id} in 3D and opens its Noise Component Inspector to adjust amplitude, radius, frequency, mute state, or position.`,
+        keywords: `${p.id} ${p.label} ${p.kind} noise emitter configure inspect`,
+        badge: p.enabled ? "ON" : "OFF",
+        run: () => openComponentDso(p.id),
+      };
+    }),
     {
       group: "EMC · Noise & Fault Injection",
       tag: "COMPONENT VAULT",

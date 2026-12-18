@@ -444,6 +444,14 @@
 
           <section class="tree-group">
             <div class="tree-group-head">
+              <span class="tree-group-title">Noise &amp; EMC Emitters</span>
+              <span class="muted-xs">Movable parts</span>
+            </div>
+            <div id="noise-palette-grid" class="noise-asset-grid"></div>
+          </section>
+
+          <section class="tree-group">
+            <div class="tree-group-head">
               <span class="tree-group-title">Quick Primitives</span>
               <span class="muted-xs">Click to place</span>
             </div>
@@ -1004,6 +1012,7 @@
               <div class="dso-ident">
                 <div class="dso-specimen">
                   <img id="dso-comp-thumb" src="./assets/components/mosfet_n.png" alt="Component hardware render" />
+                  <span id="dso-noise-specimen" class="dso-noise-specimen hidden"></span>
                 </div>
                 <span id="dso-comp-id" class="dso-monument">Q1</span>
                 <div class="dso-sub">
@@ -1103,7 +1112,7 @@
             <!-- Live Pins & Tactile Parameters -->
             <section class="instrument-block">
               <div class="inst-bar">
-                <span class="inst-title">Live Pins &amp; Parameters</span>
+                <span id="dso-params-title" class="inst-title">Live Pins &amp; Parameters</span>
                 <div class="inst-controls">
                   <button id="btn-comp-datasheet" class="mini-btn" title="Open Component Datasheet &amp; Process Tolerances Explorer">Datasheet</button>
                   <button id="btn-comp-dup" class="mini-btn" title="Duplicate Component (Cmd+D)">Duplicate</button>

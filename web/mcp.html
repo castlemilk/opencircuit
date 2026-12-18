@@ -1,0 +1,341 @@
+<!DOCTYPE html>
+<html lang="en" data-curve="out" data-heading-reveal="fade" data-hovers="colour" data-type="software">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Circuit MCP — OpenCircuit 20-Tool Hardware MCP Server</title>
+  <meta name="description" content="Connect Claude Code, Codex, or Cursor to OpenCircuit's 20 native Rust EDA tools over stdio or Streamable HTTP with live 3D WebGPU Studio sync." />
+  <link rel="icon" type="image/svg+xml" href="./assets/brand/opencircuit-mark.svg" />
+  <link rel="stylesheet" href="./site/font.css" />
+  <link rel="stylesheet" href="./site/motion.css" />
+  <link rel="stylesheet" href="./site/mast.css" />
+  <link rel="stylesheet" href="./site/mcp.css" />
+  <script src="./site/mast.js" defer></script>
+  <script type="module" src="./site/motion.js"></script>
+  <script src="./site/mcp.js" defer></script>
+</head>
+<body>
+  <!-- SHARED FLOATING PILL MASTHEAD -->
+  <header class="oc-mast">
+    <div class="oc-mast-inner">
+      <a class="oc-brand" href="./landing.html" aria-label="OpenCircuit home">
+        <img src="./assets/brand/opencircuit-mark.svg" width="24" height="24" alt="" aria-hidden="true" />
+        <span>OpenCircuit</span>
+      </a>
+
+      <nav class="oc-nav" aria-label="Primary navigation">
+        <details class="oc-mast-menu" open>
+          <summary class="oc-menu-trigger">Menu <i class="oc-mast-chevron" aria-hidden="true"></i></summary>
+          <div class="oc-mast-links">
+            <details class="oc-mast-group" name="oc-sections">
+              <summary class="oc-mast-link">Platform <i class="oc-mast-chevron" aria-hidden="true"></i></summary>
+              <div class="oc-flyout">
+                <div class="oc-fly-panel">
+                  <div class="oc-fly-index">
+                    <a href="./index.html" class="oc-fly-row" data-preview-img="./site/media/seam-studio-pbr.jpg" data-preview-caption="Launch WebGPU Studio">
+                      <span class="oc-fly-thumb"><img src="./site/media/seam-studio-pbr.jpg" alt="" width="46" height="46" loading="lazy" /></span>
+                      <span><strong>WebGPU Studio</strong><small>Design PCBs &amp; breadboards live at 120 FPS.</small></span>
+                    </a>
+                    <a href="./landing.html#studio-anatomy" class="oc-fly-row" data-preview-img="./site/media/seam-xray-copper.jpg" data-preview-caption="Inspect 3D workspace anatomy">
+                      <span class="oc-fly-thumb"><img src="./site/media/seam-xray-copper.jpg" alt="" width="46" height="46" loading="lazy" /></span>
+                      <span><strong>Rust Core &amp; Sim</strong><small>Nonlinear MNA, 2D Thermal/PDN FEM &amp; keepout DRC.</small></span>
+                    </a>
+                    <a href="./landing.html#sdks" class="oc-fly-row" data-preview-img="./site/media/rf-shield-detail.jpg" data-preview-caption="Explore polyglot SDKs">
+                      <span class="oc-fly-thumb"><img src="./site/media/rf-shield-detail.jpg" alt="" width="46" height="46" loading="lazy" /></span>
+                      <span><strong>Polyglot SDKs</strong><small>YAML DSL, TypeScript, Python, Go &amp; Connect-Go.</small></span>
+                    </a>
+                    <a href="./mcp.html" class="oc-fly-row" data-preview-img="./site/media/keepout-detour-clean.jpg" data-preview-caption="Configure 20-tool Circuit MCP">
+                      <span class="oc-fly-thumb"><img src="./site/media/keepout-detour-clean.jpg" alt="" width="46" height="46" loading="lazy" /></span>
+                      <span><strong>Circuit MCP</strong><small>20 native EDA tools &amp; live 3D SSE studio sync.</small></span>
+                    </a>
+                    <a class="oc-fly-all" href="./landing.html#platform">All platform components <span aria-hidden="true">→</span></a>
+                  </div>
+                  <a class="oc-fly-feature" href="./index.html">
+                    <span class="oc-fly-preview-box"><img src="./site/media/seam-studio-pbr.jpg" alt="" width="320" height="200" loading="lazy" /></span>
+                    <span class="oc-fly-caption"><span class="oc-fly-caption-text">Launch WebGPU Studio</span><span aria-hidden="true">↗</span></span>
+                  </a>
+                </div>
+              </div>
+            </details>
+
+            <details class="oc-mast-group" name="oc-sections">
+              <summary class="oc-mast-link">Circuits <i class="oc-mast-chevron" aria-hidden="true"></i></summary>
+              <div class="oc-flyout">
+                <div class="oc-fly-panel">
+                  <div class="oc-fly-index">
+                    <a href="./landing.html#workflow" class="oc-fly-row" data-preview-img="./site/media/seam-studio-pbr.jpg" data-preview-caption="Walk through 4-layer stackup">
+                      <span class="oc-fly-thumb"><img src="./site/media/seam-studio-pbr.jpg" alt="" width="46" height="46" loading="lazy" /></span>
+                      <span><strong>MOSFET PWM Driver</strong><small>4-layer FR4 board with live current &amp; keepout detour.</small></span>
+                    </a>
+                    <a href="./landing.html#optics" class="oc-fly-row" data-preview-img="./site/media/sub-breadboard.jpg" data-preview-caption="Switch substrates live">
+                      <span class="oc-fly-thumb"><img src="./site/media/sub-breadboard.jpg" alt="" width="46" height="46" loading="lazy" /></span>
+                      <span><strong>Solderless Breadboard</strong><small>830-tie ivory protoboard with 3D arched jumpers.</small></span>
+                    </a>
+                    <a href="./landing.html#precision" class="oc-fly-row" data-preview-img="./site/media/bench-macro-probe.jpg" data-preview-caption="Probe DSO &amp; EMC noise">
+                      <span class="oc-fly-thumb"><img src="./site/media/bench-macro-probe.jpg" alt="" width="46" height="46" loading="lazy" /></span>
+                      <span><strong>DSO &amp; EMC Noise Lab</strong><small>Dual-channel scope, FFT &amp; movable EMI/ESD probes.</small></span>
+                    </a>
+                    <a href="./landing.html#benchmarks" class="oc-fly-row" data-preview-img="./site/media/seam-thermal.jpg" data-preview-caption="Read release benchmarks">
+                      <span class="oc-fly-thumb"><img src="./site/media/seam-thermal.jpg" alt="" width="46" height="46" loading="lazy" /></span>
+                      <span><strong>Thermal &amp; RF Benchmarks</strong><small>3.6 µs MNA, 2D FEM &amp; 120 FPS browser soak.</small></span>
+                    </a>
+                    <a class="oc-fly-all" href="./landing.html#optics">Explore all substrates &amp; optics <span aria-hidden="true">→</span></a>
+                  </div>
+                  <a class="oc-fly-feature" href="./landing.html#workflow">
+                    <span class="oc-fly-preview-box"><img src="./site/media/seam-studio-pbr.jpg" alt="" width="320" height="200" loading="lazy" /></span>
+                    <span class="oc-fly-caption"><span class="oc-fly-caption-text">Walk through 4-layer stackup</span><span aria-hidden="true">↗</span></span>
+                  </a>
+                </div>
+              </div>
+            </details>
+
+            <a class="oc-mast-link" href="./docs.html">Docs</a>
+            <a class="oc-mast-link" href="./mcp.html" aria-current="page">
+              <span class="oc-mast-icon" aria-hidden="true">
+                <svg width="11" height="11" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8">
+                  <circle cx="3.5" cy="4" r="2" />
+                  <circle cx="3.5" cy="12" r="2" />
+                  <circle cx="12.5" cy="8" r="2" />
+                  <path d="M5.5 4h2.5l2.5 4M5.5 12h2.5l2.5-4" />
+                </svg>
+              </span>
+              <span>Circuit MCP</span>
+            </a>
+          </div>
+        </details>
+      </nav>
+
+      <a class="oc-mast-launch" href="./index.html">Open Studio <span class="oc-launch-arrow" aria-hidden="true">↗</span></a>
+    </div>
+  </header>
+
+  <main>
+    <!-- DARK OBSIDIAN HERO BAND -->
+    <section class="mcp-hero" aria-labelledby="mcp-hero-h">
+      <div class="mcp-hero-inner">
+        <div class="mcp-hero-copy">
+          <a href="./landing.html#platform" class="mcp-back-link">← OpenCircuit platform</a>
+          <h1 id="mcp-hero-h" class="ts-title">An MCP server for your hardware</h1>
+          <p class="mcp-lead">
+            Give Claude Code, Codex, or Cursor direct access to OpenCircuit's Rust physics engine, keepout-aware DRC, datasheet ingestion, and CAM exporters through 20 native MCP tools.
+          </p>
+          <div class="mcp-hero-actions">
+            <a href="#connect" class="mcp-btn-light m-roll">Connect an assistant</a>
+            <a href="#live-demo" class="mcp-link-quiet">Test a live tool ↓</a>
+          </div>
+        </div>
+
+        <div class="mcp-hero-card" aria-hidden="true">
+          <svg viewBox="0 0 380 220" class="mcp-diagram-svg">
+            <g stroke="rgba(243,242,238,0.08)" stroke-width="1">
+              <line x1="0" y1="55" x2="380" y2="55" />
+              <line x1="0" y1="110" x2="380" y2="110" />
+              <line x1="0" y1="165" x2="380" y2="165" />
+              <line x1="95" y1="0" x2="95" y2="220" />
+              <line x1="190" y1="0" x2="190" y2="220" />
+              <line x1="285" y1="0" x2="285" y2="220" />
+            </g>
+            <!-- Copper routed traces -->
+            <path d="M 76 62 L 154 62 L 188 110 L 296 110" fill="none" stroke="#c76e3b" stroke-width="10" stroke-linecap="round" stroke-linejoin="round" />
+            <path d="M 76 158 L 154 158 L 188 110" fill="none" stroke="#c76e3b" stroke-width="10" stroke-linecap="round" stroke-linejoin="round" />
+            <path d="M 218 110 L 254 58 L 304 58" fill="none" stroke="rgba(243,242,238,0.28)" stroke-width="4" stroke-linecap="round" stroke-linejoin="round" />
+            <path d="M 218 110 L 254 162 L 304 162" fill="none" stroke="rgba(243,242,238,0.28)" stroke-width="4" stroke-linecap="round" stroke-linejoin="round" />
+            <!-- ENIG gold pads -->
+            <circle cx="76" cy="62" r="14" fill="#f3f2ee" stroke="#c76e3b" stroke-width="4" />
+            <circle cx="76" cy="158" r="14" fill="#f3f2ee" stroke="#c76e3b" stroke-width="4" />
+            <circle cx="296" cy="110" r="15" fill="#f3f2ee" stroke="#c76e3b" stroke-width="4" />
+            <circle cx="304" cy="58" r="8" fill="#faf9f6" />
+            <circle cx="304" cy="162" r="8" fill="#faf9f6" />
+          </svg>
+          <div class="mcp-hero-card-bar">
+            <span>Circuit MCP · 2025-03-26</span>
+            <span>oc.yaml → 20 tools + SSE</span>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- INTERACTIVE ASSISTANT CONFIGURATOR -->
+    <section class="mcp-section" id="connect" aria-labelledby="connect-h">
+      <div class="mcp-container">
+        <div class="mcp-section-head">
+          <h2 id="connect-h" class="ts-title">Connect an assistant</h2>
+          <p>Run locally over stdio with zero network ports, or point to the Connect-Go gateway over Streamable HTTP so every agent tool call broadcasts live into the 3D WebGPU Studio.</p>
+        </div>
+
+        <div class="mcp-config-grid">
+          <div class="mcp-controls-card">
+            <div class="mcp-field-group">
+              <span class="mcp-field-label">Transport</span>
+              <div class="mcp-seg-group" id="mcp-transport-group" role="group" aria-label="MCP transport">
+                <button type="button" class="mcp-seg active" data-transport="stdio" aria-pressed="true">Local stdio</button>
+                <button type="button" class="mcp-seg" data-transport="http" aria-pressed="false">Streamable HTTP + SSE</button>
+              </div>
+            </div>
+
+            <div class="mcp-field-group">
+              <span class="mcp-field-label">MCP client</span>
+              <div class="mcp-seg-group tabs m-tabs" id="mcp-client-group" role="tablist" aria-label="MCP client">
+                <button type="button" role="tab" aria-selected="true" class="tab mcp-seg active" data-client="claude">Claude Code</button>
+                <button type="button" role="tab" aria-selected="false" class="tab mcp-seg" data-client="codex">Codex</button>
+                <button type="button" role="tab" aria-selected="false" class="tab mcp-seg" data-client="cursor">Cursor</button>
+                <button type="button" role="tab" aria-selected="false" class="tab mcp-seg" data-client="json">Client JSON</button>
+              </div>
+            </div>
+
+            <div class="mcp-field-group">
+              <label for="mcp-target-input" id="mcp-target-label" class="mcp-field-label">OpenCircuit repository or binary path</label>
+              <input id="mcp-target-input" type="text" class="mcp-input" value="opencircuit-engine" />
+              <p id="mcp-target-hint" class="mcp-hint">Uses the compiled Rust binary (<code>task mcp</code> or <code>cargo install --path crates/opencircuit-engine</code>).</p>
+            </div>
+          </div>
+
+          <div class="mcp-output-card">
+            <div class="mcp-code-bar">
+              <span id="mcp-snippet-file">Claude Code · Local stdio</span>
+              <button type="button" id="btn-mcp-copy" class="mcp-copy-btn">Copy configuration</button>
+            </div>
+            <pre id="mcp-snippet-code"><code></code></pre>
+            <div class="mcp-output-foot">
+              <span>Start local stack with live 3D sync: <code>task up:web</code></span>
+              <a href="./docs.html#mcp-server" class="m-line">Read full MCP docs</a>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- LIVE INTERACTIVE TOOL RUNNER -->
+    <section class="mcp-section mcp-section-tinted" id="live-demo" aria-labelledby="demo-h">
+      <div class="mcp-container">
+        <div class="mcp-section-head">
+          <h2 id="demo-h" class="ts-title">Preview a real MCP tool call</h2>
+          <p>Choose a tool call below and execute it directly against your local Connect-Go gateway on <code>http://127.0.0.1:8080/mcp</code> — or inspect the verified response payload offline.</p>
+        </div>
+
+        <div class="mcp-tool-picks" id="mcp-demo-picks" role="group" aria-label="Sample MCP tool calls">
+          <button type="button" class="mcp-pill active" data-demo="list_presets" aria-pressed="true">list_presets</button>
+          <button type="button" class="mcp-pill" data-demo="add_keepout_zone" aria-pressed="false">add_keepout_zone</button>
+          <button type="button" class="mcp-pill" data-demo="auto_fix_drc" aria-pressed="false">auto_fix_drc</button>
+          <button type="button" class="mcp-pill" data-demo="generate_design_review" aria-pressed="false">generate_design_review</button>
+        </div>
+
+        <div class="mcp-runner-grid">
+          <div class="mcp-pane">
+            <div class="mcp-code-bar">
+              <span>POST http://127.0.0.1:8080/mcp</span>
+              <button type="button" id="btn-mcp-run" class="mcp-run-btn">Run against :8080</button>
+            </div>
+            <pre id="mcp-req-code"><code></code></pre>
+          </div>
+
+          <div class="mcp-pane">
+            <div class="mcp-code-bar">
+              <span id="mcp-res-status">Verified response preview</span>
+              <span class="mcp-badge-plain">JSON-RPC response</span>
+            </div>
+            <pre id="mcp-res-code"><code></code></pre>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- STREAMABLE HTTP + LIVE 3D SSE FLOW -->
+    <section class="mcp-section" id="http-flow" aria-labelledby="flow-h">
+      <div class="mcp-container">
+        <div class="mcp-flow-grid">
+          <div class="mcp-flow-copy">
+            <h2 id="flow-h" class="ts-title">Live bidirectional sync into 3D Studio</h2>
+            <p>
+              When connected over Streamable HTTP (<code>POST /mcp</code>), every mutating agent call — compiling YAML, inserting an RF keepout, running Smart Auto-Fix, or dropping an EMI emitter — publishes immediately over Server-Sent Events (<code>GET /api/v1/collab/stream</code>).
+            </p>
+            <p>
+              Your browser WebGPU Studio updates the 3D PCB copper, rerouted traces, and live MNA simulation automatically without reloading the tab.
+            </p>
+            <div class="mcp-flow-links">
+              <a href="./index.html" class="mcp-btn-dark m-roll">Open Studio</a>
+              <a href="./docs.html#sdks-api" class="mcp-link-dark m-line">REST &amp; OpenAPI 3.1 reference</a>
+            </div>
+          </div>
+
+          <pre class="mcp-ascii-flow" aria-label="Protocol sequence diagram from AI assistant through Connect-Go MCP and Rust gRPC Engine to 3D WebGPU Studio"><code>HTTP + LIVE 3D SSE FLOW
+
+  Agent        Gateway (:8080)     Rust Engine (:50051)    WebGPU Studio (:5178)
+   │                 │                      │                        │
+01 │── POST /mcp ───▶│                      │                        │
+   │  initialize     │                      │                        │
+   │◀─ 200 OK ───────│                      │                        │
+   │                 │                      │                        │
+02 │── tools/call ──▶│── tonic gRPC ───────▶│                        │
+   │  add_keepout    │  Validate + Mutate   │                        │
+   │                 │◀─ Updated YAML ──────│                        │
+   │                 │                      │                        │
+03 │                 │── SSE CollabHub ─────────────────────────────▶│
+   │                 │  circuit_updated     │   WASM rebuilds 3D PCB │
+   │◀─ JSON-RPC ─────│                      │   &amp; reroutes copper    │
+   │  DRC-301: 0     │                      │   at 120 FPS live      │</code></pre>
+        </div>
+      </div>
+    </section>
+
+    <!-- COMPLETE 20-TOOL REFERENCE TABLE -->
+    <section class="mcp-section mcp-section-tinted" id="tools" aria-labelledby="tools-h">
+      <div class="mcp-container">
+        <div class="mcp-section-head">
+          <h2 id="tools-h" class="ts-title">All 20 native Rust MCP tools</h2>
+          <p>Exposed identically over local stdio (<code>opencircuit-engine mcp</code>) and Streamable HTTP (<code>POST /mcp</code>).</p>
+        </div>
+
+        <table class="mcp-table">
+          <thead>
+            <tr>
+              <th scope="col">Tool</th>
+              <th scope="col">Domain</th>
+              <th scope="col">What it does</th>
+            </tr>
+          </thead>
+          <tbody class="m-rows">
+            <tr><td><code>list_presets</code></td><td>Authoring</td><td>Lists all 10 built-in hardware topologies and active board ID.</td></tr>
+            <tr><td><code>load_preset</code></td><td>Authoring</td><td>Loads a reference board into the live engine state.</td></tr>
+            <tr><td><code>compile_yaml_circuit</code></td><td>Authoring</td><td>Compiles an OpenCircuit YAML v1 document into the Rust circuit graph.</td></tr>
+            <tr><td><code>export_yaml_circuit</code></td><td>Authoring</td><td>Serializes the active circuit, keepouts, mounting holes, and noise emitters back to YAML.</td></tr>
+            <tr><td><code>search_catalog</code></td><td>Component Vault</td><td>Searches the 100-part normalized hardware catalog by MPN, category, or ratings.</td></tr>
+            <tr><td><code>convert_datasheet</code></td><td>Component Vault</td><td>Parses vendor datasheet text into a validated <code>ocspec/v1</code> component spec.</td></tr>
+            <tr><td><code>toggle_switch</code></td><td>Simulation</td><td>Toggles SPST hardware switches live between 0.05 Ω closed and 1 GΩ open.</td></tr>
+            <tr><td><code>simulate_transient</code></td><td>Simulation</td><td>Runs nonlinear Newton-Raphson MNA steps and returns node voltages, currents, and power.</td></tr>
+            <tr><td><code>analyze_circuit_performance</code></td><td>Simulation</td><td>Computes health score, thermal margins, efficiency, AC Bode response, and worst SNR.</td></tr>
+            <tr><td><code>run_thermal_pdn_fem</code></td><td>Thermal &amp; PDN</td><td>Solves the 36 × 24 2D steady-state thermal and power-rail IR-drop PDE mesh.</td></tr>
+            <tr><td><code>run_rf_sparam_eye</code></td><td>RF &amp; SI</td><td>Computes 1 MHz–5 GHz S11/S21 VNA curves, 50 ps TDR impedance, and PRBS-7 eye margins.</td></tr>
+            <tr><td><code>calculate_impedance</code></td><td>RF &amp; SI</td><td>Runs IPC-2141 microstrip and stripline single-ended and differential Z0 calculations.</td></tr>
+            <tr><td><code>add_noise_emitter</code></td><td>EMC Lab</td><td>Places a movable EMI, thermal, ground-bounce, or ESD source onto the board.</td></tr>
+            <tr><td><code>inject_fmea_fault</code></td><td>EMC Lab</td><td>Injects component open, short, or parametric drift faults for FMEA stress testing.</td></tr>
+            <tr><td><code>add_keepout_zone</code></td><td>Layout &amp; DRC</td><td>Adds an RF antenna, copper, courtyard, or thermal keepout polygon to the board.</td></tr>
+            <tr><td><code>add_mounting_holes</code></td><td>Layout &amp; DRC</td><td>Inserts plated or NPTH corner M3/M2.5 mounting holes with courtyard clearance rules.</td></tr>
+            <tr><td><code>optimize_placement</code></td><td>Layout &amp; DRC</td><td>Runs force-directed placement optimization and overlap legalization.</td></tr>
+            <tr><td><code>run_drc_erc</code></td><td>Layout &amp; DRC</td><td>Evaluates full DRC/DFM rules including DRC-301 keepouts, DFM-302 mounting holes, and acid traps.</td></tr>
+            <tr><td><code>auto_fix_drc</code></td><td>Layout &amp; DRC</td><td>Relocates conflicting parts and runs keepout-aware octilinear detour autorouting.</td></tr>
+            <tr><td><code>generate_design_review</code></td><td>CAM &amp; Review</td><td>Generates the six-gate Engineering Design Review dossier and fabrication readiness score.</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+  </main>
+
+  <footer class="mcp-footer">
+    <div class="mcp-footer-inner">
+      <div class="mcp-footer-brand">
+        <img src="./assets/brand/opencircuit-mark.svg" width="18" height="18" alt="" aria-hidden="true" />
+        <span>OpenCircuit</span>
+        <span>·</span>
+        <span>MIT License</span>
+      </div>
+      <nav class="mcp-footer-links" aria-label="Footer links">
+        <a href="./landing.html" class="m-line">Overview</a>
+        <a href="./index.html" class="m-line">WebGPU Studio</a>
+        <a href="./docs.html" class="m-line">Documentation</a>
+        <a href="https://github.com/castlemilk/opencircuit" class="m-line" target="_blank" rel="noopener noreferrer">GitHub</a>
+      </nav>
+    </div>
+  </footer>
+</body>
+</html>

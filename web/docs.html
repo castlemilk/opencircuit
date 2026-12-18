@@ -7,32 +7,116 @@
   <meta name="description" content="Complete engineering reference for OpenCircuit: Rust/WebGPU engine architecture, YAML DSL, ocspec/v1 datasheet ingest, MNA simulation, DRC/CAM, polyglot SDKs, and 20-tool MCP." />
   <link rel="icon" type="image/svg+xml" href="./assets/brand/opencircuit-mark.svg" />
   <link rel="stylesheet" href="./site/font.css" />
+  <link rel="stylesheet" href="./site/mast.css" />
   <link rel="stylesheet" href="./site/docs.css" />
+  <script src="./site/mast.js" defer></script>
   <script src="./site/docs.js" defer></script>
 </head>
 <body>
-  <header class="docs-header">
-    <div class="docs-header-left">
-      <button id="btn-docs-menu" type="button" class="docs-mobile-btn" aria-label="Toggle navigation menu" aria-expanded="false">Menu</button>
-      <a href="./landing.html" class="docs-brand">
-        <img src="./assets/brand/opencircuit-mark.svg" width="22" height="22" alt="" aria-hidden="true" />
+  <!-- SHARED FLOATING PILL MASTHEAD -->
+  <header class="oc-mast">
+    <div class="oc-mast-inner">
+      <a class="oc-brand" href="./landing.html" aria-label="OpenCircuit home">
+        <img src="./assets/brand/opencircuit-mark.svg" width="24" height="24" alt="" aria-hidden="true" />
         <span>OpenCircuit</span>
       </a>
-      <span class="docs-slash" aria-hidden="true">/</span>
-      <span class="docs-crumb">Documentation</span>
-    </div>
 
-    <div class="docs-search-wrap">
-      <input id="docs-search" type="search" placeholder="Search documentation (/) — YAML, DRC-301, MCP, WebGPU…" aria-label="Search documentation" />
-      <span id="docs-search-count" class="docs-search-count" aria-live="polite"></span>
-    </div>
+      <nav class="oc-nav" aria-label="Primary navigation">
+        <details class="oc-mast-menu" open>
+          <summary class="oc-menu-trigger">Menu <i class="oc-mast-chevron" aria-hidden="true"></i></summary>
+          <div class="oc-mast-links">
+            <details class="oc-mast-group" name="oc-sections">
+              <summary class="oc-mast-link">Platform <i class="oc-mast-chevron" aria-hidden="true"></i></summary>
+              <div class="oc-flyout">
+                <div class="oc-fly-panel">
+                  <div class="oc-fly-index">
+                    <a href="./index.html" class="oc-fly-row" data-preview-img="./site/media/seam-studio-pbr.jpg" data-preview-caption="Launch WebGPU Studio">
+                      <span class="oc-fly-thumb"><img src="./site/media/seam-studio-pbr.jpg" alt="" width="46" height="46" loading="lazy" /></span>
+                      <span><strong>WebGPU Studio</strong><small>Design PCBs &amp; breadboards live at 120 FPS.</small></span>
+                    </a>
+                    <a href="./landing.html#studio-anatomy" class="oc-fly-row" data-preview-img="./site/media/seam-xray-copper.jpg" data-preview-caption="Inspect 3D workspace anatomy">
+                      <span class="oc-fly-thumb"><img src="./site/media/seam-xray-copper.jpg" alt="" width="46" height="46" loading="lazy" /></span>
+                      <span><strong>Rust Core &amp; Sim</strong><small>Nonlinear MNA, 2D Thermal/PDN FEM &amp; keepout DRC.</small></span>
+                    </a>
+                    <a href="./landing.html#sdks" class="oc-fly-row" data-preview-img="./site/media/rf-shield-detail.jpg" data-preview-caption="Explore polyglot SDKs">
+                      <span class="oc-fly-thumb"><img src="./site/media/rf-shield-detail.jpg" alt="" width="46" height="46" loading="lazy" /></span>
+                      <span><strong>Polyglot SDKs</strong><small>YAML DSL, TypeScript, Python, Go &amp; Connect-Go.</small></span>
+                    </a>
+                    <a href="./mcp.html" class="oc-fly-row" data-preview-img="./site/media/keepout-detour-clean.jpg" data-preview-caption="Configure 20-tool Circuit MCP">
+                      <span class="oc-fly-thumb"><img src="./site/media/keepout-detour-clean.jpg" alt="" width="46" height="46" loading="lazy" /></span>
+                      <span><strong>Circuit MCP</strong><small>20 native EDA tools &amp; live 3D SSE studio sync.</small></span>
+                    </a>
+                    <a class="oc-fly-all" href="./landing.html#platform">All platform components <span aria-hidden="true">→</span></a>
+                  </div>
+                  <a class="oc-fly-feature" href="./index.html">
+                    <span class="oc-fly-preview-box"><img src="./site/media/seam-studio-pbr.jpg" alt="" width="320" height="200" loading="lazy" /></span>
+                    <span class="oc-fly-caption"><span class="oc-fly-caption-text">Launch WebGPU Studio</span><span aria-hidden="true">↗</span></span>
+                  </a>
+                </div>
+              </div>
+            </details>
 
-    <nav class="docs-header-right" aria-label="Documentation links">
-      <a href="./landing.html">Overview</a>
-      <a href="https://github.com/castlemilk/opencircuit" target="_blank" rel="noopener noreferrer">GitHub</a>
-      <a href="./" class="docs-cta">Open Studio</a>
-    </nav>
+            <details class="oc-mast-group" name="oc-sections">
+              <summary class="oc-mast-link">Circuits <i class="oc-mast-chevron" aria-hidden="true"></i></summary>
+              <div class="oc-flyout">
+                <div class="oc-fly-panel">
+                  <div class="oc-fly-index">
+                    <a href="./landing.html#workflow" class="oc-fly-row" data-preview-img="./site/media/seam-studio-pbr.jpg" data-preview-caption="Walk through 4-layer stackup">
+                      <span class="oc-fly-thumb"><img src="./site/media/seam-studio-pbr.jpg" alt="" width="46" height="46" loading="lazy" /></span>
+                      <span><strong>MOSFET PWM Driver</strong><small>4-layer FR4 board with live current &amp; keepout detour.</small></span>
+                    </a>
+                    <a href="./landing.html#optics" class="oc-fly-row" data-preview-img="./site/media/sub-breadboard.jpg" data-preview-caption="Switch substrates live">
+                      <span class="oc-fly-thumb"><img src="./site/media/sub-breadboard.jpg" alt="" width="46" height="46" loading="lazy" /></span>
+                      <span><strong>Solderless Breadboard</strong><small>830-tie ivory protoboard with 3D arched jumpers.</small></span>
+                    </a>
+                    <a href="./landing.html#precision" class="oc-fly-row" data-preview-img="./site/media/bench-macro-probe.jpg" data-preview-caption="Probe DSO &amp; EMC noise">
+                      <span class="oc-fly-thumb"><img src="./site/media/bench-macro-probe.jpg" alt="" width="46" height="46" loading="lazy" /></span>
+                      <span><strong>DSO &amp; EMC Noise Lab</strong><small>Dual-channel scope, FFT &amp; movable EMI/ESD probes.</small></span>
+                    </a>
+                    <a href="./landing.html#benchmarks" class="oc-fly-row" data-preview-img="./site/media/seam-thermal.jpg" data-preview-caption="Read release benchmarks">
+                      <span class="oc-fly-thumb"><img src="./site/media/seam-thermal.jpg" alt="" width="46" height="46" loading="lazy" /></span>
+                      <span><strong>Thermal &amp; RF Benchmarks</strong><small>3.6 µs MNA, 2D FEM &amp; 120 FPS browser soak.</small></span>
+                    </a>
+                    <a class="oc-fly-all" href="./landing.html#optics">Explore all substrates &amp; optics <span aria-hidden="true">→</span></a>
+                  </div>
+                  <a class="oc-fly-feature" href="./landing.html#workflow">
+                    <span class="oc-fly-preview-box"><img src="./site/media/seam-studio-pbr.jpg" alt="" width="320" height="200" loading="lazy" /></span>
+                    <span class="oc-fly-caption"><span class="oc-fly-caption-text">Walk through 4-layer stackup</span><span aria-hidden="true">↗</span></span>
+                  </a>
+                </div>
+              </div>
+            </details>
+
+            <a class="oc-mast-link" href="./docs.html" aria-current="page">Docs</a>
+            <a class="oc-mast-link" href="./mcp.html">
+              <span class="oc-mast-icon" aria-hidden="true">
+                <svg width="11" height="11" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8">
+                  <circle cx="3.5" cy="4" r="2" />
+                  <circle cx="3.5" cy="12" r="2" />
+                  <circle cx="12.5" cy="8" r="2" />
+                  <path d="M5.5 4h2.5l2.5 4M5.5 12h2.5l2.5-4" />
+                </svg>
+              </span>
+              <span>Circuit MCP</span>
+            </a>
+          </div>
+        </details>
+      </nav>
+
+      <a class="oc-mast-launch" href="./index.html">Open Studio <span class="oc-launch-arrow" aria-hidden="true">↗</span></a>
+    </div>
   </header>
+
+  <div class="docs-toolbar">
+    <div class="docs-toolbar-inner">
+      <button id="btn-docs-menu" type="button" class="docs-mobile-btn" aria-label="Toggle documentation chapters" aria-expanded="false">Chapters</button>
+      <div class="docs-search-wrap">
+        <input id="docs-search" type="search" placeholder="Search documentation (/) — YAML, DRC-301, MCP, WebGPU…" aria-label="Search documentation" />
+        <span id="docs-search-count" class="docs-search-count" aria-live="polite"></span>
+      </div>
+      <a href="./mcp.html" class="docs-toolbar-link">Interactive MCP Setup →</a>
+    </div>
+  </div>
 
   <div class="docs-shell">
     <aside id="docs-sidebar" class="docs-sidebar" aria-label="Documentation sections">
@@ -95,8 +179,9 @@ task bench</code></pre>
           </thead>
           <tbody>
             <tr><td><code>http://127.0.0.1:5178/</code> or <code>/studio</code></td><td>WebGPU Hardware Studio (Projects, 3D/2D canvas, DSO, EMC, DRC, CAM)</td></tr>
-            <tr><td><code>http://127.0.0.1:5178/landing</code></td><td>Product overview &amp; interactive shader/SDK showcase</td></tr>
+            <tr><td><code>http://127.0.0.1:5178/landing</code></td><td>Product overview, 3D workspace anatomy &amp; interactive shader/SDK showcase</td></tr>
             <tr><td><code>http://127.0.0.1:5178/docs</code></td><td>Searchable engineering documentation portal</td></tr>
+            <tr><td><code>http://127.0.0.1:5178/mcp</code></td><td>Interactive Circuit MCP assistant configurator &amp; live JSON-RPC tool tester</td></tr>
             <tr><td><code>http://127.0.0.1:8080/docs</code></td><td>Connect-Go Gateway interactive REST &amp; OpenAPI 3.1 reference</td></tr>
             <tr><td><code>http://127.0.0.1:8080/mcp</code></td><td>Streamable HTTP MCP JSON-RPC 2.0 endpoint (20 tools)</td></tr>
           </tbody>

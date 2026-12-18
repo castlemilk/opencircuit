@@ -73,14 +73,13 @@ body {
   display: grid;
   isolation: isolate;
   --space: clamp(1.15rem, 3.4vw, 4.2rem);
-  min-block-size: min(94svh, 68vw);
-  padding: clamp(1rem, 2vw, 1.8rem) var(--space) clamp(1.25rem, 2.6vw, 2.75rem);
+  min-block-size: min(86svh, 64vw);
+  padding: clamp(0.85rem, 1.8vw, 1.5rem) var(--space) clamp(1.25rem, 2.6vw, 2.75rem);
   gap: clamp(0.75rem, 1.5vw, 1.75rem);
   align-items: center;
   grid-template-columns: 2fr 3fr 3fr;
-  grid-template-rows: auto 1fr auto auto;
+  grid-template-rows: 1fr auto auto;
   grid-template-areas:
-    "menu menu menu"
     "work work work"
     "title title context"
     ". . action";
@@ -272,7 +271,7 @@ body {
   --gap: clamp(1.1rem, 2vw, 2.5rem);
 }
 
-:where(.ts-flow > :not(.piece-chapters):not(.piece-anatomy)) {
+:where(.ts-flow > :not(.piece-chapters):not(.piece-anatomy):not(.piece-platform)) {
   box-sizing: border-box;
   display: grid;
   padding-inline: var(--side);
@@ -782,7 +781,111 @@ body {
   font-weight: 560;
 }
 
-/* --- 4. INTERACTIVE OPTICS & SUBSTRATE BENCH --- */
+/* --- 4. PLATFORM ARCHITECTURE LEDGER --- */
+.piece-platform {
+  margin-block-start: clamp(4.5rem, 8.5vw, 8.5rem);
+  padding-inline: var(--side);
+}
+
+.platform-shell {
+  max-width: 1120px;
+  margin: 0 auto;
+}
+
+.platform-head {
+  display: grid;
+  grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr);
+  gap: 1rem 3rem;
+  align-items: end;
+  margin-bottom: 2.25rem;
+}
+
+.platform-head .heading {
+  margin: 0;
+  font-size: clamp(1.5rem, 2.9vw, 3rem);
+  line-height: 1.07;
+  color: var(--ink);
+}
+
+.platform-intro {
+  margin: 0;
+  color: var(--ink-2);
+  font-size: 1.04rem;
+  max-inline-size: 44ch;
+}
+
+.platform-list {
+  display: grid;
+  border-top: 1px solid var(--line);
+}
+
+.platform-row {
+  display: grid;
+  grid-template-columns: 118px minmax(0, 1fr) auto;
+  gap: 0.75rem 1.5rem;
+  align-items: center;
+  padding: 1.25rem 0.5rem;
+  border-bottom: 1px solid var(--line);
+  text-decoration: none;
+  color: var(--ink);
+  transition: background-color 180ms var(--m-ease), opacity 250ms var(--m-ease);
+}
+
+.platform-row:hover {
+  background: rgba(250, 249, 246, 0.75);
+}
+
+.platform-thumb {
+  display: block;
+  width: 118px;
+  aspect-ratio: 16 / 10;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  overflow: hidden;
+}
+
+.platform-thumb img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.platform-body {
+  display: grid;
+  gap: 0.25rem;
+  min-width: 0;
+}
+
+.platform-body strong {
+  font-size: 1.12rem;
+  font-weight: 580;
+  color: var(--ink);
+}
+
+.platform-body span {
+  font-size: 0.95rem;
+  color: var(--ink-2);
+  max-inline-size: 58ch;
+}
+
+.platform-cta {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  font-size: 0.94rem;
+  font-weight: 560;
+  color: var(--ink);
+  white-space: nowrap;
+  padding-right: 0.35rem;
+  transition: color 150ms var(--m-ease);
+}
+
+.platform-row:hover .platform-cta {
+  color: var(--copper);
+}
+
+/* --- 5. INTERACTIVE OPTICS & SUBSTRATE BENCH --- */
 .ts-flow > .piece-3 {
   margin-block-start: clamp(4.5rem, 9vw, 8.5rem);
   grid-template-areas:
@@ -1322,9 +1425,8 @@ html:not([data-motion="off"]) .tabs.m-has-ind .code-tab[aria-selected="true"] {
 @media (max-width: 56rem) {
   .ts-exploded {
     grid-template-columns: 1fr;
-    grid-template-rows: auto auto auto auto auto;
+    grid-template-rows: auto auto auto auto;
     grid-template-areas:
-      "menu"
       "work"
       "title"
       "context"
@@ -1332,6 +1434,25 @@ html:not([data-motion="off"]) .tabs.m-has-ind .code-tab[aria-selected="true"] {
     min-block-size: auto;
     gap: 0.85rem;
     padding-block: 0.9rem 1.75rem;
+  }
+
+  .platform-head {
+    grid-template-columns: 1fr;
+  }
+
+  .platform-row {
+    grid-template-columns: 78px minmax(0, 1fr);
+    gap: 0.5rem 1rem;
+    padding: 1rem 0;
+  }
+
+  .platform-thumb {
+    width: 78px;
+  }
+
+  .platform-cta {
+    grid-column: 2;
+    justify-self: start;
   }
 
   .ts-exploded > .work {

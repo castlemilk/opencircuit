@@ -7236,6 +7236,17 @@ function buildCmdKCatalog() {
     },
     {
       group: "Studio Actions",
+      tag: "MCP",
+      icon: "spark",
+      title: "Open Circuit MCP Setup Page",
+      sub: "Configure Claude Code, Codex, or Cursor with 20 Rust EDA tools",
+      desc: "Opens the interactive Circuit MCP setup and live JSON-RPC tool tester (/mcp) for local stdio and Streamable HTTP SSE sync.",
+      keywords: "mcp claude codex cursor setup tools jsonrpc sse agent",
+      badge: "MCP",
+      run: () => window.open("./mcp.html", "_blank", "noopener"),
+    },
+    {
+      group: "Studio Actions",
       tag: "OVERVIEW",
       icon: "spark",
       title: "Open OpenCircuit Landing Page",

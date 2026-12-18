@@ -35,6 +35,8 @@ const ROUTE_ALIASES = {
   "/landing/": "landing.html",
   "/docs": "docs.html",
   "/docs/": "docs.html",
+  "/mcp": "mcp.html",
+  "/mcp/": "mcp.html",
 };
 
 const server = http.createServer((req, res) => {

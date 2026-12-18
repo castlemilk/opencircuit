@@ -166,7 +166,7 @@ const state = {
   showAllLabels: false,
   leftTab: "layers",
   sidebarQuery: "",
-  layers: { top: true, pour: false, bot: true, comp: true, flow: true, enc: false, labels: false, ratsnest: false, courtyards: false },
+  layers: { top: true, pour: false, bot: true, comp: true, flow: true, enc: false, labels: false, ratsnest: false, courtyards: false, hm_thermal: false, hm_pdn: false },
   cmdkOpen: false,
   cmdkItems: [],
   cmdkIdx: 0,
@@ -1147,6 +1147,8 @@ function syncLayerEye(key) {
     labels: "eye-labels",
     ratsnest: "eye-ratsnest",
     courtyards: "eye-courtyards",
+    hm_thermal: "eye-hm-thermal",
+    hm_pdn: "eye-hm-pdn",
   };
   const btn = el(map[key]);
   if (!btn) return;
@@ -1627,7 +1629,13 @@ function commitActiveRoute() {
 function populateDsoRefNetDropdown() {
   const sel = el("dso-ref-net");
   const esdSel = el("sel-esd-net");
+  const dl = el("circuit-nets-datalist");
   if (!state.circuit) return;
+  if (dl) {
+    const names = new Set(["GND", "VCC", "3V3", "5V", "12V"]);
+    for (const n of state.circuit.nets || []) names.add(n.name);
+    dl.innerHTML = [...names].map((n) => `<option value="${n}"></option>`).join("");
+  }
   if (sel) {
     const prev = state.dsoRefNet;
     sel.innerHTML = `<option value="">+ CH3 Net</option>`;
@@ -2676,7 +2684,8 @@ function bindEvents(canvas) {
   el("btn-wire-2d").onclick = () => {
     const next = state.activeTool === "wire" ? "select" : "wire";
     setActiveTool(next);
-    setWhisper(next === "wire" ? "2D Schematic Wiring — click source pin then destination pin" : "Probe / Select mode");
+    state.wiringPin = null;
+    setWhisper(next === "wire" ? "Pin-to-Pin Wire Mode (3D & 2D) — click source pin then destination pin" : "Probe / Select mode");
   };
 
   // Floating Zoom HUD Pill (- | 100% | + | Fit)
@@ -2778,6 +2787,20 @@ function bindEvents(canvas) {
     } else if (key === "courtyards") {
       state.engine.set_render_settings_json(JSON.stringify({ show_courtyards: next }));
       setWhisper(next ? "3D Courtyard Collision Outlines enabled (Green=Clear · Red=Collision)" : "Courtyard Outlines hidden");
+    } else if (key === "hm_thermal") {
+      if (next && state.layers.hm_pdn) {
+        state.layers.hm_pdn = false;
+        syncLayerEye("hm_pdn");
+      }
+      state.engine.set_render_settings_json(JSON.stringify({ surface_heatmap_mode: next ? "thermal" : "" }));
+      setWhisper(next ? "3D Surface Thermal Plume Field projected onto PCB" : "3D Surface Thermal Field hidden");
+    } else if (key === "hm_pdn") {
+      if (next && state.layers.hm_thermal) {
+        state.layers.hm_thermal = false;
+        syncLayerEye("hm_thermal");
+      }
+      state.engine.set_render_settings_json(JSON.stringify({ surface_heatmap_mode: next ? "pdn" : "" }));
+      setWhisper(next ? "3D Surface PDN Current / IR-Drop Field projected onto PCB" : "3D Surface PDN Field hidden");
     }
   };
   state.toggleLayerVisibility = toggleLayerVisibility;
@@ -2882,7 +2905,8 @@ function bindEvents(canvas) {
   el("btn-export-png").onclick = () => {
     state.pendingPngExport = true;
   };
-  el("btn-copy-yaml").onclick = async () => {
+  if (el("btn-copy-yaml")) {
+    el("btn-copy-yaml").onclick = async () => {
     const yaml = state.engine.export_yaml();
     try {
       await navigator.clipboard.writeText(yaml);
@@ -2890,7 +2914,8 @@ function bindEvents(canvas) {
     } catch {
       downloadText(`${state.circuit.id}.oc.yaml`, yaml, "text/yaml");
     }
-  };
+    };
+  }
 
   // KiCad 6/7/8 & Altium ASCII Importers
   const loadImportedCad = (src, forceAltium = false) => {
@@ -3656,6 +3681,31 @@ function bindEvents(canvas) {
       const rect = canvas.getBoundingClientRect();
       const uvX = (e.clientX - rect.left) / Math.max(rect.width, 1);
       const uvY = (e.clientY - rect.top) / Math.max(rect.height, 1);
+      if (state.activeTool === "wire") {
+        const pt = JSON.parse(state.engine.screen_uv_to_board_mm_json(uvX, uvY));
+        const pin = pt ? JSON.parse(state.engine.nearest_pin_at_board_mm_json(pt.x, pt.y, 4.8)) : null;
+        if (pin) {
+          if (!state.wiringPin) {
+            state.wiringPin = { compId: pin.comp_id, pinName: pin.pin_name };
+            setWhisper(`Wire start: ${pin.comp_id}.${pin.pin_name} — click destination pin to connect`);
+          } else {
+            const src = state.wiringPin;
+            state.wiringPin = null;
+            if (src.compId !== pin.comp_id || src.pinName !== pin.pin_name) {
+              const res = JSON.parse(state.engine.connect_pins_json(src.compId, src.pinName, pin.comp_id, pin.pin_name));
+              state.circuit = res.circuit || JSON.parse(state.engine.get_circuit_json());
+              el("yaml-editor").value = state.engine.export_yaml();
+              populateDsoRefNetDropdown();
+              refreshEngineeringReports();
+              renderNetTree();
+              renderSchematicSvg();
+              setWhisper(`Wired ${src.compId}.${src.pinName} ↔ ${pin.comp_id}.${pin.pin_name} on net ${res.net_name || "NET"}`);
+            }
+          }
+        }
+        state.dragging = null;
+        return;
+      }
       if (state.measureMode) {
         const snapped = resolveBoardSnap(uvX, uvY);
         if (snapped) {
@@ -4525,7 +4575,7 @@ function renderDsoPanel(forceRebuild) {
       return `<div class="pin-chip">
         <span class="pin-chip-name">${pin.name}</span>
         <span id="dso-pv-${pin.name}" class="pin-chip-v">${nv >= 0 ? "+" : ""}${nv.toFixed(2)}V</span>
-        <input data-pin-net="${pin.name}" value="${pin.net_name}" />
+        <input data-pin-net="${pin.name}" list="circuit-nets-datalist" value="${pin.net_name}" placeholder="net…" />
       </div>`;
     })
     .join("");
@@ -5662,6 +5712,16 @@ function buildCmdKCatalog() {
       keywords: "impedance ipc2141 microstrip stripline z0 zdiff 50 ohm calculator stackup",
       badge: "50Ω",
       run: () => openBoardInspectorTab("nets"),
+    },
+    {
+      group: "Performance & Characterization",
+      tag: "SIGN-OFF",
+      title: "Engineering Design Sign-Off & Fabrication Dossier",
+      sub: "6-gate release checklist (Electrical, Thermal, EMC, DRC, BOM, CAM) + Markdown export",
+      desc: "Run a full Altium 365-style fabrication sign-off review and export a clean Markdown engineering dossier (design_review.md).",
+      keywords: "review signoff dossier release fab checklist markdown report gate",
+      badge: "FAB",
+      run: () => openDesignReviewModal(),
     },
     {
       group: "API & AI Integration",
@@ -7147,6 +7207,7 @@ const MCP_TOOLS_CATALOG = [
   "export_fabrication",
   "auto_fix_drc",
   "inject_component_fault",
+  "generate_design_review",
 ];
 
 function scoreToneColor(score) {
@@ -7660,6 +7721,16 @@ function runLiveMcpToolPreview() {
           JSON.stringify({ topology: state.impTopo || "microstrip", width_mm: 0.35, spacing_mm: 0.2, dielectric_h_mm: 0.2, copper_oz: 1.0, epsilon_r: 4.2 }),
         ),
       );
+    } else if (tool === "generate_design_review") {
+      const d = JSON.parse(state.engine.generate_design_review_json());
+      payload = {
+        sign_off_status: d.sign_off_status,
+        readiness_score: d.readiness_score,
+        passed_gates: `${d.passed_gates}/${d.total_gates}`,
+        bom_total_usd: d.bom_total_usd,
+        cam_file_count: d.cam_file_count,
+        gates: (d.gates || []).map((g) => `${g.passed ? "PASS" : "ACTION"} · ${g.name}: ${g.metric}`),
+      };
     } else if (tool === "auto_fix_drc") {
       const res = JSON.parse(state.engine.auto_fix_drc_json());
       state.circuit = res.circuit;
@@ -7764,8 +7835,45 @@ function wireProStudioFeatures() {
     renderOutliner();
   });
 
-  // Floating Altium Cross-Probe Net HUD + DRC Smart Auto-Fix
+  // Floating Altium Cross-Probe Net HUD + DRC Smart Auto-Fix + Net Class + Design Sign-Off Dossier
   el("btn-net-clear")?.addEventListener("click", () => setCrossProbedNet(null));
+  el("net-class-sel")?.addEventListener("change", (e) => {
+    const net = state.highlightedNet;
+    if (!net || !state.engine) return;
+    const res = JSON.parse(state.engine.set_net_class_json(net, e.target.value));
+    state.circuit = res.circuit;
+    el("yaml-editor").value = state.engine.export_yaml();
+    refreshEngineeringReports();
+    updateNetProbeHudStats();
+    setWhisper(`Net ${net} → ${res.net_class} (${res.width_mm.toFixed(2)}mm copper)`);
+  });
+  el("btn-open-review")?.addEventListener("click", openDesignReviewModal);
+  el("btn-export-review")?.addEventListener("click", openDesignReviewModal);
+  el("btn-review-close")?.addEventListener("click", closeDesignReviewModal);
+  el("review-modal")?.addEventListener("click", (e) => {
+    if (e.target === el("review-modal")) closeDesignReviewModal();
+  });
+  el("btn-review-autofix")?.addEventListener("click", () => {
+    runDrcAutoFixUi();
+    openDesignReviewModal();
+  });
+  el("btn-review-copy")?.addEventListener("click", async () => {
+    const txt = el("review-md-pre")?.textContent || "";
+    try {
+      await navigator.clipboard.writeText(txt);
+      setWhisper("Copied Markdown Engineering Design Review to clipboard");
+    } catch {
+      setWhisper("Design Review Markdown ready");
+    }
+  });
+  el("btn-review-download")?.addEventListener("click", () => {
+    const txt = el("review-md-pre")?.textContent || "";
+    downloadText(`${state.circuit?.id || "opencircuit"}_design_review.md`, txt, "text/markdown");
+    setWhisper(`Downloaded ${state.circuit?.id || "opencircuit"}_design_review.md`);
+  });
+  window.addEventListener("keydown", (e) => {
+    if (e.key === "Escape") closeDesignReviewModal();
+  });
   el("btn-net-to-bench")?.addEventListener("click", () => {
     const net = state.highlightedNet;
     if (net) {
@@ -7814,6 +7922,50 @@ function wireProStudioFeatures() {
       setWhisper("HTTP MCP endpoint: POST http://127.0.0.1:8080/mcp");
     }
   });
+}
+
+function openDesignReviewModal() {
+  if (!state.engine) return;
+  const modal = el("review-modal");
+  if (!modal) return;
+  modal.classList.remove("hidden");
+  try {
+    const d = JSON.parse(state.engine.generate_design_review_json());
+    if (el("review-board-sub")) el("review-board-sub").textContent = d.board_summary;
+    const pill = el("review-status-pill");
+    if (pill) {
+      const cls = d.sign_off_status === "READY_FOR_FAB" ? "ready" : d.sign_off_status === "REVIEW_REQUIRED" ? "review" : "blocked";
+      pill.className = `review-status-pill mono ${cls}`;
+      pill.textContent = `${d.sign_off_status.replaceAll("_", " ")} · ${d.readiness_score}/100`;
+    }
+    el("btn-review-autofix")?.classList.toggle("hidden", (d.performance?.drc_errors || 0) === 0);
+    if (el("review-score-lbl")) el("review-score-lbl").textContent = `${d.passed_gates}/${d.total_gates} gates passed`;
+    if (el("review-bom-lbl")) el("review-bom-lbl").textContent = `${d.unique_mpns} MPNs · $${d.bom_total_usd.toFixed(2)}/unit · ${d.cam_file_count} CAM`;
+    if (el("review-gates-list")) {
+      el("review-gates-list").innerHTML = (d.gates || [])
+        .map(
+          (g) => `<div class="review-gate-row ${g.passed ? "pass" : "fail"}">
+            <div class="review-gate-top">
+              <span>${g.name}</span>
+              <span class="review-gate-badge mono">${g.passed ? "PASS" : "ACTION"}</span>
+            </div>
+            <div class="review-gate-meta mono">
+              <span>${g.metric}</span>
+              <span class="muted-xs">Target: ${g.threshold}</span>
+            </div>
+            <div class="review-gate-note">${g.note}</div>
+          </div>`,
+        )
+        .join("");
+    }
+    if (el("review-md-pre")) el("review-md-pre").textContent = d.markdown_report || "";
+  } catch (err) {
+    if (el("review-md-pre")) el("review-md-pre").textContent = `// Error generating design review: ${err}`;
+  }
+}
+
+function closeDesignReviewModal() {
+  el("review-modal")?.classList.add("hidden");
 }
 
 boot();

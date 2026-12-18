@@ -51,6 +51,10 @@ export function layerTypeIcon(key) {
       return `<svg width="13.5" height="13.5" viewBox="0 0 16 16" fill="none" stroke="#0284c7" stroke-width="1.3" stroke-linecap="round"><circle cx="3" cy="11.5" r="1.4" fill="#0284c7" stroke="none"/><circle cx="13" cy="11.5" r="1.4" fill="#0284c7" stroke="none"/><circle cx="8" cy="4" r="1.4" fill="#0284c7" stroke="none"/><path d="M3 11.5Q8 2 13 11.5" stroke-dasharray="2.2 1.6"/><line x1="3" y1="11.5" x2="8" y2="4" stroke-opacity="0.6"/></svg>`;
     case "courtyards":
       return `<svg width="13.5" height="13.5" viewBox="0 0 16 16" fill="none" stroke="#10b981" stroke-width="1.35" stroke-linecap="round"><rect x="2.2" y="3" width="11.6" height="10" rx="1.2" stroke-dasharray="2.6 1.8"/><rect x="5" y="5.6" width="6" height="4.8" rx="0.7" fill="#10b981" fill-opacity="0.16" stroke="none"/></svg>`;
+    case "hm_thermal":
+      return `<svg width="13.5" height="13.5" viewBox="0 0 16 16" fill="none" stroke="#ea580c" stroke-width="1.35" stroke-linecap="round"><circle cx="8" cy="8.5" r="5.2" fill="#ea580c" fill-opacity="0.15"/><circle cx="8" cy="8.5" r="2.6" fill="#dc2626" fill-opacity="0.55" stroke="none"/><path d="M8 2.2v1.8"/></svg>`;
+    case "hm_pdn":
+      return `<svg width="13.5" height="13.5" viewBox="0 0 16 16" fill="none" stroke="#0284c7" stroke-width="1.35" stroke-linecap="round"><rect x="2.2" y="2.8" width="11.6" height="10.4" rx="1.5" fill="#0284c7" fill-opacity="0.12"/><path d="M4.2 10.6L7 7.2l2.2 2 2.6-3.8"/></svg>`;
     default:
       return `<svg width="13.5" height="13.5" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.35"><circle cx="8" cy="8" r="3"/></svg>`;
   }

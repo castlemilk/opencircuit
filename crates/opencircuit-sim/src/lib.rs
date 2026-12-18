@@ -18,8 +18,9 @@ pub use pdn_fem::{
     ThermalPdnFemResult,
 };
 pub use performance::{
-    analyze_circuit_performance, BodePoint, BodeTransferSummary, CircuitPerformanceReport,
-    ComponentPowerBudgetRow, EngineeringInsight, NetPerformanceRow,
+    analyze_circuit_performance, generate_design_review_report, BodePoint, BodeTransferSummary,
+    CircuitPerformanceReport, ComponentPowerBudgetRow, DesignReviewGate, DesignSignOffReport,
+    EngineeringInsight, NetPerformanceRow,
 };
 pub use solver::LiveSimulator;
 

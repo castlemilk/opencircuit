@@ -1680,6 +1680,119 @@ pub fn build_circuit_scene(
         }
     }
 
+    // 4d. Smooth 24×16 Bilinear 3D PCB Surface Field Heatmap ("thermal" or "pdn")
+    if settings.surface_heatmap_mode == "thermal" || settings.surface_heatmap_mode == "pdn" {
+        let is_pdn = settings.surface_heatmap_mode == "pdn";
+        let nx = 24usize;
+        let ny = 16usize;
+        let hw = (circuit.board.width_mm * 0.5 - 1.2).max(6.0) as f32;
+        let hh = (circuit.board.height_mm * 0.5 - 1.2).max(6.0) as f32;
+        let hy = comp_top_y + 0.075;
+
+        // Collect physical field sources (Thermal: ΔT / Power + ThermalHotspots; PDN: Current sinks & rails)
+        let mut sources: Vec<(f32, f32, f32, f32)> = Vec::new();
+        for comp in &circuit.components {
+            let st = sim_frame.and_then(|f| f.component_states.get(&comp.id));
+            let cx = comp.position_mm.x as f32;
+            let cz = comp.position_mm.y as f32;
+            if is_pdn {
+                let i_ma = st.map(|s| s.current_a.abs() as f32 * 1000.0).unwrap_or(5.0);
+                let w = (i_ma / 220.0).clamp(0.05, 1.5);
+                sources.push((cx, cz, w, 15.0));
+            } else {
+                let dt = st.map(|s| (s.temperature_c - 25.0).max(0.0) as f32).unwrap_or(4.0);
+                let w = (dt / 65.0).clamp(0.04, 1.6);
+                let rad = (9.5 + (st.map(|s| s.power_w as f32).unwrap_or(0.0) * 14.0)).clamp(9.0, 22.0);
+                sources.push((cx, cz, w, rad));
+            }
+        }
+        if !is_pdn {
+            for probe in circuit.spatial_noise_probes.iter().filter(|p| p.enabled && p.kind == NoiseSourceKind::ThermalHotspot) {
+                sources.push((
+                    probe.position_mm.x as f32,
+                    probe.position_mm.y as f32,
+                    (probe.amplitude_v as f32 * 0.55).clamp(0.4, 1.5),
+                    probe.radius_mm as f32,
+                ));
+            }
+        }
+
+        // Evaluate smooth scalar field at (nx+1) x (ny+1) grid vertices
+        let mut grid_val = vec![0.0f32; (nx + 1) * (ny + 1)];
+        let mut max_v = 0.25f32;
+        for gy in 0..=ny {
+            let fy = -hh + (2.0 * hh) * (gy as f32 / ny as f32);
+            for gx in 0..=nx {
+                let fx = -hw + (2.0 * hw) * (gx as f32 / nx as f32);
+                let mut acc = 0.0f32;
+                for &(sx, sz, weight, rad) in &sources {
+                    let d2 = (fx - sx) * (fx - sx) + (fz_sub(fy, sz)) * (fz_sub(fy, sz));
+                    acc += weight * (-d2 / (rad * rad)).exp();
+                }
+                grid_val[gy * (nx + 1) + gx] = acc;
+                if acc > max_v {
+                    max_v = acc;
+                }
+            }
+        }
+
+        let base_v = mb.vertices.len() as u32;
+        let hm_mat = [0.02, 0.35, 0.0, 6.0];
+        for gy in 0..=ny {
+            let fy = -hh + (2.0 * hh) * (gy as f32 / ny as f32);
+            for gx in 0..=nx {
+                let fx = -hw + (2.0 * hw) * (gx as f32 / nx as f32);
+                let t = (grid_val[gy * (nx + 1) + gx] / max_v).clamp(0.0, 1.0);
+                let (rgb, em_scale) = if is_pdn {
+                    // Scientific PDN IR-drop ramp: deep cobalt -> electric cyan -> emerald -> bright amber
+                    if t < 0.35 {
+                        let u = t / 0.35;
+                        ([0.05 + 0.05 * u, 0.14 + 0.44 * u, 0.38 + 0.52 * u], 0.35)
+                    } else if t < 0.7 {
+                        let u = (t - 0.35) / 0.35;
+                        ([0.10 + 0.80 * u, 0.58 + 0.28 * u, 0.90 - 0.65 * u], 0.65)
+                    } else {
+                        let u = (t - 0.7) / 0.3;
+                        ([0.90 + 0.10 * u, 0.86 - 0.48 * u, 0.25 - 0.15 * u], 1.05)
+                    }
+                } else {
+                    // Blackbody Ironbow thermal ramp: deep indigo -> crimson -> glowing orange -> incandescent yellow
+                    if t < 0.33 {
+                        let u = t / 0.33;
+                        ([0.09 + 0.42 * u, 0.05 + 0.05 * u, 0.28 + 0.22 * u], 0.32)
+                    } else if t < 0.68 {
+                        let u = (t - 0.33) / 0.35;
+                        ([0.51 + 0.45 * u, 0.10 + 0.36 * u, 0.50 - 0.42 * u], 0.72)
+                    } else {
+                        let u = (t - 0.68) / 0.32;
+                        ([0.96 + 0.04 * u, 0.46 + 0.50 * u, 0.08 + 0.45 * u], 1.25)
+                    }
+                };
+                mb.vertices.push(HardwareVertex {
+                    position: [fx, hy, fy],
+                    normal: [0.0, 1.0, 0.0],
+                    color: [rgb[0], rgb[1], rgb[2], 0.52 + 0.32 * t],
+                    emissive: [rgb[0] * em_scale * t, rgb[1] * em_scale * t, rgb[2] * em_scale * t],
+                    material: hm_mat,
+                    flow_data: [0.0; 4],
+                    net_idx: -1.0,
+                    comp_idx: -1.0,
+                    dyn_role: 0.0,
+                });
+            }
+        }
+        let stride = (nx + 1) as u32;
+        for gy in 0..ny as u32 {
+            for gx in 0..nx as u32 {
+                let i00 = base_v + gy * stride + gx;
+                let i10 = i00 + 1;
+                let i01 = i00 + stride;
+                let i11 = i01 + 1;
+                mb.indices.extend_from_slice(&[i00, i01, i10, i10, i01, i11]);
+            }
+        }
+    }
+
     // 5. Optional 3D Mechanical Enclosure Wireframe Cage & Ceiling Interference Highlight!
     if settings.enclosure.enabled {
         let enc = &settings.enclosure;
@@ -2600,8 +2713,14 @@ mod tests {
         let mut settings = RenderSettings::default();
         settings.show_ratsnest = true;
         settings.show_courtyards = true;
+        settings.surface_heatmap_mode = "thermal".into();
         settings.multi_selected_ids = vec!["LED1".into(), "LED2".into()];
         let overlay_scene = build_circuit_scene(&circuit, None, None, &settings);
-        assert!(overlay_scene.vertices.len() > base_scene.vertices.len() + 200);
+        assert!(overlay_scene.vertices.len() > base_scene.vertices.len() + 600);
     }
+}
+
+#[inline]
+fn fz_sub(a: f32, b: f32) -> f32 {
+    a - b
 }

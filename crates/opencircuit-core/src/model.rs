@@ -879,6 +879,9 @@ pub struct RenderSettings {
     pub show_courtyards: bool,
     #[serde(default)]
     pub multi_selected_ids: Vec<String>,
+    /// Optional 3D PCB surface field overlay: "" (off) | "thermal" | "pdn"
+    #[serde(default)]
+    pub surface_heatmap_mode: String,
     #[serde(default)]
     pub enclosure: crate::enclosure::EnclosureSpec,
     pub show_thermal_overlay: bool,
@@ -907,6 +910,7 @@ impl Default for RenderSettings {
             show_ratsnest: false,
             show_courtyards: false,
             multi_selected_ids: Vec::new(),
+            surface_heatmap_mode: String::new(),
             enclosure: crate::enclosure::EnclosureSpec::default(),
             show_thermal_overlay: false,
             thermal_blend: 0.72,

@@ -1,28 +1,122 @@
 package api
 
 import (
+	"bufio"
 	"context"
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
+	"io"
 	"math"
 	"net/http"
+	"os"
+	"os/exec"
 	"strings"
+	"sync"
 
 	"connectrpc.com/connect"
 	v1 "github.com/opencircuit/opencircuit/server/gen/opencircuit/v1"
 	"google.golang.org/protobuf/encoding/protojson"
 )
 
+// NativeMCPBridge lazily manages a persistent `opencircuit-engine mcp` stdio subprocess
+// so Streamable HTTP MCP (POST /mcp) exposes 100% parity with all 18 native Rust EDA tools.
+type NativeMCPBridge struct {
+	mu     sync.Mutex
+	bin    string
+	cmd    *exec.Cmd
+	stdin  io.WriteCloser
+	stdout *bufio.Scanner
+}
+
+func discoverEngineBinary() string {
+	if env := strings.TrimSpace(os.Getenv("OPENCIRCUIT_ENGINE_BIN")); env != "" {
+		if _, err := os.Stat(env); err == nil {
+			return env
+		}
+	}
+	candidates := []string{
+		"../crates/target/release/opencircuit-engine",
+		"../crates/target/debug/opencircuit-engine",
+		"crates/target/release/opencircuit-engine",
+		"crates/target/debug/opencircuit-engine",
+	}
+	for _, p := range candidates {
+		if st, err := os.Stat(p); err == nil && !st.IsDir() {
+			return p
+		}
+	}
+	if p, err := exec.LookPath("opencircuit-engine"); err == nil {
+		return p
+	}
+	return ""
+}
+
+func (nb *NativeMCPBridge) ensureStarted() error {
+	if nb.cmd != nil && nb.cmd.Process != nil && nb.cmd.ProcessState == nil {
+		return nil
+	}
+	if nb.bin == "" {
+		return fmt.Errorf("native opencircuit-engine binary not configured")
+	}
+	cmd := exec.Command(nb.bin, "mcp")
+	inPipe, err := cmd.StdinPipe()
+	if err != nil {
+		return err
+	}
+	outPipe, err := cmd.StdoutPipe()
+	if err != nil {
+		return err
+	}
+	if err := cmd.Start(); err != nil {
+		return err
+	}
+	sc := bufio.NewScanner(outPipe)
+	sc.Buffer(make([]byte, 0, 128*1024), 16*1024*1024)
+	nb.cmd = cmd
+	nb.stdin = inPipe
+	nb.stdout = sc
+	return nil
+}
+
+func (nb *NativeMCPBridge) ForwardRaw(rawJSON []byte) ([]byte, error) {
+	nb.mu.Lock()
+	defer nb.mu.Unlock()
+	if err := nb.ensureStarted(); err != nil {
+		return nil, err
+	}
+	line := strings.ReplaceAll(string(rawJSON), "\n", " ") + "\n"
+	if _, err := nb.stdin.Write([]byte(line)); err != nil {
+		nb.cmd = nil
+		return nil, err
+	}
+	if !nb.stdout.Scan() {
+		err := nb.stdout.Err()
+		nb.cmd = nil
+		if err == nil {
+			err = io.EOF
+		}
+		return nil, err
+	}
+	cp := make([]byte, len(nb.stdout.Bytes()))
+	copy(cp, nb.stdout.Bytes())
+	return cp, nil
+}
+
 // GatewayAPI exposes clean REST JSON (/api/v1/*), OpenAPI 3.1 (/openapi.json),
 // interactive API docs (/docs), and a Streamable HTTP MCP endpoint (POST /mcp)
-// on top of the Connect-Go EngineBridge.
+// on top of the Connect-Go EngineBridge + optional NativeMCPBridge (all 18 Rust EDA tools).
 type GatewayAPI struct {
-	bridge *EngineBridge
+	bridge    *EngineBridge
+	nativeMCP *NativeMCPBridge
 }
 
 func NewGatewayAPI(bridge *EngineBridge) *GatewayAPI {
-	return &GatewayAPI{bridge: bridge}
+	var nb *NativeMCPBridge
+	if bin := discoverEngineBinary(); bin != "" && os.Getenv("OPENCIRCUIT_DISABLE_NATIVE_MCP") != "1" {
+		nb = &NativeMCPBridge{bin: bin}
+	}
+	return &GatewayAPI{bridge: bridge, nativeMCP: nb}
 }
 
 func (g *GatewayAPI) RegisterRoutes(mux *http.ServeMux) {
@@ -37,6 +131,7 @@ func (g *GatewayAPI) RegisterRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("/api/v1/simulate", g.handleSimulate)
 	mux.HandleFunc("/api/v1/render", g.handleRender)
 	mux.HandleFunc("/api/v1/impedance", g.handleImpedance)
+	mux.HandleFunc("/api/v1/mcp/tools/", g.handleRESTToolCall)
 }
 
 func writeJSON(w http.ResponseWriter, status int, v any) {
@@ -392,11 +487,12 @@ type mcpRequest struct {
 func (g *GatewayAPI) handleMCP(w http.ResponseWriter, r *http.Request) {
 	if r.Method == http.MethodGet {
 		writeJSON(w, http.StatusOK, map[string]any{
-			"name":             "opencircuit-http-mcp",
-			"protocolVersion":  "2025-03-26",
-			"transport":        "streamable-http",
+			"name":              "opencircuit-http-mcp",
+			"protocolVersion":   "2025-03-26",
+			"transport":         "streamable-http",
+			"native_rust_bridge": g.nativeMCP != nil,
 			"stdio_alternative": "opencircuit-engine mcp",
-			"openapi":          "/openapi.json",
+			"openapi":           "/openapi.json",
 		})
 		return
 	}
@@ -405,8 +501,18 @@ func (g *GatewayAPI) handleMCP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	rawBody, err := io.ReadAll(io.LimitReader(r.Body, 4<<20))
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]any{
+			"jsonrpc": "2.0",
+			"id":      nil,
+			"error":   map[string]any{"code": -32700, "message": "Read error: " + err.Error()},
+		})
+		return
+	}
+
 	var req mcpRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+	if err := json.Unmarshal(rawBody, &req); err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]any{
 			"jsonrpc": "2.0",
 			"id":      nil,
@@ -418,6 +524,16 @@ func (g *GatewayAPI) handleMCP(w http.ResponseWriter, r *http.Request) {
 	if strings.HasPrefix(req.Method, "notifications/") {
 		w.WriteHeader(http.StatusAccepted)
 		return
+	}
+
+	// Prefer native 18-tool Rust MCP bridge when local opencircuit-engine binary is present
+	if g.nativeMCP != nil {
+		if respBytes, bErr := g.nativeMCP.ForwardRaw(rawBody); bErr == nil {
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusOK)
+			_, _ = w.Write(respBytes)
+			return
+		}
 	}
 
 	res, rpcErr := g.dispatchMCP(r.Context(), req.Method, req.Params)
@@ -434,6 +550,47 @@ func (g *GatewayAPI) handleMCP(w http.ResponseWriter, r *http.Request) {
 		"id":      req.ID,
 		"result":  res,
 	})
+}
+
+// handleRESTToolCall lets plain REST clients invoke any MCP tool via POST /api/v1/mcp/tools/{tool_name}
+func (g *GatewayAPI) handleRESTToolCall(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	toolName := strings.Trim(strings.TrimPrefix(r.URL.Path, "/api/v1/mcp/tools/"), "/")
+	if toolName == "" {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "missing tool name"})
+		return
+	}
+	var args map[string]any
+	_ = json.NewDecoder(r.Body).Decode(&args)
+	if args == nil {
+		args = map[string]any{}
+	}
+	rpcReq, _ := json.Marshal(map[string]any{
+		"jsonrpc": "2.0",
+		"id":      1,
+		"method":  "tools/call",
+		"params": map[string]any{
+			"name":      toolName,
+			"arguments": args,
+		},
+	})
+	if g.nativeMCP != nil {
+		if respBytes, err := g.nativeMCP.ForwardRaw(rpcReq); err == nil {
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusOK)
+			_, _ = w.Write(respBytes)
+			return
+		}
+	}
+	out, err := g.execMCPTool(r.Context(), toolName, args)
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"tool": toolName, "result": out})
 }
 
 func (g *GatewayAPI) dispatchMCP(ctx context.Context, method string, rawParams json.RawMessage) (any, map[string]any) {
@@ -682,6 +839,7 @@ func buildOpenAPISpec() map[string]any {
 			"/api/v1/simulate":        map[string]any{"post": map[string]any{"summary": "Run MNA DC/Transient/AC simulation"}},
 			"/api/v1/render":          map[string]any{"post": map[string]any{"summary": "Render stylized 3D hardware PNG snapshot"}},
 			"/api/v1/impedance":       map[string]any{"post": map[string]any{"summary": "IPC-2141 Microstrip/Stripline impedance & IPC-2221 ampacity calculator"}},
+			"/api/v1/mcp/tools/{tool}": map[string]any{"post": map[string]any{"summary": "Invoke any of the 18 OpenCircuit MCP EDA tools over plain REST JSON"}},
 			"/collab/stream":          map[string]any{"get": map[string]any{"summary": "SSE stream for real-time collaborative design rooms"}},
 			"/collab/broadcast":       map[string]any{"post": map[string]any{"summary": "Broadcast YAML/selection update to collaborators"}},
 		},

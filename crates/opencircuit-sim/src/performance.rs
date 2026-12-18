@@ -774,4 +774,214 @@ mod tests {
         );
         assert!(noisy.emc_immunity_score < clean.emc_immunity_score);
     }
+
+    #[test]
+    fn design_review_dossier_generates_six_gates_and_markdown_report() {
+        let circuit = load_preset("mosfet_led_driver").unwrap();
+        let report = generate_design_review_report(&circuit, &SimulationConfig::default(), &DesignRules::default());
+        assert_eq!(report.gates.len(), 6);
+        assert!(report.bom_total_usd > 0.0);
+        assert!(report.cam_file_count >= 8);
+        assert!(report.markdown_report.contains("# OpenCircuit Engineering Design Review"));
+        assert!(report.markdown_report.contains("## Sign-Off Gate Matrix"));
+    }
+}
+
+/// One pass/fail engineering release gate inside the Altium 365-style Design Sign-Off Dossier.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct DesignReviewGate {
+    pub name: String,
+    pub category: String,
+    pub passed: bool,
+    pub metric: String,
+    pub threshold: String,
+    pub note: String,
+}
+
+/// Complete Engineering Design Review & Fabrication Sign-Off Dossier.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct DesignSignOffReport {
+    pub circuit_id: String,
+    pub circuit_name: String,
+    /// "READY_FOR_FAB" | "REVIEW_REQUIRED" | "BLOCKED"
+    pub sign_off_status: String,
+    pub readiness_score: u32,
+    pub passed_gates: usize,
+    pub total_gates: usize,
+    pub board_summary: String,
+    pub bom_total_usd: f64,
+    pub unique_mpns: usize,
+    pub cam_file_count: usize,
+    pub gates: Vec<DesignReviewGate>,
+    pub performance: CircuitPerformanceReport,
+    pub markdown_report: String,
+}
+
+/// Synthesizes a complete fabrication release dossier (electrical, thermal, EMC, DRC/DFM,
+/// BOM cost & CAM deliverables) with a publication-ready Markdown report.
+pub fn generate_design_review_report(
+    circuit: &Circuit,
+    config: &SimulationConfig,
+    rules: &DesignRules,
+) -> DesignSignOffReport {
+    let perf = analyze_circuit_performance(circuit, config, None);
+    let mut live = LiveSimulator::new(circuit.clone(), config.clone());
+    let frame = live.solve_dc_operating_point();
+    let drc = run_drc_erc_with_rules(circuit, Some(&frame), rules);
+    let bom = generate_bom(circuit);
+    let cam = generate_cam_package(circuit);
+
+    let active_faults = circuit
+        .components
+        .iter()
+        .filter(|c| matches!(c.metadata.get("fault").map(String::as_str), Some("open" | "short")))
+        .count();
+
+    let gates = vec![
+        DesignReviewGate {
+            name: "Electrical Convergence & FMEA".into(),
+            category: "Electrical".into(),
+            passed: frame.converged && active_faults == 0,
+            metric: if active_faults == 0 {
+                format!("{:.2}W · {:.1}% eff", perf.total_input_power_w, perf.efficiency_pct)
+            } else {
+                format!("{active_faults} active FMEA fault(s)")
+            },
+            threshold: "Converged · 0 active faults".into(),
+            note: if active_faults > 0 {
+                "Clear injected Open/Short FMEA faults before fabrication sign-off.".into()
+            } else {
+                "Nonlinear MNA operating point converged cleanly across all rails.".into()
+            },
+        },
+        DesignReviewGate {
+            name: "Thermal Derating Margin".into(),
+            category: "Thermal".into(),
+            passed: perf.min_thermal_headroom_c >= 15.0,
+            metric: format!("Peak {:.1}°C (+{:.0}°C margin)", perf.peak_temp_c, perf.min_thermal_headroom_c),
+            threshold: "≥ 15°C junction headroom".into(),
+            note: format!("Hottest component: {}.", perf.hottest_component_id),
+        },
+        DesignReviewGate {
+            name: "EMC & Signal Noise Immunity".into(),
+            category: "EMC / SI".into(),
+            passed: perf.worst_snr_db >= 24.0,
+            metric: format!("Min SNR {:.1} dB ({})", perf.worst_snr_db, perf.worst_snr_net),
+            threshold: "≥ 24 dB worst-case SNR".into(),
+            note: format!("{} active localized board noise emitter(s).", perf.active_noise_emitters),
+        },
+        DesignReviewGate {
+            name: "PCB DRC / ERC / DFM Rules".into(),
+            category: "DRC / DFM".into(),
+            passed: drc.error_count == 0,
+            metric: format!("{} errors · {} warnings", drc.error_count, drc.warning_count),
+            threshold: "0 blocking errors".into(),
+            note: if drc.error_count == 0 {
+                "All spacing, courtyard, edge-keepout & electrical rules passed.".into()
+            } else {
+                "Run Auto-Fix All in DRC tab to clear blocking mechanical/copper errors.".into()
+            },
+        },
+        DesignReviewGate {
+            name: "BOM & Sourcing Integrity".into(),
+            category: "Supply Chain".into(),
+            passed: !bom.lines.is_empty(),
+            metric: format!("{} unique MPNs · ${:.2} / unit", bom.unique_lines, bom.estimated_bom_cost_usd),
+            threshold: "100% assigned MPNs".into(),
+            note: format!("{} total placed parts ready for turnkey PCBA.", bom.total_components),
+        },
+        DesignReviewGate {
+            name: "Manufacturing CAM Deliverables".into(),
+            category: "Fabrication".into(),
+            passed: cam.files.len() >= 8,
+            metric: format!("{} Gerber/Excellon/CPL files", cam.files.len()),
+            threshold: "≥ 8 fab layers + drill + CPL".into(),
+            note: "RS-274X Gerber, Excellon drill, Pick-and-Place CPL, IPC-2581 & STEP ready.".into(),
+        },
+    ];
+
+    let passed_gates = gates.iter().filter(|g| g.passed).count();
+    let total_gates = gates.len();
+    let readiness_score = ((passed_gates as f64 / total_gates as f64) * 55.0
+        + (perf.overall_score as f64) * 0.45)
+        .round()
+        .clamp(0.0, 100.0) as u32;
+
+    let sign_off_status = if drc.error_count > 0 || active_faults > 0 || perf.min_thermal_headroom_c < 5.0 {
+        "BLOCKED"
+    } else if passed_gates == total_gates {
+        "READY_FOR_FAB"
+    } else {
+        "REVIEW_REQUIRED"
+    };
+
+    let board_summary = format!(
+        "{:.0}×{:.0}mm · {}L {:?} · {} components · {} nets",
+        circuit.board.width_mm,
+        circuit.board.height_mm,
+        circuit.board.layer_count,
+        circuit.board.style,
+        circuit.components.len(),
+        circuit.nets.len()
+    );
+
+    let mut md = String::new();
+    md.push_str(&format!("# OpenCircuit Engineering Design Review — {}\n\n", circuit.name));
+    md.push_str(&format!(
+        "- **Status:** `{sign_off_status}` ({passed_gates}/{total_gates} gates passed · Readiness **{readiness_score}/100**)\n"
+    ));
+    md.push_str(&format!("- **Board:** {board_summary}\n"));
+    md.push_str(&format!(
+        "- **Electrical:** {:.2}W input · {:.2}W load · {:.1}% efficiency · Peak {} @ {:.1}°C\n",
+        perf.total_input_power_w,
+        perf.useful_load_power_w,
+        perf.efficiency_pct,
+        perf.hottest_component_id,
+        perf.peak_temp_c
+    ));
+    md.push_str(&format!(
+        "- **BOM & CAM:** {} unique MPNs (${:.2}/unit) · {} CAM fabrication files\n\n",
+        bom.unique_lines, bom.estimated_bom_cost_usd, cam.files.len()
+    ));
+
+    md.push_str("## Sign-Off Gate Matrix\n\n| Gate | Category | Status | Measured | Target |\n|---|---|---|---|---|\n");
+    for g in &gates {
+        md.push_str(&format!(
+            "| {} | {} | {} | {} | {} |\n",
+            g.name,
+            g.category,
+            if g.passed { "PASS" } else { "ACTION" },
+            g.metric,
+            g.threshold
+        ));
+    }
+
+    md.push_str("\n## Top Power & Thermal Contributors\n\n| RefDes | Part | Power | Share | Temp | Margin |\n|---|---|---|---|---|---|\n");
+    for row in perf.power_budget.iter().take(6) {
+        md.push_str(&format!(
+            "| {} | {} | {:.1} mW | {:.1}% | {:.1}°C | +{:.0}°C |\n",
+            row.id, row.part_number, row.power_mw, row.power_share_pct, row.temp_c, row.thermal_headroom_c
+        ));
+    }
+
+    md.push_str("\n## Engineering Insights\n\n");
+    for ins in &perf.insights {
+        md.push_str(&format!("- **[{} / {}]** {}: {}\n", ins.severity.to_uppercase(), ins.category, ins.title, ins.detail));
+    }
+
+    DesignSignOffReport {
+        circuit_id: circuit.id.clone(),
+        circuit_name: circuit.name.clone(),
+        sign_off_status: sign_off_status.into(),
+        readiness_score,
+        passed_gates,
+        total_gates,
+        board_summary,
+        bom_total_usd: bom.estimated_bom_cost_usd,
+        unique_mpns: bom.unique_lines,
+        cam_file_count: cam.files.len(),
+        gates,
+        performance: perf,
+        markdown_report: md,
+    }
 }

@@ -12,9 +12,9 @@ mod browser {
     use opencircuit_core::*;
     use opencircuit_render::{HardwareRenderer, OrbitCamera};
     use opencircuit_sim::{
-        analyze_circuit_performance, run_ac_sweep, run_monte_carlo, run_parametric_sweep,
-        run_sparameter_sweep, run_tdr_analysis, simulate_eye_diagram, solve_board_thermal_pdn_fem,
-        LiveSimulator,
+        analyze_circuit_performance, generate_design_review_report, run_ac_sweep, run_monte_carlo,
+        run_parametric_sweep, run_sparameter_sweep, run_tdr_analysis, simulate_eye_diagram,
+        solve_board_thermal_pdn_fem, LiveSimulator,
     };
     use serde::{Deserialize, Serialize};
     use wasm_bindgen::prelude::*;
@@ -59,6 +59,7 @@ mod browser {
         highlighted_net: Option<String>,
         show_ratsnest: Option<bool>,
         show_courtyards: Option<bool>,
+        surface_heatmap_mode: Option<String>,
         show_thermal_overlay: Option<bool>,
         thermal_blend: Option<f32>,
         show_grid: Option<bool>,
@@ -450,6 +451,10 @@ mod browser {
             }
             if let Some(v) = patch.show_courtyards {
                 self.render_settings.show_courtyards = v;
+                self.mesh_dirty = true;
+            }
+            if let Some(hm) = patch.surface_heatmap_mode {
+                self.render_settings.surface_heatmap_mode = hm;
                 self.mesh_dirty = true;
             }
             if let Some(v) = patch.show_thermal_overlay {
@@ -2510,6 +2515,41 @@ mod browser {
             let _ = self.simulator.step(0.002);
             self.mesh_dirty = true;
             Ok(serde_json::to_string(&self.circuit).unwrap_or_else(|_| "{}".into()))
+        }
+
+        /// Generates the Altium 365-style Engineering Design Sign-Off Dossier (6 gates + Markdown report).
+        pub fn generate_design_review_json(&self) -> String {
+            let report = generate_design_review_report(&self.circuit, &self.sim_config, &self.design_rules);
+            serde_json::to_string(&report).unwrap_or_else(|_| "{}".into())
+        }
+
+        /// Assigns an Altium Net Class (`power` | `high_speed_50` | `diff_90` | `signal`) to a net,
+        /// updating trace widths across that net to satisfy controlled impedance or ampacity rules.
+        pub fn set_net_class_json(&mut self, net_name: &str, net_class: &str) -> String {
+            self.push_undo_internal();
+            let target_w = match net_class {
+                "power" => self.design_rules.power_net_min_width_mm.max(0.75),
+                "high_speed_50" => 0.36,
+                "diff_90" => 0.24,
+                _ => 0.42,
+            };
+            if let Some(net) = self.circuit.nets.iter_mut().find(|n| n.name == net_name) {
+                net.is_power_rail = net_class == "power";
+            }
+            for tr in &mut self.circuit.traces {
+                if tr.net_name == net_name {
+                    tr.width_mm = target_w;
+                }
+            }
+            self.simulator.update_circuit(self.circuit.clone());
+            self.mesh_dirty = true;
+            serde_json::json!({
+                "net_name": net_name,
+                "net_class": net_class,
+                "width_mm": target_w,
+                "circuit": self.circuit
+            })
+            .to_string()
         }
 
         fn push_undo_internal(&mut self) {

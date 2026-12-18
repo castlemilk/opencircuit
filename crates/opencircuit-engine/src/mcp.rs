@@ -693,6 +693,12 @@ impl McpServer {
                     "node_voltages_v": frame.node_voltages_v
                 }))
             }
+            "generate_design_review" => {
+                let cid = self.resolve_circuit_id(args)?;
+                let c = &self.circuits[&cid];
+                let dossier = sim::generate_design_review_report(c, &self.sim_config, &core::DesignRules::default());
+                serde_json::to_value(dossier).map_err(|e| e.to_string())
+            }
             other => Err(format!("Unknown OpenCircuit MCP tool '{other}'")),
         }
     }
@@ -1022,6 +1028,14 @@ fn tool_definitions() -> Vec<Value> {
                 "required": ["component_id", "fault_mode"]
             }
         }),
+        json!({
+            "name": "generate_design_review",
+            "description": "Generate an Altium 365-style Engineering Design Sign-Off Dossier (6 pass/fail release gates, BOM cost, CAM readiness & publication-grade Markdown review report).",
+            "inputSchema": {
+                "type": "object",
+                "properties": { "circuit_id": { "type": "string" } }
+            }
+        }),
     ]
 }
 
@@ -1094,11 +1108,11 @@ mod tests {
             .unwrap();
         assert_eq!(init["result"]["serverInfo"]["name"], "opencircuit-mcp");
 
-        // 2. Tools list exposes all 17 engineering tools
+        // 2. Tools list exposes all 18 engineering tools
         let tools = srv
             .handle_jsonrpc(&json!({ "jsonrpc": "2.0", "id": 2, "method": "tools/list" }))
             .unwrap();
-        assert_eq!(tools["result"]["tools"].as_array().unwrap().len(), 17);
+        assert_eq!(tools["result"]["tools"].as_array().unwrap().len(), 18);
 
         // 3. Drop an EMI noise component & analyze circuit performance
         let add_emi = srv
@@ -1180,5 +1194,14 @@ mod tests {
             .unwrap();
         assert_eq!(fmea["result"]["isError"], false);
         assert_eq!(fmea["result"]["structuredContent"]["fault_mode"], "open");
+
+        let rev = srv
+            .handle_jsonrpc(&json!({
+                "jsonrpc": "2.0", "id": 11, "method": "tools/call",
+                "params": { "name": "generate_design_review", "arguments": { "circuit_id": "mosfet_led_driver" } }
+            }))
+            .unwrap();
+        assert_eq!(rev["result"]["isError"], false);
+        assert_eq!(rev["result"]["structuredContent"]["gates"].as_array().unwrap().len(), 6);
     }
 }

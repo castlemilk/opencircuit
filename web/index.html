@@ -406,6 +406,16 @@
                 <span class="layer-name">Courtyard Outlines</span>
                 <button class="eye-btn" id="eye-courtyards" title="Toggle 3D Component Courtyard Collision Outlines" aria-label="Toggle Courtyards"></button>
               </div>
+              <div class="layer-row" data-layer-toggle="hm_thermal">
+                <span class="layer-type-icon" data-layer-icon="hm_thermal"></span>
+                <span class="layer-name">3D Thermal Field</span>
+                <button class="eye-btn" id="eye-hm-thermal" title="Project Smooth 3D Surface Thermal Plume Field onto PCB" aria-label="Toggle 3D Thermal Field"></button>
+              </div>
+              <div class="layer-row" data-layer-toggle="hm_pdn">
+                <span class="layer-type-icon" data-layer-icon="hm_pdn"></span>
+                <span class="layer-name">3D PDN IR-Drop</span>
+                <button class="eye-btn" id="eye-hm-pdn" title="Project Smooth 3D PDN Current / IR-Drop Field onto PCB" aria-label="Toggle 3D PDN Field"></button>
+              </div>
             </div>
 
             <div class="compact-slider-row">
@@ -586,6 +596,12 @@
           <span class="net-probe-dot"></span>
           <span id="net-probe-name" class="net-probe-name mono">DRAIN</span>
           <span id="net-probe-stats" class="net-probe-stats mono">+0.00V · 0mA · 50Ω</span>
+          <select id="net-class-sel" class="mini-select mono net-class-sel" title="Assign Altium Net Class &amp; Trace Width">
+            <option value="signal">Signal 0.42mm</option>
+            <option value="power">Power 0.75mm</option>
+            <option value="high_speed_50">50Ω RF 0.36mm</option>
+            <option value="diff_90">90Ω Diff 0.24mm</option>
+          </select>
           <button type="button" id="btn-net-to-bench" class="mini-btn mono" title="Add net to Multi-Channel Scope Bench">+ Bench</button>
           <button type="button" id="btn-net-clear" class="net-probe-close" title="Clear Net Cross-Probe">×</button>
         </div>
@@ -766,7 +782,10 @@
               <div class="prop-section">
                 <div class="prop-head">
                   <span class="prop-title">Circuit Performance Scorecard</span>
-                  <button id="btn-perf-refresh" class="mini-btn mono" title="Re-run full transient, Bode &amp; EMC characterization">Analyze</button>
+                  <div class="inst-controls">
+                    <button id="btn-open-review" class="btn-solid mono" style="padding:2px 8px;font-size:10.5px" title="Open Altium 365-Style Fabrication Sign-Off Dossier">Sign-Off</button>
+                    <button id="btn-perf-refresh" class="mini-btn mono" title="Re-run full transient, Bode &amp; EMC characterization">Analyze</button>
+                  </div>
                 </div>
                 <div id="perf-score-grid" class="perf-score-grid">
                   <div class="perf-kpi"><span class="perf-kpi-lbl">Health</span><span id="kpi-health" class="perf-kpi-val mono">—</span><span class="perf-kpi-bar"><i id="kpi-health-bar"></i></span></div>
@@ -1073,7 +1092,7 @@
                 </div>
                 <div class="action-row-2" style="margin-top:0;margin-bottom:8px">
                   <button id="btn-export-png" class="btn-hairline">Render .PNG</button>
-                  <button id="btn-copy-yaml" class="btn-hairline">Copy YAML</button>
+                  <button id="btn-export-review" class="btn-hairline">Sign-Off Dossier</button>
                 </div>
                 <div id="cam-summary-box" class="mono-box" style="margin-top:0;margin-bottom:8px"></div>
                 <div id="cam-files-list" class="cam-files-list"></div>
@@ -1463,7 +1482,7 @@
           <div class="catalog-head-badge mono">MCP · API</div>
           <div>
             <h2 class="catalog-h2">OpenCircuit MCP Server &amp; API Gateway</h2>
-            <p class="catalog-sub">17 native Rust stdio MCP tools, Connect-Go Streamable HTTP MCP (<code>POST /mcp</code>), REST <code>/api/v1/*</code> &amp; OpenAPI 3.1.</p>
+            <p class="catalog-sub">18 native Rust stdio MCP tools, Connect-Go Streamable HTTP MCP (<code>POST /mcp</code>), REST <code>/api/v1/*</code> &amp; OpenAPI 3.1.</p>
           </div>
         </div>
         <div class="catalog-head-right">
@@ -1481,7 +1500,7 @@
         <div class="mcp-col">
           <div class="mcp-card">
             <div class="mcp-card-head">
-              <span class="prop-title">1. Native Rust Stdio MCP Server (17 EDA Tools)</span>
+              <span class="prop-title">1. Native Rust Stdio MCP Server (18 EDA Tools)</span>
               <button id="btn-copy-mcp-stdio" class="mini-btn mono">Copy Config</button>
             </div>
             <p class="mcp-desc">Connect Claude Desktop, Cursor, Antigravity, or any MCP client directly to the Rust core engine with zero network overhead.</p>
@@ -1514,10 +1533,11 @@
         <div class="mcp-col">
           <div class="mcp-card">
             <div class="mcp-card-head">
-              <span class="prop-title">Exposed MCP Tools (17) &amp; Live Tester</span>
+              <span class="prop-title">Exposed MCP Tools (18) &amp; Live Tester</span>
               <div class="inst-controls">
                 <select id="mcp-test-tool" class="mini-select mono">
                   <option value="analyze_circuit_performance">analyze_circuit_performance</option>
+                  <option value="generate_design_review">generate_design_review</option>
                   <option value="calculate_trace_impedance">calculate_trace_impedance</option>
                   <option value="auto_fix_drc">auto_fix_drc</option>
                   <option value="search_component_catalog">search_component_catalog</option>
@@ -1528,6 +1548,56 @@
             </div>
             <div class="mcp-tools-grid mono" id="mcp-tools-badges"></div>
             <pre id="mcp-test-output" class="mcp-code mcp-code-tall mono">// Click "Run Tool" to execute an MCP tool call live against your active Studio circuit…</pre>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Circuit Net Name Autocomplete Datalist for Fast Pin Wiring -->
+  <datalist id="circuit-nets-datalist"></datalist>
+
+  <!-- Altium 365-Style Engineering Design Sign-Off & Fabrication Dossier Modal -->
+  <div id="review-modal" class="catalog-backdrop hidden" aria-label="Engineering Design Sign-Off Dossier">
+    <div class="mcp-dialog">
+      <div class="catalog-head">
+        <div class="catalog-head-left">
+          <div class="catalog-head-badge mono">SIGN-OFF</div>
+          <div>
+            <h2 class="catalog-h2">Engineering Design Review &amp; Fabrication Dossier</h2>
+            <p id="review-board-sub" class="catalog-sub">6-gate release checklist: Electrical, Thermal, EMC, DRC/DFM, BOM &amp; CAM.</p>
+          </div>
+        </div>
+        <div class="catalog-head-right">
+          <span id="review-status-pill" class="review-status-pill mono">CHECKING…</span>
+          <button id="btn-review-autofix" class="mini-btn mono hidden">Auto-Fix DRC</button>
+          <button id="btn-review-copy" class="mini-btn mono">Copy .md</button>
+          <button id="btn-review-download" class="btn-solid mono" style="padding:4px 10px;font-size:11px">Download .md</button>
+          <button id="btn-review-close" class="icon-btn" aria-label="Close Sign-Off Dossier">
+            <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5">
+              <line x1="3" y1="3" x2="13" y2="13"/><line x1="13" y1="3" x2="3" y2="13"/>
+            </svg>
+          </button>
+        </div>
+      </div>
+
+      <div class="mcp-body">
+        <div class="mcp-col">
+          <div class="mcp-card">
+            <div class="mcp-card-head">
+              <span class="prop-title">Release Gate Matrix (6 Gates)</span>
+              <span id="review-score-lbl" class="mono muted-xs">—</span>
+            </div>
+            <div id="review-gates-list" class="review-gates-list"></div>
+          </div>
+        </div>
+        <div class="mcp-col">
+          <div class="mcp-card">
+            <div class="mcp-card-head">
+              <span class="prop-title">Markdown Engineering Dossier (design_review.md)</span>
+              <span id="review-bom-lbl" class="mono muted-xs">—</span>
+            </div>
+            <pre id="review-md-pre" class="mcp-code review-md-pre mono"></pre>
           </div>
         </div>
       </div>

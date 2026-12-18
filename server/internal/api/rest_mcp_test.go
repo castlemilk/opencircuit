@@ -64,4 +64,11 @@ func TestOpenAPIAndImpedanceAndHTTPMCP(t *testing.T) {
 	if sc["topology"] != "stripline" {
 		t.Fatalf("expected stripline topology, got %v", sc)
 	}
+
+	// 4. REST convenience route POST /api/v1/mcp/tools/{tool}
+	recTool := httptest.NewRecorder()
+	mux.ServeHTTP(recTool, httptest.NewRequest(http.MethodPost, "/api/v1/mcp/tools/calculate_trace_impedance", bytes.NewReader([]byte(`{"width_mm":0.35}`))))
+	if recTool.Code != http.StatusOK {
+		t.Fatalf("expected 200 on /api/v1/mcp/tools/calculate_trace_impedance, got %d", recTool.Code)
+	}
 }

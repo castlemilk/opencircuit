@@ -99,6 +99,15 @@ enum Commands {
     },
     /// Start the OpenCircuit Model Context Protocol (MCP) JSON-RPC 2.0 server over stdio.
     Mcp,
+    /// Generate a complete Engineering Design Sign-Off Dossier (Markdown or JSON) for a circuit or preset.
+    Review {
+        /// Path to a .yaml circuit file or preset id (e.g., mosfet_led_driver).
+        target: String,
+        #[arg(short, long)]
+        out: Option<PathBuf>,
+        #[arg(long)]
+        json: bool,
+    },
 }
 
 #[derive(Subcommand)]
@@ -757,6 +766,32 @@ async fn main() -> Result<()> {
         Commands::Mcp => {
             let mut server = mcp::McpServer::new();
             server.run_stdio()?;
+        }
+        Commands::Review { target, out, json } => {
+            let circuit = load_target_circuit(&target)?;
+            let dossier = opencircuit_sim::generate_design_review_report(
+                &circuit,
+                &core::SimulationConfig::default(),
+                &core::DesignRules::default(),
+            );
+            let output = if json {
+                serde_json::to_string_pretty(&dossier)?
+            } else {
+                dossier.markdown_report.clone()
+            };
+            if let Some(path) = out {
+                std::fs::write(&path, &output)?;
+                eprintln!(
+                    "✓ Design Sign-Off Dossier ({}, {}/{} gates, score {}/100) -> {}",
+                    dossier.sign_off_status,
+                    dossier.passed_gates,
+                    dossier.total_gates,
+                    dossier.readiness_score,
+                    path.display()
+                );
+            } else {
+                println!("{output}");
+            }
         }
     }
 

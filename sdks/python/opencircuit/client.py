@@ -2,9 +2,10 @@
 
 from __future__ import annotations
 
+import json
 import struct
 import urllib.request
-from typing import Iterator, Optional, Type, TypeVar
+from typing import Any, Dict, Iterator, List, Optional, Type, TypeVar
 
 from google.protobuf.message import Message
 
@@ -167,3 +168,65 @@ class OpenCircuitClient:
             service_pb2.RenderSnapshotResponse,
         )
         return resp.png_bytes
+
+    def _json_request(self, path: str, payload: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+        url = f"{self.base_url}{path}"
+        data = json.dumps(payload).encode("utf-8") if payload is not None else None
+        req = urllib.request.Request(
+            url,
+            data=data,
+            method="POST" if payload is not None else "GET",
+            headers={"Content-Type": "application/json", "Accept": "application/json"},
+        )
+        with urllib.request.urlopen(req, timeout=self.timeout_s) as resp:
+            return json.loads(resp.read().decode("utf-8"))
+
+    def get_openapi_spec(self) -> Dict[str, Any]:
+        """Fetch the gateway's OpenAPI 3.1 specification."""
+        return self._json_request("/openapi.json")
+
+    def calculate_impedance(
+        self,
+        *,
+        topology: str = "microstrip",
+        width_mm: float = 0.35,
+        spacing_mm: float = 0.20,
+        dielectric_h_mm: float = 0.20,
+        copper_oz: float = 1.0,
+        epsilon_r: float = 4.2,
+    ) -> Dict[str, Any]:
+        """Compute IPC-2141 Microstrip/Stripline Z0, Zdiff & IPC-2221 ampacity via REST."""
+        return self._json_request(
+            "/api/v1/impedance",
+            {
+                "topology": topology,
+                "width_mm": width_mm,
+                "spacing_mm": spacing_mm,
+                "dielectric_h_mm": dielectric_h_mm,
+                "copper_oz": copper_oz,
+                "epsilon_r": epsilon_r,
+            },
+        )
+
+    def list_mcp_tools(self) -> List[Dict[str, Any]]:
+        """List tools exposed over Streamable HTTP MCP (POST /mcp)."""
+        resp = self._json_request("/mcp", {"jsonrpc": "2.0", "id": 1, "method": "tools/list", "params": {}})
+        return resp.get("result", {}).get("tools", [])
+
+    def call_mcp_tool(self, name: str, arguments: Optional[Dict[str, Any]] = None) -> Any:
+        """Execute an OpenCircuit MCP tool over Streamable HTTP JSON-RPC 2.0 (POST /mcp)."""
+        resp = self._json_request(
+            "/mcp",
+            {
+                "jsonrpc": "2.0",
+                "id": 1,
+                "method": "tools/call",
+                "params": {"name": name, "arguments": arguments or {}},
+            },
+        )
+        if "error" in resp:
+            raise RuntimeError(resp["error"].get("message", "MCP error"))
+        res = resp.get("result", {})
+        if res.get("isError"):
+            raise RuntimeError(res.get("content", [{}])[0].get("text", f"MCP tool {name} failed"))
+        return res.get("structuredContent", res)

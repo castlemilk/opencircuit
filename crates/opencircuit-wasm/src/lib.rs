@@ -57,6 +57,8 @@ mod browser {
         show_bottom_copper: Option<bool>,
         show_components: Option<bool>,
         highlighted_net: Option<String>,
+        show_ratsnest: Option<bool>,
+        show_courtyards: Option<bool>,
         show_thermal_overlay: Option<bool>,
         thermal_blend: Option<f32>,
         show_grid: Option<bool>,
@@ -440,6 +442,14 @@ mod browser {
             }
             if let Some(net) = patch.highlighted_net {
                 self.render_settings.highlighted_net = if net.trim().is_empty() { None } else { Some(net) };
+                self.mesh_dirty = true;
+            }
+            if let Some(v) = patch.show_ratsnest {
+                self.render_settings.show_ratsnest = v;
+                self.mesh_dirty = true;
+            }
+            if let Some(v) = patch.show_courtyards {
+                self.render_settings.show_courtyards = v;
                 self.mesh_dirty = true;
             }
             if let Some(v) = patch.show_thermal_overlay {
@@ -2454,6 +2464,50 @@ mod browser {
             self.circuit = circuit;
             self.simulator.update_circuit(self.circuit.clone());
             let _ = self.simulator.solve_dc_operating_point();
+            self.mesh_dirty = true;
+            Ok(serde_json::to_string(&self.circuit).unwrap_or_else(|_| "{}".into()))
+        }
+
+        /// Updates the list of Altium Shift+Click multi-selected IDs so cobalt 3D reticles illuminate every part.
+        pub fn set_multi_selected_json(&mut self, ids_json: &str) {
+            let ids: Vec<String> = serde_json::from_str(ids_json).unwrap_or_default();
+            self.render_settings.multi_selected_ids = ids;
+            self.mesh_dirty = true;
+        }
+
+        /// Runs the Altium-style Smart DRC Auto-Fixer (edge keepouts, courtyard collisions, power trace widths, vias).
+        pub fn auto_fix_drc_json(&mut self) -> String {
+            self.push_undo_internal();
+            let frame = self.simulator.last_frame();
+            let report = auto_fix_drc_with_rules(&mut self.circuit, Some(&frame), &self.design_rules);
+            self.simulator.update_circuit(self.circuit.clone());
+            self.mesh_dirty = true;
+            serde_json::json!({
+                "fix": report,
+                "circuit": self.circuit
+            })
+            .to_string()
+        }
+
+        /// Injects or clears an FMEA hardware failure mode (`normal` | `open` | `short`) on any component.
+        pub fn set_component_fault_json(&mut self, comp_id: &str, fault_mode: &str) -> Result<String, JsValue> {
+            self.push_undo_internal();
+            let comp = self
+                .circuit
+                .components
+                .iter_mut()
+                .find(|c| c.id == comp_id)
+                .ok_or_else(|| JsValue::from_str(&format!("component '{comp_id}' not found")))?;
+            let norm = fault_mode.trim().to_ascii_lowercase();
+            if norm == "open" || norm == "open_circuit" {
+                comp.metadata.insert("fault".into(), "open".into());
+            } else if norm == "short" || norm == "short_circuit" {
+                comp.metadata.insert("fault".into(), "short".into());
+            } else {
+                comp.metadata.remove("fault");
+            }
+            self.simulator.update_circuit(self.circuit.clone());
+            let _ = self.simulator.step(0.002);
             self.mesh_dirty = true;
             Ok(serde_json::to_string(&self.circuit).unwrap_or_else(|_| "{}".into()))
         }

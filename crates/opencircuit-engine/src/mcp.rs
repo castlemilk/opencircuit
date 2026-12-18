@@ -644,6 +644,55 @@ impl McpServer {
                     }
                 }
             }
+            "auto_fix_drc" => {
+                let cid = self.resolve_circuit_id(args)?;
+                let c = self.circuits.get_mut(&cid).unwrap();
+                let mut live = sim::LiveSimulator::new(c.clone(), self.sim_config.clone());
+                let frame = live.solve_dc_operating_point();
+                let fix = core::auto_fix_drc_with_rules(c, Some(&frame), &core::DesignRules::default());
+                serde_json::to_value(fix).map_err(|e| e.to_string())
+            }
+            "inject_component_fault" => {
+                let cid = self.resolve_circuit_id(args)?;
+                let comp_id = args
+                    .get("component_id")
+                    .and_then(Value::as_str)
+                    .ok_or("Missing required argument 'component_id'")?;
+                let fault = args
+                    .get("fault_mode")
+                    .and_then(Value::as_str)
+                    .unwrap_or("normal")
+                    .to_ascii_lowercase();
+                let c = self.circuits.get_mut(&cid).unwrap();
+                let comp = c
+                    .components
+                    .iter_mut()
+                    .find(|x| x.id == comp_id)
+                    .ok_or_else(|| format!("Component '{comp_id}' not found in '{cid}'"))?;
+                if fault == "open" || fault == "open_circuit" {
+                    comp.metadata.insert("fault".into(), "open".into());
+                } else if fault == "short" || fault == "short_circuit" {
+                    comp.metadata.insert("fault".into(), "short".into());
+                } else {
+                    comp.metadata.remove("fault");
+                }
+                let applied = comp
+                    .metadata
+                    .get("fault")
+                    .cloned()
+                    .unwrap_or_else(|| "normal".into());
+                let mut live = sim::LiveSimulator::new(c.clone(), self.sim_config.clone());
+                let frame = live.solve_dc_operating_point();
+                Ok(json!({
+                    "circuit_id": cid,
+                    "component_id": comp_id,
+                    "fault_mode": applied,
+                    "total_power_w": frame.total_power_w,
+                    "peak_temperature_c": frame.peak_temperature_c,
+                    "component_state": frame.component_states.get(comp_id),
+                    "node_voltages_v": frame.node_voltages_v
+                }))
+            }
             other => Err(format!("Unknown OpenCircuit MCP tool '{other}'")),
         }
     }
@@ -952,6 +1001,27 @@ fn tool_definitions() -> Vec<Value> {
                 }
             }
         }),
+        json!({
+            "name": "auto_fix_drc",
+            "description": "Altium-style Smart DRC Auto-Fixer: automatically resolves courtyard collisions, board-edge keepouts, undersized power/signal trace widths, and via DFM violations.",
+            "inputSchema": {
+                "type": "object",
+                "properties": { "circuit_id": { "type": "string" } }
+            }
+        }),
+        json!({
+            "name": "inject_component_fault",
+            "description": "FMEA hardware failure mode injector: set a component to normal, open (1 GOhm disconnect), or short (0.05 Ohm bridge) and inspect the live electrical/thermal cascade.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "circuit_id": { "type": "string" },
+                    "component_id": { "type": "string", "description": "Refdes of target component (e.g. R4, Q1, LED1)" },
+                    "fault_mode": { "type": "string", "enum": ["normal", "open", "short"], "default": "open" }
+                },
+                "required": ["component_id", "fault_mode"]
+            }
+        }),
     ]
 }
 
@@ -1024,11 +1094,11 @@ mod tests {
             .unwrap();
         assert_eq!(init["result"]["serverInfo"]["name"], "opencircuit-mcp");
 
-        // 2. Tools list exposes all 15 engineering tools
+        // 2. Tools list exposes all 17 engineering tools
         let tools = srv
             .handle_jsonrpc(&json!({ "jsonrpc": "2.0", "id": 2, "method": "tools/list" }))
             .unwrap();
-        assert_eq!(tools["result"]["tools"].as_array().unwrap().len(), 15);
+        assert_eq!(tools["result"]["tools"].as_array().unwrap().len(), 17);
 
         // 3. Drop an EMI noise component & analyze circuit performance
         let add_emi = srv
@@ -1092,5 +1162,23 @@ mod tests {
             .as_str()
             .unwrap()
             .contains("add_noise_emitter"));
+
+        // 6. Test new Altium auto_fix_drc & FMEA inject_component_fault tools
+        let fix = srv
+            .handle_jsonrpc(&json!({
+                "jsonrpc": "2.0", "id": 9, "method": "tools/call",
+                "params": { "name": "auto_fix_drc", "arguments": { "circuit_id": "mosfet_led_driver" } }
+            }))
+            .unwrap();
+        assert_eq!(fix["result"]["isError"], false);
+
+        let fmea = srv
+            .handle_jsonrpc(&json!({
+                "jsonrpc": "2.0", "id": 10, "method": "tools/call",
+                "params": { "name": "inject_component_fault", "arguments": { "circuit_id": "mosfet_led_driver", "component_id": "R4", "fault_mode": "open" } }
+            }))
+            .unwrap();
+        assert_eq!(fmea["result"]["isError"], false);
+        assert_eq!(fmea["result"]["structuredContent"]["fault_mode"], "open");
     }
 }

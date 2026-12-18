@@ -1480,6 +1480,206 @@ pub fn build_circuit_scene(
         });
     }
 
+    // 4c. Altium Spatial 3D Overlays: Ratsnest Airwires, Courtyard Collision Outlines,
+    //     Cobalt Multi-Select 3D Reticles & FMEA Fault Beacons!
+    let overlay_mat = [0.05, 0.25, 0.0, 6.0];
+    if settings.show_ratsnest {
+        // Group world positions of pins by non-ground net & build Prim MST airwire arcs
+        let mut net_pins: std::collections::BTreeMap<String, Vec<Vec2>> = std::collections::BTreeMap::new();
+        for comp in &circuit.components {
+            for pin in &comp.pins {
+                if pin.net_name.is_empty()
+                    || pin.net_name.eq_ignore_ascii_case("GND")
+                    || pin.net_name == "0"
+                {
+                    continue;
+                }
+                let wp = pin
+                    .local_position_mm
+                    .rotate_deg(comp.rotation_deg)
+                    .add(comp.position_mm);
+                net_pins.entry(pin.net_name.clone()).or_default().push(wp);
+            }
+        }
+        for (net_name, pts) in &net_pins {
+            if pts.len() < 2 {
+                continue;
+            }
+            let is_hl = settings
+                .highlighted_net
+                .as_deref()
+                .map(|h| h == net_name.as_str())
+                .unwrap_or(false);
+            let (col, em) = if is_hl {
+                ([1.0, 0.78, 0.18, 0.95], [1.6, 1.05, 0.15])
+            } else {
+                ([0.16, 0.78, 0.98, 0.85], [0.22, 0.85, 1.35])
+            };
+            // Prim's MST across pin points for shortest airwire web
+            let n = pts.len();
+            let mut in_mst = vec![false; n];
+            in_mst[0] = true;
+            for _ in 1..n {
+                let mut best_u = 0usize;
+                let mut best_v = 0usize;
+                let mut best_d = f64::INFINITY;
+                for u in 0..n {
+                    if !in_mst[u] {
+                        continue;
+                    }
+                    for v in 0..n {
+                        if in_mst[v] {
+                            continue;
+                        }
+                        let d = pts[u].dist(pts[v]);
+                        if d < best_d {
+                            best_d = d;
+                            best_u = u;
+                            best_v = v;
+                        }
+                    }
+                }
+                in_mst[best_v] = true;
+                if best_d < 0.4 {
+                    continue;
+                }
+                let p0 = pts[best_u];
+                let p1 = pts[best_v];
+                let peak_h = (1.6 + (best_d as f32) * 0.06).clamp(1.8, 5.2);
+                let segs = 8usize;
+                for s in 0..segs {
+                    let t0 = s as f32 / segs as f32;
+                    let t1 = (s + 1) as f32 / segs as f32;
+                    let tm = 0.5 * (t0 + t1);
+                    let ax = p0.x as f32 + (p1.x - p0.x) as f32 * t0;
+                    let az = p0.y as f32 + (p1.y - p0.y) as f32 * t0;
+                    let bx = p0.x as f32 + (p1.x - p0.x) as f32 * t1;
+                    let bz = p0.y as f32 + (p1.y - p0.y) as f32 * t1;
+                    let ay = comp_top_y + 0.4 + 4.0 * t0 * (1.0 - t0) * peak_h;
+                    let by = comp_top_y + 0.4 + 4.0 * t1 * (1.0 - t1) * peak_h;
+                    let mid = Vec3::new(0.5 * (ax + bx), 0.5 * (ay + by), 0.5 * (az + bz));
+                    let dx = bx - ax;
+                    let dz = bz - az;
+                    let seg_len = dx.hypot(dz).max(0.05);
+                    let yaw_seg = -dz.atan2(dx);
+                    let _ = tm;
+                    mb.add_box(
+                        mid,
+                        Vec3::new(seg_len * 0.52, 0.07, 0.08),
+                        yaw_seg,
+                        col,
+                        em,
+                        overlay_mat,
+                        [0.0, 0.0, 0.0, 1.0],
+                    );
+                }
+            }
+        }
+    }
+
+    if settings.show_courtyards {
+        let half_w = circuit.board.width_mm * 0.5;
+        let half_h = circuit.board.height_mm * 0.5;
+        let cy_y = comp_top_y + 0.14;
+        for (i, comp) in circuit.components.iter().enumerate() {
+            let (hxi, hyi) = opencircuit_core::component_courtyard_half(comp);
+            let mut clash = comp.position_mm.x.abs() + hxi > half_w - 1.2
+                || comp.position_mm.y.abs() + hyi > half_h - 1.2;
+            if !clash {
+                for (j, other) in circuit.components.iter().enumerate() {
+                    if i == j {
+                        continue;
+                    }
+                    let (hxj, hyj) = opencircuit_core::component_courtyard_half(other);
+                    if (comp.position_mm.x - other.position_mm.x).abs() < (hxi + hxj)
+                        && (comp.position_mm.y - other.position_mm.y).abs() < (hyi + hyj)
+                    {
+                        clash = true;
+                        break;
+                    }
+                }
+            }
+            let (col, em) = if clash {
+                ([0.95, 0.18, 0.15, 0.95], [1.6, 0.25, 0.18])
+            } else {
+                ([0.08, 0.78, 0.48, 0.85], [0.12, 0.88, 0.52])
+            };
+            let cx = comp.position_mm.x as f32;
+            let cz = comp.position_mm.y as f32;
+            let rx = hxi as f32;
+            let rz = hyi as f32;
+            let bar = 0.11f32;
+            mb.add_box(Vec3::new(cx, cy_y, cz - rz), Vec3::new(rx, 0.06, bar), 0.0, col, em, overlay_mat, [0.0; 4]);
+            mb.add_box(Vec3::new(cx, cy_y, cz + rz), Vec3::new(rx, 0.06, bar), 0.0, col, em, overlay_mat, [0.0; 4]);
+            mb.add_box(Vec3::new(cx - rx, cy_y, cz), Vec3::new(bar, 0.06, rz), 0.0, col, em, overlay_mat, [0.0; 4]);
+            mb.add_box(Vec3::new(cx + rx, cy_y, cz), Vec3::new(bar, 0.06, rz), 0.0, col, em, overlay_mat, [0.0; 4]);
+        }
+    }
+
+    // Cobalt 3D Multi-Select Reticles (for Altium Shift+Click alignment groups)
+    if !settings.multi_selected_ids.is_empty() {
+        let ms_col = [0.08, 0.58, 0.98, 1.0];
+        let ms_em = [0.22, 0.95, 1.75];
+        let y_ring = comp_top_y + 0.24;
+        for id in &settings.multi_selected_ids {
+            let target = circuit
+                .components
+                .iter()
+                .find(|c| c.id == *id)
+                .map(|c| {
+                    let (hx, hy) = opencircuit_core::component_courtyard_half(c);
+                    (c.position_mm.x as f32, c.position_mm.y as f32, (hx as f32).max(2.6), (hy as f32).max(2.6))
+                })
+                .or_else(|| {
+                    circuit
+                        .spatial_noise_probes
+                        .iter()
+                        .find(|p| p.id == *id)
+                        .map(|p| (p.position_mm.x as f32, p.position_mm.y as f32, 3.0, 3.0))
+                });
+            if let Some((cx, cz, rx, rz)) = target {
+                let tick = (rx.min(rz) * 0.45).clamp(1.2, 2.2);
+                for (sx, sz) in [(-1.0f32, -1.0f32), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)] {
+                    let bx = cx + sx * (rx + 0.45);
+                    let bz = cz + sz * (rz + 0.45);
+                    mb.add_box(Vec3::new(bx - sx * tick * 0.5, y_ring, bz), Vec3::new(tick * 0.5, 0.12, 0.22), 0.0, ms_col, ms_em, overlay_mat, [0.0; 4]);
+                    mb.add_box(Vec3::new(bx, y_ring, bz - sz * tick * 0.5), Vec3::new(0.22, 0.12, tick * 0.5), 0.0, ms_col, ms_em, overlay_mat, [0.0; 4]);
+                }
+            }
+        }
+    }
+
+    // FMEA Fault Beacon Halo around any component injected with Open / Short fault
+    for comp in &circuit.components {
+        if let Some(fault) = comp.metadata.get("fault").map(String::as_str) {
+            if fault == "open" || fault == "short" {
+                let (hx, hy) = opencircuit_core::component_courtyard_half(comp);
+                let cx = comp.position_mm.x as f32;
+                let cz = comp.position_mm.y as f32;
+                let r = (hx.max(hy) as f32 + 1.0).clamp(2.8, 12.0);
+                let (col, em) = if fault == "short" {
+                    ([0.98, 0.14, 0.14, 1.0], [2.2, 0.28, 0.18])
+                } else {
+                    ([0.98, 0.62, 0.10, 1.0], [1.85, 0.95, 0.14])
+                };
+                let segs = 12usize;
+                for s in 0..segs {
+                    let ang = (s as f32 / segs as f32) * 2.0 * PI;
+                    let (sa, ca) = ang.sin_cos();
+                    mb.add_box(
+                        Vec3::new(cx + ca * r, comp_top_y + 0.28, cz + sa * r),
+                        Vec3::new(0.18, 0.12, (r * 0.19).max(0.4)),
+                        -ang,
+                        col,
+                        em,
+                        overlay_mat,
+                        [0.0, 0.0, 0.0, 1.0],
+                    );
+                }
+            }
+        }
+    }
+
     // 5. Optional 3D Mechanical Enclosure Wireframe Cage & Ceiling Interference Highlight!
     if settings.enclosure.enabled {
         let enc = &settings.enclosure;
@@ -2390,5 +2590,18 @@ mod tests {
         let scene = build_circuit_scene(&circuit, None, Some("EMI1"), &RenderSettings::default());
         assert!(scene.pick_boxes.iter().any(|p| p.component_id == "EMI1"));
         assert!(scene.pick_boxes.iter().any(|p| p.component_id == "THM1"));
+    }
+
+    #[test]
+    fn altium_3d_overlays_ratsnest_courtyards_multiselect_and_fmea_fault_build_geometry() {
+        let mut circuit = opencircuit_core::load_preset("mosfet_led_driver").unwrap();
+        let base_scene = build_circuit_scene(&circuit, None, None, &RenderSettings::default());
+        circuit.components[0].metadata.insert("fault".into(), "short".into());
+        let mut settings = RenderSettings::default();
+        settings.show_ratsnest = true;
+        settings.show_courtyards = true;
+        settings.multi_selected_ids = vec!["LED1".into(), "LED2".into()];
+        let overlay_scene = build_circuit_scene(&circuit, None, None, &settings);
+        assert!(overlay_scene.vertices.len() > base_scene.vertices.len() + 200);
     }
 }

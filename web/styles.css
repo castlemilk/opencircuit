@@ -5066,3 +5066,140 @@ body[data-canvas-tone="dark"] .hh-mval.hot { color: #f87171; }
   background: rgba(16, 185, 129, 0.12);
   color: #047857;
 }
+
+/* --- Floating Altium Cross-Probe Net Inspector HUD --- */
+.net-probe-hud {
+  position: absolute;
+  top: 12px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 25;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 10px;
+  border-radius: 999px;
+  border: 1px solid rgba(14, 165, 233, 0.42);
+  background: rgba(10, 15, 24, 0.94);
+  color: #f8fafc;
+  backdrop-filter: blur(12px);
+  box-shadow: 0 8px 24px rgba(2, 6, 23, 0.25);
+}
+.net-probe-hud.hidden {
+  display: none;
+}
+.net-probe-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 99px;
+  background: #38bdf8;
+  box-shadow: 0 0 8px #38bdf8;
+}
+.net-probe-name {
+  font-size: 11px;
+  font-weight: 700;
+  color: #38bdf8;
+}
+.net-probe-stats {
+  font-size: 10.5px;
+  color: #cbd5e1;
+  white-space: nowrap;
+}
+.net-probe-hud .mini-btn {
+  background: rgba(255, 255, 255, 0.08);
+  border-color: rgba(255, 255, 255, 0.18);
+  color: #f8fafc;
+  padding: 1.5px 6px;
+}
+.net-probe-close {
+  border: none;
+  background: transparent;
+  color: #94a3b8;
+  font-size: 15px;
+  line-height: 1;
+  cursor: pointer;
+  padding: 0 2px;
+}
+.net-probe-close:hover {
+  color: #ffffff;
+}
+
+/* --- FMEA Fault Injection Control Bar & Outliner Badge --- */
+.fmea-field {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 7px 8px;
+  border-radius: 7px;
+  border: 1px solid var(--sh-border);
+  background: var(--paper-soft);
+}
+.fmea-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 10px;
+  font-weight: 650;
+  color: var(--ink-2);
+}
+.fmea-seg {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 4px;
+}
+.fmea-btn {
+  padding: 5px 6px;
+  border-radius: 5px;
+  border: 1px solid var(--sh-border);
+  background: #ffffff;
+  color: var(--ink-2);
+  font-size: 10.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.fmea-btn.active.is-normal {
+  border-color: rgba(16, 185, 129, 0.45);
+  background: rgba(16, 185, 129, 0.12);
+  color: #047857;
+}
+.fmea-btn.active.is-open {
+  border-color: rgba(217, 119, 6, 0.55);
+  background: rgba(245, 158, 11, 0.15);
+  color: #b45309;
+}
+.fmea-btn.active.is-short {
+  border-color: rgba(220, 38, 38, 0.55);
+  background: rgba(220, 38, 38, 0.14);
+  color: #b91c1c;
+}
+.tree-fault-badge {
+  font-size: 9px;
+  font-weight: 700;
+  padding: 1px 5px;
+  border-radius: 4px;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+.tree-fault-badge.open {
+  background: rgba(245, 158, 11, 0.18);
+  color: #b45309;
+}
+.tree-fault-badge.short {
+  background: rgba(220, 38, 38, 0.16);
+  color: #b91c1c;
+}
+
+.drc-autofix-banner {
+  margin-bottom: 8px;
+  padding: 7px 9px;
+  border-radius: 7px;
+  border: 1px solid rgba(16, 185, 129, 0.42);
+  background: rgba(16, 185, 129, 0.09);
+  color: #065f46;
+  font-size: 10.5px;
+  line-height: 1.45;
+}
+.drc-autofix-banner.hidden {
+  display: none;
+}

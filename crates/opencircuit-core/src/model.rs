@@ -874,6 +874,12 @@ pub struct RenderSettings {
     #[serde(default)]
     pub highlighted_net: Option<String>,
     #[serde(default)]
+    pub show_ratsnest: bool,
+    #[serde(default)]
+    pub show_courtyards: bool,
+    #[serde(default)]
+    pub multi_selected_ids: Vec<String>,
+    #[serde(default)]
     pub enclosure: crate::enclosure::EnclosureSpec,
     pub show_thermal_overlay: bool,
     pub thermal_blend: f32,
@@ -898,6 +904,9 @@ impl Default for RenderSettings {
             show_bottom_copper: true,
             show_components: true,
             highlighted_net: None,
+            show_ratsnest: false,
+            show_courtyards: false,
+            multi_selected_ids: Vec::new(),
             enclosure: crate::enclosure::EnclosureSpec::default(),
             show_thermal_overlay: false,
             thermal_blend: 0.72,

@@ -396,6 +396,16 @@
                 <span class="layer-name">3D Ref Designators</span>
                 <button class="eye-btn" id="eye-labels" title="Toggle All 3D Reference Labels" aria-label="Toggle 3D Labels"></button>
               </div>
+              <div class="layer-row" data-layer-toggle="ratsnest">
+                <span class="layer-type-icon" data-layer-icon="ratsnest"></span>
+                <span class="layer-name">Ratsnest Airwires</span>
+                <button class="eye-btn" id="eye-ratsnest" title="Toggle Altium 3D Ratsnest Pin-to-Pin Airwires" aria-label="Toggle Ratsnest Airwires"></button>
+              </div>
+              <div class="layer-row" data-layer-toggle="courtyards">
+                <span class="layer-type-icon" data-layer-icon="courtyards"></span>
+                <span class="layer-name">Courtyard Outlines</span>
+                <button class="eye-btn" id="eye-courtyards" title="Toggle 3D Component Courtyard Collision Outlines" aria-label="Toggle Courtyards"></button>
+              </div>
             </div>
 
             <div class="compact-slider-row">
@@ -569,6 +579,15 @@
 
         <div class="viewport-2d-wrap">
           <svg id="schematic-svg" class="schematic-svg"></svg>
+        </div>
+
+        <!-- Floating Altium Cross-Probe Net Telemetry HUD (appears when any net is cross-probed) -->
+        <div id="net-probe-hud" class="net-probe-hud hidden" role="status" aria-label="Cross-Probed Net Inspector">
+          <span class="net-probe-dot"></span>
+          <span id="net-probe-name" class="net-probe-name mono">DRAIN</span>
+          <span id="net-probe-stats" class="net-probe-stats mono">+0.00V · 0mA · 50Ω</span>
+          <button type="button" id="btn-net-to-bench" class="mini-btn mono" title="Add net to Multi-Channel Scope Bench">+ Bench</button>
+          <button type="button" id="btn-net-clear" class="net-probe-close" title="Clear Net Cross-Probe">×</button>
         </div>
 
         <!-- Floating Shadcn Zoom & Fit HUD (Works seamlessly across 3D WebGPU & 2D Schematic!) -->
@@ -1028,8 +1047,12 @@
               <div class="prop-section">
                 <div class="prop-head">
                   <span id="drc-summary" class="mono prop-title">Running rules…</span>
-                  <button id="btn-drc-refresh" class="mini-btn">Re-check</button>
+                  <div class="inst-controls">
+                    <button id="btn-drc-autofix" class="btn-solid mono" style="padding:2px 8px;font-size:10.5px" title="Auto-resolve edge keepouts, courtyard overlaps, trace widths &amp; vias">Auto-Fix All</button>
+                    <button id="btn-drc-refresh" class="mini-btn">Re-check</button>
+                  </div>
                 </div>
+                <div id="drc-autofix-banner" class="drc-autofix-banner mono hidden"></div>
                 <div id="drc-content" class="drc-list mono"></div>
               </div>
             </div>
@@ -1440,7 +1463,7 @@
           <div class="catalog-head-badge mono">MCP · API</div>
           <div>
             <h2 class="catalog-h2">OpenCircuit MCP Server &amp; API Gateway</h2>
-            <p class="catalog-sub">15 native Rust stdio MCP tools, Connect-Go Streamable HTTP MCP (<code>POST /mcp</code>), REST <code>/api/v1/*</code> &amp; OpenAPI 3.1.</p>
+            <p class="catalog-sub">17 native Rust stdio MCP tools, Connect-Go Streamable HTTP MCP (<code>POST /mcp</code>), REST <code>/api/v1/*</code> &amp; OpenAPI 3.1.</p>
           </div>
         </div>
         <div class="catalog-head-right">
@@ -1458,7 +1481,7 @@
         <div class="mcp-col">
           <div class="mcp-card">
             <div class="mcp-card-head">
-              <span class="prop-title">1. Native Rust Stdio MCP Server (15 EDA Tools)</span>
+              <span class="prop-title">1. Native Rust Stdio MCP Server (17 EDA Tools)</span>
               <button id="btn-copy-mcp-stdio" class="mini-btn mono">Copy Config</button>
             </div>
             <p class="mcp-desc">Connect Claude Desktop, Cursor, Antigravity, or any MCP client directly to the Rust core engine with zero network overhead.</p>
@@ -1491,11 +1514,12 @@
         <div class="mcp-col">
           <div class="mcp-card">
             <div class="mcp-card-head">
-              <span class="prop-title">Exposed MCP Tools (15) &amp; Live Tester</span>
+              <span class="prop-title">Exposed MCP Tools (17) &amp; Live Tester</span>
               <div class="inst-controls">
                 <select id="mcp-test-tool" class="mini-select mono">
                   <option value="analyze_circuit_performance">analyze_circuit_performance</option>
                   <option value="calculate_trace_impedance">calculate_trace_impedance</option>
+                  <option value="auto_fix_drc">auto_fix_drc</option>
                   <option value="search_component_catalog">search_component_catalog</option>
                   <option value="run_drc">optimize_layout_and_drc (DRC)</option>
                 </select>

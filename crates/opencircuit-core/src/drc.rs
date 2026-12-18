@@ -439,3 +439,193 @@ pub fn run_drc_erc_with_rules(
         violations,
     }
 }
+
+/// Summary returned by the Altium-style Smart DRC Auto-Fixer.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct DrcAutoFixReport {
+    pub errors_before: usize,
+    pub errors_after: usize,
+    pub warnings_before: usize,
+    pub warnings_after: usize,
+    pub actions: Vec<String>,
+    pub report_after: DrcErcReport,
+}
+
+/// Automatically repairs mechanical & copper DRC/DFM violations on `circuit`:
+/// 1. Pulls board-edge-violating components cleanly inside `min_edge_clearance_mm`.
+/// 2. Separates overlapping component courtyards (via iterative repulsion & placement polish).
+/// 3. Widens undersized signal & power traces to meet `min_trace_width_mm` and `power_net_min_width_mm`.
+/// 4. Enforces minimum via drill / annular ring compliance and autoroutes any missing connections.
+pub fn auto_fix_drc_with_rules(
+    circuit: &mut Circuit,
+    sim_frame: Option<&SimulationFrame>,
+    rules: &DesignRules,
+) -> DrcAutoFixReport {
+    let before = run_drc_erc_with_rules(circuit, sim_frame, rules);
+    let mut actions: Vec<String> = Vec::new();
+
+    let half_w = circuit.board.width_mm * 0.5;
+    let half_h = circuit.board.height_mm * 0.5;
+    let edge_pad = rules.min_edge_clearance_mm.max(1.0) + 0.6;
+
+    // 1. Clamp components cleanly within board edge clearance
+    let mut edge_fixed = 0usize;
+    for comp in &mut circuit.components {
+        let (hx, hy) = component_courtyard_half(comp);
+        let max_x = (half_w - hx - edge_pad).max(2.0);
+        let max_y = (half_h - hy - edge_pad).max(2.0);
+        let nx = comp.position_mm.x.clamp(-max_x, max_x);
+        let ny = comp.position_mm.y.clamp(-max_y, max_y);
+        if (nx - comp.position_mm.x).abs() > 1e-3 || (ny - comp.position_mm.y).abs() > 1e-3 {
+            comp.position_mm.x = (nx * 2.0).round() * 0.5;
+            comp.position_mm.y = (ny * 2.0).round() * 0.5;
+            edge_fixed += 1;
+        }
+    }
+    if edge_fixed > 0 {
+        actions.push(format!("Pulled {edge_fixed} component(s) inside {:.1}mm board edge keepout", rules.min_edge_clearance_mm));
+    }
+
+    // 2. Iteratively resolve courtyard overlaps via gentle deterministic separation
+    let mut overlap_pushes = 0usize;
+    let n = circuit.components.len();
+    for _iter in 0..18 {
+        let mut any = false;
+        for i in 0..n {
+            for j in (i + 1)..n {
+                let (hxi, hyi) = component_courtyard_half(&circuit.components[i]);
+                let (hxj, hyj) = component_courtyard_half(&circuit.components[j]);
+                let dx = circuit.components[j].position_mm.x - circuit.components[i].position_mm.x;
+                let dy = circuit.components[j].position_mm.y - circuit.components[i].position_mm.y;
+                let ox = (hxi + hxj + 0.8) - dx.abs();
+                let oy = (hyi + hyj + 0.8) - dy.abs();
+                if ox > 0.0 && oy > 0.0 {
+                    any = true;
+                    overlap_pushes += 1;
+                    if ox < oy {
+                        let s = if dx >= 0.0 { 1.0 } else { -1.0 };
+                        let shift = ox * 0.55;
+                        circuit.components[i].position_mm.x -= s * shift;
+                        circuit.components[j].position_mm.x += s * shift;
+                    } else {
+                        let s = if dy >= 0.0 { 1.0 } else { -1.0 };
+                        let shift = oy * 0.55;
+                        circuit.components[i].position_mm.y -= s * shift;
+                        circuit.components[j].position_mm.y += s * shift;
+                    }
+                }
+            }
+        }
+        // Re-clamp inside board boundary after repulsion
+        for comp in &mut circuit.components {
+            let (hx, hy) = component_courtyard_half(comp);
+            let max_x = (half_w - hx - edge_pad).max(2.0);
+            let max_y = (half_h - hy - edge_pad).max(2.0);
+            comp.position_mm.x = (comp.position_mm.x.clamp(-max_x, max_x) * 2.0).round() * 0.5;
+            comp.position_mm.y = (comp.position_mm.y.clamp(-max_y, max_y) * 2.0).round() * 0.5;
+        }
+        if !any {
+            break;
+        }
+    }
+    if overlap_pushes > 0 {
+        actions.push("Resolved component courtyard collisions & rerouted copper".into());
+        crate::autorouter::autoroute_board(circuit);
+    } else if circuit.traces.is_empty() && circuit.nets.len() > 1 {
+        crate::autorouter::autoroute_board(circuit);
+        actions.push("Autorouted missing PCB traces".into());
+    }
+
+    // 3. Widen undersized power and signal traces
+    let mut widened = 0usize;
+    let power_nets: std::collections::HashSet<String> = circuit
+        .nets
+        .iter()
+        .filter(|n| {
+            n.is_power_rail
+                || n.is_ground
+                || n.name.to_ascii_uppercase().starts_with("VCC")
+                || n.name.to_ascii_uppercase().starts_with("VDD")
+                || n.name.to_ascii_uppercase().contains("12V")
+                || n.name.to_ascii_uppercase().contains("5V")
+        })
+        .map(|n| n.name.clone())
+        .collect();
+
+    for tr in &mut circuit.traces {
+        let req_w = if power_nets.contains(&tr.net_name) {
+            rules.power_net_min_width_mm.max(rules.min_trace_width_mm)
+        } else {
+            rules.min_trace_width_mm
+        };
+        if tr.width_mm < req_w {
+            tr.width_mm = (req_w * 100.0).ceil() / 100.0;
+            widened += 1;
+        }
+    }
+    if widened > 0 {
+        actions.push(format!("Widened {widened} trace segment(s) to meet power/signal width constraints"));
+    }
+
+    // 4. Enforce via drill & annular ring compliance
+    let mut vias_fixed = 0usize;
+    let min_drill = rules.min_via_drill_mm.max(0.20);
+    let min_outer = min_drill + 2.0 * rules.min_annular_ring_mm.max(0.12);
+    for v in &mut circuit.vias {
+        let mut changed = false;
+        if v.drill_diameter_mm < min_drill {
+            v.drill_diameter_mm = min_drill;
+            changed = true;
+        }
+        if v.outer_diameter_mm < min_outer {
+            v.outer_diameter_mm = min_outer;
+            changed = true;
+        }
+        if changed {
+            vias_fixed += 1;
+        }
+    }
+    if vias_fixed > 0 {
+        actions.push(format!("Adjusted {vias_fixed} via(s) to satisfy drill/annular-ring DFM rules"));
+    }
+
+    if actions.is_empty() {
+        actions.push("All automated layout, trace-width & DFM rules already satisfied".into());
+    }
+
+    let after = run_drc_erc_with_rules(circuit, sim_frame, rules);
+    DrcAutoFixReport {
+        errors_before: before.error_count,
+        errors_after: after.error_count,
+        warnings_before: before.warning_count,
+        warnings_after: after.warning_count,
+        actions,
+        report_after: after,
+    }
+}
+
+#[cfg(test)]
+mod autofix_tests {
+    use super::*;
+
+    #[test]
+    fn auto_fix_drc_resolves_overlaps_edge_and_narrow_power_traces() {
+        let mut circuit = crate::presets::load_preset("mosfet_led_driver").unwrap();
+        // Deliberately introduce 3 violations: edge overhang, courtyard collision, and undersized power trace
+        circuit.components[0].position_mm = Vec2::new(circuit.board.width_mm * 0.5, 0.0);
+        circuit.components[2].position_mm = circuit.components[3].position_mm;
+        if let Some(tr) = circuit.traces.iter_mut().find(|t| t.net_name.contains("12V") || t.net_name == "GND") {
+            tr.width_mm = 0.08;
+        }
+        let rules = DesignRules::default();
+        let res = auto_fix_drc_with_rules(&mut circuit, None, &rules);
+        assert!(res.errors_before > 0);
+        assert!(
+            res.errors_after < res.errors_before,
+            "expected auto-fix to reduce errors ({} -> {})",
+            res.errors_before,
+            res.errors_after
+        );
+        assert!(!res.actions.is_empty());
+    }
+}

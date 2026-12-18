@@ -47,6 +47,10 @@ export function layerTypeIcon(key) {
       return `<svg width="13.5" height="13.5" viewBox="0 0 16 16" fill="none" stroke="#5f6672" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round"><rect x="2.2" y="3.2" width="11.6" height="9.6" rx="1.5" stroke-dasharray="2.4 1.6"/><line x1="5" y1="3.2" x2="5" y2="12.8" opacity="0.45"/><line x1="11" y1="3.2" x2="11" y2="12.8" opacity="0.45"/></svg>`;
     case "labels":
       return `<svg width="13.5" height="13.5" viewBox="0 0 16 16" fill="none" stroke="#dc3826" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="4" width="12" height="8" rx="1.6" fill="#dc3826" fill-opacity="0.08"/><line x1="4.8" y1="8" x2="11.2" y2="8"/><circle cx="11.2" cy="8" r="0.8" fill="#dc3826"/></svg>`;
+    case "ratsnest":
+      return `<svg width="13.5" height="13.5" viewBox="0 0 16 16" fill="none" stroke="#0284c7" stroke-width="1.3" stroke-linecap="round"><circle cx="3" cy="11.5" r="1.4" fill="#0284c7" stroke="none"/><circle cx="13" cy="11.5" r="1.4" fill="#0284c7" stroke="none"/><circle cx="8" cy="4" r="1.4" fill="#0284c7" stroke="none"/><path d="M3 11.5Q8 2 13 11.5" stroke-dasharray="2.2 1.6"/><line x1="3" y1="11.5" x2="8" y2="4" stroke-opacity="0.6"/></svg>`;
+    case "courtyards":
+      return `<svg width="13.5" height="13.5" viewBox="0 0 16 16" fill="none" stroke="#10b981" stroke-width="1.35" stroke-linecap="round"><rect x="2.2" y="3" width="11.6" height="10" rx="1.2" stroke-dasharray="2.6 1.8"/><rect x="5" y="5.6" width="6" height="4.8" rx="0.7" fill="#10b981" fill-opacity="0.16" stroke="none"/></svg>`;
     default:
       return `<svg width="13.5" height="13.5" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.35"><circle cx="8" cy="8" r="3"/></svg>`;
   }

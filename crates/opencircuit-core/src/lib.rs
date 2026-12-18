@@ -42,8 +42,8 @@ pub use datasheet_ingest::{
     ExtractedFieldTrace, SampleDatasheetPreset,
 };
 pub use drc::{
-    run_drc_erc, run_drc_erc_with_rules, DesignRules, DrcErcReport, RuleCategory, RuleSeverity,
-    RuleViolation,
+    auto_fix_drc_with_rules, run_drc_erc, run_drc_erc_with_rules, DesignRules, DrcAutoFixReport,
+    DrcErcReport, RuleCategory, RuleSeverity, RuleViolation,
 };
 pub use eco::{compute_circuit_eco_diff, EcoChange, EcoDiffReport};
 pub use enclosure::{

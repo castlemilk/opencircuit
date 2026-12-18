@@ -16,16 +16,41 @@ import {
   type SimulationResult,
 } from "./gen/opencircuit/v1/simulation_pb.js";
 
+export interface ImpedanceInput {
+  topology?: "microstrip" | "stripline";
+  width_mm?: number;
+  spacing_mm?: number;
+  dielectric_h_mm?: number;
+  copper_oz?: number;
+  epsilon_r?: number;
+}
+
+export interface ImpedanceResult {
+  topology: string;
+  width_mm: number;
+  spacing_mm: number;
+  dielectric_h_mm: number;
+  copper_t_mm: number;
+  epsilon_r: number;
+  z0_ohms: number;
+  z_diff_ohms: number;
+  epsilon_eff: number;
+  prop_delay_ps_per_mm: number;
+  ampacity_10c_a: number;
+}
+
 export class OpenCircuitClient {
+  public readonly baseUrl: string;
   public readonly circuits: Client<typeof CircuitService>;
   public readonly simulation: Client<typeof SimulationService>;
   public readonly render: Client<typeof RenderService>;
 
   constructor(baseUrl = "http://127.0.0.1:8080", transport?: Transport) {
+    this.baseUrl = baseUrl.replace(/\/+$/, "");
     const t =
       transport ??
       createConnectTransport({
-        baseUrl,
+        baseUrl: this.baseUrl,
         useBinaryFormat: true,
       });
     this.circuits = createClient(CircuitService, t);
@@ -111,5 +136,59 @@ export class OpenCircuitClient {
       }),
     });
     return res.pngBytes;
+  }
+
+  /** Fetches the OpenAPI 3.1 schema from the Connect-Go REST/MCP gateway. */
+  async getOpenApiSpec(): Promise<Record<string, unknown>> {
+    const res = await fetch(`${this.baseUrl}/openapi.json`);
+    if (!res.ok) throw new Error(`GET /openapi.json failed: HTTP ${res.status}`);
+    return (await res.json()) as Record<string, unknown>;
+  }
+
+  /** Computes IPC-2141 Microstrip/Stripline impedance & IPC-2221 ampacity via REST API. */
+  async calculateImpedance(input: ImpedanceInput = {}): Promise<ImpedanceResult> {
+    const res = await fetch(`${this.baseUrl}/api/v1/impedance`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(input),
+    });
+    if (!res.ok) throw new Error(`POST /api/v1/impedance failed: HTTP ${res.status}`);
+    return (await res.json()) as ImpedanceResult;
+  }
+
+  /** Lists available Streamable HTTP MCP tools on POST /mcp. */
+  async listMcpTools(): Promise<Array<{ name: string; description: string }>> {
+    const res = await fetch(`${this.baseUrl}/mcp`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list", params: {} }),
+    });
+    if (!res.ok) throw new Error(`POST /mcp tools/list failed: HTTP ${res.status}`);
+    const body = (await res.json()) as { result?: { tools?: Array<{ name: string; description: string }> } };
+    return body.result?.tools ?? [];
+  }
+
+  /** Invokes any OpenCircuit MCP tool over Streamable HTTP JSON-RPC 2.0 (POST /mcp). */
+  async callMcpTool<T = unknown>(name: string, args: Record<string, unknown> = {}): Promise<T> {
+    const res = await fetch(`${this.baseUrl}/mcp`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        jsonrpc: "2.0",
+        id: 1,
+        method: "tools/call",
+        params: { name, arguments: args },
+      }),
+    });
+    if (!res.ok) throw new Error(`POST /mcp tools/call failed: HTTP ${res.status}`);
+    const body = (await res.json()) as {
+      error?: { message: string };
+      result?: { isError?: boolean; structuredContent?: T; content?: Array<{ text: string }> };
+    };
+    if (body.error) throw new Error(body.error.message);
+    if (body.result?.isError) {
+      throw new Error(body.result.content?.[0]?.text ?? `MCP tool '${name}' failed`);
+    }
+    return (body.result?.structuredContent ?? body.result) as T;
   }
 }

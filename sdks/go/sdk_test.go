@@ -1,10 +1,18 @@
 package opencircuit
 
 import (
+	"context"
+	"io"
+	"net/http"
+	"strings"
 	"testing"
 
 	v1 "github.com/opencircuit/opencircuit/server/gen/opencircuit/v1"
 )
+
+type roundTripFunc func(*http.Request) (*http.Response, error)
+
+func (f roundTripFunc) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
 
 func TestCircuitBuilderWiring(t *testing.T) {
 	c := NewCircuit("go-led-demo", "Go SDK LED Demo").
@@ -25,5 +33,40 @@ func TestCircuitBuilderWiring(t *testing.T) {
 	}
 	if c.Components[1].Pins[0].NetName != "VCC" {
 		t.Fatalf("expected R1.1 wired to VCC, got %q", c.Components[1].Pins[0].NetName)
+	}
+}
+
+func TestClientMCPAndImpedance(t *testing.T) {
+	client := NewClient("http://opencircuit.local")
+	client.HTTPClient = &http.Client{
+		Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
+			body := `{}`
+			if r.URL.Path == "/api/v1/impedance" {
+				body = `{"topology":"microstrip","z0_ohms":51.0}`
+			} else if r.URL.Path == "/mcp" {
+				body = `{"jsonrpc":"2.0","id":1,"result":{"isError":false,"structuredContent":{"z0_ohms":50.4}}}`
+			}
+			return &http.Response{
+				StatusCode: http.StatusOK,
+				Header:     http.Header{"Content-Type": []string{"application/json"}},
+				Body:       io.NopCloser(strings.NewReader(body)),
+			}, nil
+		}),
+	}
+
+	imp, err := client.CalculateImpedance(context.Background(), map[string]any{"width_mm": 0.35})
+	if err != nil {
+		t.Fatalf("CalculateImpedance failed: %v", err)
+	}
+	if imp["z0_ohms"].(float64) != 51.0 {
+		t.Fatalf("unexpected z0: %v", imp)
+	}
+
+	out, err := client.CallMCPTool(context.Background(), "calculate_trace_impedance", map[string]any{"width_mm": 0.36})
+	if err != nil {
+		t.Fatalf("CallMCPTool failed: %v", err)
+	}
+	if out["z0_ohms"].(float64) != 50.4 {
+		t.Fatalf("unexpected mcp result: %v", out)
 	}
 }

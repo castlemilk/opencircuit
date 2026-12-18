@@ -33,6 +33,8 @@ struct CompiledComp {
     p2: usize,
     vsrc_row: usize,
     is_logic: bool,
+    /// FMEA failure mode: 0 = normal, 1 = open circuit, 2 = short circuit
+    fault_mode: u8,
     net_indices: Vec<usize>,
 }
 
@@ -325,12 +327,19 @@ impl LiveSimulator {
                 })
                 .collect();
 
+            let fault_mode = match comp.metadata.get("fault").map(String::as_str) {
+                Some("open") | Some("open_circuit") => 1,
+                Some("short") | Some("short_circuit") => 2,
+                _ => 0,
+            };
+
             self.compiled.push(CompiledComp {
                 p0,
                 p1,
                 p2,
                 vsrc_row,
                 is_logic,
+                fault_mode,
                 net_indices,
             });
         }
@@ -711,6 +720,29 @@ impl LiveSimulator {
             for (idx, (comp, cc)) in self.circuit.components.iter().zip(self.compiled.iter()).enumerate() {
                 let mem = &self.memory[idx];
 
+                // FMEA Fault Mode override (1 = Open Circuit, 2 = Short Circuit)
+                if cc.fault_mode != 0 {
+                    if cc.vsrc_row != usize::MAX {
+                        // Keep MNA voltage-source auxiliary row non-singular when source is faulted
+                        let row = n_nodes + cc.vsrc_row;
+                        a[row * dim + row] += 1.0;
+                        rhs[row] = 0.0;
+                    }
+                    let (t0, t1) = match comp.kind {
+                        ComponentKind::MosfetN | ComponentKind::MosfetP | ComponentKind::BjtNpn => (cc.p1, cc.p2),
+                        ComponentKind::OpAmp => (cc.p2, 0),
+                        _ => (cc.p0, cc.p1),
+                    };
+                    if cc.fault_mode == 1 {
+                        // Open circuit: high-Z leakage (1 GOhm)
+                        stamp_conductance(a, dim, t0, t1, 1e-9);
+                    } else {
+                        // Short circuit: 0.05 Ohm fault bridge
+                        stamp_conductance(a, dim, t0, t1, 1.0 / 0.05);
+                    }
+                    continue;
+                }
+
                 match comp.kind {
                     ComponentKind::Resistor => {
                         let tempco = if include_parasitics {
@@ -982,7 +1014,17 @@ impl LiveSimulator {
         for (idx, (comp, cc)) in self.circuit.components.iter().zip(self.compiled.iter()).enumerate() {
             let mem = &mut self.memory[idx];
 
-            let (v_drop, current_a, power_w, luminance, logic_out) = match comp.kind {
+            let (v_drop, current_a, power_w, luminance, logic_out) = if cc.fault_mode != 0 {
+                let (t0, t1) = match comp.kind {
+                    ComponentKind::MosfetN | ComponentKind::MosfetP | ComponentKind::BjtNpn => (cc.p1, cc.p2),
+                    ComponentKind::OpAmp => (cc.p2, 0),
+                    _ => (cc.p0, cc.p1),
+                };
+                let v = node_v(&x, t0) - node_v(&x, t1);
+                let i = if cc.fault_mode == 1 { v * 1e-9 } else { v / 0.05 };
+                (v, i, (v * i).abs(), 0.0, LogicLevel::Undefined)
+            } else {
+                match comp.kind {
                 ComponentKind::Resistor => {
                     let v = node_v(&x, cc.p0) - node_v(&x, cc.p1);
                     let tempco = if include_parasitics {
@@ -1153,6 +1195,7 @@ impl LiveSimulator {
                     let v = node_v(&x, cc.p0);
                     (v, 0.0, 0.0, 0.0, LogicLevel::Undefined)
                 }
+            }
             };
 
             // Coupled thermal RC integration (including localized ThermalHotspot board probes!)
@@ -1552,5 +1595,48 @@ mod spatial_noise_tests {
             far_dev < 0.05,
             "expected distant FAR_SIG outside coupling radius to remain clean, got max dev {far_dev:.3}V"
         );
+    }
+
+    #[test]
+    fn test_fmea_open_and_short_fault_injection() {
+        let yaml = r#"
+opencircuit: v1
+name: FMEA Divider
+components:
+  V1: { type: voltage_source, value: 10V }
+  R1: { type: resistor, value: 1k }
+  R2: { type: resistor, value: 1k }
+nets:
+  VCC: [V1.+, R1.1]
+  MID: [R1.2, R2.1]
+  GND: [V1.-, R2.2]
+"#;
+        let (mut c, _) = compile_yaml(yaml).unwrap();
+        // Normal: MID = 5.0V
+        let mut s0 = LiveSimulator::new(c.clone(), SimulationConfig::default());
+        let f0 = s0.solve_dc_operating_point();
+        assert!((f0.node_voltages_v["MID"] - 5.0).abs() < 0.05);
+
+        // Open R1: MID drops to ~0V
+        c.components
+            .iter_mut()
+            .find(|x| x.id == "R1")
+            .unwrap()
+            .metadata
+            .insert("fault".into(), "open".into());
+        let mut s1 = LiveSimulator::new(c.clone(), SimulationConfig::default());
+        let f1 = s1.solve_dc_operating_point();
+        assert!(f1.node_voltages_v["MID"].abs() < 0.05);
+
+        // Short R1: MID pulls straight up to ~10V!
+        c.components
+            .iter_mut()
+            .find(|x| x.id == "R1")
+            .unwrap()
+            .metadata
+            .insert("fault".into(), "short".into());
+        let mut s2 = LiveSimulator::new(c, SimulationConfig::default());
+        let f2 = s2.solve_dc_operating_point();
+        assert!((f2.node_voltages_v["MID"] - 10.0).abs() < 0.15);
     }
 }

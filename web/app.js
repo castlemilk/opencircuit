@@ -166,7 +166,7 @@ const state = {
   showAllLabels: false,
   leftTab: "layers",
   sidebarQuery: "",
-  layers: { top: true, pour: false, bot: true, comp: true, flow: true, enc: false, labels: false },
+  layers: { top: true, pour: false, bot: true, comp: true, flow: true, enc: false, labels: false, ratsnest: false, courtyards: false },
   cmdkOpen: false,
   cmdkItems: [],
   cmdkIdx: 0,
@@ -1057,6 +1057,8 @@ function refreshCircuitState(warmup = false) {
   renderSchematicSvg();
   state.multiSelected.clear();
   syncAlignBarUi();
+  setCrossProbedNet(null);
+  el("drc-autofix-banner")?.classList.add("hidden");
   state.expBaseline = null;
   renderExperimentCompareCard();
   initBenchChannelsForCircuit();
@@ -1143,6 +1145,8 @@ function syncLayerEye(key) {
     flow: "eye-flow",
     enc: "eye-enclosure",
     labels: "eye-labels",
+    ratsnest: "eye-ratsnest",
+    courtyards: "eye-courtyards",
   };
   const btn = el(map[key]);
   if (!btn) return;
@@ -2768,6 +2772,12 @@ function bindEvents(canvas) {
     } else if (key === "labels") {
       state.showAllLabels = next;
       if (!next) el("labels-overlay").innerHTML = "";
+    } else if (key === "ratsnest") {
+      state.engine.set_render_settings_json(JSON.stringify({ show_ratsnest: next }));
+      setWhisper(next ? "Altium 3D Ratsnest Airwires enabled" : "Ratsnest Airwires hidden");
+    } else if (key === "courtyards") {
+      state.engine.set_render_settings_json(JSON.stringify({ show_courtyards: next }));
+      setWhisper(next ? "3D Courtyard Collision Outlines enabled (Green=Clear · Red=Collision)" : "Courtyard Outlines hidden");
     }
   };
   state.toggleLayerVisibility = toggleLayerVisibility;
@@ -4467,8 +4477,11 @@ function renderDsoPanel(forceRebuild) {
   const stats = computeDsoStats(samples);
 
   // Dynamic physical state label
+  const activeFault = comp.metadata?.fault || "normal";
   let physState = "ACTIVE";
-  if (st?.thermal_warning) physState = `THERMAL WARN · ${st.temperature_c.toFixed(0)}°C`;
+  if (activeFault === "open") physState = "FMEA FAULT · OPEN CIRCUIT (1GΩ)";
+  else if (activeFault === "short") physState = "FMEA FAULT · SHORT CIRCUIT (0.05Ω)";
+  else if (st?.thermal_warning) physState = `THERMAL WARN · ${st.temperature_c.toFixed(0)}°C`;
   else if (comp.kind === "led") physState = st?.luminance > 0.08 ? `EMITTING · ${(st.luminance * 100).toFixed(0)}% FLUX` : "DARK / REVERSE";
   else if (comp.kind === "mosfet_n" || comp.kind === "mosfet_p") physState = Math.abs(st?.current_a ?? 0) > 0.005 ? "CONDUCTING" : "CUTOFF";
   else if (comp.kind === "switch") physState = comp.params.state_active ? "CLOSED (ON)" : "OPEN (OFF)";
@@ -4559,6 +4572,17 @@ function renderDsoPanel(forceRebuild) {
     <div class="param-field"><label>Thermal RθJA (°C/W)</label><input id="ed-rth" class="swiss-input mono" type="number" step="5" value="${(comp.params.thermal?.r_theta_ja ?? 120).toFixed(0)}" /></div>
     <div class="param-field"><label>PCB X (mm)</label><input id="ed-x" class="swiss-input mono" type="number" step="1" value="${comp.position_mm.x.toFixed(1)}" /></div>
     <div class="param-field"><label>PCB Y (mm)</label><input id="ed-y" class="swiss-input mono" type="number" step="1" value="${comp.position_mm.y.toFixed(1)}" /></div>
+    <div class="fmea-field">
+      <div class="fmea-head">
+        <span>FMEA Hardware Fault Mode</span>
+        <span class="mono muted-xs">${activeFault === "normal" ? "Nominal" : activeFault.toUpperCase()}</span>
+      </div>
+      <div class="fmea-seg" id="ed-fmea-seg">
+        <button type="button" data-fault="normal" class="fmea-btn mono is-normal ${activeFault === "normal" ? "active" : ""}">Normal</button>
+        <button type="button" data-fault="open" class="fmea-btn mono is-open ${activeFault === "open" ? "active" : ""}">Open</button>
+        <button type="button" data-fault="short" class="fmea-btn mono is-short ${activeFault === "short" ? "active" : ""}">Short</button>
+      </div>
+    </div>
     <button id="ed-remove" class="btn-danger-subtle">Remove Component from Board</button>
   `;
 
@@ -4600,6 +4624,9 @@ function renderDsoPanel(forceRebuild) {
   el("ed-y").onchange = (e) => applyComponentPatch(selId, { y: parseFloat(e.target.value) });
   for (const inp of el("dso-pins-row").querySelectorAll("input[data-pin-net]")) {
     inp.onchange = (e) => applyComponentPatch(selId, { pin_nets: { [e.target.dataset.pinNet]: e.target.value.trim() } });
+  }
+  for (const fb of el("dso-params-form").querySelectorAll("[data-fault]")) {
+    fb.onclick = () => injectComponentFaultUi(selId, fb.dataset.fault);
   }
   el("ed-remove").onclick = () => {
     state.engine.remove_component(selId);
@@ -4680,14 +4707,17 @@ function renderOutliner() {
     row.dataset.compTreeId = comp.id;
     const isSw = comp.kind === "switch";
     const swOn = Boolean(comp.params?.state_active);
+    const fault = comp.metadata?.fault;
     row.innerHTML = `
       <span class="tree-item-icon">${deviceIconSvg(comp.kind)}</span>
       <span class="tree-item-id">${comp.id}</span>
       <span class="tree-item-label">${comp.label}</span>
       ${
-        isSw
-          ? `<button type="button" class="tree-sw-toggle ${swOn ? "is-on" : ""}" data-tree-sw="${comp.id}" title="Toggle ${comp.id} live">${swOn ? "ON" : "OFF"}</button>`
-          : `<span class="tree-item-val" data-comp-val="${comp.id}">${st ? `${(Math.abs(st.current_a) * 1000).toFixed(0)}mA` : ""}</span>`
+        fault === "open" || fault === "short"
+          ? `<span class="tree-fault-badge mono ${fault}">${fault}</span>`
+          : isSw
+            ? `<button type="button" class="tree-sw-toggle ${swOn ? "is-on" : ""}" data-tree-sw="${comp.id}" title="Toggle ${comp.id} live">${swOn ? "ON" : "OFF"}</button>`
+            : `<span class="tree-item-val" data-comp-val="${comp.id}">${st ? `${(Math.abs(st.current_a) * 1000).toFixed(0)}mA` : ""}</span>`
       }
     `;
     const swBtn = row.querySelector("[data-tree-sw]");
@@ -4739,11 +4769,7 @@ function renderNetTree() {
       <span class="tree-item-val" data-net-val="${net.name}">${v.toFixed(2)}V</span>
     `;
     row.onclick = () => {
-      state.highlightedNet = state.highlightedNet === net.name ? null : net.name;
-      state.engine.set_render_settings_json(JSON.stringify({ highlighted_net: state.highlightedNet || "" }));
-      renderNetTree();
-      renderStackupAndNetsPanel();
-      if (state.highlightedNet) setWhisper(`Highlighted net ${state.highlightedNet}`);
+      setCrossProbedNet(state.highlightedNet === net.name ? null : net.name);
     };
     list.appendChild(row);
   }
@@ -4760,6 +4786,7 @@ function updateSidebarTelemetryInPlace() {
     const v = volts[span.dataset.netVal];
     if (v !== undefined) span.textContent = `${v.toFixed(2)}V`;
   }
+  if (state.highlightedNet) updateNetProbeHudStats();
 }
 
 function renderDrcPanel() {
@@ -7118,6 +7145,8 @@ const MCP_TOOLS_CATALOG = [
   "analyze_si_and_thermal_fem",
   "optimize_layout_and_drc",
   "export_fabrication",
+  "auto_fix_drc",
+  "inject_component_fault",
 ];
 
 function scoreToneColor(score) {
@@ -7398,6 +7427,71 @@ function syncAlignBarUi() {
   const n = state.multiSelected.size;
   bar.classList.toggle("hidden", n < 2);
   if (cnt) cnt.textContent = `${n} selected`;
+  if (state.engine?.set_multi_selected_json) {
+    state.engine.set_multi_selected_json(JSON.stringify([...state.multiSelected]));
+  }
+}
+
+function setCrossProbedNet(netName) {
+  state.highlightedNet = netName || null;
+  if (state.engine) {
+    state.engine.set_render_settings_json(JSON.stringify({ highlighted_net: state.highlightedNet || "" }));
+  }
+  renderNetTree();
+  renderStackupAndNetsPanel();
+  const hud = el("net-probe-hud");
+  if (!hud) return;
+  if (!state.highlightedNet) {
+    hud.classList.add("hidden");
+    return;
+  }
+  hud.classList.remove("hidden");
+  if (el("net-probe-name")) el("net-probe-name").textContent = state.highlightedNet;
+  updateNetProbeHudStats();
+  setWhisper(`Cross-probed net ${state.highlightedNet}`);
+}
+
+function updateNetProbeHudStats() {
+  const net = state.highlightedNet;
+  const box = el("net-probe-stats");
+  if (!net || !box) return;
+  const v = state.lastFrame?.node_voltages_v?.[net] ?? 0;
+  const tf = (state.lastFrame?.trace_flows || []).find((f) => f.net_name === net);
+  const ma = tf ? Math.abs(tf.current_a) * 1000 : 0;
+  const netInfo = (state.stackupAnalysis?.nets || []).find((n) => n.net_name === net);
+  const lenTxt = netInfo ? ` · ${netInfo.total_length_mm.toFixed(0)}mm · ${netInfo.microstrip_z0_ohms.toFixed(0)}Ω` : "";
+  box.textContent = `${v >= 0 ? "+" : ""}${v.toFixed(2)}V · ${ma.toFixed(0)}mA${lenTxt}`;
+}
+
+function injectComponentFaultUi(compId, faultMode) {
+  if (!state.engine || !compId) return;
+  state.circuit = JSON.parse(state.engine.set_component_fault_json(compId, faultMode));
+  el("yaml-editor").value = state.engine.export_yaml();
+  renderOutliner();
+  refreshEngineeringReports();
+  renderSchematicSvg();
+  if (el("stage").dataset.inspecting === "true" && state.engine.selected_component() === compId) {
+    renderDsoPanel(true);
+  }
+  const label = faultMode === "normal" ? "cleared FMEA fault (Normal)" : `injected FMEA ${faultMode.toUpperCase()} fault`;
+  setWhisper(`${compId}: ${label}`);
+}
+
+function runDrcAutoFixUi() {
+  if (!state.engine) return;
+  const res = JSON.parse(state.engine.auto_fix_drc_json());
+  state.circuit = res.circuit;
+  const fix = res.fix;
+  el("yaml-editor").value = state.engine.export_yaml();
+  refreshEngineeringReports();
+  renderOutliner();
+  renderSchematicSvg();
+  const banner = el("drc-autofix-banner");
+  if (banner) {
+    banner.classList.remove("hidden");
+    banner.innerHTML = `<strong>Auto-Fix Complete:</strong> Errors ${fix.errors_before} → ${fix.errors_after} · Warnings ${fix.warnings_before} → ${fix.warnings_after}<br/>${(fix.actions || []).join(" · ")}`;
+  }
+  setWhisper(`DRC Auto-Fix: ${fix.errors_before} → ${fix.errors_after} errors`);
 }
 
 function runAltiumAlign(mode) {
@@ -7443,6 +7537,9 @@ function openStudioContextMenu(clientX, clientY, targetId, boardPt) {
       <button class="ctx-item" data-ctx="dup"><span>Duplicate Component</span><span class="ctx-kbd mono">⌘D</span></button>
       <button class="ctx-item" data-ctx="multi"><span>${state.multiSelected.has(comp.id) ? "Remove from Multi-Select" : "Add to Multi-Select"}</span><span class="ctx-kbd mono">⇧Click</span></button>
       <div class="ctx-sep"></div>
+      <button class="ctx-item" data-ctx="fault-open"><span>FMEA: Inject Open Circuit</span><span class="ctx-kbd mono">1GΩ</span></button>
+      <button class="ctx-item" data-ctx="fault-short"><span>FMEA: Inject Short Circuit</span><span class="ctx-kbd mono">0.05Ω</span></button>
+      ${comp.metadata?.fault ? `<button class="ctx-item" data-ctx="fault-normal"><span>FMEA: Restore Normal</span><span class="ctx-kbd mono">OK</span></button>` : ""}
       <button class="ctx-item" data-ctx="drop-emi"><span>Drop EMI Emitter Nearby</span><span class="ctx-kbd mono">EMC</span></button>
       <button class="ctx-item danger" data-ctx="del"><span>Delete Component</span><span class="ctx-kbd mono">Del</span></button>
     `;
@@ -7478,6 +7575,9 @@ function openStudioContextMenu(clientX, clientY, targetId, boardPt) {
         state.engine.select_component(targetId);
         el("btn-comp-dup")?.click();
       } else if (act === "multi" && targetId) toggleMultiSelectId(targetId);
+      else if (act === "fault-open" && comp) injectComponentFaultUi(comp.id, "open");
+      else if (act === "fault-short" && comp) injectComponentFaultUi(comp.id, "short");
+      else if (act === "fault-normal" && comp) injectComponentFaultUi(comp.id, "normal");
       else if (act === "drop-emi" && comp) addNoiseComponent("emi_radiator", comp.position_mm.x + 5, comp.position_mm.y + 3);
       else if (act === "drop-emi-here") addNoiseComponent("emi_radiator", boardPt?.x ?? Number.NaN, boardPt?.y ?? Number.NaN);
       else if (act === "drop-thm-here") addNoiseComponent("thermal_hotspot", boardPt?.x ?? Number.NaN, boardPt?.y ?? Number.NaN);
@@ -7560,6 +7660,12 @@ function runLiveMcpToolPreview() {
           JSON.stringify({ topology: state.impTopo || "microstrip", width_mm: 0.35, spacing_mm: 0.2, dielectric_h_mm: 0.2, copper_oz: 1.0, epsilon_r: 4.2 }),
         ),
       );
+    } else if (tool === "auto_fix_drc") {
+      const res = JSON.parse(state.engine.auto_fix_drc_json());
+      state.circuit = res.circuit;
+      refreshEngineeringReports();
+      renderSchematicSvg();
+      payload = res.fix;
     } else if (tool === "search_component_catalog") {
       payload = {
         total_catalog_size: state.catalog.length,
@@ -7657,6 +7763,20 @@ function wireProStudioFeatures() {
     syncAlignBarUi();
     renderOutliner();
   });
+
+  // Floating Altium Cross-Probe Net HUD + DRC Smart Auto-Fix
+  el("btn-net-clear")?.addEventListener("click", () => setCrossProbedNet(null));
+  el("btn-net-to-bench")?.addEventListener("click", () => {
+    const net = state.highlightedNet;
+    if (net) {
+      if (!state.benchChannels.includes(net)) {
+        if (state.benchChannels.length >= 4) state.benchChannels.shift();
+        state.benchChannels.push(net);
+      }
+      toggleScopeBench(true);
+    }
+  });
+  el("btn-drc-autofix")?.addEventListener("click", runDrcAutoFixUi);
 
   // Global dismiss for Context Menu & MCP Modal
   window.addEventListener("pointerdown", (e) => {

@@ -171,15 +171,23 @@ pub fn default_pins_for(kind: ComponentKind, footprint: PackageFootprint) -> Vec
             ]
         }
         ComponentKind::VoltageSource | ComponentKind::CurrentSource | ComponentKind::Clock => {
+            let (p_pos, n_pos) = match footprint {
+                PackageFootprint::Qfp32 => (Vec2::new(5.6, -1.8), Vec2::new(-5.6, 1.8)),
+                PackageFootprint::Dip8 => (Vec2::new(5.1, -1.5), Vec2::new(-5.1, 1.5)),
+                PackageFootprint::Soic8 => (Vec2::new(3.6, -1.5), Vec2::new(-3.6, 1.5)),
+                PackageFootprint::Sot23 => (Vec2::new(1.5, -1.4), Vec2::new(-1.5, 1.4)),
+                PackageFootprint::To220 => (Vec2::new(2.54, 1.8), Vec2::new(-2.54, 1.8)),
+                _ => (Vec2::new(0.0, -2.54), Vec2::new(0.0, 2.54)),
+            };
             vec![
                 Pin {
                     name: "+".into(),
-                    local_position_mm: Vec2::new(0.0, -2.54),
+                    local_position_mm: p_pos,
                     net_name: String::new(),
                 },
                 Pin {
                     name: "-".into(),
-                    local_position_mm: Vec2::new(0.0, 2.54),
+                    local_position_mm: n_pos,
                     net_name: "GND".into(),
                 },
             ]

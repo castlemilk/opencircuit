@@ -85,7 +85,7 @@ const state = {
   dsoFormCompId: null,
   charMode: "device",
 
-  // Live Physical Noise / EMI / Rail-Ripple / Brownout State
+  // Live Physical Noise / EMI / Rail-Ripple / Brownout + Localized Spatial Probes State
   emc: {
     thermal_noise_mv_rms: 0,
     emi_amplitude_v: 0,
@@ -93,6 +93,18 @@ const state = {
     rail_ripple_vpp: 0,
     supply_sag_pct: 0,
   },
+  spatialNoise: {
+    kind: "emi_radiator",
+    amplitude_v: 2.0,
+    radius_mm: 14,
+    seed: 1,
+  },
+
+  // 100-Component Normalized OpenCircuit Hardware Vault & Datasheet Explorer State
+  catalog: [],
+  catalogCategory: "All",
+  catalogSelectedId: "esp32_wroom_32e",
+  catalogOpen: false,
 
   // Configurable Studio Preferences (persisted to localStorage)
   prefs: {
@@ -110,6 +122,8 @@ const state = {
   layerExplode: 0.0,
   highlightedNet: null,
   activeTool: "select",
+  orbitMode: false,
+  noiseMode: false,
   moveMode: false,
   routeMode: false,
   measureMode: false,
@@ -117,6 +131,10 @@ const state = {
   activeRoute: null, // { net, layer, segs: [{layer, width_mm, points}], vias: [{x,y}], cursorPt }
   wiringPin: null,   // { compId, pinName } for 2D schematic pin-to-pin wiring
   draggingCompId: null,
+  pendingCompDrag: null, // { id, startX, startY, offsetX, offsetY }
+  panVel: { x: 0, y: 0 },
+  orbitVel: { x: 0, y: 0 },
+  lastUv: { u: 0.5, v: 0.5 },
   animTime: 0,
   showAllLabels: false,
   leftTab: "layers",
@@ -167,6 +185,7 @@ async function boot() {
     const engine = await OpenCircuitBrowserEngine.create(canvas);
     state.engine = engine;
     state.presets = JSON.parse(engine.list_presets_json());
+    state.catalog = JSON.parse(engine.list_component_catalog_json());
     el("total-index-num").textContent = String(state.presets.length).padStart(2, "0");
 
     // Set crisp gallery exposure defaults & balanced framing for 3-zone spatial canvas
@@ -766,12 +785,14 @@ function update3DHoverHud(e, canvas) {
   }
 
   let nextTarget = null;
-  const hitId = !state.routeMode && !state.measureMode ? state.engine.hit_test_component(uvX, uvY) : null;
+  const hitId = !state.routeMode && !state.measureMode && !state.noiseMode && !state.orbitMode
+    ? state.engine.hit_test_component(uvX, uvY)
+    : null;
   if (hitId) {
     canvas.style.cursor = "pointer";
     nextTarget = { type: "comp", id: hitId };
   } else {
-    if (!state.routeMode && !state.measureMode && !state.moveMode) {
+    if (!state.routeMode && !state.measureMode && !state.moveMode && !state.orbitMode && !state.noiseMode) {
       canvas.style.cursor = "";
     }
     const pt = JSON.parse(state.engine.screen_uv_to_board_mm_json(uvX, uvY));
@@ -801,6 +822,7 @@ function populatePalette() {
   const grid = el("palette-grid");
   if (!grid) return;
   const q = (state.sidebarQuery || "").trim().toLowerCase();
+  renderSidebarVaultMatches(q);
   const items = PALETTE.filter((item) => !q || `${item.name} ${item.kind} ${item.sub} ${item.cat}`.toLowerCase().includes(q));
   grid.innerHTML = "";
   if (items.length === 0) {
@@ -960,6 +982,7 @@ function refreshCircuitState(warmup = false) {
   renderOutliner();
   renderNetTree();
   renderSwitchBench();
+  renderSpatialProbesList();
   renderSchematicSvg();
 }
 
@@ -1058,6 +1081,8 @@ function syncAllLayerEyes() {
 
 function setActiveTool(tool) {
   state.activeTool = tool;
+  state.orbitMode = tool === "orbit";
+  state.noiseMode = tool === "noise";
   state.moveMode = tool === "move";
   state.routeMode = tool === "route";
   state.measureMode = tool === "measure";
@@ -1069,13 +1094,17 @@ function setActiveTool(tool) {
   }
   renderRouteOverlay();
   const canvas = el("viewport-canvas");
+  canvas.classList.toggle("orbit-mode", state.orbitMode);
+  canvas.classList.toggle("noise-mode", state.noiseMode);
   canvas.classList.toggle("move-mode", state.moveMode);
   canvas.classList.toggle("route-mode", state.routeMode);
   canvas.classList.toggle("measure-mode", state.measureMode);
 
   el("btn-tool-select")?.classList.toggle("active", tool === "select");
+  el("btn-orbit-mode")?.classList.toggle("active", tool === "orbit");
   el("btn-move-mode")?.classList.toggle("active", tool === "move");
   el("btn-route-mode")?.classList.toggle("active", tool === "route");
+  el("btn-noise-mode")?.classList.toggle("active", tool === "noise");
   el("btn-measure-mode")?.classList.toggle("active", tool === "measure");
   el("btn-wire-2d")?.classList.toggle("active", tool === "wire");
 
@@ -1594,12 +1623,14 @@ function applyEmcPatch(patch, activePreset = null) {
   if (el("rng-emc-sag")) el("rng-emc-sag").value = String(s);
   if (el("emc-sag-val")) el("emc-sag-val").textContent = `${s.toFixed(0)}%`;
 
-  const active = t > 0.5 || e > 0.01 || r > 0.01 || s > 0.5;
+  const probesCount = state.circuit?.spatial_noise_probes?.length || 0;
+  const active = t > 0.5 || e > 0.01 || r > 0.01 || s > 0.5 || probesCount > 0;
   const pill = el("btn-emc-pill");
   const lbl = el("emc-pill-label");
   if (pill) pill.classList.toggle("emc-active", active);
   if (lbl) {
     if (!active) lbl.textContent = "EMC";
+    else if (probesCount > 0 && !(s > 0 || e > 0 || t > 0 || r > 0)) lbl.textContent = `EMC · ${probesCount} Spot${probesCount > 1 ? "s" : ""}`;
     else if (s > 0) lbl.textContent = `EMC · -${s.toFixed(0)}%`;
     else if (e > 0) lbl.textContent = `EMI ${e.toFixed(1)}V`;
     else if (t > 0) lbl.textContent = `N ${t.toFixed(0)}mV`;
@@ -1610,6 +1641,79 @@ function applyEmcPatch(patch, activePreset = null) {
       b.classList.toggle("active", b.dataset.emc === activePreset);
     });
   }
+}
+
+function renderSpatialProbesList() {
+  const list = el("spatial-probes-list");
+  if (!list) return;
+  const probes = state.circuit?.spatial_noise_probes || [];
+  if (probes.length === 0) {
+    list.innerHTML = `<div class="muted-xs" style="padding:3px 0">No board noise spots placed — click Random (3×) or press N to click anywhere on the board.</div>`;
+  } else {
+    list.innerHTML = probes
+      .map(
+        (p) => `<div class="spatial-probe-row">
+          <span class="spatial-probe-meta">
+            <span class="spatial-dot ${p.kind}"></span>
+            <b>${p.id}</b>
+            <span>(${p.position_mm.x.toFixed(0)}, ${p.position_mm.y.toFixed(0)})mm · ${p.amplitude_v.toFixed(1)}V · r${p.radius_mm.toFixed(0)}</span>
+          </span>
+          <button class="spatial-probe-del" data-del-probe="${p.id}" title="Remove ${p.id}">×</button>
+        </div>`,
+      )
+      .join("");
+    for (const btn of list.querySelectorAll("[data-del-probe]")) {
+      btn.onclick = () => removeSpatialNoiseProbe(btn.dataset.delProbe);
+    }
+  }
+  applyEmcPatch({}, null);
+}
+
+function placeSpatialNoiseAt(xMm, yMm) {
+  if (!state.engine) return;
+  const kind = state.spatialNoise.kind || "emi_radiator";
+  const amp = state.spatialNoise.amplitude_v || 2.0;
+  const rad = state.spatialNoise.radius_mm || 14;
+  const freq = kind === "esd_zap" ? 4.0 : kind === "ground_bounce" ? 120.0 : state.emc.emi_freq_hz || 60.0;
+  const res = JSON.parse(state.engine.add_spatial_noise_probe_json(kind, xMm, yMm, rad, amp, freq));
+  state.circuit = res.circuit;
+  syncHistoryButtons();
+  renderSpatialProbesList();
+  renderSchematicSvg();
+  setWhisper(`Dropped ${res.probe.id} (${kind.replace("_", " ")}) at (${res.probe.position_mm.x.toFixed(1)}, ${res.probe.position_mm.y.toFixed(1)})mm`);
+}
+
+function scatterRandomSpatialNoise(count = 3) {
+  if (!state.engine) return;
+  state.spatialNoise.seed += 1;
+  const amp = state.spatialNoise.amplitude_v || 2.0;
+  const rad = state.spatialNoise.radius_mm || 14;
+  const res = JSON.parse(state.engine.scatter_random_noise_probes_json(count, state.spatialNoise.seed, amp, rad));
+  state.circuit = res.circuit;
+  syncHistoryButtons();
+  renderSpatialProbesList();
+  renderSchematicSvg();
+  setWhisper(`Scattered ${count} localized noise spots across board (${res.probes.length} active) — inspect traces in DSO`);
+}
+
+function removeSpatialNoiseProbe(id) {
+  if (!state.engine) return;
+  const res = JSON.parse(state.engine.remove_spatial_noise_probe_json(id));
+  state.circuit = res.circuit;
+  syncHistoryButtons();
+  renderSpatialProbesList();
+  renderSchematicSvg();
+  setWhisper(`Removed spatial noise spot ${id}`);
+}
+
+function clearSpatialNoiseProbes() {
+  if (!state.engine) return;
+  const res = JSON.parse(state.engine.clear_spatial_noise_probes_json());
+  state.circuit = res.circuit;
+  syncHistoryButtons();
+  renderSpatialProbesList();
+  renderSchematicSvg();
+  setWhisper("Cleared all localized board noise spots");
 }
 
 function fireEsdPulse(amplitudeV) {
@@ -1838,7 +1942,21 @@ function bindEvents(canvas) {
     if (!isInput && !mod) {
       if (key === "v") {
         setActiveTool("select");
-        setWhisper("Probe / Select mode");
+        setWhisper("Probe & Pan mode — drag empty board to pan, drag any part to move, click for DSO");
+        return;
+      }
+      if (key === "o") {
+        setActiveTool(state.activeTool === "orbit" ? "select" : "orbit");
+        setWhisper(state.orbitMode ? "3D Orbit mode — drag to tilt & swivel camera" : "Probe & Pan mode");
+        return;
+      }
+      if (key === "n") {
+        setActiveTool(state.activeTool === "noise" ? "select" : "noise");
+        setWhisper(state.noiseMode ? "Spatial Noise mode — click anywhere on the board to place an EMI/thermal spot" : "Probe & Pan mode");
+        return;
+      }
+      if (key === "b") {
+        openCatalogModal();
         return;
       }
       if (key === "m") {
@@ -1939,6 +2057,8 @@ function bindEvents(canvas) {
         el("settings-popover").classList.add("hidden");
         el("btn-settings")?.classList.remove("active");
         el("btn-flow-pop").classList.remove("active");
+      } else if (!el("catalog-modal").classList.contains("hidden")) {
+        closeCatalogModal();
       } else if (!el("library-modal").classList.contains("hidden")) {
         el("library-modal").classList.add("hidden");
       } else if (el("stage").dataset.inspecting === "true") {
@@ -2050,7 +2170,7 @@ function bindEvents(canvas) {
   };
   el("btn-emc-pill").onclick = (e) => {
     e.stopPropagation();
-    toggleHeaderPop("emc-popover", "btn-emc-pill");
+    toggleHeaderPop("emc-popover", "btn-emc-pill", renderSpatialProbesList);
   };
   el("btn-settings").onclick = (e) => {
     e.stopPropagation();
@@ -2112,7 +2232,8 @@ function bindEvents(canvas) {
   };
   el("btn-emc-clean").onclick = () => {
     applyEmcPatch(EMC_PRESETS.clean, "clean");
-    setWhisper("EMC bench reset to Clean Lab");
+    clearSpatialNoiseProbes();
+    setWhisper("EMC bench & spatial noise spots reset to Clean Lab");
   };
   for (const b of document.querySelectorAll("#emc-presets button")) {
     b.onclick = () => {
@@ -2132,9 +2253,49 @@ function bindEvents(canvas) {
   el("btn-esd-neg").onclick = () => fireEsdPulse(-4.5);
   el("btn-dso-esd-pos").onclick = () => fireEsdPulse(4.5);
   el("btn-dso-esd-neg").onclick = () => fireEsdPulse(-4.5);
+  el("btn-dso-scatter-noise").onclick = () => scatterRandomSpatialNoise(3);
   el("btn-dso-open-emc").onclick = (e) => {
     e.stopPropagation();
-    toggleHeaderPop("emc-popover", "btn-emc-pill");
+    toggleHeaderPop("emc-popover", "btn-emc-pill", renderSpatialProbesList);
+  };
+
+  // Spatial Board Noise Spots Controls
+  const updateSpatialParamsLabel = () => {
+    if (el("spatial-params-val")) {
+      el("spatial-params-val").textContent = `${state.spatialNoise.amplitude_v.toFixed(1)}V · ${state.spatialNoise.radius_mm.toFixed(0)}mm`;
+    }
+  };
+  el("sel-spatial-kind").onchange = (e) => {
+    state.spatialNoise.kind = e.target.value;
+  };
+  el("rng-spatial-amp").oninput = (e) => {
+    state.spatialNoise.amplitude_v = parseFloat(e.target.value);
+    updateSpatialParamsLabel();
+  };
+  el("rng-spatial-rad").oninput = (e) => {
+    state.spatialNoise.radius_mm = parseFloat(e.target.value);
+    updateSpatialParamsLabel();
+  };
+  el("btn-spatial-place").onclick = () => {
+    el("emc-popover")?.classList.add("hidden");
+    el("btn-emc-pill")?.classList.remove("active");
+    setActiveTool("noise");
+    setWhisper("Click anywhere on the board to place a localized spatial noise spot (Esc to exit)");
+  };
+  el("btn-spatial-scatter").onclick = () => scatterRandomSpatialNoise(3);
+  el("btn-spatial-clear").onclick = () => clearSpatialNoiseProbes();
+
+  // 100-Component Normalized Hardware Vault & Datasheet Explorer
+  el("btn-open-vault").onclick = () => openCatalogModal();
+  el("btn-catalog-close").onclick = () => closeCatalogModal();
+  el("catalog-modal").onclick = (e) => {
+    if (e.target === el("catalog-modal")) closeCatalogModal();
+  };
+  el("catalog-search").addEventListener("input", () => renderCatalogModal());
+  el("btn-comp-datasheet").onclick = () => {
+    const selId = state.engine?.selected_component();
+    const comp = state.circuit?.components?.find((c) => c.id === selId);
+    openDatasheetForComponent(comp);
   };
 
   const applySimSpeed = (val) => {
@@ -2183,12 +2344,17 @@ function bindEvents(canvas) {
   // Floating Figma Bottom Tool Dock
   el("btn-tool-select").onclick = () => {
     setActiveTool("select");
-    setWhisper("Probe / Select mode — click any component for DSO");
+    setWhisper("Probe & Pan mode — drag empty board to pan, drag any part to move, click for DSO");
+  };
+  el("btn-orbit-mode").onclick = () => {
+    const next = state.activeTool === "orbit" ? "select" : "orbit";
+    setActiveTool(next);
+    setWhisper(next === "orbit" ? "3D Orbit mode — drag smoothly to tilt & swivel camera" : "Probe & Pan mode");
   };
   el("btn-move-mode").onclick = () => {
     const next = state.activeTool === "move" ? "select" : "move";
     setActiveTool(next);
-    setWhisper(next === "move" ? "Move mode — drag any component on 0.5mm snap grid" : "Probe / Select mode");
+    setWhisper(next === "move" ? "Move mode — drag any component on snap grid" : "Probe & Pan mode");
   };
   el("btn-route-mode").onclick = () => {
     const next = state.activeTool === "route" ? "select" : "route";
@@ -2196,7 +2362,16 @@ function bindEvents(canvas) {
     setWhisper(
       next === "route"
         ? "Route mode — click pad to start 45° trace · V = drop via · Enter = commit"
-        : "Probe / Select mode",
+        : "Probe & Pan mode",
+    );
+  };
+  el("btn-noise-mode").onclick = () => {
+    const next = state.activeTool === "noise" ? "select" : "noise";
+    setActiveTool(next);
+    setWhisper(
+      next === "noise"
+        ? "Spatial Noise mode — click anywhere on the board to drop a localized EMI/thermal beacon"
+        : "Probe & Pan mode",
     );
   };
   el("btn-measure-mode").onclick = () => {
@@ -2895,11 +3070,13 @@ function bindEvents(canvas) {
 
   el("btn-sync").onclick = syncWithConnectGateway;
 
-  // 3D Viewport Gestures: Fast Pinch-to-Zoom, Cursor-Anchored Wheel, 2-Finger Touch, Caliper & DSO Probe
+  // 3D Viewport Gestures: 1:1 Board-Plane Drag Pan, Direct Component Drag, Smooth Right/Alt/Orbit Tilt, Noise Spots & Pinch Zoom
   canvas.addEventListener("contextmenu", (e) => e.preventDefault());
   canvas.addEventListener("pointerdown", (e) => {
     hideHoverHud();
     canvas.setPointerCapture(e.pointerId);
+    state.panVel = { x: 0, y: 0 };
+    state.orbitVel = { x: 0, y: 0 };
     state.activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
     if (state.activePointers.size === 2) {
       const [p1, p2] = [...state.activePointers.values()];
@@ -2912,24 +3089,53 @@ function bindEvents(canvas) {
       state.dragMoved = true;
       return;
     }
+    const rect = canvas.getBoundingClientRect();
+    const uvX = (e.clientX - rect.left) / Math.max(rect.width, 1);
+    const uvY = (e.clientY - rect.top) / Math.max(rect.height, 1);
     state.dragMoved = false;
+    state.pendingCompDrag = null;
     state.lastPointer = { x: e.clientX, y: e.clientY };
-    if (state.moveMode && e.button === 0) {
-      const rect = canvas.getBoundingClientRect();
-      const uvX = (e.clientX - rect.left) / Math.max(rect.width, 1);
-      const uvY = (e.clientY - rect.top) / Math.max(rect.height, 1);
+    state.lastUv = { u: uvX, v: uvY };
+
+    // Right-drag, Option/Alt+Left-drag, or dedicated Orbit tool -> smooth 3D orbital tilt/swivel
+    if (e.button === 2 || e.altKey || (state.orbitMode && e.button === 0)) {
+      state.dragging = "orbit";
+      return;
+    }
+
+    // Spatial Noise Placement tool -> click board to drop localized EMI / thermal probe
+    if (state.noiseMode && e.button === 0) {
+      state.dragging = "noise_click";
+      return;
+    }
+
+    // Direct grab-offset component drag in BOTH Move mode and default Probe/Select mode!
+    if ((state.moveMode || state.activeTool === "select") && e.button === 0 && !e.shiftKey) {
       const hit = state.engine.hit_test_component(uvX, uvY);
       if (hit) {
-        state.engine.push_undo_checkpoint();
-        state.dragging = "move_comp";
-        state.draggingCompId = hit;
-        const bStyle = state.circuit?.board?.style || "pcb";
-        const pitchTxt = bStyle === "breadboard" || bStyle === "perfboard" ? "2.54mm" : "0.5mm";
-        setWhisper(`Dragging ${hit} (${pitchTxt} snap grid)…`);
+        const pt = JSON.parse(state.engine.screen_uv_to_board_mm_json(uvX, uvY));
+        const comp = state.circuit?.components?.find((c) => c.id === hit);
+        const offsetX = comp && pt ? comp.position_mm.x - pt.x : 0;
+        const offsetY = comp && pt ? comp.position_mm.y - pt.y : 0;
+        state.pendingCompDrag = { id: hit, startX: e.clientX, startY: e.clientY, offsetX, offsetY };
+        if (state.moveMode) {
+          state.engine.push_undo_checkpoint();
+          state.dragging = "move_comp";
+          state.draggingCompId = hit;
+          const bStyle = state.circuit?.board?.style || "pcb";
+          const pitchTxt = bStyle === "breadboard" || bStyle === "perfboard" ? "2.54mm" : "0.5mm";
+          setWhisper(`Dragging ${hit} (${pitchTxt} snap grid)…`);
+        } else {
+          // Promote to component drag only if pointer travels > 4px (otherwise clean click opens DSO!)
+          state.dragging = "maybe_comp";
+        }
         return;
       }
     }
-    state.dragging = e.button === 2 || e.button === 1 || e.shiftKey ? "pan" : "orbit";
+
+    // Default empty-canvas Left-drag (or Middle / Shift+drag): silky 1:1 board-plane drag pan!
+    state.dragging = "pan";
+    canvas.classList.add("is-panning");
   });
   canvas.addEventListener("pointermove", (e) => {
     if (state.activePointers.has(e.pointerId)) {
@@ -2983,27 +3189,71 @@ function bindEvents(canvas) {
       update3DHoverHud(e, canvas);
       return;
     }
+    const rect = canvas.getBoundingClientRect();
+    const uvX = (e.clientX - rect.left) / Math.max(rect.width, 1);
+    const uvY = (e.clientY - rect.top) / Math.max(rect.height, 1);
     const dx = e.clientX - state.lastPointer.x;
     const dy = e.clientY - state.lastPointer.y;
     if (Math.abs(dx) + Math.abs(dy) > 2) state.dragMoved = true;
-    state.lastPointer = { x: e.clientX, y: e.clientY };
+
+    // Promote component click-hold into smooth direct component drag once pointer exceeds 4px
+    if (state.dragging === "maybe_comp" && state.pendingCompDrag) {
+      const dist = Math.hypot(e.clientX - state.pendingCompDrag.startX, e.clientY - state.pendingCompDrag.startY);
+      if (dist > 4) {
+        state.engine.push_undo_checkpoint();
+        state.dragging = "move_comp";
+        state.draggingCompId = state.pendingCompDrag.id;
+        state.dragMoved = true;
+        const bStyle = state.circuit?.board?.style || "pcb";
+        const pitchTxt = bStyle === "breadboard" || bStyle === "perfboard" ? "2.54mm" : "0.5mm";
+        setWhisper(`Dragging ${state.draggingCompId} (${pitchTxt} snap grid)…`);
+      } else {
+        return;
+      }
+    }
+
+    if (state.dragging === "noise_click") {
+      // Allow dragging > 5px in Noise mode to smoothly pan the board without accidentally dropping a spot
+      if (Math.abs(dx) + Math.abs(dy) > 5) {
+        state.dragging = "pan";
+        canvas.classList.add("is-panning");
+      } else {
+        return;
+      }
+    }
+
     if (state.dragging === "move_comp" && state.draggingCompId) {
-      const rect = canvas.getBoundingClientRect();
-      const uvX = (e.clientX - rect.left) / Math.max(rect.width, 1);
-      const uvY = (e.clientY - rect.top) / Math.max(rect.height, 1);
       const pt = JSON.parse(state.engine.screen_uv_to_board_mm_json(uvX, uvY));
       if (pt) {
-        state.circuit = JSON.parse(state.engine.move_component_live(state.draggingCompId, pt.x, pt.y, false));
+        const offX = state.pendingCompDrag?.offsetX || 0;
+        const offY = state.pendingCompDrag?.offsetY || 0;
+        state.circuit = JSON.parse(state.engine.move_component_live(state.draggingCompId, pt.x + offX, pt.y + offY, false));
         renderSchematicSvg();
       }
+      state.lastPointer = { x: e.clientX, y: e.clientY };
+      state.lastUv = { u: uvX, v: uvY };
       return;
     }
-    if (state.dragging === "orbit") state.engine.orbit(dx, dy);
-    else state.engine.pan(dx, dy);
+    if (state.dragging === "orbit") {
+      state.engine.orbit(dx, dy);
+      state.orbitVel = {
+        x: state.orbitVel.x * 0.45 + dx * 0.55,
+        y: state.orbitVel.y * 0.45 + dy * 0.55,
+      };
+    } else if (state.dragging === "pan") {
+      state.engine.pan_drag(state.lastUv.u, state.lastUv.v, uvX, uvY);
+      state.panVel = {
+        x: state.panVel.x * 0.45 + dx * 0.55,
+        y: state.panVel.y * 0.45 + dy * 0.55,
+      };
+    }
+    state.lastPointer = { x: e.clientX, y: e.clientY };
+    state.lastUv = { u: uvX, v: uvY };
   });
   const releaseCanvasPointer = (e) => {
     state.activePointers.delete(e.pointerId);
     if (state.activePointers.size < 2) state.pinchPrev = null;
+    canvas.classList.remove("is-panning");
   };
   canvas.addEventListener("pointerleave", () => {
     hideHoverHud();
@@ -3011,15 +3261,26 @@ function bindEvents(canvas) {
   canvas.addEventListener("pointercancel", (e) => {
     releaseCanvasPointer(e);
     state.dragging = null;
+    state.pendingCompDrag = null;
   });
   canvas.addEventListener("pointerup", (e) => {
     const wasPinch = state.dragging === "pinch";
+    const wasMode = state.dragging;
     releaseCanvasPointer(e);
     if (wasPinch) {
       if (state.activePointers.size === 0) state.dragging = null;
       return;
     }
-    if (state.dragging === "move_comp" && state.draggingCompId) {
+    if (wasMode === "noise_click" && !state.dragMoved && e.button === 0) {
+      const rect = canvas.getBoundingClientRect();
+      const uvX = (e.clientX - rect.left) / Math.max(rect.width, 1);
+      const uvY = (e.clientY - rect.top) / Math.max(rect.height, 1);
+      const pt = JSON.parse(state.engine.screen_uv_to_board_mm_json(uvX, uvY));
+      if (pt) placeSpatialNoiseAt(pt.x, pt.y);
+      state.dragging = null;
+      return;
+    }
+    if (wasMode === "move_comp" && state.draggingCompId) {
       const cid = state.draggingCompId;
       const comp = state.circuit.components.find((c) => c.id === cid);
       if (comp && state.dragMoved) {
@@ -3032,9 +3293,23 @@ function bindEvents(canvas) {
         openComponentDso(cid);
       }
       state.draggingCompId = null;
+      state.pendingCompDrag = null;
       state.dragging = null;
       return;
     }
+    if (wasMode === "maybe_comp" && state.pendingCompDrag) {
+      const cid = state.pendingCompDrag.id;
+      const hitComp = state.circuit?.components?.find((c) => c.id === cid);
+      if (hitComp?.kind === "switch" && e.shiftKey) {
+        toggleLiveSwitch(cid);
+      } else {
+        openComponentDso(cid);
+      }
+      state.pendingCompDrag = null;
+      state.dragging = null;
+      return;
+    }
+    state.pendingCompDrag = null;
     if (!state.dragMoved && e.button === 0) {
       const rect = canvas.getBoundingClientRect();
       const uvX = (e.clientX - rect.left) / Math.max(rect.width, 1);
@@ -3247,6 +3522,11 @@ function applyComponentPatch(compId, patch) {
   state.circuit = JSON.parse(state.engine.update_component_json(compId, JSON.stringify(patch)));
   state.acSweep = JSON.parse(state.engine.run_ac_sweep_json());
   el("yaml-editor").value = state.engine.export_yaml();
+  syncHistoryButtons();
+  populateDsoRefNetDropdown();
+  populateHighSpeedDropdowns();
+  renderOutliner();
+  renderNetTree();
   refreshEngineeringReports();
   renderSchematicSvg();
 }
@@ -3298,6 +3578,26 @@ function loop() {
     state.engine.zoom_at(step, state.zoomFocus.u, state.zoomFocus.v);
   } else {
     state.zoomVel = 0;
+  }
+
+  // Smooth damped board-pan & 3D-orbit glide inertia after releasing drag
+  if (!state.dragging) {
+    if (Math.hypot(state.panVel.x, state.panVel.y) > 0.35) {
+      state.engine.pan(state.panVel.x * 0.32, state.panVel.y * 0.32);
+      state.panVel.x *= 0.78;
+      state.panVel.y *= 0.78;
+    } else {
+      state.panVel.x = 0;
+      state.panVel.y = 0;
+    }
+    if (Math.hypot(state.orbitVel.x, state.orbitVel.y) > 0.35) {
+      state.engine.orbit(state.orbitVel.x * 0.30, state.orbitVel.y * 0.30);
+      state.orbitVel.x *= 0.76;
+      state.orbitVel.y *= 0.76;
+    } else {
+      state.orbitVel.x = 0;
+      state.orbitVel.y = 0;
+    }
   }
 
   if (state.running) state.animTime += (1 / 60) * state.speed;
@@ -4501,6 +4801,19 @@ function renderSchematicSvg() {
     }
   }
 
+  // Localized Spatial Noise / EMI Near-Field Rings on 2D Schematic
+  for (const sp of state.circuit.spatial_noise_probes || []) {
+    if (!sp.enabled) continue;
+    const sx = sp.position_mm.x, sy = sp.position_mm.y, sr = sp.radius_mm || 14;
+    const col = sp.kind === "thermal_hotspot" ? "#ef4444" : sp.kind === "ground_bounce" ? "#a855f7" : sp.kind === "esd_zap" ? "#06b6d4" : "#f97316";
+    out += `<g class="sch-spatial-probe">
+      <circle cx="${sx.toFixed(2)}" cy="${sy.toFixed(2)}" r="${sr.toFixed(2)}" fill="${col}" fill-opacity="0.09" stroke="${col}" stroke-width="0.45" stroke-dasharray="1.6,1.1"/>
+      <circle cx="${sx.toFixed(2)}" cy="${sy.toFixed(2)}" r="${(sr * 0.45).toFixed(2)}" fill="none" stroke="${col}" stroke-width="0.35" stroke-dasharray="1.0,0.8" opacity="0.8"/>
+      <circle cx="${sx.toFixed(2)}" cy="${sy.toFixed(2)}" r="1.15" fill="${col}"/>
+      <text x="${(sx + 1.8).toFixed(2)}" y="${(sy - 1.4).toFixed(2)}" fill="${col}" font-size="2.5" font-family="monospace" font-weight="700">${sp.id} · ${sp.amplitude_v.toFixed(1)}V</text>
+    </g>`;
+  }
+
   for (const c of state.circuit.components) {
     const cx = c.position_mm.x, cy = c.position_mm.y;
     const isSel = sel === c.id;
@@ -4852,7 +5165,75 @@ function buildCmdKCatalog() {
       badge: "CLEAN",
       run: () => el("btn-emc-clean")?.click(),
     },
+    {
+      group: "EMC · Noise & Fault Injection",
+      tag: "SPATIAL EMC",
+      icon: "bolt",
+      title: "Drop Localized Noise Spot on Board",
+      sub: "Click any PCB/breadboard coordinate to place an EMI or thermal near-field beacon",
+      desc: "Activates spatial noise probe placement mode so you can click arbitrary spots on the board and observe distance-attenuated coupling into nearby traces.",
+      keywords: "spatial noise spot emi radiator thermal hotspot click board place",
+      badge: "N",
+      kbd: "N",
+      run: () => {
+        setActiveTool("noise");
+        setWhisper("Spatial Noise mode — click anywhere on the board to drop a localized EMI/thermal beacon");
+      },
+    },
+    {
+      group: "EMC · Noise & Fault Injection",
+      tag: "SPATIAL EMC",
+      icon: "bolt",
+      title: "Scatter 3 Random Board Noise Spots",
+      sub: "Place 3 randomized EMI, thermal & ground-bounce beacons across the circuit",
+      desc: "Instantly scatters three localized near-field disturbances across random coordinates of the board to stress-test trace noise immunity in real time.",
+      keywords: "random noise scatter spots board emi stress test traces",
+      badge: "3×",
+      run: () => scatterRandomSpatialNoise(3),
+    },
+    {
+      group: "EMC · Noise & Fault Injection",
+      tag: "COMPONENT VAULT",
+      icon: "parts",
+      title: "Open 100-Component Hardware Vault & Datasheets",
+      sub: "ESP32, RP2040, STM32, MOSFETs, Op-Amps, Sensors & Passives with ±% tolerances",
+      desc: "Browse 100 real-world components normalized into OpenCircuit v1 YAML with absolute maximum ratings, ±3σ process tolerances, tempco, ESD ratings & pinouts.",
+      keywords: "vault catalog 100 components library datasheet tolerance esp32 stm32 rp2040",
+      badge: "VAULT",
+      kbd: "B",
+      run: () => openCatalogModal(),
+    },
+    {
+      group: "Viewport & Platforms",
+      tag: "CAMERA",
+      icon: "view3d",
+      title: "3D Orbit / Tilt Camera Mode",
+      sub: "Smoothly swivel & tilt around the active board area",
+      desc: "Switch left-drag to 3D orbital rotation around the board target (or right-drag / Option+drag anytime while keeping left-drag as smooth 1:1 board pan).",
+      keywords: "orbit rotate swivel tilt 3d camera drag pan",
+      badge: "ORBIT",
+      kbd: "O",
+      run: () => {
+        setActiveTool("orbit");
+        setWhisper("3D Orbit mode — drag smoothly to tilt & swivel camera");
+      },
+    },
   );
+
+  // 4b. 100-Component Normalized Hardware Vault Parts (searchable directly inside Cmd+K!)
+  for (const part of state.catalog) {
+    items.push({
+      group: "100-Part Hardware Vault (Datasheets)",
+      tag: part.category.toUpperCase(),
+      kind: part.kind,
+      title: `${part.mpn} — ${part.name}`,
+      sub: `${part.manufacturer} · ${part.package} · ±${part.specs.tolerance_pct}% · $${part.unit_price_usd.toFixed(2)}`,
+      desc: `${part.summary} (${part.specs.technology}, ${part.specs.v_supply_nom_v}V nom, ${part.specs.tempco_ppm} ppm/°C, ${part.specs.esd_hbm_kv}kV ESD).`,
+      keywords: `${part.part_id} ${part.mpn} ${part.manufacturer} ${part.name} ${part.category} ${part.package} ${part.lcsc_part} ${part.summary}`,
+      badge: "SPEC",
+      run: () => openCatalogModal(part.part_id),
+    });
+  }
 
   // 5. Viewport & Board Platforms
   items.push(
@@ -5306,12 +5687,12 @@ function renderCmdKList() {
       }
       grouped.get(s.it.group).push(s.it);
     }
-    filtered = groupOrder.flatMap((g) => grouped.get(g));
+    filtered = groupOrder.flatMap((g) => grouped.get(g)).slice(0, 64);
   } else {
     // Curated overview across Shaders, EMC Noise, Switches/Components, Actions & Circuits
     const switches = all.filter((it) => it.group === "Live Switches").slice(0, 2);
     const shaders = all.filter((it) => it.group === "Render Shaders");
-    const emc = all.filter((it) => it.group === "EMC · Noise & Fault Injection").slice(0, 3);
+    const emc = all.filter((it) => it.group === "EMC · Noise & Fault Injection").slice(0, 4);
     const comps = all.filter((it) => it.group === "Inspect Component (DSO)").slice(0, 3);
     const actions = all.filter((it) => it.group === "Studio Actions").slice(0, 4);
     const circuits = all.filter((it) => it.group === "Circuit Library (01—10)").slice(0, 3);
@@ -5376,6 +5757,347 @@ function highlightCmdKItem(scroll = true) {
     if (active && scroll) r.scrollIntoView({ block: "nearest" });
   });
   updateCmdKPreview();
+}
+
+// ============================================================================
+// 100-Component Normalized OpenCircuit Hardware Vault & Datasheet Explorer
+// ============================================================================
+
+function formatVaultPrimaryValue(part) {
+  const v = part.primary_value;
+  if (part.kind === "resistor") {
+    if (v >= 1e6) return `${(v / 1e6).toFixed(2)} MΩ`;
+    if (v >= 1e3) return `${(v / 1e3).toFixed(v >= 10e3 ? 1 : 2)} kΩ`;
+    return `${v < 1 ? v.toFixed(2) : v.toFixed(1)} Ω`;
+  }
+  if (part.kind === "capacitor") {
+    if (v >= 1e-6) return `${(v * 1e6).toFixed(v >= 10e-6 ? 0 : 1)} µF`;
+    if (v >= 1e-9) return `${(v * 1e9).toFixed(0)} nF`;
+    return `${(v * 1e12).toFixed(0)} pF`;
+  }
+  if (part.kind === "inductor") {
+    if (v >= 1e-3) return `${(v * 1e3).toFixed(1)} mH`;
+    return `${(v * 1e6).toFixed(1)} µH`;
+  }
+  if (part.kind === "voltage_source" || part.kind === "clock") {
+    return part.secondary_value > 0 ? `${v.toFixed(1)}V · ${part.secondary_value.toFixed(1)}Hz` : `${v.toFixed(2)} V`;
+  }
+  if (part.kind === "led" || part.kind === "diode") return `Vf ${v.toFixed(2)} V`;
+  if (part.kind === "mosfet_n" || part.kind === "mosfet_p") return `Vth ${v.toFixed(2)} V`;
+  if (part.kind === "bjt_npn") return `hFE ${part.gain.toFixed(0)}`;
+  if (part.kind === "op_amp") return `Av ${(part.gain / 1000).toFixed(0)}k`;
+  return `${v}`;
+}
+
+function renderSidebarVaultMatches(query) {
+  const box = el("sidebar-vault-matches");
+  if (!box) return;
+  if (!query || !state.catalog?.length) {
+    box.classList.add("hidden");
+    box.innerHTML = "";
+    return;
+  }
+  const matches = state.catalog
+    .filter((p) => `${p.mpn} ${p.name} ${p.manufacturer} ${p.category} ${p.package} ${p.summary}`.toLowerCase().includes(query))
+    .slice(0, 6);
+  if (matches.length === 0) {
+    box.classList.add("hidden");
+    box.innerHTML = "";
+    return;
+  }
+  box.classList.remove("hidden");
+  box.innerHTML = matches
+    .map(
+      (p) => `<div class="sv-row">
+        <div class="sv-info">
+          <div class="sv-mpn mono">${p.mpn}</div>
+          <div class="sv-name">${p.name}</div>
+        </div>
+        <div class="sv-actions">
+          <button class="mini-btn" data-sv-spec="${p.part_id}" title="Inspect Datasheet &amp; Tolerances">Spec</button>
+          <button class="mini-btn" data-sv-place="${p.part_id}" title="Place on Board">+ Add</button>
+        </div>
+      </div>`,
+    )
+    .join("");
+  for (const btn of box.querySelectorAll("[data-sv-spec]")) {
+    btn.onclick = () => openCatalogModal(btn.dataset.svSpec);
+  }
+  for (const btn of box.querySelectorAll("[data-sv-place]")) {
+    btn.onclick = () => placeCatalogPart(btn.dataset.svPlace);
+  }
+}
+
+function openCatalogModal(selectPartId = null, initialQuery = null) {
+  const modal = el("catalog-modal");
+  if (!modal || !state.catalog?.length) return;
+  state.catalogOpen = true;
+  if (selectPartId) {
+    state.catalogSelectedId = selectPartId;
+    state.catalogCategory = "All";
+  }
+  if (initialQuery !== null && el("catalog-search")) {
+    el("catalog-search").value = initialQuery;
+  }
+  modal.classList.remove("hidden");
+  renderCatalogModal();
+  setTimeout(() => {
+    if (!selectPartId) el("catalog-search")?.focus();
+  }, 40);
+}
+
+function closeCatalogModal() {
+  state.catalogOpen = false;
+  el("catalog-modal")?.classList.add("hidden");
+}
+
+function openDatasheetForComponent(comp) {
+  if (!state.catalog?.length) return;
+  if (!comp) {
+    openCatalogModal();
+    return;
+  }
+  const metaId = comp.metadata?.catalog_id;
+  const pn = (comp.part_number || "").toLowerCase();
+  const match =
+    state.catalog.find((p) => metaId && p.part_id === metaId) ||
+    state.catalog.find((p) => pn && (p.mpn.toLowerCase() === pn || p.mpn.toLowerCase().includes(pn) || pn.includes(p.part_id.replace(/_/g, "")))) ||
+    state.catalog.find((p) => p.kind === comp.kind);
+  openCatalogModal(match ? match.part_id : state.catalog[0].part_id, "");
+}
+
+function placeCatalogPart(partId) {
+  if (!state.engine) return;
+  try {
+    const res = JSON.parse(state.engine.place_catalog_part_json(partId, Number.NaN, Number.NaN));
+    closeCatalogModal();
+    refreshCircuitState(false);
+    openComponentDso(res.id);
+    setWhisper(`Placed ${res.id} (${res.mpn}) — drag on board to reposition or press W to wire`);
+  } catch (err) {
+    setWhisper(`Could not place part: ${err}`);
+  }
+}
+
+function renderCatalogModal() {
+  const listEl = el("catalog-part-list");
+  const catsEl = el("catalog-cats");
+  const countEl = el("catalog-count-pill");
+  if (!listEl || !catsEl || !state.catalog?.length) return;
+
+  const cats = ["All", ...new Set(state.catalog.map((p) => p.category))];
+  catsEl.innerHTML = "";
+  for (const c of cats) {
+    const btn = document.createElement("button");
+    btn.className = `cat-pill ${state.catalogCategory === c ? "active" : ""}`;
+    btn.textContent = c;
+    btn.onclick = () => {
+      state.catalogCategory = c;
+      renderCatalogModal();
+    };
+    catsEl.appendChild(btn);
+  }
+
+  const q = (el("catalog-search")?.value || "").trim().toLowerCase();
+  const filtered = state.catalog.filter((p) => {
+    if (state.catalogCategory !== "All" && p.category !== state.catalogCategory) return false;
+    if (!q) return true;
+    const hay = `${p.part_id} ${p.mpn} ${p.name} ${p.manufacturer} ${p.category} ${p.package} ${p.lcsc_part} ${p.summary} ${p.specs.technology}`.toLowerCase();
+    return q.split(/\s+/).every((tk) => hay.includes(tk));
+  });
+
+  if (countEl) countEl.textContent = `${filtered.length} / ${state.catalog.length}`;
+
+  if (!filtered.some((p) => p.part_id === state.catalogSelectedId) && filtered.length > 0) {
+    state.catalogSelectedId = filtered[0].part_id;
+  }
+
+  listEl.innerHTML = "";
+  if (filtered.length === 0) {
+    listEl.innerHTML = `<div class="tree-empty" style="padding:20px">No matching components in 100-part catalog</div>`;
+    el("catalog-detail-pane").innerHTML = `<div class="tree-empty" style="padding:36px">Select a component to inspect its datasheet, tolerances, pinout &amp; OpenCircuit YAML.</div>`;
+    return;
+  }
+
+  for (const p of filtered) {
+    const row = document.createElement("button");
+    row.type = "button";
+    row.className = `cat-part-row ${p.part_id === state.catalogSelectedId ? "active" : ""}`;
+    row.innerHTML = `
+      <img class="cat-part-thumb" src="${componentThumbSrc(p.kind)}" alt="${escAttr(p.mpn)}" />
+      <div class="cat-part-mid">
+        <div class="cat-part-top">
+          <span class="cat-part-mpn mono">${p.mpn}</span>
+          <span class="cat-part-price mono">$${p.unit_price_usd.toFixed(p.unit_price_usd < 0.1 ? 3 : 2)}</span>
+        </div>
+        <div class="cat-part-name">${p.name}</div>
+        <div class="cat-part-meta mono">
+          <span>${p.manufacturer}</span>
+          <span>·</span>
+          <span>${p.package}</span>
+          <span class="cat-tol-tag">±${p.specs.tolerance_pct}%</span>
+        </div>
+      </div>
+    `;
+    row.onclick = () => {
+      state.catalogSelectedId = p.part_id;
+      listEl.querySelectorAll(".cat-part-row").forEach((r) => r.classList.remove("active"));
+      row.classList.add("active");
+      renderCatalogDetail(p);
+    };
+    listEl.appendChild(row);
+  }
+
+  const activePart = filtered.find((p) => p.part_id === state.catalogSelectedId) || filtered[0];
+  renderCatalogDetail(activePart);
+}
+
+function renderCatalogDetail(part) {
+  const pane = el("catalog-detail-pane");
+  if (!pane || !part) return;
+  const s = part.specs;
+  const tol = s.tolerance_pct;
+  const nomTxt = formatVaultPrimaryValue(part);
+  const loVal = part.primary_value * (1 - tol / 100);
+  const hiVal = part.primary_value * (1 + tol / 100);
+  const loTxt = formatVaultPrimaryValue({ ...part, primary_value: loVal });
+  const hiTxt = formatVaultPrimaryValue({ ...part, primary_value: hiVal });
+  const yamlSrc = state.engine ? state.engine.get_catalog_part_yaml(part.part_id) : "";
+
+  pane.innerHTML = `
+    <div class="ds-hero">
+      <div class="ds-hero-left">
+        <div class="ds-specimen">
+          <img src="${componentThumbSrc(part.kind)}" alt="${escAttr(part.mpn)}" />
+        </div>
+        <div>
+          <div class="ds-mpn mono">${part.mpn}</div>
+          <div class="ds-title">${part.name} · ${part.manufacturer}</div>
+          <div class="ds-badges mono">
+            <span class="ds-badge active">${part.lifecycle.toUpperCase()} · RoHS</span>
+            <span class="ds-badge">${part.category}</span>
+            <span class="ds-badge">${part.package}</span>
+            <span class="ds-badge">LCSC ${part.lcsc_part}</span>
+            <span class="ds-badge">$${part.unit_price_usd.toFixed(part.unit_price_usd < 0.1 ? 3 : 2)}</span>
+          </div>
+        </div>
+      </div>
+      <div class="ds-hero-actions">
+        <button id="btn-ds-place" class="btn-solid">+ Place on Board</button>
+        <a class="btn-hairline" style="text-align:center;text-decoration:none" href="${escAttr(s.datasheet_url)}" target="_blank" rel="noopener noreferrer">Official PDF Datasheet ↗</a>
+      </div>
+    </div>
+
+    <p class="ds-summary">${part.summary}</p>
+
+    <div class="ds-section-title">
+      <span>Operating Envelope &amp; Absolute Maximum Ratings</span>
+      <span class="mono">${s.technology}</span>
+    </div>
+    <div class="ds-envelope-grid mono">
+      <div class="ds-env-cell">
+        <span class="ds-env-lbl">Supply Nominal / Range</span>
+        <span class="ds-env-val">${s.v_supply_nom_v.toFixed(1)}V (${s.v_supply_min_v.toFixed(1)}–${s.v_supply_max_v.toFixed(1)}V)</span>
+      </div>
+      <div class="ds-env-cell">
+        <span class="ds-env-lbl">Absolute Max Voltage</span>
+        <span class="ds-env-val">${s.v_abs_max_v.toFixed(1)} V</span>
+      </div>
+      <div class="ds-env-cell">
+        <span class="ds-env-lbl">Max Current / Power</span>
+        <span class="ds-env-val">${s.i_max_a >= 1 ? `${s.i_max_a.toFixed(1)} A` : `${(s.i_max_a * 1000).toFixed(0)} mA`} · ${s.p_max_w >= 1 ? `${s.p_max_w.toFixed(1)} W` : `${(s.p_max_w * 1000).toFixed(0)} mW`}</span>
+      </div>
+      <div class="ds-env-cell">
+        <span class="ds-env-lbl">Operating Temperature</span>
+        <span class="ds-env-val">${s.temp_min_c.toFixed(0)}°C to +${s.temp_max_c.toFixed(0)}°C</span>
+      </div>
+      <div class="ds-env-cell">
+        <span class="ds-env-lbl">Thermal Impedance RθJA</span>
+        <span class="ds-env-val">${s.r_theta_ja_c_w.toFixed(0)} °C/W</span>
+      </div>
+      <div class="ds-env-cell">
+        <span class="ds-env-lbl">ESD Tolerance (HBM)</span>
+        <span class="ds-env-val">±${s.esd_hbm_kv.toFixed(1)} kV</span>
+      </div>
+    </div>
+
+    <div class="ds-section-title">
+      <span>Process Tolerances, Drift &amp; ±3σ Manufacturing Envelope</span>
+      <span class="mono">Monte Carlo Ready</span>
+    </div>
+    <div class="ds-tol-card">
+      <div class="ds-tol-stats mono">
+        <div>
+          <span class="ds-tol-k">Nominal Model</span>
+          <span class="ds-tol-v">${nomTxt}</span>
+        </div>
+        <div>
+          <span class="ds-tol-k">Process Tolerance</span>
+          <span class="ds-tol-v" style="color:#fbbf24">±${tol}% (±3σ)</span>
+        </div>
+        <div>
+          <span class="ds-tol-k">Lot Envelope (Min / Max)</span>
+          <span class="ds-tol-v">${loTxt} — ${hiTxt}</span>
+        </div>
+        <div>
+          <span class="ds-tol-k">Tempco Drift</span>
+          <span class="ds-tol-v">${s.tempco_ppm >= 0 ? "+" : ""}${s.tempco_ppm.toFixed(0)} ppm/°C</span>
+        </div>
+      </div>
+      <svg class="ds-tol-svg" viewBox="0 0 220 72" aria-label="Gaussian Process Tolerance Curve">
+        <line x1="12" y1="56" x2="208" y2="56" stroke="#334155" stroke-width="1"/>
+        <path d="M 16 56 C 46 56, 62 50, 78 32 C 92 16, 102 8, 110 8 C 118 8, 128 16, 142 32 C 158 50, 174 56, 204 56 Z" fill="rgba(56,189,248,0.16)"/>
+        <path d="M 64 56 C 74 44, 88 22, 110 8 C 132 22, 146 44, 156 56 Z" fill="rgba(251,191,36,0.22)"/>
+        <path d="M 16 56 C 46 56, 62 50, 78 32 C 92 16, 102 8, 110 8 C 118 8, 128 16, 142 32 C 158 50, 174 56, 204 56" fill="none" stroke="#38bdf8" stroke-width="1.8"/>
+        <line x1="110" y1="6" x2="110" y2="56" stroke="#f8fafc" stroke-width="1" stroke-dasharray="2 2"/>
+        <line x1="64" y1="24" x2="64" y2="56" stroke="#fbbf24" stroke-width="1" stroke-dasharray="2 2"/>
+        <line x1="156" y1="24" x2="156" y2="56" stroke="#fbbf24" stroke-width="1" stroke-dasharray="2 2"/>
+        <text x="16" y="68" fill="#94a3b8" font-size="8.5" font-family="monospace">-${tol}%</text>
+        <text x="97" y="68" fill="#f8fafc" font-size="8.5" font-family="monospace">NOM</text>
+        <text x="180" y="68" fill="#94a3b8" font-size="8.5" font-family="monospace">+${tol}%</text>
+      </svg>
+    </div>
+
+    <div class="ds-section-title">
+      <span>Key Electrical Specifications</span>
+    </div>
+    <div class="ds-specs-grid mono">
+      ${s.key_specs
+        .map(([k, v]) => `<div class="ds-spec-row"><span class="ds-spec-k">${k}</span><span class="ds-spec-v">${v}</span></div>`)
+        .join("")}
+      <div class="ds-spec-row"><span class="ds-spec-k">Normalized Kind</span><span class="ds-spec-v">${part.kind} (${part.footprint})</span></div>
+    </div>
+
+    <div class="ds-section-title">
+      <span>Normalized Pinout Matrix (${part.pins.length} Pins)</span>
+    </div>
+    <table class="ds-pin-table mono">
+      <thead>
+        <tr><th>#</th><th>Pin</th><th>Type</th><th>Electrical Function</th></tr>
+      </thead>
+      <tbody>
+        ${part.pins
+          .map((pin) => `<tr><td>${pin.number}</td><td><b>${pin.name}</b></td><td>${pin.pin_type}</td><td>${pin.description}</td></tr>`)
+          .join("")}
+      </tbody>
+    </table>
+
+    <div class="ds-section-title">
+      <span>Normalized OpenCircuit v1 Format (.oc.yaml)</span>
+      <button id="btn-ds-copy-yaml" class="mini-btn mono">Copy .oc.yaml</button>
+    </div>
+    <pre class="ds-yaml-pre mono">${escAttr(yamlSrc)}</pre>
+  `;
+
+  el("btn-ds-place").onclick = () => placeCatalogPart(part.part_id);
+  el("btn-ds-copy-yaml").onclick = async () => {
+    try {
+      await navigator.clipboard.writeText(yamlSrc);
+      setWhisper(`Copied normalized ${part.mpn} .oc.yaml to clipboard`);
+    } catch {
+      setWhisper(`Normalized ${part.mpn} YAML ready`);
+    }
+  };
 }
 
 boot();

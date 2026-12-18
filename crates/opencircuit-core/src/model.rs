@@ -485,6 +485,52 @@ impl Default for BoardConfig {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum NoiseSourceKind {
+    #[default]
+    EmiRadiator,
+    ThermalHotspot,
+    GroundBounce,
+    EsdZap,
+}
+
+impl NoiseSourceKind {
+    pub fn display_name(self) -> &'static str {
+        match self {
+            Self::EmiRadiator => "EMI Near-Field Spot",
+            Self::ThermalHotspot => "Thermal Noise Hotspot",
+            Self::GroundBounce => "Ground Bounce Spot",
+            Self::EsdZap => "ESD Arc Spot",
+        }
+    }
+
+    pub fn designator_prefix(self) -> &'static str {
+        match self {
+            Self::EmiRadiator => "EMI",
+            Self::ThermalHotspot => "THM",
+            Self::GroundBounce => "GBN",
+            Self::EsdZap => "ESD",
+        }
+    }
+}
+
+/// Localized spatial EMI / thermal / ground-bounce / ESD disturbance placed directly
+/// on an arbitrary `(x_mm, y_mm)` board coordinate, coupling into nearby nets via
+/// inverse-square near-field distance attenuation inside the MNA solver.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct SpatialNoiseSource {
+    pub id: String,
+    pub label: String,
+    pub kind: NoiseSourceKind,
+    pub position_mm: Vec2,
+    pub radius_mm: f64,
+    pub amplitude_v: f64,
+    pub frequency_hz: f64,
+    #[serde(default = "default_true")]
+    pub enabled: bool,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Circuit {
     pub id: String,
@@ -495,6 +541,8 @@ pub struct Circuit {
     pub nets: Vec<Net>,
     pub traces: Vec<TraceSegment>,
     pub vias: Vec<Via>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub spatial_noise_probes: Vec<SpatialNoiseSource>,
     pub revision: u64,
 }
 
@@ -509,6 +557,7 @@ impl Circuit {
             nets: Vec::new(),
             traces: Vec::new(),
             vias: Vec::new(),
+            spatial_noise_probes: Vec::new(),
             revision: 1,
         }
     }

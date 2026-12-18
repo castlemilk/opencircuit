@@ -101,13 +101,46 @@ impl OrbitCamera {
         self.pitch = (self.pitch + dy * 0.0075).clamp(0.08, 1.54);
     }
 
+    /// Smooth horizontal board-plane panning: keeps camera target anchored on the PCB plane
+    /// instead of floating vertically off the desk.
     pub fn pan(&mut self, dx: f32, dy: f32) {
-        let eye = self.eye_position();
-        let forward = (self.target - eye).normalize_or_zero();
-        let right = forward.cross(Vec3::Y).normalize_or_zero();
-        let up = right.cross(forward).normalize_or_zero();
-        let scale = self.distance * 0.0014;
-        self.target += (-right * dx + up * dy) * scale;
+        let sy = self.yaw.sin();
+        let cy = self.yaw.cos();
+        // Horizontal screen-right and screen-up projected cleanly onto XZ board plane
+        let right_xz = Vec3::new(cy, 0.0, -sy);
+        let fwd_xz = Vec3::new(-sy, 0.0, -cy);
+        let pitch_comp = self.pitch.sin().clamp(0.28, 1.0);
+        let scale = self.distance * 0.00145;
+        let shift = -right_xz * (dx * scale) + fwd_xz * (dy * scale / pitch_comp);
+        self.target.x = (self.target.x + shift.x).clamp(-220.0, 220.0);
+        self.target.z = (self.target.z + shift.z).clamp(-220.0, 220.0);
+    }
+
+    /// 1:1 Ray-plane anchored drag panning: drags the exact millimeter of PCB under `(uv0)`
+    /// smoothly to `(uv1)` so the board stays glued under your cursor like Figma / Google Maps!
+    pub fn pan_by_uv_drag(
+        &mut self,
+        uv0_x: f32,
+        uv0_y: f32,
+        uv1_x: f32,
+        uv1_y: f32,
+        aspect: f32,
+        plane_y: f32,
+    ) {
+        if let (Some(p0), Some(p1)) = (
+            self.intersect_plane(uv0_x, uv0_y, aspect, plane_y),
+            self.intersect_plane(uv1_x, uv1_y, aspect, plane_y),
+        ) {
+            let mut shift = Vec3::new(p0.x - p1.x, 0.0, p0.z - p1.z);
+            let len = shift.length();
+            if len > 42.0 {
+                shift *= 42.0 / len;
+            }
+            self.target.x = (self.target.x + shift.x).clamp(-220.0, 220.0);
+            self.target.z = (self.target.z + shift.z).clamp(-220.0, 220.0);
+        } else {
+            self.pan((uv1_x - uv0_x) * 900.0, (uv1_y - uv0_y) * 900.0);
+        }
     }
 
     pub fn fit_board(width_mm: f32, height_mm: f32, aspect: f32, surface_y: f32) -> Self {
@@ -232,5 +265,22 @@ mod tests {
         let small = OrbitCamera::fit_board(60.0, 40.0, 1.4, 1.6);
         let large = OrbitCamera::fit_board(180.0, 120.0, 1.4, 1.6);
         assert!(large.distance > small.distance * 2.0);
+    }
+
+    #[test]
+    fn board_plane_pan_keeps_target_locked_on_pcb_plane() {
+        let mut cam = OrbitCamera::preset_iso();
+        let y0 = cam.target.y;
+        let aspect = 1.6;
+        let plane_y = 1.6;
+        let anchor_before = cam.intersect_plane(0.5, 0.5, aspect, plane_y).expect("hit");
+        cam.pan_by_uv_drag(0.5, 0.5, 0.62, 0.56, aspect, plane_y);
+        assert!((cam.target.y - y0).abs() < 1e-5, "target.y must stay locked on board plane");
+        let anchor_after = cam.intersect_plane(0.62, 0.56, aspect, plane_y).expect("hit after");
+        assert!(
+            anchor_before.distance(anchor_after) < 0.05,
+            "dragged board point should stay glued under cursor (drift={})",
+            anchor_before.distance(anchor_after)
+        );
     }
 }

@@ -464,6 +464,7 @@ impl From<pb::Circuit> for Circuit {
                     drill_diameter_mm: v.drill_diameter_mm,
                 })
                 .collect(),
+            spatial_noise_probes: Vec::new(),
             revision: c.revision,
         };
 

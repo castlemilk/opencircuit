@@ -172,15 +172,22 @@ const TOOLTIP_CATALOG = [
   {
     sel: "#btn-tool-select",
     tag: "TOOL",
-    title: "Probe & Inspect",
-    body: "Click any component to open its live DSO & FFT analyzer, or click tactile switches to toggle them live.",
+    title: "Probe, Pan & Drag Parts",
+    body: "Drag empty board to pan 1:1 smoothly across the studio; drag any component directly to move it on grid; click a part to open its live DSO.",
     kbd: "V",
+  },
+  {
+    sel: "#btn-orbit-mode",
+    tag: "CAMERA",
+    title: "3D Orbit & Tilt",
+    body: "Drag smoothly to tilt and rotate the 3D workbench around the active board area. Tip: Right-drag or Option+Drag also orbits at any time!",
+    kbd: "O",
   },
   {
     sel: "#btn-move-mode",
     tag: "TOOL",
     title: "Move Component",
-    body: "Drag components across the board on a precision snap grid (0.5mm on PCB, 2.54mm on breadboard) with live rerouting.",
+    body: "Drag components across the board on a precision snap grid (0.5mm on PCB, 2.54mm on breadboard) with live rerouting on release.",
     kbd: "M",
   },
   {
@@ -191,6 +198,13 @@ const TOOLTIP_CATALOG = [
     kbd: "R",
   },
   {
+    sel: "#btn-noise-mode",
+    tag: "EMC PROBE",
+    title: "Localized Spatial Noise Spot",
+    body: "Click anywhere on the PCB or breadboard to drop a near-field EMI, Thermal, Ground-Bounce, or ESD source that couples into nearby traces by distance.",
+    kbd: "N",
+  },
+  {
     sel: "#btn-measure-mode",
     tag: "TOOL",
     title: "3D Caliper & ΔV Probe",
@@ -198,11 +212,36 @@ const TOOLTIP_CATALOG = [
     kbd: "L",
   },
   {
-    sel: "#btn-wire-mode",
+    sel: "#btn-wire-2d",
     tag: "TOOL",
     title: "2D Schematic Wire Tool",
     body: "Connect component pins on the 2D schematic view to form or merge electrical nets.",
     kbd: "W",
+  },
+  {
+    sel: "#btn-open-vault",
+    tag: "COMPONENT VAULT",
+    title: "100-Part Normalized Hardware Vault",
+    body: "Browse 100 real-world components (ESP32, RP2040, STM32, MOSFETs, Op-Amps, Sensors, Passives) with full datasheets, ±% tolerances, pinouts & YAML.",
+    kbd: "B",
+  },
+  {
+    sel: "#btn-comp-datasheet",
+    tag: "DATASHEET",
+    title: "Datasheet & Process Tolerances",
+    body: "Inspect absolute maximum ratings, ±3σ process tolerance spread, temperature coefficient, ESD HBM rating, pinout & normalized OpenCircuit YAML.",
+  },
+  {
+    sel: "#btn-spatial-scatter",
+    tag: "EMC PROBE",
+    title: "Scatter Random Board Noise Spots",
+    body: "Drop 3 randomized localized EMI, thermal, and ground-bounce beacons across arbitrary coordinates on the board and observe live trace disturbance.",
+  },
+  {
+    sel: "#btn-dso-scatter-noise",
+    tag: "EMC PROBE",
+    title: "Drop Random Spatial Noise Spot",
+    body: "Scatter localized near-field noise beacons onto random coordinates of the circuit and watch this component's DSO & FFT trace respond live.",
   },
   {
     sel: "#btn-cam-iso",

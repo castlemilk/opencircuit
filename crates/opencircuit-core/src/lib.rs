@@ -1,6 +1,7 @@
 pub mod altium;
 pub mod autorouter;
 pub mod cam;
+pub mod catalog;
 pub mod drc;
 pub mod eco;
 pub mod enclosure;
@@ -28,6 +29,7 @@ pub use cam::{
     export_gerber_soldermask, export_pick_and_place_csv, generate_cam_package, CamFile,
     CamPackage,
 };
+pub use catalog::{component_catalog, find_catalog_part, CatalogPart, CatalogPin, DatasheetSpecs};
 pub use drc::{
     run_drc_erc, run_drc_erc_with_rules, DesignRules, DrcErcReport, RuleCategory, RuleSeverity,
     RuleViolation,

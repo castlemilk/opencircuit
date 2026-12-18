@@ -69,6 +69,9 @@ pub struct LiveSimulator {
     net_curr_buf: Vec<f64>,
     comp_noise_buf: Vec<f64>, // Per-component thermal Johnson–Nyquist noise sample (V) for current step
     node_emi_buf: Vec<f64>,   // Per-node radiated EMI / RFI coupled voltage (V) for current step
+    node_points_mm: Vec<Vec<Vec2>>, // Physical pin & trace coordinates (mm) per non-ground net for spatial near-field coupling
+    node_spatial_g: Vec<f64>, // Per-node spatial noise probe Norton coupling conductance (S)
+    node_spatial_i: Vec<f64>, // Per-node spatial noise probe Norton coupling current (A)
     rng_state: u64,
     esd_pulse: Option<EsdPulseState>,
     last_solution: Vec<f64>,
@@ -103,6 +106,9 @@ impl LiveSimulator {
             net_curr_buf: Vec::new(),
             comp_noise_buf: Vec::new(),
             node_emi_buf: Vec::new(),
+            node_points_mm: Vec::new(),
+            node_spatial_g: Vec::new(),
+            node_spatial_i: Vec::new(),
             rng_state: seed,
             esd_pulse: None,
             last_solution: Vec::new(),
@@ -340,6 +346,32 @@ impl LiveSimulator {
         self.net_curr_buf = vec![0.0; self.circuit.nets.len()];
         self.comp_noise_buf = vec![0.0; n_comp];
         self.node_emi_buf = vec![0.0; self.num_nodes];
+        self.node_spatial_g = vec![0.0; self.num_nodes];
+        self.node_spatial_i = vec![0.0; self.num_nodes];
+        // Precompute physical (x, y) coordinates along every non-ground net (pins + trace vertices)
+        // for accurate inverse-square near-field coupling from arbitrary board spatial noise probes.
+        let mut pts = vec![Vec::<Vec2>::new(); self.num_nodes];
+        for comp in &self.circuit.components {
+            for pin in &comp.pins {
+                let n = self.net_node(&pin.net_name);
+                if n > 0 && n <= self.num_nodes {
+                    let wp = pin
+                        .local_position_mm
+                        .rotate_deg(comp.rotation_deg)
+                        .add(comp.position_mm);
+                    pts[n - 1].push(wp);
+                }
+            }
+        }
+        for trace in &self.circuit.traces {
+            let n = self.net_node(&trace.net_name);
+            if n > 0 && n <= self.num_nodes {
+                for &pt in &trace.points_mm {
+                    pts[n - 1].push(pt);
+                }
+            }
+        }
+        self.node_points_mm = pts;
         self.esd_pulse = None;
         self.last_solution = vec![0.0; total_vars];
     }
@@ -528,6 +560,78 @@ impl LiveSimulator {
             }
         }
 
+        // Evaluate localized board-space EMI / thermal / ground-bounce / ESD spatial probes!
+        // Zero-cost when no spatial probes exist on the board.
+        let has_spatial_noise = !is_dc_op
+            && self
+                .circuit
+                .spatial_noise_probes
+                .iter()
+                .any(|p| p.enabled && p.amplitude_v.abs() > 1e-6);
+        if has_spatial_noise {
+            self.node_spatial_g.fill(0.0);
+            self.node_spatial_i.fill(0.0);
+            for (pi, probe) in self.circuit.spatial_noise_probes.iter().enumerate() {
+                if !probe.enabled || probe.amplitude_v.abs() <= 1e-6 {
+                    continue;
+                }
+                let f = probe.frequency_hz.clamp(0.5, 20_000.0);
+                let ph = (pi as f64) * 0.91;
+                let v_probe = match probe.kind {
+                    NoiseSourceKind::EmiRadiator => {
+                        let w = 2.0 * PI * f * time_s;
+                        probe.amplitude_v
+                            * ((w + ph).sin()
+                                + 0.32 * (3.0 * w + ph * 1.5).sin()
+                                + 0.14 * next_gaussian(&mut self.rng_state))
+                    }
+                    NoiseSourceKind::ThermalHotspot => {
+                        probe.amplitude_v * 0.65 * next_gaussian(&mut self.rng_state)
+                    }
+                    NoiseSourceKind::GroundBounce => {
+                        let w = 2.0 * PI * f * time_s;
+                        probe.amplitude_v
+                            * ((w + ph).sin()
+                                + 0.45 * (2.0 * w + ph).sin()
+                                + 0.12 * next_gaussian(&mut self.rng_state))
+                    }
+                    NoiseSourceKind::EsdZap => {
+                        let period = 1.0 / f.clamp(0.5, 20.0);
+                        let phase_t = (time_s + (pi as f64) * 0.13) % period;
+                        let tau = (period * 0.14).clamp(0.004, 0.032);
+                        probe.amplitude_v
+                            * (-phase_t / tau).exp()
+                            * (0.35 + 0.65 * (2.0 * PI * (0.45 / tau) * phase_t).cos())
+                    }
+                };
+                let r = probe.radius_mm.clamp(2.0, 80.0);
+                let r_cut2 = (r * 1.75) * (r * 1.75);
+                let r_half2 = (r * 0.45) * (r * 0.45);
+                let g_base = match probe.kind {
+                    NoiseSourceKind::EsdZap => 1.0 / 60.0,
+                    NoiseSourceKind::GroundBounce => 1.0 / 120.0,
+                    NoiseSourceKind::EmiRadiator | NoiseSourceKind::ThermalHotspot => 1.0 / 210.0,
+                };
+                for ni in 0..n_nodes {
+                    let mut min_d2 = f64::INFINITY;
+                    for pt in &self.node_points_mm[ni] {
+                        let dx = pt.x - probe.position_mm.x;
+                        let dy = pt.y - probe.position_mm.y;
+                        let d2 = dx * dx + dy * dy;
+                        if d2 < min_d2 {
+                            min_d2 = d2;
+                        }
+                    }
+                    if min_d2 <= r_cut2 {
+                        let k = 1.0 / (1.0 + min_d2 / r_half2);
+                        let g = g_base * k;
+                        self.node_spatial_g[ni] += g;
+                        self.node_spatial_i[ni] += v_probe * g;
+                    }
+                }
+            }
+        }
+
         // Evaluate digital logic outputs once from previous node voltages (zero-alloc flat buffer)
         if self.has_logic {
             for (idx, (comp, cc)) in self.circuit.components.iter().zip(self.compiled.iter()).enumerate() {
@@ -587,6 +691,16 @@ impl LiveSimulator {
                     let g_esd = 1.0 / 35.0;
                     self.a_buf[(esd_node - 1) * dim + (esd_node - 1)] += g_esd;
                     self.rhs_buf[esd_node - 1] += v_esd * g_esd;
+                }
+            }
+            // Stamp localized board-space spatial noise probes onto nearby nets
+            if has_spatial_noise {
+                for i in 0..n_nodes {
+                    let g = self.node_spatial_g[i];
+                    if g > 0.0 {
+                        self.a_buf[i * dim + i] += g;
+                        self.rhs_buf[i] += self.node_spatial_i[i];
+                    }
                 }
             }
 
@@ -1035,16 +1149,29 @@ impl LiveSimulator {
                 }
             };
 
-            // Coupled thermal RC integration
+            // Coupled thermal RC integration (including localized ThermalHotspot board probes!)
             if include_thermal {
+                let mut local_ambient = ambient;
+                if !self.circuit.spatial_noise_probes.is_empty() {
+                    for probe in &self.circuit.spatial_noise_probes {
+                        if probe.enabled && probe.kind == NoiseSourceKind::ThermalHotspot {
+                            let d = comp.position_mm.dist(probe.position_mm);
+                            let r = probe.radius_mm.clamp(2.0, 80.0);
+                            if d < r * 1.6 {
+                                let k = 1.0 / (1.0 + (d / (r * 0.55)).powi(2));
+                                local_ambient += 48.0 * probe.amplitude_v.abs().clamp(0.2, 4.0) * k;
+                            }
+                        }
+                    }
+                }
                 let r_th = comp.params.thermal.r_theta_ja.max(5.0);
                 let c_th = comp.params.thermal.thermal_capacitance.max(0.01);
                 if is_dc_op {
-                    mem.temperature_c = ambient + power_w * r_th;
+                    mem.temperature_c = local_ambient + power_w * r_th;
                 } else {
                     let alpha = dt * 6.0 / c_th;
                     mem.temperature_c = (mem.temperature_c
-                        + alpha * (power_w + ambient / r_th))
+                        + alpha * (power_w + local_ambient / r_th))
                         / (1.0 + alpha / r_th);
                 }
             } else {
@@ -1353,4 +1480,71 @@ fn next_hash_jitter(time_s: f64, idx: usize) -> f64 {
     let mut s = time_s.to_bits() ^ ((idx as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15));
     let u = (next_u64(&mut s) >> 11) as f64 * (1.0 / ((1u64 << 53) as f64));
     u * 2.0 - 1.0
+}
+
+#[cfg(test)]
+mod spatial_noise_tests {
+    use super::*;
+
+    #[test]
+    fn test_spatial_noise_probe_couples_locally_by_distance() {
+        // Two identical independent high-Z resistor dividers placed at x = -35mm (NEAR) and x = +35mm (FAR).
+        let mut circuit = Circuit::new("spatial_test", "Spatial EMI Localization Test");
+        let mut v1 = make_component("V1", ComponentKind::VoltageSource, Vec2::new(0.0, -20.0));
+        v1.params.primary_value = 5.0;
+        v1.pins[0].net_name = "VCC".into();
+        v1.pins[1].net_name = "GND".into();
+
+        // Near divider at x = -35mm
+        let mut r1 = make_component("R1", ComponentKind::Resistor, Vec2::new(-35.0, -5.0));
+        r1.params.primary_value = 10_000.0;
+        r1.pins[0].net_name = "VCC".into();
+        r1.pins[1].net_name = "NEAR_SIG".into();
+        let mut r2 = make_component("R2", ComponentKind::Resistor, Vec2::new(-35.0, 5.0));
+        r2.params.primary_value = 10_000.0;
+        r2.pins[0].net_name = "NEAR_SIG".into();
+        r2.pins[1].net_name = "GND".into();
+
+        // Far divider at x = +35mm
+        let mut r3 = make_component("R3", ComponentKind::Resistor, Vec2::new(35.0, -5.0));
+        r3.params.primary_value = 10_000.0;
+        r3.pins[0].net_name = "VCC".into();
+        r3.pins[1].net_name = "FAR_SIG".into();
+        let mut r4 = make_component("R4", ComponentKind::Resistor, Vec2::new(35.0, 5.0));
+        r4.params.primary_value = 10_000.0;
+        r4.pins[0].net_name = "FAR_SIG".into();
+        r4.pins[1].net_name = "GND".into();
+
+        circuit.components.extend([v1, r1, r2, r3, r4]);
+        circuit.spatial_noise_probes.push(SpatialNoiseSource {
+            id: "EMI1".into(),
+            label: "EMI Spot (-35, 0)".into(),
+            kind: NoiseSourceKind::EmiRadiator,
+            position_mm: Vec2::new(-35.0, 0.0),
+            radius_mm: 14.0,
+            amplitude_v: 2.5,
+            frequency_hz: 60.0,
+            enabled: true,
+        });
+
+        let mut sim = LiveSimulator::new(circuit, SimulationConfig::default());
+        sim.solve_dc_operating_point();
+        let mut near_dev = 0.0f64;
+        let mut far_dev = 0.0f64;
+        for _ in 0..40 {
+            let f = sim.step(0.001);
+            let vn = *f.node_voltages_v.get("NEAR_SIG").unwrap_or(&2.5);
+            let vf = *f.node_voltages_v.get("FAR_SIG").unwrap_or(&2.5);
+            near_dev = near_dev.max((vn - 2.5).abs());
+            far_dev = far_dev.max((vf - 2.5).abs());
+        }
+        assert!(
+            near_dev > 1.0,
+            "expected strong EMI coupling on NEAR_SIG near probe, got max dev {near_dev:.3}V"
+        );
+        assert!(
+            far_dev < 0.05,
+            "expected distant FAR_SIG outside coupling radius to remain clean, got max dev {far_dev:.3}V"
+        );
+    }
 }

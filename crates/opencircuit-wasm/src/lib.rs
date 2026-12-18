@@ -1288,6 +1288,263 @@ mod browser {
             serde_json::to_string(&out).unwrap_or_else(|_| "[]".into())
         }
 
+        /// Returns the full 100-component normalized OpenCircuit Hardware Vault & Datasheet database.
+        pub fn list_component_catalog_json(&self) -> String {
+            serde_json::to_string(&component_catalog()).unwrap_or_else(|_| "[]".into())
+        }
+
+        /// Returns a normalized OpenCircuit v1 `.oc.yaml` definition for a specific catalog part.
+        pub fn get_catalog_part_yaml(&self, part_id: &str) -> Result<String, JsValue> {
+            let part = find_catalog_part(part_id)
+                .ok_or_else(|| JsValue::from_str(&format!("catalog part '{part_id}' not found")))?;
+            Ok(part.to_opencircuit_yaml())
+        }
+
+        /// Normalizes and places a real-world component from the 100-part Hardware Vault onto the board.
+        /// Pass `x_mm` / `y_mm` as finite coordinates to drop at a specific point, or NaN for automatic clear placement.
+        pub fn place_catalog_part_json(
+            &mut self,
+            part_id: &str,
+            x_mm: f64,
+            y_mm: f64,
+        ) -> Result<String, JsValue> {
+            let part = find_catalog_part(part_id)
+                .ok_or_else(|| JsValue::from_str(&format!("catalog part '{part_id}' not found")))?;
+            self.push_undo_internal();
+
+            let prefix = if part.category == "MCUs & Wireless"
+                || part.category == "Power & PMIC"
+                || part.category == "Sensors & MEMS"
+            {
+                "U"
+            } else {
+                part.kind.designator_prefix()
+            };
+            let mut idx = 1usize;
+            while self.circuit.component(&format!("{prefix}{idx}")).is_some() {
+                idx += 1;
+            }
+            let new_id = format!("{prefix}{idx}");
+
+            let max_x = (self.circuit.board.width_mm * 0.5 - 8.0).max(6.0);
+            let max_y = (self.circuit.board.height_mm * 0.5 - 8.0).max(6.0);
+            let pitch = self.circuit.board.style.grid_pitch_mm();
+
+            let mut pos = if x_mm.is_finite() && y_mm.is_finite() {
+                Vec2::new(x_mm.clamp(-max_x, max_x), y_mm.clamp(-max_y, max_y))
+            } else {
+                // Find a clean unoccupied grid slot spiraling out from board center
+                let n = self.circuit.components.len();
+                let mut best = Vec2::new(0.0, 0.0);
+                for slot in 0..32 {
+                    let k = n + slot;
+                    let col = (k % 5) as f64 - 2.0;
+                    let row = ((k / 5) % 4) as f64 - 1.5;
+                    let cand = Vec2::new(
+                        (col * 16.0).clamp(-max_x, max_x),
+                        (row * 14.0).clamp(-max_y, max_y),
+                    );
+                    let clear = self
+                        .circuit
+                        .components
+                        .iter()
+                        .all(|c| c.position_mm.dist(cand) > 10.5);
+                    if clear {
+                        best = cand;
+                        break;
+                    }
+                    best = cand;
+                }
+                best
+            };
+            pos.x = (pos.x / pitch).round() * pitch;
+            pos.y = (pos.y / pitch).round() * pitch;
+
+            let mut comp = part.to_opencircuit_component(&new_id, pos);
+            // Automatically reference ground-return pin on power/clock sources to GND so blank-slate builds simulate seamlessly!
+            if matches!(
+                comp.kind,
+                ComponentKind::VoltageSource | ComponentKind::Clock | ComponentKind::CurrentSource
+            ) {
+                if let Some(neg) = comp.pins.iter_mut().find(|p| p.name == "-") {
+                    neg.net_name = "GND".into();
+                }
+            }
+
+            self.circuit.components.push(comp);
+            self.circuit.rebuild_nets_from_pins();
+            autoroute_board(&mut self.circuit);
+            self.simulator.update_circuit(self.circuit.clone());
+            let _ = self.simulator.solve_dc_operating_point();
+            self.selected_id = Some(new_id.clone());
+            self.mesh_dirty = true;
+            Ok(serde_json::json!({
+                "id": new_id,
+                "part_id": part.part_id,
+                "mpn": part.mpn,
+                "circuit": &self.circuit,
+            })
+            .to_string())
+        }
+
+        /// Places a localized spatial noise / EMI / thermal / ground-bounce / ESD disturbance
+        /// at arbitrary board coordinates `(x_mm, y_mm)` and immediately updates MNA & 3D beacons.
+        pub fn add_spatial_noise_probe_json(
+            &mut self,
+            kind_str: &str,
+            x_mm: f64,
+            y_mm: f64,
+            radius_mm: f64,
+            amplitude_v: f64,
+            frequency_hz: f64,
+        ) -> String {
+            self.push_undo_internal();
+            let kind = match kind_str {
+                "thermal_hotspot" => NoiseSourceKind::ThermalHotspot,
+                "ground_bounce" => NoiseSourceKind::GroundBounce,
+                "esd_zap" => NoiseSourceKind::EsdZap,
+                _ => NoiseSourceKind::EmiRadiator,
+            };
+            let prefix = kind.designator_prefix();
+            let mut idx = 1usize;
+            while self
+                .circuit
+                .spatial_noise_probes
+                .iter()
+                .any(|p| p.id == format!("{prefix}{idx}"))
+            {
+                idx += 1;
+            }
+            let id = format!("{prefix}{idx}");
+            let max_x = (self.circuit.board.width_mm * 0.5 - 3.0).max(4.0);
+            let max_y = (self.circuit.board.height_mm * 0.5 - 3.0).max(4.0);
+            let cx = x_mm.clamp(-max_x, max_x);
+            let cy = y_mm.clamp(-max_y, max_y);
+            let probe = SpatialNoiseSource {
+                id: id.clone(),
+                label: format!("{} ({:.0}, {:.0})mm", kind.display_name(), cx, cy),
+                kind,
+                position_mm: Vec2::new(cx, cy),
+                radius_mm: radius_mm.clamp(4.0, 48.0),
+                amplitude_v: amplitude_v.clamp(0.05, 12.0),
+                frequency_hz: frequency_hz.clamp(1.0, 20_000.0),
+                enabled: true,
+            };
+            self.circuit.spatial_noise_probes.push(probe.clone());
+            self.simulator.update_circuit(self.circuit.clone());
+            self.mesh_dirty = true;
+            serde_json::json!({
+                "probe": probe,
+                "probes": &self.circuit.spatial_noise_probes,
+                "circuit": &self.circuit,
+            })
+            .to_string()
+        }
+
+        /// Scatters `count` randomized spatial noise probes across random board locations
+        /// (EMI near-field, thermal hotspot, ground bounce) so engineers can stress-test
+        /// arbitrary regions of the PCB/breadboard in one click!
+        pub fn scatter_random_noise_probes_json(
+            &mut self,
+            count: u32,
+            seed: u32,
+            amplitude_v: f64,
+            radius_mm: f64,
+        ) -> String {
+            self.push_undo_internal();
+            let n = count.clamp(1, 8) as usize;
+            let mut rng: u64 = (seed as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15) ^ 0xA5A5_5A5A_F00D_1234;
+            let mut next_f = || -> f64 {
+                rng = rng.wrapping_add(0x9E37_79B9_7F4A_7C15);
+                let mut z = rng;
+                z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+                z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+                ((z ^ (z >> 31)) >> 11) as f64 / ((1u64 << 53) as f64)
+            };
+
+            let max_x = (self.circuit.board.width_mm * 0.42).max(8.0);
+            let max_y = (self.circuit.board.height_mm * 0.40).max(6.0);
+            let kinds = [
+                NoiseSourceKind::EmiRadiator,
+                NoiseSourceKind::ThermalHotspot,
+                NoiseSourceKind::GroundBounce,
+                NoiseSourceKind::EsdZap,
+            ];
+            let freqs = [60.0, 120.0, 400.0, 4.0];
+
+            for i in 0..n {
+                let kind = kinds[(i + (seed as usize)) % kinds.len()];
+                let prefix = kind.designator_prefix();
+                let mut idx = 1usize;
+                while self
+                    .circuit
+                    .spatial_noise_probes
+                    .iter()
+                    .any(|p| p.id == format!("{prefix}{idx}"))
+                {
+                    idx += 1;
+                }
+                // Mix random board spots with near-component spots so both traces and open board get tested
+                let (cx, cy) = if !self.circuit.components.is_empty() && i % 2 == 0 {
+                    let ci = ((next_f() * self.circuit.components.len() as f64) as usize)
+                        .min(self.circuit.components.len() - 1);
+                    let base = self.circuit.components[ci].position_mm;
+                    let jx = (next_f() - 0.5) * 14.0;
+                    let jy = (next_f() - 0.5) * 12.0;
+                    ((base.x + jx).clamp(-max_x, max_x), (base.y + jy).clamp(-max_y, max_y))
+                } else {
+                    ((next_f() * 2.0 - 1.0) * max_x, (next_f() * 2.0 - 1.0) * max_y)
+                };
+                let r = (radius_mm * (0.82 + 0.36 * next_f())).clamp(6.0, 32.0);
+                let amp = (amplitude_v * (0.75 + 0.50 * next_f())).clamp(0.2, 8.0);
+                let freq = freqs[(i + (seed as usize)) % freqs.len()];
+                self.circuit.spatial_noise_probes.push(SpatialNoiseSource {
+                    id: format!("{prefix}{idx}"),
+                    label: format!("{} ({:.0}, {:.0})mm", kind.display_name(), cx, cy),
+                    kind,
+                    position_mm: Vec2::new((cx * 2.0).round() * 0.5, (cy * 2.0).round() * 0.5),
+                    radius_mm: (r * 2.0).round() * 0.5,
+                    amplitude_v: (amp * 100.0).round() * 0.01,
+                    frequency_hz: freq,
+                    enabled: true,
+                });
+            }
+
+            self.simulator.update_circuit(self.circuit.clone());
+            self.mesh_dirty = true;
+            serde_json::json!({
+                "probes": &self.circuit.spatial_noise_probes,
+                "circuit": &self.circuit,
+            })
+            .to_string()
+        }
+
+        pub fn remove_spatial_noise_probe_json(&mut self, id: &str) -> String {
+            self.push_undo_internal();
+            self.circuit.spatial_noise_probes.retain(|p| p.id != id);
+            self.simulator.update_circuit(self.circuit.clone());
+            self.mesh_dirty = true;
+            serde_json::json!({
+                "probes": &self.circuit.spatial_noise_probes,
+                "circuit": &self.circuit,
+            })
+            .to_string()
+        }
+
+        pub fn clear_spatial_noise_probes_json(&mut self) -> String {
+            if !self.circuit.spatial_noise_probes.is_empty() {
+                self.push_undo_internal();
+                self.circuit.spatial_noise_probes.clear();
+                self.simulator.update_circuit(self.circuit.clone());
+                self.mesh_dirty = true;
+            }
+            serde_json::json!({
+                "probes": &self.circuit.spatial_noise_probes,
+                "circuit": &self.circuit,
+            })
+            .to_string()
+        }
+
         pub fn add_component(&mut self, kind_name: &str) -> Result<String, JsValue> {
             self.push_undo_internal();
             let kind: ComponentKind = serde_json::from_str(&format!("\"{kind_name}\""))
@@ -1476,6 +1733,26 @@ mod browser {
         pub fn pan(&mut self, dx: f32, dy: f32) {
             self.camera_goal = None;
             self.camera.pan(dx, dy);
+        }
+
+        /// 1:1 Ray-plane anchored board drag panning from normalized `(uv0)` to `(uv1)`.
+        pub fn pan_drag(&mut self, uv0_x: f32, uv0_y: f32, uv1_x: f32, uv1_y: f32) {
+            self.camera_goal = None;
+            let (w, h) = self.renderer.size();
+            let aspect = w as f32 / h.max(1) as f32;
+            let plane_y = self.circuit.board.surface_y_mm() as f32;
+            self.camera
+                .pan_by_uv_drag(uv0_x, uv0_y, uv1_x, uv1_y, aspect, plane_y);
+        }
+
+        pub fn get_camera_state_json(&self) -> String {
+            serde_json::json!({
+                "target": [self.camera.target.x, self.camera.target.y, self.camera.target.z],
+                "yaw": self.camera.yaw,
+                "pitch": self.camera.pitch,
+                "distance": self.camera.distance,
+            })
+            .to_string()
         }
 
         fn fit_reference_distance(&self) -> f32 {

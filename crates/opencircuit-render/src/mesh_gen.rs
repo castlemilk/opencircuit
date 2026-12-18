@@ -660,11 +660,27 @@ pub fn build_circuit_scene(
                 PackageFootprint::InductorShielded | PackageFootprint::Soic8 => 10.5,
                 _ => 8.5,
             };
-            heat_sources[heat_count] = [
+                heat_sources[heat_count] = [
                 comp.position_mm.x as f32,
                 comp.position_mm.y as f32,
                 tn,
                 radius,
+            ];
+            heat_count += 1;
+        }
+    }
+    // Also register any placed ThermalHotspot spatial probes as board heat sources!
+    for probe in &circuit.spatial_noise_probes {
+        if heat_count >= MAX_HEAT_SOURCES {
+            break;
+        }
+        if probe.enabled && probe.kind == NoiseSourceKind::ThermalHotspot {
+            let tn = (0.45 + 0.25 * probe.amplitude_v.abs() as f32).clamp(0.35, 0.96);
+            heat_sources[heat_count] = [
+                probe.position_mm.x as f32,
+                probe.position_mm.y as f32,
+                tn,
+                (probe.radius_mm as f32).clamp(6.0, 26.0),
             ];
             heat_count += 1;
         }
@@ -1352,6 +1368,91 @@ pub fn build_circuit_scene(
             min: base + Vec3::new(-pick_half.x, 0.0, -pick_half.z),
             max: base + Vec3::new(pick_half.x, pick_half.y * 2.0 + 1.5, pick_half.z),
         });
+    }
+
+    // 4b. Sculpted 3D Spatial Noise / EMI Near-Field Probe Beacons on Board Surface
+    mb.set_telem_tag(-1.0, -1.0, 0.0);
+    for probe in &circuit.spatial_noise_probes {
+        if !probe.enabled {
+            continue;
+        }
+        let px = probe.position_mm.x as f32;
+        let pz = probe.position_mm.y as f32;
+        let pr = (probe.radius_mm as f32).clamp(4.0, 48.0);
+        let py = comp_top_y + 0.14;
+        let (col, em) = match probe.kind {
+            NoiseSourceKind::EmiRadiator => ([0.98, 0.48, 0.10, 0.92], [1.65, 0.68, 0.12]),
+            NoiseSourceKind::ThermalHotspot => ([0.98, 0.22, 0.14, 0.92], [1.75, 0.30, 0.16]),
+            NoiseSourceKind::GroundBounce => ([0.72, 0.28, 0.98, 0.92], [1.20, 0.38, 1.65]),
+            NoiseSourceKind::EsdZap => ([0.14, 0.84, 1.0, 0.94], [0.22, 1.45, 1.88]),
+        };
+        let pulse_mat = [0.0, 0.24, 0.0, 6.0]; // material_id 6 = animated focus/field reticle!
+        // Sculpted RF near-field dipole pin + glowing emitter crown
+        mb.add_cylinder_y(
+            Vec3::new(px, comp_top_y + 0.04, pz),
+            1.15,
+            0.85,
+            0.35,
+            16,
+            [0.14, 0.15, 0.18, 1.0],
+            [0.0; 3],
+            [0.85, 0.32, 0.0, 2.0],
+            [0.0; 4],
+        );
+        mb.add_cylinder_y(
+            Vec3::new(px, comp_top_y + 0.35, pz),
+            0.28,
+            0.22,
+            3.1,
+            10,
+            [0.82, 0.85, 0.90, 1.0],
+            [0.0; 3],
+            [0.92, 0.22, 0.0, 2.0],
+            [0.0; 4],
+        );
+        mb.add_cylinder_y(
+            Vec3::new(px, comp_top_y + 3.25, pz),
+            0.88,
+            0.88,
+            0.48,
+            16,
+            col,
+            em,
+            pulse_mat,
+            [0.0, 0.0, 0.0, 1.0],
+        );
+        // Translucent coupling field footprint aura disc
+        mb.add_cylinder_y(
+            Vec3::new(px, comp_top_y + 0.06, pz),
+            pr * 0.92,
+            pr * 0.88,
+            0.03,
+            32,
+            [col[0], col[1], col[2], 0.16],
+            [em[0] * 0.22, em[1] * 0.22, em[2] * 0.22],
+            pulse_mat,
+            [0.0, 0.0, 0.0, 1.0],
+        );
+        // Inner & outer concentric segmented near-field ring contours
+        for (ring_r, segs, seg_len_ratio) in [(pr * 0.45, 16usize, 0.56f32), (pr, 24usize, 0.46f32)] {
+            let arc_step = (2.0 * PI) / segs as f32;
+            let bar_half_len = (ring_r * arc_step * seg_len_ratio * 0.5).max(0.45);
+            for s in 0..segs {
+                let ang = s as f32 * arc_step;
+                let (sa, ca) = ang.sin_cos();
+                let rx = px + ca * ring_r;
+                let rz = pz + sa * ring_r;
+                mb.add_box(
+                    Vec3::new(rx, py, rz),
+                    Vec3::new(0.16, 0.08, bar_half_len),
+                    -ang,
+                    col,
+                    em,
+                    pulse_mat,
+                    [0.0, 0.0, 0.0, 1.0],
+                );
+            }
+        }
     }
 
     // 5. Optional 3D Mechanical Enclosure Wireframe Cage & Ceiling Interference Highlight!

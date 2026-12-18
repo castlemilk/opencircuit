@@ -274,6 +274,32 @@
           <button id="btn-esd-neg" class="btn-hairline mono">-4.5V ESD Spike</button>
         </div>
       </div>
+
+      <div class="pop-section">
+        <div class="pop-row" style="margin-bottom:6px">
+          <span>Board Spatial Noise Spots</span>
+          <select id="sel-spatial-kind" class="mini-select mono" style="max-width:136px">
+            <option value="emi_radiator">EMI Near-Field</option>
+            <option value="thermal_hotspot">Thermal Hotspot</option>
+            <option value="ground_bounce">Ground Bounce</option>
+            <option value="esd_zap">ESD Arc Spot</option>
+          </select>
+        </div>
+        <div class="pop-row">
+          <span>Spot Amplitude / Radius</span>
+          <span id="spatial-params-val" class="mono">2.0V · 14mm</span>
+        </div>
+        <div class="spatial-sliders-row">
+          <input id="rng-spatial-amp" type="range" min="0.2" max="5.0" step="0.1" value="2.0" title="Localized Noise Amplitude (V)" />
+          <input id="rng-spatial-rad" type="range" min="6" max="32" step="1" value="14" title="Near-Field Coupling Radius (mm)" />
+        </div>
+        <div class="action-row-3 emc-spatial-btns" style="margin-top:6px">
+          <button id="btn-spatial-place" class="btn-hairline mono">Pick (N)</button>
+          <button id="btn-spatial-scatter" class="btn-solid mono">Random 3×</button>
+          <button id="btn-spatial-clear" class="btn-hairline mono">Clear</button>
+        </div>
+        <div id="spatial-probes-list" class="spatial-probes-list mono"></div>
+      </div>
     </div>
 
     <!-- Floating Studio Preferences / Settings Popover -->
@@ -390,11 +416,29 @@
           </section>
         </div>
 
-        <!-- TAB B: COMPONENTS / ASSETS (Figma-Style Searchable Part Library + Hierarchical Blocks + Importers) -->
+        <!-- TAB B: COMPONENTS / ASSETS (100-Part Hardware Vault + Primitives + Hierarchical Blocks + Importers) -->
         <div id="left-pane-insert" class="left-scroll">
           <section class="tree-group">
+            <button id="btn-open-vault" class="vault-launch-btn" type="button">
+              <span class="vault-launch-ico">
+                <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.45">
+                  <rect x="3" y="3" width="10" height="10" rx="1.6"/>
+                  <rect x="5.6" y="5.6" width="4.8" height="4.8" rx="0.6"/>
+                  <path d="M6 1.2v1.8M10 1.2v1.8M6 13v1.8M10 13v1.8M1.2 6h1.8M1.2 10h1.8M13 6h1.8M13 10h1.8"/>
+                </svg>
+              </span>
+              <span class="vault-launch-copy">
+                <span class="vault-launch-title">100-Part Hardware Vault</span>
+                <span class="vault-launch-sub mono">ESP32 · STM32 · Datasheets &amp; ±% Tol</span>
+              </span>
+              <span class="vault-launch-kbd mono">B</span>
+            </button>
+            <div id="sidebar-vault-matches" class="sidebar-vault-matches hidden"></div>
+          </section>
+
+          <section class="tree-group">
             <div class="tree-group-head">
-              <span class="tree-group-title">Electronic Primitives</span>
+              <span class="tree-group-title">Quick Primitives</span>
               <span class="muted-xs">Click to place</span>
             </div>
             <div id="palette-grid" class="asset-grid"></div>
@@ -562,15 +606,23 @@
             <div id="circuit-num-rail" class="num-rail" aria-label="Circuit Index"></div>
           </div>
 
-          <!-- Center Figma Tool Dock (Select / Move / Route / Wire 2D + Camera & Optimize) -->
+          <!-- Center Figma Tool Dock (Probe/Pan / Orbit / Move / Route / Noise / Measure / Wire 2D + Camera & Optimize) -->
           <div class="figma-dock" role="toolbar" aria-label="Editor tools">
-            <button id="btn-tool-select" class="dock-btn active" title="Select & Probe Component DSO (V)">
+            <button id="btn-tool-select" class="dock-btn active" title="Probe, Pan Board &amp; Drag Parts (V)">
               <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.45">
                 <polygon points="3.5,2.2 12.8,8.4 8.2,9.4 6.2,13.6"/>
               </svg>
               <span>Probe</span>
             </button>
-            <button id="btn-move-mode" class="dock-btn" title="Move Component on 0.5mm Grid (M)">
+            <button id="btn-orbit-mode" class="dock-btn" title="3D Orbit / Tilt Camera (O or Right-Drag)">
+              <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4">
+                <ellipse cx="8" cy="8" rx="6.2" ry="2.7"/>
+                <ellipse cx="8" cy="8" rx="2.7" ry="6.2"/>
+                <circle cx="8" cy="8" r="1.2" fill="currentColor" stroke="none"/>
+              </svg>
+              <span>Orbit</span>
+            </button>
+            <button id="btn-move-mode" class="dock-btn" title="Move Component on Snap Grid (M)">
               <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.45">
                 <path d="M8 2v12M2 8h12M6 4l2-2 2 2M6 12l2 2 2-2M4 6L2 8l2 2M12 6l2 2-2 2"/>
               </svg>
@@ -582,6 +634,14 @@
                 <polyline points="4.3,11.5 7.5,8.5 7.5,5.5 11.6,4.2"/>
               </svg>
               <span>Route</span>
+            </button>
+            <button id="btn-noise-mode" class="dock-btn" title="Drop Localized EMI / Thermal Noise Spot on Board (N)">
+              <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.45">
+                <circle cx="8" cy="8" r="1.6" fill="currentColor" stroke="none"/>
+                <circle cx="8" cy="8" r="4.1" stroke-dasharray="2.4 1.6"/>
+                <circle cx="8" cy="8" r="6.4" stroke-dasharray="2.8 2.2"/>
+              </svg>
+              <span>Noise</span>
             </button>
             <button id="btn-measure-mode" class="dock-btn" title="3D Distance Caliper &amp; Differential Voltage Probe ΔV (L)">
               <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.45">
@@ -1008,7 +1068,8 @@
               </div>
               <div class="dso-emc-quick mono">
                 <span class="dso-emc-lbl">EMC Stress:</span>
-                <button id="btn-dso-open-emc" class="mini-btn">Noise / EMI Lab…</button>
+                <button id="btn-dso-open-emc" class="mini-btn">Noise Lab…</button>
+                <button id="btn-dso-scatter-noise" class="mini-btn">+ Random Spot</button>
                 <button id="btn-dso-esd-pos" class="mini-btn">+4.5V ESD</button>
                 <button id="btn-dso-esd-neg" class="mini-btn">-4.5V ESD</button>
               </div>
@@ -1038,6 +1099,7 @@
               <div class="inst-bar">
                 <span class="inst-title">Live Pins &amp; Parameters</span>
                 <div class="inst-controls">
+                  <button id="btn-comp-datasheet" class="mini-btn" title="Open Component Datasheet &amp; Process Tolerances Explorer">Datasheet</button>
                   <button id="btn-comp-dup" class="mini-btn" title="Duplicate Component (Cmd+D)">Duplicate</button>
                   <button id="btn-comp-rotate" class="mini-btn">Rotate 90°</button>
                 </div>
@@ -1113,6 +1175,46 @@
       </div>
 
       <div id="library-grid" class="library-grid"></div>
+    </div>
+  </div>
+
+  <!-- 100-Component Normalized Hardware Vault & Interactive Datasheet / Process Tolerance Explorer -->
+  <div id="catalog-modal" class="catalog-backdrop hidden" aria-label="100-Component Hardware Vault and Datasheet Explorer">
+    <div class="catalog-dialog">
+      <div class="catalog-head">
+        <div class="catalog-head-left">
+          <div class="catalog-head-badge mono">OPENCIRCUIT VAULT</div>
+          <div>
+            <h2 class="catalog-h2">Normalized Component Library &amp; Datasheet Explorer</h2>
+            <p class="catalog-sub">100 real-world parts normalized into OpenCircuit v1 format with process tolerances, thermal envelopes &amp; pinouts.</p>
+          </div>
+        </div>
+        <div class="catalog-head-right">
+          <span id="catalog-count-pill" class="count-pill mono">100 / 100</span>
+          <button id="btn-catalog-close" class="icon-btn" aria-label="Close Component Vault">
+            <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5">
+              <line x1="3" y1="3" x2="13" y2="13"/><line x1="13" y1="3" x2="3" y2="13"/>
+            </svg>
+          </button>
+        </div>
+      </div>
+
+      <div class="catalog-body">
+        <!-- Left Pane: Search + Category Filter + Scrollable 100-Part Index -->
+        <div class="catalog-list-pane">
+          <div class="catalog-search-box">
+            <svg width="13.5" height="13.5" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5">
+              <circle cx="7" cy="7" r="4.8"/><line x1="10.6" y1="10.6" x2="14" y2="14"/>
+            </svg>
+            <input id="catalog-search" type="search" placeholder="Search 100 parts: ESP32, RP2040, STM32, MOSFET, 10kΩ, BME280…" autocomplete="off" />
+          </div>
+          <div id="catalog-cats" class="catalog-cats"></div>
+          <div id="catalog-part-list" class="catalog-part-list"></div>
+        </div>
+
+        <!-- Right Pane: Per-Component Interactive Datasheet, Tolerances, Pinout & OpenCircuit YAML -->
+        <div id="catalog-detail-pane" class="catalog-detail-pane"></div>
+      </div>
     </div>
   </div>
 

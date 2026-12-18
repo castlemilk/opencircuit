@@ -115,6 +115,25 @@ const TOOLTIP_CATALOG = [
     body: "Browse 10 built-in hardware topologies, create a blank PCB or breadboard, open .oc.yaml files, or load saved projects.",
   },
   {
+    sel: "#btn-mcp-modal",
+    tag: "MCP · API",
+    title: "OpenCircuit MCP Server & REST API",
+    body: "Connect AI agents via stdio MCP (15 Rust EDA tools), Connect-Go HTTP MCP (POST /mcp), REST /api/v1/*, or test live JSON tool outputs.",
+  },
+  {
+    sel: "#btn-scope-bench",
+    tag: "SCOPE BENCH",
+    title: "Multi-Channel Logic & Analog Bench",
+    body: "Watch up to 4 synchronized live circuit nets simultaneously in stacked oscilloscope lanes with Vpp readouts and 3D cross-probing.",
+    kbd: "S",
+  },
+  {
+    sel: '#tools-tabs [data-tool="perf"]',
+    tag: "PERF LAB",
+    title: "Circuit Performance & Experiment Lab",
+    body: "Holistic health scorecards, Baseline A ↔ B experiment diffing, sorted Power/Thermal waterfall, AC Bode response, and engineering insights.",
+  },
+  {
     sel: "#btn-perf-toggle",
     tag: "PROFILER",
     title: "Live Engine Profiler",

@@ -986,3 +986,202 @@ export function drawFftSpectrum(canvas, allSamples, darkScope = true) {
     subtitle: `f₁ ${fFund.toFixed(1)}Hz · THD ${thdPct.toFixed(1)}% · Floor ${floorDb.toFixed(0)}dBV`,
   };
 }
+
+
+/**
+ * Draws an AC Bode Transfer Function plot (Gain dB solid + Phase deg dashed) across logarithmic decades.
+ */
+export function drawBodePlot(canvas, bode, darkScope = true) {
+  if (!canvas) return;
+  const { ctx, w, h, dpr } = prepCanvas(canvas);
+  const pal = scopePalette(darkScope);
+  paintScopeBackdrop(ctx, w, h, pal);
+
+  const pts = bode?.points || [];
+  if (pts.length < 2) {
+    ctx.font = `600 ${10 * dpr}px ui-monospace, monospace`;
+    ctx.fillStyle = pal.inkMuted;
+    ctx.fillText("No AC transfer points available", 14 * dpr, h * 0.5);
+    return;
+  }
+
+  const padL = 38 * dpr, padR = 32 * dpr, padT = 14 * dpr, padB = 20 * dpr;
+  const pw = w - padL - padR, ph = h - padT - padB;
+  const logMin = Math.log10(Math.max(1, pts[0].freq_hz));
+  const logMax = Math.log10(Math.max(10, pts[pts.length - 1].freq_hz));
+
+  let magMin = -60, magMax = 10;
+  for (const p of pts) {
+    if (p.mag_db > magMax - 4) magMax = Math.ceil((p.mag_db + 6) / 10) * 10;
+    if (p.mag_db < magMin) magMin = Math.max(-90, Math.floor(p.mag_db / 10) * 10);
+  }
+  const mapX = (f) => padL + ((Math.log10(Math.max(1, f)) - logMin) / Math.max(0.1, logMax - logMin)) * pw;
+  const mapMag = (db) => padT + (1 - (Math.max(magMin, Math.min(magMax, db)) - magMin) / Math.max(1, magMax - magMin)) * ph;
+  const mapPhase = (deg) => padT + (1 - (Math.max(-180, Math.min(180, deg)) + 180) / 360) * ph;
+
+  // Grid (horizontal + log decades)
+  ctx.strokeStyle = pal.grid;
+  ctx.lineWidth = 1;
+  for (let i = 0; i <= 4; i++) {
+    const y = Math.round(padT + (ph * i) / 4) + 0.5;
+    ctx.beginPath(); ctx.moveTo(padL, y); ctx.lineTo(padL + pw, y); ctx.stroke();
+  }
+  const startDec = Math.ceil(logMin);
+  const endDec = Math.floor(logMax);
+  ctx.font = `600 ${8.5 * dpr}px ui-monospace, monospace`;
+  ctx.fillStyle = pal.inkMuted;
+  for (let d = startDec; d <= endDec; d++) {
+    const f = Math.pow(10, d);
+    const x = Math.round(mapX(f)) + 0.5;
+    ctx.beginPath(); ctx.moveTo(x, padT); ctx.lineTo(x, padT + ph); ctx.stroke();
+    const lbl = f >= 1e6 ? `${f / 1e6}M` : f >= 1e3 ? `${f / 1e3}k` : `${f}`;
+    ctx.fillText(lbl, x - 7 * dpr, h - 5 * dpr);
+  }
+
+  // 0 dB reference hairline
+  if (0 >= magMin && 0 <= magMax) {
+    const y0 = Math.round(mapMag(0)) + 0.5;
+    ctx.strokeStyle = pal.gridMajor;
+    ctx.setLineDash([3 * dpr, 3 * dpr]);
+    ctx.beginPath(); ctx.moveTo(padL, y0); ctx.lineTo(padL + pw, y0); ctx.stroke();
+    ctx.setLineDash([]);
+  }
+
+  // Phase curve (dashed amber)
+  ctx.strokeStyle = pal.trig;
+  ctx.lineWidth = 1.2 * dpr;
+  ctx.setLineDash([4 * dpr, 3 * dpr]);
+  ctx.beginPath();
+  pts.forEach((p, idx) => {
+    const x = mapX(p.freq_hz), y = mapPhase(p.phase_deg);
+    if (idx === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+  });
+  ctx.stroke();
+  ctx.setLineDash([]);
+
+  // Gain curve (solid cyan/vermilion with subtle under-fill)
+  ctx.beginPath();
+  pts.forEach((p, idx) => {
+    const x = mapX(p.freq_hz), y = mapMag(p.mag_db);
+    if (idx === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+  });
+  ctx.strokeStyle = pal.ch2;
+  ctx.lineWidth = 2.0 * dpr;
+  ctx.stroke();
+
+  // -3dB bandwidth marker
+  if (bode.bandwidth_3db_hz) {
+    const bx = mapX(bode.bandwidth_3db_hz);
+    const by = mapMag(bode.dc_gain_db - 3);
+    ctx.strokeStyle = pal.barPeak;
+    ctx.lineWidth = 1.1 * dpr;
+    ctx.setLineDash([2 * dpr, 2 * dpr]);
+    ctx.beginPath(); ctx.moveTo(bx, padT); ctx.lineTo(bx, padT + ph); ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.fillStyle = pal.barPeak;
+    ctx.beginPath(); ctx.arc(bx, by, 3.2 * dpr, 0, Math.PI * 2); ctx.fill();
+  }
+
+  // Axis edge labels
+  ctx.fillStyle = pal.ch2;
+  ctx.fillText(`${magMax.toFixed(0)}dB`, 3 * dpr, padT + 8 * dpr);
+  ctx.fillText(`${magMin.toFixed(0)}dB`, 3 * dpr, padT + ph);
+  ctx.fillStyle = pal.trig;
+  ctx.fillText(`+180°`, padL + pw + 3 * dpr, padT + 8 * dpr);
+  ctx.fillText(`-180°`, padL + pw + 3 * dpr, padT + ph);
+}
+
+export const BENCH_CHANNEL_COLORS = ["#f97316", "#38bdf8", "#a855f7", "#10b981"];
+
+/**
+ * Draws the collapsible Multi-Channel Logic & Analog Scope Bench (1..4 synchronized live circuit nets).
+ */
+export function drawMultiNetScopeBench(canvas, channels, netHistory) {
+  if (!canvas) return;
+  const { ctx, w, h, dpr } = prepCanvas(canvas);
+  ctx.fillStyle = "#080d16";
+  ctx.fillRect(0, 0, w, h);
+
+  if (!channels || channels.length === 0) {
+    ctx.font = `600 ${11 * dpr}px ui-monospace, monospace`;
+    ctx.fillStyle = "#64748b";
+    ctx.fillText("Select 1–4 circuit nets above to watch synchronized real-time waveforms", 16 * dpr, h * 0.52);
+    return;
+  }
+
+  const n = channels.length;
+  const padL = 78 * dpr;
+  const padR = 92 * dpr;
+  const pw = Math.max(40, w - padL - padR);
+  const laneH = h / n;
+
+  // Vertical time grid
+  ctx.strokeStyle = "rgba(148, 163, 184, 0.11)";
+  ctx.lineWidth = 1;
+  for (let i = 0; i <= 10; i++) {
+    const gx = Math.round(padL + (pw * i) / 10) + 0.5;
+    ctx.beginPath(); ctx.moveTo(gx, 0); ctx.lineTo(gx, h); ctx.stroke();
+  }
+
+  channels.forEach((netName, idx) => {
+    const y0 = idx * laneH;
+    const col = BENCH_CHANNEL_COLORS[idx % BENCH_CHANNEL_COLORS.length];
+    if (idx > 0) {
+      ctx.strokeStyle = "rgba(148, 163, 184, 0.18)";
+      ctx.beginPath();
+      ctx.moveTo(0, Math.round(y0) + 0.5);
+      ctx.lineTo(w, Math.round(y0) + 0.5);
+      ctx.stroke();
+    }
+
+    const slice = (Array.isArray(netHistory) ? netHistory : []).slice(-160);
+    const vals = slice.map((s) => (s?.volts?.[netName] ?? 0));
+    let vmin = 0, vmax = 5;
+    if (vals.length > 0) {
+      vmin = Infinity; vmax = -Infinity;
+      for (const v of vals) {
+        if (v < vmin) vmin = v;
+        if (v > vmax) vmax = v;
+      }
+      const span = Math.max(0.5, vmax - vmin);
+      vmin -= span * 0.14;
+      vmax += span * 0.14;
+    }
+
+    // Left channel tag
+    ctx.fillStyle = col;
+    ctx.font = `700 ${9.5 * dpr}px ui-monospace, monospace`;
+    ctx.fillText(`CH${idx + 1}`, 8 * dpr, y0 + laneH * 0.44);
+    ctx.fillStyle = "#e2e8f0";
+    ctx.font = `600 ${9.5 * dpr}px ui-monospace, monospace`;
+    ctx.fillText(netName.slice(0, 9), 8 * dpr, y0 + laneH * 0.78);
+
+    if (vals.length >= 2) {
+      const top = y0 + 5 * dpr;
+      const usable = Math.max(8, laneH - 10 * dpr);
+      ctx.beginPath();
+      vals.forEach((v, k) => {
+        const x = padL + (k / (vals.length - 1)) * pw;
+        const y = top + (1 - (v - vmin) / Math.max(1e-4, vmax - vmin)) * usable;
+        if (k === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+      });
+      ctx.strokeStyle = col;
+      ctx.lineWidth = 1.65 * dpr;
+      ctx.stroke();
+
+      const lastV = vals[vals.length - 1];
+      let rawMin = Infinity, rawMax = -Infinity;
+      for (const v of vals) {
+        if (v < rawMin) rawMin = v;
+        if (v > rawMax) rawMax = v;
+      }
+      const vpp = rawMax - rawMin;
+      ctx.fillStyle = "#f8fafc";
+      ctx.font = `700 ${9.5 * dpr}px ui-monospace, monospace`;
+      ctx.fillText(`${lastV >= 0 ? "+" : ""}${lastV.toFixed(2)}V`, padL + pw + 8 * dpr, y0 + laneH * 0.44);
+      ctx.fillStyle = "#94a3b8";
+      ctx.font = `500 ${8.5 * dpr}px ui-monospace, monospace`;
+      ctx.fillText(`pp ${vpp.toFixed(2)}V`, padL + pw + 8 * dpr, y0 + laneH * 0.78);
+    }
+  });
+}

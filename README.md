@@ -68,6 +68,8 @@ OpenCircuit combines a SPICE-grade Modified Nodal Analysis (MNA) physics engine,
 | **Manufacturing CAM, MCAD, ECO & Interop (`opencircuit-core`, `server/`)** | **ISO-10303-21 STEP AP214 (`.step`)** solid BREP mechanical CAD export, **3D Mechanical Enclosure Fit & ceiling collision checker**, **IPC-2581 Rev B unified XML**, 9-file Gerber/Drill/CPL + **1-click PKZIP Fab Bundle**, Wavefront `.obj` export, **KiCad 6/7/8 `.kicad_pcb` & Altium ASCII `.PcbDoc` importers**, **SPICE `.MODEL`/`.SUBCKT` silicon importer**, **hierarchical sub-circuit blocks**, **Hardware ECO Diff & baseline revert**, **distributor BOM volume economics**, and **real-time SSE collaborative rooms** on Connect-Go. |
 | **APIs & Multi-Language SDKs** | Canonical Protobuf schema (`proto/opencircuit/v1/`) linted with **Buf**, served via **Connect-Go** (`HTTP/1.1`, `HTTP/2`, `gRPC`, `gRPC-Web`, `Connect JSON`) proxying to the Rust `tonic` gRPC core engine, with idiomatic SDKs in **YAML**, **TypeScript**, **Go**, and **Python**. |
 | **Benchmarks, Instrumentation & Profiling (`opencircuit-core::perf`, `opencircuit-engine bench/profile`)** | Statistical release benchmark suite (`task bench`, `task bench:save`, `task bench:compare`) across MNA simulation (including a 52-component stress board), FEM/RF, 3D mesh generation, layout, DRC & CAM with automated regression diffing and bottleneck detection; **Perfetto / Chrome Trace JSON** export (`task profile`, compatible with `ui.perfetto.dev`); zero-alloc in-place MNA LU solver, persistent reusable GPU vertex/index buffers, fast in-place telemetry vertex patching (`6.4×` faster live updates, `120 FPS` at `<5%` 60Hz budget in WebGPU), and a live in-browser **Engine Profiler HUD (`P`)** with 120-frame stacked flamegraph & 1-click trace download. |
+| **Performance Lab, Scope Bench & Altium Precision UX (`opencircuit-sim::performance`, `web/`)** | Holistic **Circuit Performance & Experiment Lab** (`Perf` tab): Health/Efficiency/Thermal/EMC KPI scorecards, **Baseline A ↔ Live B** what-if snapshot diff & 1-click restore, clickable sorted **Power & Thermal Dissipation Waterfall**, logarithmic **AC Bode Gain & Phase** analyzer, actionable **Engineering Insights**, collapsible 4-channel synchronized **Multi-Channel Logic & Analog Scope Bench (`S`)**, **Shift+Click Multi-Select Altium Align & Distribute Bar**, **Right-Click Shadcn Context Menu**, movable first-class **Noise & EMC Emitter Components**, and **IPC-2141 Microstrip/Stripline Controlled Impedance Calculator**. |
+| **Native MCP Server, REST API & OpenAPI 3.1 (`opencircuit-engine mcp`, `server/`)** | First-class **Model Context Protocol (MCP 2025-03-26)** stdio server (`opencircuit-engine mcp` / `task mcp`) exposing **15 native Rust EDA tools**, workspace resources & audit prompts — plus upgraded Connect-Go Gateway endpoints: Streamable HTTP MCP (`POST /mcp`), REST JSON API (`/api/v1/*`), OpenAPI 3.1 schema (`/openapi.json`), interactive docs (`/docs`), and an in-Studio **MCP & API Connect Modal** with live JSON-RPC tool testing. |
 
 ---
 
@@ -123,8 +125,28 @@ task up:web
 
 Active local endpoints:
 - **Browser Studio (Rust/WASM + WebGPU)**: `http://127.0.0.1:5178`
-- **Connect-Go API Gateway**: `http://127.0.0.1:8080` (`/healthz`)
+- **Connect-Go API & HTTP MCP Gateway**: `http://127.0.0.1:8080` (`/docs`, `/openapi.json`, `POST /mcp`, `/api/v1/*`, `/healthz`)
 - **Rust Core Engine (gRPC)**: `127.0.0.1:50051`
+
+### Connect AI Agents via Model Context Protocol (MCP)
+
+```bash
+# Run the native Rust MCP JSON-RPC 2.0 server over stdio (15 tools + resources + prompts):
+task mcp
+```
+
+Add to Claude Desktop, Cursor, or Antigravity `mcpServers`:
+
+```json
+{
+  "mcpServers": {
+    "opencircuit": {
+      "command": "opencircuit-engine",
+      "args": ["mcp"]
+    }
+  }
+}
+```
 
 ### Launch the Native Rust Desktop CAD App
 

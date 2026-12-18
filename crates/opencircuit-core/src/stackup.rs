@@ -308,3 +308,143 @@ pub fn analyze_stackup_and_nets(
         total_copper_mm,
     }
 }
+
+/// Interactive Altium-grade IPC-2141 / Wadell Controlled Impedance & IPC-2221 Ampacity Calculator.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ImpedanceCalcInput {
+    /// "microstrip" or "stripline"
+    #[serde(default = "default_topology")]
+    pub topology: String,
+    pub width_mm: f64,
+    pub spacing_mm: f64,
+    pub dielectric_h_mm: f64,
+    pub copper_oz: f64,
+    pub epsilon_r: f64,
+}
+
+fn default_topology() -> String {
+    "microstrip".into()
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ImpedanceCalcResult {
+    pub topology: String,
+    pub width_mm: f64,
+    pub spacing_mm: f64,
+    pub dielectric_h_mm: f64,
+    pub copper_t_mm: f64,
+    pub epsilon_r: f64,
+    pub z0_ohms: f64,
+    pub z_diff_ohms: f64,
+    pub epsilon_eff: f64,
+    pub prop_delay_ps_per_mm: f64,
+    pub dc_ohm_per_meter: f64,
+    pub ampacity_10c_a: f64,
+    pub ampacity_20c_a: f64,
+    pub width_for_50ohm_mm: f64,
+}
+
+pub fn calculate_ipc2141_impedance(inp: &ImpedanceCalcInput) -> ImpedanceCalcResult {
+    let w = inp.width_mm.clamp(0.05, 10.0);
+    let s = inp.spacing_mm.clamp(0.05, 10.0);
+    let h = inp.dielectric_h_mm.clamp(0.04, 5.0);
+    let oz = inp.copper_oz.clamp(0.25, 6.0);
+    let t = oz * 0.035;
+    let er = inp.epsilon_r.clamp(1.2, 12.0);
+    let is_stripline = inp.topology.eq_ignore_ascii_case("stripline");
+
+    let (z0, e_eff) = if is_stripline {
+        // IPC-2141 symmetric stripline Z0 = (60 / sqrt(er)) * ln(4*(2h + t) / (0.67*pi*(0.8*w + t)))
+        let b = (2.0 * h + t).max(0.1);
+        let denom = (0.67 * std::f64::consts::PI * (0.8 * w + t)).max(1e-4);
+        let z = (60.0 / er.sqrt()) * (4.0 * b / denom).max(1.05).ln();
+        (z.clamp(12.0, 180.0), er)
+    } else {
+        microstrip_impedance(w, h, t, er)
+    };
+
+    // Coupled differential pair impedance Z_diff ≈ 2 * Z0 * (1 - 0.48 * exp(-0.96 * s / h))
+    let coupling = if is_stripline {
+        0.347 * (-2.9 * (s / (2.0 * h)).max(0.05)).exp()
+    } else {
+        0.48 * (-0.96 * (s / h).max(0.05)).exp()
+    };
+    let z_diff = (2.0 * z0 * (1.0 - coupling)).clamp(20.0, 260.0);
+
+    // Binary search for 50 Ohm single-ended width on the same stackup
+    let mut lo = 0.05f64;
+    let mut hi = 6.0f64;
+    for _ in 0..24 {
+        let mid = 0.5 * (lo + hi);
+        let z_mid = if is_stripline {
+            let b = (2.0 * h + t).max(0.1);
+            let denom = (0.67 * std::f64::consts::PI * (0.8 * mid + t)).max(1e-4);
+            (60.0 / er.sqrt()) * (4.0 * b / denom).max(1.05).ln()
+        } else {
+            microstrip_impedance(mid, h, t, er).0
+        };
+        if z_mid > 50.0 {
+            lo = mid;
+        } else {
+            hi = mid;
+        }
+    }
+
+    let prop_delay_ps_per_mm = e_eff.sqrt() / 0.299_792_458;
+    let dc_ohm_per_meter = (1.68e-5 * 1000.0) / (w * t).max(1e-6);
+    let ampacity_10c_a = ipc2221_ampacity(w, t, 10.0) * if is_stripline { 0.52 } else { 1.0 };
+    let ampacity_20c_a = ipc2221_ampacity(w, t, 20.0) * if is_stripline { 0.52 } else { 1.0 };
+
+    ImpedanceCalcResult {
+        topology: if is_stripline {
+            "stripline".into()
+        } else {
+            "microstrip".into()
+        },
+        width_mm: w,
+        spacing_mm: s,
+        dielectric_h_mm: h,
+        copper_t_mm: t,
+        epsilon_r: er,
+        z0_ohms: (z0 * 10.0).round() / 10.0,
+        z_diff_ohms: (z_diff * 10.0).round() / 10.0,
+        epsilon_eff: (e_eff * 100.0).round() / 100.0,
+        prop_delay_ps_per_mm: (prop_delay_ps_per_mm * 100.0).round() / 100.0,
+        dc_ohm_per_meter: (dc_ohm_per_meter * 100.0).round() / 100.0,
+        ampacity_10c_a: (ampacity_10c_a * 100.0).round() / 100.0,
+        ampacity_20c_a: (ampacity_20c_a * 100.0).round() / 100.0,
+        width_for_50ohm_mm: (0.5 * (lo + hi) * 1000.0).round() / 1000.0,
+    }
+}
+
+#[cfg(test)]
+mod impedance_tests {
+    use super::*;
+
+    #[test]
+    fn ipc2141_microstrip_and_stripline_produce_physical_impedance() {
+        let ms = calculate_ipc2141_impedance(&ImpedanceCalcInput {
+            topology: "microstrip".into(),
+            width_mm: 0.35,
+            spacing_mm: 0.20,
+            dielectric_h_mm: 0.20,
+            copper_oz: 1.0,
+            epsilon_r: 4.2,
+        });
+        assert!(ms.z0_ohms > 35.0 && ms.z0_ohms < 75.0, "got z0={}", ms.z0_ohms);
+        assert!(ms.z_diff_ohms > 60.0 && ms.z_diff_ohms < 140.0);
+        assert!(ms.width_for_50ohm_mm > 0.15 && ms.width_for_50ohm_mm < 0.70);
+        assert!(ms.prop_delay_ps_per_mm > 4.5 && ms.prop_delay_ps_per_mm < 7.5);
+
+        let sl = calculate_ipc2141_impedance(&ImpedanceCalcInput {
+            topology: "stripline".into(),
+            width_mm: 0.20,
+            spacing_mm: 0.20,
+            dielectric_h_mm: 0.20,
+            copper_oz: 1.0,
+            epsilon_r: 4.2,
+        });
+        assert!(sl.z0_ohms > 25.0 && sl.z0_ohms < 90.0);
+        assert!(sl.ampacity_10c_a < ms.ampacity_10c_a);
+    }
+}

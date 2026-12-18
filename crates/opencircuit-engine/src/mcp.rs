@@ -1,0 +1,1096 @@
+//! OpenCircuit Native Model Context Protocol (MCP) Server (`opencircuit-engine mcp`).
+//!
+//! Speaks JSON-RPC 2.0 over newline-delimited stdio (MCP 2025-03-26 / 2024-11-05)
+//! so AI agents (Claude Desktop, Cursor, Antigravity, Codex, custom orchestrators)
+//! can build circuits, ingest datasheets to `ocspec/v1`, drop & move localized EMI /
+//! thermal noise emitters, run MNA / AC Bode / Monte Carlo / Thermal-PDN FEM / SI /
+//! DRC analysis, optimize PCB placement, and export fabrication artifacts directly.
+
+use anyhow::Result;
+use opencircuit_core as core;
+use opencircuit_sim as sim;
+use serde_json::{json, Value};
+use std::collections::BTreeMap;
+use std::io::{self, BufRead, Write};
+
+const PROTOCOL_VERSION: &str = "2025-03-26";
+const SERVER_NAME: &str = "opencircuit-mcp";
+const SERVER_VERSION: &str = env!("CARGO_PKG_VERSION");
+
+/// Stateful in-memory workspace shared across MCP tool & resource calls in a session.
+pub struct McpServer {
+    circuits: BTreeMap<String, core::Circuit>,
+    active_circuit_id: String,
+    sim_config: core::SimulationConfig,
+}
+
+impl McpServer {
+    pub fn new() -> Self {
+        let mut circuits = BTreeMap::new();
+        for preset in core::list_presets() {
+            if let Some(mut c) = core::load_preset(preset.id) {
+                c.id = preset.id.to_string();
+                circuits.insert(c.id.clone(), c);
+            }
+        }
+        let active_circuit_id = circuits
+            .contains_key("mosfet_led_driver")
+            .then(|| "mosfet_led_driver".to_string())
+            .or_else(|| circuits.keys().next().cloned())
+            .unwrap_or_default();
+        Self {
+            circuits,
+            active_circuit_id,
+            sim_config: core::SimulationConfig::default(),
+        }
+    }
+
+    /// Runs the stdio newline-delimited JSON-RPC 2.0 MCP server loop until EOF.
+    pub fn run_stdio(&mut self) -> Result<()> {
+        let stdin = io::stdin();
+        let stdout = io::stdout();
+        let mut out = io::BufWriter::new(stdout.lock());
+
+        for line in stdin.lock().lines() {
+            let line = line?;
+            let trimmed = line.trim();
+            if trimmed.is_empty() {
+                continue;
+            }
+            match serde_json::from_str::<Value>(trimmed) {
+                Ok(req) => {
+                    if let Some(resp) = self.handle_jsonrpc(&req) {
+                        serde_json::to_writer(&mut out, &resp)?;
+                        out.write_all(b"\n")?;
+                        out.flush()?;
+                    }
+                }
+                Err(e) => {
+                    let err_resp = json!({
+                        "jsonrpc": "2.0",
+                        "id": Value::Null,
+                        "error": { "code": -32700, "message": format!("Parse error: {e}") }
+                    });
+                    serde_json::to_writer(&mut out, &err_resp)?;
+                    out.write_all(b"\n")?;
+                    out.flush()?;
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// Handles a single JSON-RPC 2.0 request or notification; returns `None` for notifications.
+    pub fn handle_jsonrpc(&mut self, req: &Value) -> Option<Value> {
+        let id = req.get("id").cloned();
+        let method = req.get("method").and_then(Value::as_str).unwrap_or("");
+        let params = req.get("params").cloned().unwrap_or_else(|| json!({}));
+
+        // Notifications have no `id` and expect no reply
+        if id.is_none() || method.starts_with("notifications/") {
+            return None;
+        }
+        let id_val = id.unwrap_or(Value::Null);
+
+        let result = match method {
+            "initialize" => Ok(json!({
+                "protocolVersion": PROTOCOL_VERSION,
+                "capabilities": {
+                    "tools": { "listChanged": false },
+                    "resources": { "subscribe": false, "listChanged": false },
+                    "prompts": { "listChanged": false }
+                },
+                "serverInfo": {
+                    "name": SERVER_NAME,
+                    "version": SERVER_VERSION
+                },
+                "instructions": "OpenCircuit EDA MCP server: design, simulate, stress-test with localized EMI/thermal noise components, optimize PCB placement, ingest datasheets to ocspec/v1, and export Gerber/IPC-2581/STEP manufacturing outputs."
+            })),
+            "ping" => Ok(json!({})),
+            "tools/list" => Ok(json!({ "tools": tool_definitions() })),
+            "tools/call" => {
+                let name = params.get("name").and_then(Value::as_str).unwrap_or("");
+                let args = params.get("arguments").cloned().unwrap_or_else(|| json!({}));
+                match self.call_tool(name, &args) {
+                    Ok(payload) => Ok(json!({
+                        "content": [{
+                            "type": "text",
+                            "text": serde_json::to_string_pretty(&payload).unwrap_or_else(|_| payload.to_string())
+                        }],
+                        "structuredContent": payload,
+                        "isError": false
+                    })),
+                    Err(msg) => Ok(json!({
+                        "content": [{ "type": "text", "text": msg }],
+                        "isError": true
+                    })),
+                }
+            }
+            "resources/list" => Ok(json!({ "resources": self.list_resources() })),
+            "resources/read" => {
+                let uri = params.get("uri").and_then(Value::as_str).unwrap_or("");
+                self.read_resource(uri)
+            }
+            "prompts/list" => Ok(json!({ "prompts": prompt_definitions() })),
+            "prompts/get" => {
+                let name = params.get("name").and_then(Value::as_str).unwrap_or("");
+                let args = params.get("arguments").cloned().unwrap_or_else(|| json!({}));
+                get_prompt(name, &args)
+            }
+            other => Err((-32601, format!("Method not found: {other}"))),
+        };
+
+        Some(match result {
+            Ok(res) => json!({ "jsonrpc": "2.0", "id": id_val, "result": res }),
+            Err((code, message)) => json!({
+                "jsonrpc": "2.0",
+                "id": id_val,
+                "error": { "code": code, "message": message }
+            }),
+        })
+    }
+
+    fn resolve_circuit_id(&self, args: &Value) -> Result<String, String> {
+        let id = args
+            .get("circuit_id")
+            .and_then(Value::as_str)
+            .filter(|s| !s.is_empty())
+            .unwrap_or(&self.active_circuit_id);
+        if self.circuits.contains_key(id) {
+            return Ok(id.to_string());
+        }
+        let norm = id.replace('-', "_");
+        if self.circuits.contains_key(&norm) {
+            return Ok(norm);
+        }
+        let hyphen = id.replace('_', "-");
+        if self.circuits.contains_key(&hyphen) {
+            return Ok(hyphen);
+        }
+        Err(format!(
+            "Circuit '{id}' not found in MCP workspace. Available: {:?}",
+            self.circuits.keys().collect::<Vec<_>>()
+        ))
+    }
+
+    fn call_tool(&mut self, name: &str, args: &Value) -> Result<Value, String> {
+        match name {
+            "list_presets" => {
+                let presets: Vec<Value> = core::list_presets()
+                    .into_iter()
+                    .map(|p| {
+                        json!({
+                            "id": p.id,
+                            "name": p.name,
+                            "category": p.category,
+                            "description": p.description
+                        })
+                    })
+                    .collect();
+                Ok(json!({
+                    "count": presets.len(),
+                    "active_circuit_id": self.active_circuit_id,
+                    "presets": presets
+                }))
+            }
+            "load_preset" => {
+                let preset_id = args
+                    .get("preset_id")
+                    .and_then(Value::as_str)
+                    .ok_or("Missing required argument 'preset_id'")?;
+                let mut c = core::load_preset(preset_id)
+                    .ok_or_else(|| format!("Unknown preset '{preset_id}'"))?;
+                c.id = preset_id.to_string();
+                let summary = json!({
+                    "circuit_id": c.id,
+                    "name": c.name,
+                    "components": c.components.len(),
+                    "nets": c.nets.len(),
+                    "board_mm": [c.board.width_mm, c.board.height_mm],
+                    "board_style": c.board.style
+                });
+                self.active_circuit_id = c.id.clone();
+                self.circuits.insert(c.id.clone(), c);
+                Ok(summary)
+            }
+            "list_workspace_circuits" => {
+                let items: Vec<Value> = self
+                    .circuits
+                    .values()
+                    .map(|c| {
+                        json!({
+                            "id": c.id,
+                            "name": c.name,
+                            "components": c.components.len(),
+                            "nets": c.nets.len(),
+                            "noise_emitters": c.spatial_noise_probes.len(),
+                            "active": c.id == self.active_circuit_id
+                        })
+                    })
+                    .collect();
+                Ok(json!({ "active_circuit_id": self.active_circuit_id, "circuits": items }))
+            }
+            "compile_yaml_circuit" => {
+                let yaml = args
+                    .get("yaml_source")
+                    .and_then(Value::as_str)
+                    .ok_or("Missing required argument 'yaml_source'")?;
+                let (mut circuit, diagnostics) =
+                    core::compile_yaml(yaml).map_err(|e| format!("YAML compile error: {e}"))?;
+                if circuit.traces.is_empty() {
+                    core::autoroute_board(&mut circuit);
+                }
+                let id = circuit.id.clone();
+                let resp = json!({
+                    "circuit_id": id,
+                    "name": circuit.name,
+                    "components": circuit.components.len(),
+                    "nets": circuit.nets.len(),
+                    "traces": circuit.traces.len(),
+                    "diagnostics": diagnostics
+                });
+                self.active_circuit_id = circuit.id.clone();
+                self.circuits.insert(circuit.id.clone(), circuit);
+                Ok(resp)
+            }
+            "export_circuit_yaml" => {
+                let id = self.resolve_circuit_id(args)?;
+                let c = &self.circuits[&id];
+                let yaml = core::export_yaml(c).map_err(|e| format!("YAML export error: {e}"))?;
+                Ok(json!({ "circuit_id": id, "yaml": yaml }))
+            }
+            "search_component_catalog" => {
+                let q = args
+                    .get("query")
+                    .and_then(Value::as_str)
+                    .unwrap_or("")
+                    .to_ascii_lowercase();
+                let cat_filter = args
+                    .get("category")
+                    .and_then(Value::as_str)
+                    .unwrap_or("")
+                    .to_ascii_lowercase();
+                let limit = args
+                    .get("limit")
+                    .and_then(Value::as_u64)
+                    .unwrap_or(15)
+                    .clamp(1, 100) as usize;
+                let catalog = core::component_catalog();
+                let matches: Vec<Value> = catalog
+                    .iter()
+                    .filter(|p| {
+                        let cat_ok = cat_filter.is_empty()
+                            || p.category.to_ascii_lowercase().contains(&cat_filter);
+                        let hay = format!(
+                            "{} {} {} {} {} {} {}",
+                            p.part_id,
+                            p.mpn,
+                            p.manufacturer,
+                            p.name,
+                            p.category,
+                            p.package,
+                            p.summary
+                        )
+                        .to_ascii_lowercase();
+                        cat_ok && (q.is_empty() || hay.contains(&q))
+                    })
+                    .take(limit)
+                    .map(|p| {
+                        json!({
+                            "part_id": p.part_id,
+                            "mpn": p.mpn,
+                            "manufacturer": p.manufacturer,
+                            "name": p.name,
+                            "category": p.category,
+                            "package": p.package,
+                            "summary": p.summary,
+                            "unit_price_usd": p.unit_price_usd,
+                            "datasheet_specs": p.specs
+                        })
+                    })
+                    .collect();
+                Ok(json!({ "total_catalog_size": catalog.len(), "returned": matches.len(), "parts": matches }))
+            }
+            "ingest_datasheet_to_spec" => {
+                let raw = if let Some(sample_id) = args.get("sample_id").and_then(Value::as_str) {
+                    core::sample_datasheet_presets()
+                        .into_iter()
+                        .find(|s| s.id.eq_ignore_ascii_case(sample_id))
+                        .map(|s| s.raw_content)
+                        .ok_or_else(|| format!("Unknown sample_id '{sample_id}'"))?
+                } else {
+                    args.get("raw_content")
+                        .and_then(Value::as_str)
+                        .ok_or("Provide either 'raw_content' or 'sample_id'")?
+                        .to_string()
+                };
+                let ingest = core::auto_process_datasheet_to_spec(&raw);
+                let mut placed_id = None;
+                if args
+                    .get("place_on_circuit")
+                    .and_then(Value::as_bool)
+                    .unwrap_or(false)
+                {
+                    let cid = self.resolve_circuit_id(args)?;
+                    let c = self.circuits.get_mut(&cid).unwrap();
+                    let refdes = next_refdes(c, ingest.spec.simulation.kind.designator_prefix());
+                    let x = args.get("x_mm").and_then(Value::as_f64).unwrap_or(0.0);
+                    let y = args.get("y_mm").and_then(Value::as_f64).unwrap_or(0.0);
+                    let comp = ingest.spec.to_opencircuit_component(&refdes, core::Vec2::new(x, y));
+                    c.components.push(comp);
+                    c.rebuild_nets_from_pins();
+                    placed_id = Some(refdes);
+                }
+                Ok(json!({
+                    "source_format": ingest.source_format,
+                    "mpn": ingest.spec.mpn,
+                    "validation": ingest.validation,
+                    "extracted_fields": ingest.extracted_fields.len(),
+                    "placed_component_id": placed_id,
+                    "yaml": ingest.yaml,
+                    "spec": ingest.spec
+                }))
+            }
+            "add_or_move_component" => {
+                let cid = self.resolve_circuit_id(args)?;
+                let c = self.circuits.get_mut(&cid).unwrap();
+                let x = args.get("x_mm").and_then(Value::as_f64);
+                let y = args.get("y_mm").and_then(Value::as_f64);
+
+                if let Some(comp_id) = args.get("component_id").and_then(Value::as_str) {
+                    if let Some(comp) = c.components.iter_mut().find(|k| k.id == comp_id) {
+                        if let Some(nx) = x {
+                            comp.position_mm.x = nx;
+                        }
+                        if let Some(ny) = y {
+                            comp.position_mm.y = ny;
+                        }
+                        if let Some(rot) = args.get("rotation_deg").and_then(Value::as_f64) {
+                            comp.rotation_deg = rot;
+                        }
+                        if let Some(val) = args.get("primary_value").and_then(Value::as_f64) {
+                            comp.params.primary_value = val;
+                        }
+                        if let Some(pins_obj) = args.get("pin_nets").and_then(Value::as_object) {
+                            for (pname, net_val) in pins_obj {
+                                if let Some(net_s) = net_val.as_str() {
+                                    if let Some(pin) = comp.pins.iter_mut().find(|p| p.name == *pname) {
+                                        pin.net_name = net_s.to_string();
+                                    }
+                                }
+                            }
+                        }
+                        let updated = comp.clone();
+                        c.rebuild_nets_from_pins();
+                        core::autoroute_board(c);
+                        return Ok(json!({ "action": "updated", "circuit_id": cid, "component": updated }));
+                    }
+                }
+
+                // Otherwise add a new component (catalog part_id OR primitive kind)
+                let pos = core::Vec2::new(x.unwrap_or(0.0), y.unwrap_or(0.0));
+                let mut new_comp = if let Some(part_id) = args.get("part_id").and_then(Value::as_str) {
+                    let part = core::find_catalog_part(part_id)
+                        .ok_or_else(|| format!("Catalog part '{part_id}' not found"))?;
+                    let spec = core::ComponentSpec::from_catalog_part(&part);
+                    let refdes = next_refdes(c, spec.simulation.kind.designator_prefix());
+                    spec.to_opencircuit_component(&refdes, pos)
+                } else {
+                    let kind_str = args
+                        .get("kind")
+                        .and_then(Value::as_str)
+                        .unwrap_or("resistor");
+                    let kind = parse_component_kind(kind_str);
+                    let prefix = prefix_for_kind(kind);
+                    let refdes = next_refdes(c, prefix);
+                    let val = args.get("primary_value").and_then(Value::as_f64).unwrap_or(1000.0);
+                    let mut comp = core::make_component(&refdes, kind, pos);
+                    comp.params.primary_value = val;
+                    if let Some(lbl) = args.get("label").and_then(Value::as_str) {
+                        comp.label = lbl.to_string();
+                    }
+                    comp
+                };
+
+                if let Some(pins_obj) = args.get("pin_nets").and_then(Value::as_object) {
+                    for (pname, net_val) in pins_obj {
+                        if let Some(net_s) = net_val.as_str() {
+                            if let Some(pin) = new_comp.pins.iter_mut().find(|p| p.name == *pname) {
+                                pin.net_name = net_s.to_string();
+                            }
+                        }
+                    }
+                }
+                let created = new_comp.clone();
+                c.components.push(new_comp);
+                c.rebuild_nets_from_pins();
+                core::autoroute_board(c);
+                Ok(json!({ "action": "added", "circuit_id": cid, "component": created }))
+            }
+            "add_noise_emitter" => {
+                let cid = self.resolve_circuit_id(args)?;
+                let c = self.circuits.get_mut(&cid).unwrap();
+                let kind_str = args
+                    .get("kind")
+                    .and_then(Value::as_str)
+                    .unwrap_or("emi_radiator");
+                let kind = parse_noise_kind(kind_str);
+
+                if let Some(probe_id) = args.get("probe_id").and_then(Value::as_str) {
+                    if let Some(p) = c.spatial_noise_probes.iter_mut().find(|p| p.id == probe_id) {
+                        if let Some(nx) = args.get("x_mm").and_then(Value::as_f64) {
+                            p.position_mm.x = nx;
+                        }
+                        if let Some(ny) = args.get("y_mm").and_then(Value::as_f64) {
+                            p.position_mm.y = ny;
+                        }
+                        if let Some(r) = args.get("radius_mm").and_then(Value::as_f64) {
+                            p.radius_mm = r.clamp(2.0, 60.0);
+                        }
+                        if let Some(a) = args.get("amplitude_v").and_then(Value::as_f64) {
+                            p.amplitude_v = a.clamp(0.0, 20.0);
+                        }
+                        if let Some(f) = args.get("frequency_hz").and_then(Value::as_f64) {
+                            p.frequency_hz = f.clamp(0.5, 50_000.0);
+                        }
+                        if let Some(en) = args.get("enabled").and_then(Value::as_bool) {
+                            p.enabled = en;
+                        }
+                        return Ok(json!({ "action": "updated", "circuit_id": cid, "probe": p.clone() }));
+                    }
+                }
+
+                let prefix = match kind {
+                    core::NoiseSourceKind::EmiRadiator => "EMI",
+                    core::NoiseSourceKind::ThermalHotspot => "THM",
+                    core::NoiseSourceKind::GroundBounce => "GBN",
+                    core::NoiseSourceKind::EsdZap => "ESD",
+                };
+                let mut idx = 1usize;
+                let probe_id = loop {
+                    let cand = format!("{prefix}{idx}");
+                    if !c.spatial_noise_probes.iter().any(|p| p.id == cand) {
+                        break cand;
+                    }
+                    idx += 1;
+                };
+                let probe = core::SpatialNoiseSource {
+                    id: probe_id,
+                    label: args
+                        .get("label")
+                        .and_then(Value::as_str)
+                        .unwrap_or("Board Noise Emitter")
+                        .to_string(),
+                    kind,
+                    position_mm: core::Vec2::new(
+                        args.get("x_mm").and_then(Value::as_f64).unwrap_or(10.0),
+                        args.get("y_mm").and_then(Value::as_f64).unwrap_or(4.0),
+                    ),
+                    radius_mm: args.get("radius_mm").and_then(Value::as_f64).unwrap_or(16.0),
+                    amplitude_v: args.get("amplitude_v").and_then(Value::as_f64).unwrap_or(2.2),
+                    frequency_hz: args.get("frequency_hz").and_then(Value::as_f64).unwrap_or(60.0),
+                    enabled: args.get("enabled").and_then(Value::as_bool).unwrap_or(true),
+                };
+                c.spatial_noise_probes.push(probe.clone());
+                Ok(json!({
+                    "action": "added",
+                    "circuit_id": cid,
+                    "probe": probe,
+                    "active_emitters": c.spatial_noise_probes.iter().filter(|p| p.enabled).count()
+                }))
+            }
+            "analyze_circuit_performance" => {
+                let cid = self.resolve_circuit_id(args)?;
+                let c = &self.circuits[&cid];
+                let target_net = args.get("bode_net").and_then(Value::as_str);
+                let report = sim::analyze_circuit_performance(c, &self.sim_config, target_net);
+                serde_json::to_value(report).map_err(|e| e.to_string())
+            }
+            "calculate_trace_impedance" => {
+                let inp = core::ImpedanceCalcInput {
+                    topology: args
+                        .get("topology")
+                        .and_then(Value::as_str)
+                        .unwrap_or("microstrip")
+                        .to_string(),
+                    width_mm: args.get("width_mm").and_then(Value::as_f64).unwrap_or(0.35),
+                    spacing_mm: args.get("spacing_mm").and_then(Value::as_f64).unwrap_or(0.20),
+                    dielectric_h_mm: args
+                        .get("dielectric_h_mm")
+                        .and_then(Value::as_f64)
+                        .unwrap_or(0.20),
+                    copper_oz: args.get("copper_oz").and_then(Value::as_f64).unwrap_or(1.0),
+                    epsilon_r: args.get("epsilon_r").and_then(Value::as_f64).unwrap_or(4.2),
+                };
+                let res = core::calculate_ipc2141_impedance(&inp);
+                serde_json::to_value(res).map_err(|e| e.to_string())
+            }
+            "run_monte_carlo" => {
+                let cid = self.resolve_circuit_id(args)?;
+                let c = &self.circuits[&cid];
+                let trials = args.get("trials").and_then(Value::as_u64).unwrap_or(25).clamp(5, 100) as usize;
+                let seed = args.get("seed").and_then(Value::as_u64).unwrap_or(42);
+                let res = sim::run_monte_carlo(c, trials, seed);
+                serde_json::to_value(res).map_err(|e| e.to_string())
+            }
+            "analyze_si_and_thermal_fem" => {
+                let cid = self.resolve_circuit_id(args)?;
+                let c = &self.circuits[&cid];
+                let mut live = sim::LiveSimulator::new(c.clone(), self.sim_config.clone());
+                let frame = live.solve_dc_operating_point();
+                let fem = sim::solve_board_thermal_pdn_fem(c, &frame);
+                let net_name = args
+                    .get("net_name")
+                    .and_then(Value::as_str)
+                    .map(String::from)
+                    .or_else(|| c.nets.iter().find(|n| !n.is_ground).map(|n| n.name.clone()))
+                    .unwrap_or_else(|| "VCC".into());
+                let sparam = sim::run_sparameter_sweep(c, &net_name, 50.0);
+                let tdr = sim::run_tdr_analysis(c, &net_name);
+                let eye = sim::simulate_eye_diagram(c, &net_name, 1.0);
+                Ok(json!({
+                    "circuit_id": cid,
+                    "net_name": net_name,
+                    "thermal_fem": {
+                        "peak_temp_c": fem.max_temp_c,
+                        "min_temp_c": fem.min_temp_c,
+                        "max_ir_drop_mv": fem.max_ir_drop_mv,
+                        "grid_dims": [fem.nx, fem.ny]
+                    },
+                    "sparam_summary": {
+                        "z0_ohms": sparam.z0_ohms,
+                        "bandwidth_3db_ghz": sparam.bandwidth_3db_ghz,
+                        "worst_s11_db": sparam.worst_s11_db,
+                        "insertion_loss_1ghz_db": sparam.insertion_loss_1ghz_db
+                    },
+                    "tdr_summary": {
+                        "nominal_z0_ohms": tdr.nominal_z0_ohms,
+                        "max_z_ohms": tdr.max_z_ohms,
+                        "min_z_ohms": tdr.min_z_ohms,
+                        "via_count": tdr.via_count
+                    },
+                    "eye_diagram": {
+                        "eye_height_mv": eye.eye_height_mv,
+                        "eye_width_ui": eye.eye_width_ui,
+                        "rise_time_ps": eye.rise_time_ps,
+                        "mask_passed": eye.mask_passed
+                    }
+                }))
+            }
+            "optimize_layout_and_drc" => {
+                let cid = self.resolve_circuit_id(args)?;
+                let c = self.circuits.get_mut(&cid).unwrap();
+                let strat = match args.get("strategy").and_then(Value::as_str).unwrap_or("signal_flow") {
+                    "min_wirelength" => core::PlacementStrategy::MinWirelength,
+                    "thermal_spread" => core::PlacementStrategy::ThermalSpread,
+                    "compact_grid" => core::PlacementStrategy::CompactGrid,
+                    _ => core::PlacementStrategy::SignalFlow,
+                };
+                let mut live = sim::LiveSimulator::new(c.clone(), self.sim_config.clone());
+                let pre_frame = live.solve_dc_operating_point();
+                let metrics = core::optimize_placement(c, strat, Some(&pre_frame));
+                let mut post_sim = sim::LiveSimulator::new(c.clone(), self.sim_config.clone());
+                let frame = post_sim.solve_dc_operating_point();
+                let drc = core::run_drc_erc(c, Some(&frame));
+                Ok(json!({
+                    "circuit_id": cid,
+                    "layout_metrics": metrics,
+                    "drc": drc
+                }))
+            }
+            "export_fabrication" => {
+                let cid = self.resolve_circuit_id(args)?;
+                let c = &self.circuits[&cid];
+                let fmt = args
+                    .get("format")
+                    .and_then(Value::as_str)
+                    .unwrap_or("cam_manifest");
+                match fmt {
+                    "bom_csv" => Ok(json!({ "format": "bom_csv", "content": core::export_bom_csv(c) })),
+                    "spice" => Ok(json!({ "format": "spice", "content": core::export_spice_netlist(c) })),
+                    "ipc2581" => Ok(json!({
+                        "format": "ipc2581",
+                        "bytes": core::export_ipc2581_xml(c).len(),
+                        "preview": core::export_ipc2581_xml(c).chars().take(1200).collect::<String>()
+                    })),
+                    "step" => {
+                        let step = core::export_board_step_ap214(c);
+                        Ok(json!({
+                            "format": "step_ap214",
+                            "bytes": step.len(),
+                            "preview": step.chars().take(1000).collect::<String>()
+                        }))
+                    }
+                    _ => {
+                        let pkg = core::generate_cam_package(c);
+                        let files: Vec<Value> = pkg
+                            .files
+                            .iter()
+                            .map(|f| {
+                                json!({
+                                    "filename": f.filename,
+                                    "layer_role": f.layer_role,
+                                    "format": f.format,
+                                    "bytes": f.content.len()
+                                })
+                            })
+                            .collect();
+                        Ok(json!({
+                            "format": "cam_manifest",
+                            "circuit_id": cid,
+                            "file_count": files.len(),
+                            "files": files
+                        }))
+                    }
+                }
+            }
+            other => Err(format!("Unknown OpenCircuit MCP tool '{other}'")),
+        }
+    }
+
+    fn list_resources(&self) -> Vec<Value> {
+        let mut res = vec![
+            json!({
+                "uri": "opencircuit://presets",
+                "name": "Built-in Circuit Presets",
+                "description": "Catalog of 10 reference hardware circuits ready to simulate.",
+                "mimeType": "application/json"
+            }),
+            json!({
+                "uri": "opencircuit://catalog",
+                "name": "100-Part Normalized Hardware Vault",
+                "description": "Normalized component library with datasheets and process tolerances.",
+                "mimeType": "application/json"
+            }),
+            json!({
+                "uri": "opencircuit://spec/samples",
+                "name": "Datasheet Auto-Ingest Samples (ocspec/v1)",
+                "description": "Sample vendor datasheets & dataspecs (ESP32-C6, INA219, TPS62130, Si2302, BME280).",
+                "mimeType": "application/json"
+            }),
+        ];
+        for c in self.circuits.values() {
+            res.push(json!({
+                "uri": format!("opencircuit://workspace/{}/yaml", c.id),
+                "name": format!("{} (YAML)", c.name),
+                "description": format!("Declarative OpenCircuit YAML for '{}'", c.id),
+                "mimeType": "text/yaml"
+            }));
+        }
+        res
+    }
+
+    fn read_resource(&self, uri: &str) -> Result<Value, (i32, String)> {
+        if uri == "opencircuit://presets" {
+            let presets: Vec<Value> = core::list_presets()
+                .into_iter()
+                .map(|p| {
+                    json!({
+                        "id": p.id,
+                        "name": p.name,
+                        "category": p.category,
+                        "description": p.description
+                    })
+                })
+                .collect();
+            let body = serde_json::to_string_pretty(&presets).unwrap_or_default();
+            return Ok(json!({
+                "contents": [{ "uri": uri, "mimeType": "application/json", "text": body }]
+            }));
+        }
+        if uri == "opencircuit://catalog" {
+            let body = serde_json::to_string_pretty(&core::component_catalog()).unwrap_or_default();
+            return Ok(json!({
+                "contents": [{ "uri": uri, "mimeType": "application/json", "text": body }]
+            }));
+        }
+        if uri == "opencircuit://spec/samples" {
+            let body =
+                serde_json::to_string_pretty(&core::sample_datasheet_presets()).unwrap_or_default();
+            return Ok(json!({
+                "contents": [{ "uri": uri, "mimeType": "application/json", "text": body }]
+            }));
+        }
+        if let Some(rest) = uri.strip_prefix("opencircuit://workspace/") {
+            if let Some(cid) = rest.strip_suffix("/yaml") {
+                if let Some(c) = self.circuits.get(cid) {
+                    let yaml = core::export_yaml(c).map_err(|e| (-32603, e.to_string()))?;
+                    return Ok(json!({
+                        "contents": [{ "uri": uri, "mimeType": "text/yaml", "text": yaml }]
+                    }));
+                }
+            }
+        }
+        Err((-32002, format!("Resource not found: {uri}")))
+    }
+}
+
+fn next_refdes(circuit: &core::Circuit, prefix: &str) -> String {
+    let p = if prefix.is_empty() { "U" } else { prefix };
+    let mut i = 1usize;
+    loop {
+        let cand = format!("{p}{i}");
+        if !circuit.components.iter().any(|c| c.id == cand) {
+            return cand;
+        }
+        i += 1;
+    }
+}
+
+fn parse_component_kind(s: &str) -> core::ComponentKind {
+    match s.to_ascii_lowercase().as_str() {
+        "capacitor" | "cap" => core::ComponentKind::Capacitor,
+        "inductor" | "ind" => core::ComponentKind::Inductor,
+        "diode" => core::ComponentKind::Diode,
+        "led" => core::ComponentKind::Led,
+        "mosfet_n" | "nmos" => core::ComponentKind::MosfetN,
+        "mosfet_p" | "pmos" => core::ComponentKind::MosfetP,
+        "bjt_npn" | "npn" => core::ComponentKind::BjtNpn,
+        "op_amp" | "opamp" => core::ComponentKind::OpAmp,
+        "voltage_source" | "vsrc" => core::ComponentKind::VoltageSource,
+        "clock" | "clk" => core::ComponentKind::Clock,
+        "switch" | "sw" => core::ComponentKind::Switch,
+        "logic_xor" | "xor" => core::ComponentKind::LogicXor,
+        _ => core::ComponentKind::Resistor,
+    }
+}
+
+fn prefix_for_kind(kind: core::ComponentKind) -> &'static str {
+    match kind {
+        core::ComponentKind::Resistor => "R",
+        core::ComponentKind::Capacitor => "C",
+        core::ComponentKind::Inductor => "L",
+        core::ComponentKind::Diode => "D",
+        core::ComponentKind::Led => "LED",
+        core::ComponentKind::MosfetN | core::ComponentKind::MosfetP | core::ComponentKind::BjtNpn => "Q",
+        core::ComponentKind::OpAmp | core::ComponentKind::LogicXor => "U",
+        core::ComponentKind::VoltageSource => "V",
+        core::ComponentKind::Clock => "CLK",
+        core::ComponentKind::Switch => "SW",
+        _ => "U",
+    }
+}
+
+fn parse_noise_kind(s: &str) -> core::NoiseSourceKind {
+    match s.to_ascii_lowercase().as_str() {
+        "thermal_hotspot" | "thermal" => core::NoiseSourceKind::ThermalHotspot,
+        "ground_bounce" | "bounce" => core::NoiseSourceKind::GroundBounce,
+        "esd_zap" | "esd" => core::NoiseSourceKind::EsdZap,
+        _ => core::NoiseSourceKind::EmiRadiator,
+    }
+}
+
+fn tool_definitions() -> Vec<Value> {
+    vec![
+        json!({
+            "name": "list_presets",
+            "description": "List all built-in OpenCircuit reference circuits (PWM drivers, buck converters, op-amp filters, breadboards, H-bridges).",
+            "inputSchema": { "type": "object", "properties": {} }
+        }),
+        json!({
+            "name": "load_preset",
+            "description": "Load a built-in preset circuit into the active MCP workspace.",
+            "inputSchema": {
+                "type": "object",
+                "properties": { "preset_id": { "type": "string", "description": "Preset id (e.g. mosfet_led_driver, buck_converter_stage)" } },
+                "required": ["preset_id"]
+            }
+        }),
+        json!({
+            "name": "list_workspace_circuits",
+            "description": "List all circuits currently loaded or compiled in the MCP session.",
+            "inputSchema": { "type": "object", "properties": {} }
+        }),
+        json!({
+            "name": "compile_yaml_circuit",
+            "description": "Compile a declarative OpenCircuit YAML circuit, autoroute its PCB traces, and make it active.",
+            "inputSchema": {
+                "type": "object",
+                "properties": { "yaml_source": { "type": "string" } },
+                "required": ["yaml_source"]
+            }
+        }),
+        json!({
+            "name": "export_circuit_yaml",
+            "description": "Export a workspace circuit as clean declarative OpenCircuit YAML.",
+            "inputSchema": {
+                "type": "object",
+                "properties": { "circuit_id": { "type": "string" } }
+            }
+        }),
+        json!({
+            "name": "search_component_catalog",
+            "description": "Search the 100-component normalized hardware vault with datasheets, ratings, and process tolerances.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "query": { "type": "string", "description": "Search term (e.g. ESP32, STM32, MOSFET, LDO, 0603)" },
+                    "category": { "type": "string" },
+                    "limit": { "type": "integer", "default": 15 }
+                }
+            }
+        }),
+        json!({
+            "name": "ingest_datasheet_to_spec",
+            "description": "Auto-process raw datasheet text or vendor JSON/YAML into a validated ocspec/v1 component spec, optionally placing it on the active PCB.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "raw_content": { "type": "string", "description": "Raw datasheet text or vendor JSON/YAML" },
+                    "sample_id": { "type": "string", "description": "Built-in sample id (e.g. esp32_c6_wroom_1, ina219_aidcnr)" },
+                    "place_on_circuit": { "type": "boolean", "default": false },
+                    "circuit_id": { "type": "string" },
+                    "x_mm": { "type": "number" },
+                    "y_mm": { "type": "number" }
+                }
+            }
+        }),
+        json!({
+            "name": "add_or_move_component",
+            "description": "Add a catalog/primitive part to a circuit or move, rotate, tune value, or wire pins on an existing component.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "circuit_id": { "type": "string" },
+                    "component_id": { "type": "string", "description": "Existing refdes to modify (omit to add a new component)" },
+                    "part_id": { "type": "string", "description": "Catalog part_id to insert (e.g. esp32_wroom_32e)" },
+                    "kind": { "type": "string", "description": "Primitive kind (resistor, capacitor, led, mosfet_n, switch, ...)" },
+                    "primary_value": { "type": "number" },
+                    "x_mm": { "type": "number" },
+                    "y_mm": { "type": "number" },
+                    "rotation_deg": { "type": "number" },
+                    "pin_nets": { "type": "object", "additionalProperties": { "type": "string" } }
+                }
+            }
+        }),
+        json!({
+            "name": "add_noise_emitter",
+            "description": "Add, move, mute, or configure a localized board Noise Component (emi_radiator, thermal_hotspot, ground_bounce, esd_zap).",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "circuit_id": { "type": "string" },
+                    "probe_id": { "type": "string", "description": "Existing noise emitter ID (e.g. EMI1) to update" },
+                    "kind": { "type": "string", "enum": ["emi_radiator", "thermal_hotspot", "ground_bounce", "esd_zap"] },
+                    "x_mm": { "type": "number" },
+                    "y_mm": { "type": "number" },
+                    "radius_mm": { "type": "number" },
+                    "amplitude_v": { "type": "number" },
+                    "frequency_hz": { "type": "number" },
+                    "enabled": { "type": "boolean" }
+                }
+            }
+        }),
+        json!({
+            "name": "analyze_circuit_performance",
+            "description": "Compute holistic circuit performance: efficiency, component power/thermal budget, per-net SNR/ripple, AC Bode response (-3dB BW & phase margin), EMC/DFM health scorecards, and actionable insights.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "circuit_id": { "type": "string" },
+                    "bode_net": { "type": "string", "description": "Optional output net name for AC Bode transfer plot" }
+                }
+            }
+        }),
+        json!({
+            "name": "calculate_trace_impedance",
+            "description": "Altium-grade IPC-2141 Microstrip/Stripline controlled impedance (Z0, Zdiff, 50-ohm width solver, prop delay) and IPC-2221 ampacity calculator.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "topology": { "type": "string", "enum": ["microstrip", "stripline"], "default": "microstrip" },
+                    "width_mm": { "type": "number", "default": 0.35 },
+                    "spacing_mm": { "type": "number", "default": 0.20 },
+                    "dielectric_h_mm": { "type": "number", "default": 0.20 },
+                    "copper_oz": { "type": "number", "default": 1.0 },
+                    "epsilon_r": { "type": "number", "default": 4.2 }
+                }
+            }
+        }),
+        json!({
+            "name": "run_monte_carlo",
+            "description": "Run component tolerance Monte Carlo sensitivity analysis across N randomized trials.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "circuit_id": { "type": "string" },
+                    "trials": { "type": "integer", "default": 25 },
+                    "seed": { "type": "integer", "default": 42 }
+                }
+            }
+        }),
+        json!({
+            "name": "analyze_si_and_thermal_fem",
+            "description": "Run 2D Thermal/PDN IR-drop FEM, VNA S11/S21 parameters, TDR impedance profile, and Eye Diagram signal integrity analysis.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "circuit_id": { "type": "string" },
+                    "net_name": { "type": "string" }
+                }
+            }
+        }),
+        json!({
+            "name": "optimize_layout_and_drc",
+            "description": "Run Altium-style placement optimization, PCB autorouting, and full DRC/ERC/DFM rule verification.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "circuit_id": { "type": "string" },
+                    "strategy": { "type": "string", "enum": ["signal_flow", "min_wirelength", "thermal_spread", "compact_grid"], "default": "signal_flow" }
+                }
+            }
+        }),
+        json!({
+            "name": "export_fabrication",
+            "description": "Generate manufacturing deliverables: Gerber/Drill/CPL manifest, BOM CSV, SPICE .cir netlist, IPC-2581 XML, or STEP AP214.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "circuit_id": { "type": "string" },
+                    "format": { "type": "string", "enum": ["cam_manifest", "bom_csv", "spice", "ipc2581", "step"], "default": "cam_manifest" }
+                }
+            }
+        }),
+    ]
+}
+
+fn prompt_definitions() -> Vec<Value> {
+    vec![
+        json!({
+            "name": "circuit-performance-audit",
+            "description": "Comprehensive electrical, thermal, Bode frequency, and DFM audit for an OpenCircuit board.",
+            "arguments": [{ "name": "circuit_id", "description": "Target circuit id", "required": false }]
+        }),
+        json!({
+            "name": "emi-hardening-review",
+            "description": "Place localized EMI & thermal noise emitters on sensitive nets and recommend layout/filtering mitigations.",
+            "arguments": [{ "name": "circuit_id", "description": "Target circuit id", "required": false }]
+        }),
+        json!({
+            "name": "datasheet-to-pcb-design",
+            "description": "Auto-ingest a component datasheet into ocspec/v1, place it onto a board, wire power/signal rails, and verify DRC.",
+            "arguments": [{ "name": "mpn", "description": "Manufacturer part number or sample id", "required": true }]
+        }),
+    ]
+}
+
+fn get_prompt(name: &str, args: &Value) -> Result<Value, (i32, String)> {
+    let cid = args
+        .get("circuit_id")
+        .and_then(Value::as_str)
+        .unwrap_or("mosfet_led_driver");
+    let text = match name {
+        "circuit-performance-audit" => format!(
+            "Audit circuit '{cid}' using OpenCircuit MCP tools: 1) Call analyze_circuit_performance, 2) Call analyze_si_and_thermal_fem and run_monte_carlo, 3) Summarize efficiency, hottest components, -3dB bandwidth, worst-case SNR, and concrete recommendations."
+        ),
+        "emi-hardening-review" => format!(
+            "Run an EMI & thermal immunity stress test on '{cid}': 1) Call analyze_circuit_performance for a clean baseline, 2) Place an emi_radiator and thermal_hotspot via add_noise_emitter over sensitive signal nets, 3) Re-run analyze_circuit_performance and quantify SNR degradation + concrete layout/decoupling fixes."
+        ),
+        "datasheet-to-pcb-design" => {
+            let mpn = args
+                .get("mpn")
+                .and_then(Value::as_str)
+                .unwrap_or("esp32_c6_wroom_1");
+            format!(
+                "Ingest '{mpn}' via ingest_datasheet_to_spec (place_on_circuit=true), verify 100% ocspec/v1 validation, wire decoupling/power pins with add_or_move_component, run optimize_layout_and_drc, and verify analyze_circuit_performance."
+            )
+        }
+        other => return Err((-32602, format!("Unknown prompt '{other}'"))),
+    };
+    Ok(json!({
+        "description": format!("OpenCircuit workflow prompt: {name}"),
+        "messages": [{
+            "role": "user",
+            "content": { "type": "text", "text": text }
+        }]
+    }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn mcp_end_to_end_handshake_tools_resources_and_prompts() {
+        let mut srv = McpServer::new();
+
+        // 1. Initialize handshake
+        let init = srv
+            .handle_jsonrpc(&json!({
+                "jsonrpc": "2.0", "id": 1, "method": "initialize",
+                "params": { "protocolVersion": PROTOCOL_VERSION, "capabilities": {}, "clientInfo": { "name": "test", "version": "1.0" } }
+            }))
+            .unwrap();
+        assert_eq!(init["result"]["serverInfo"]["name"], "opencircuit-mcp");
+
+        // 2. Tools list exposes all 15 engineering tools
+        let tools = srv
+            .handle_jsonrpc(&json!({ "jsonrpc": "2.0", "id": 2, "method": "tools/list" }))
+            .unwrap();
+        assert_eq!(tools["result"]["tools"].as_array().unwrap().len(), 15);
+
+        // 3. Drop an EMI noise component & analyze circuit performance
+        let add_emi = srv
+            .handle_jsonrpc(&json!({
+                "jsonrpc": "2.0", "id": 3, "method": "tools/call",
+                "params": {
+                    "name": "add_noise_emitter",
+                    "arguments": { "circuit_id": "mosfet_led_driver", "kind": "emi_radiator", "x_mm": 13.0, "y_mm": 5.0, "amplitude_v": 3.5, "radius_mm": 18.0 }
+                }
+            }))
+            .unwrap();
+        assert_eq!(add_emi["result"]["isError"], false);
+        assert_eq!(add_emi["result"]["structuredContent"]["probe"]["id"], "EMI1");
+
+        let perf = srv
+            .handle_jsonrpc(&json!({
+                "jsonrpc": "2.0", "id": 4, "method": "tools/call",
+                "params": { "name": "analyze_circuit_performance", "arguments": { "circuit_id": "mosfet_led_driver" } }
+            }))
+            .unwrap();
+        assert_eq!(perf["result"]["isError"], false);
+        assert_eq!(perf["result"]["structuredContent"]["active_noise_emitters"], 1);
+        assert!(perf["result"]["structuredContent"]["bode"].is_object());
+
+        // 4. Ingest ESP32-C6 datasheet into ocspec/v1 + IPC-2141 impedance calc
+        let ing = srv
+            .handle_jsonrpc(&json!({
+                "jsonrpc": "2.0", "id": 5, "method": "tools/call",
+                "params": { "name": "ingest_datasheet_to_spec", "arguments": { "sample_id": "esp32_c6_wroom_1" } }
+            }))
+            .unwrap();
+        assert_eq!(ing["result"]["structuredContent"]["validation"]["valid"], true);
+
+        let imp = srv
+            .handle_jsonrpc(&json!({
+                "jsonrpc": "2.0", "id": 6, "method": "tools/call",
+                "params": { "name": "calculate_trace_impedance", "arguments": { "width_mm": 0.35, "dielectric_h_mm": 0.2 } }
+            }))
+            .unwrap();
+        assert!(imp["result"]["structuredContent"]["z0_ohms"].as_f64().unwrap() > 30.0);
+
+        // 5. Resources & Prompts
+        let res = srv
+            .handle_jsonrpc(&json!({
+                "jsonrpc": "2.0", "id": 7, "method": "resources/read",
+                "params": { "uri": "opencircuit://workspace/mosfet_led_driver/yaml" }
+            }))
+            .unwrap();
+        assert!(res["result"]["contents"][0]["text"]
+            .as_str()
+            .unwrap()
+            .contains("opencircuit: v1"));
+
+        let prompt = srv
+            .handle_jsonrpc(&json!({
+                "jsonrpc": "2.0", "id": 8, "method": "prompts/get",
+                "params": { "name": "emi-hardening-review", "arguments": { "circuit_id": "mosfet_led_driver" } }
+            }))
+            .unwrap();
+        assert!(prompt["result"]["messages"][0]["content"]["text"]
+            .as_str()
+            .unwrap()
+            .contains("add_noise_emitter"));
+    }
+}

@@ -12,8 +12,9 @@ mod browser {
     use opencircuit_core::*;
     use opencircuit_render::{HardwareRenderer, OrbitCamera};
     use opencircuit_sim::{
-        run_ac_sweep, run_monte_carlo, run_parametric_sweep, run_sparameter_sweep,
-        run_tdr_analysis, simulate_eye_diagram, solve_board_thermal_pdn_fem, LiveSimulator,
+        analyze_circuit_performance, run_ac_sweep, run_monte_carlo, run_parametric_sweep,
+        run_sparameter_sweep, run_tdr_analysis, simulate_eye_diagram, solve_board_thermal_pdn_fem,
+        LiveSimulator,
     };
     use serde::{Deserialize, Serialize};
     use wasm_bindgen::prelude::*;
@@ -2289,6 +2290,172 @@ mod browser {
             } else {
                 "null".into()
             }
+        }
+
+        /// Runs holistic circuit performance & characterization analysis (power/thermal budget,
+        /// efficiency, per-net SNR/ripple, AC Bode response, EMC/DFM health scorecards & insights).
+        pub fn analyze_performance_json(&self, bode_net: &str) -> String {
+            let pref = if bode_net.trim().is_empty() {
+                None
+            } else {
+                Some(bode_net.trim())
+            };
+            let report = analyze_circuit_performance(&self.circuit, &self.sim_config, pref);
+            serde_json::to_string(&report).unwrap_or_else(|_| "{}".into())
+        }
+
+        /// Interactive Altium-grade IPC-2141 Microstrip/Stripline & IPC-2221 ampacity calculator.
+        pub fn calculate_impedance_json(&self, input_json: &str) -> String {
+            let inp: ImpedanceCalcInput = serde_json::from_str(input_json).unwrap_or(ImpedanceCalcInput {
+                topology: "microstrip".into(),
+                width_mm: 0.35,
+                spacing_mm: 0.20,
+                dielectric_h_mm: 0.20,
+                copper_oz: 1.0,
+                epsilon_r: 4.2,
+            });
+            let res = calculate_ipc2141_impedance(&inp);
+            serde_json::to_string(&res).unwrap_or_else(|_| "{}".into())
+        }
+
+        /// Altium precision multi-component alignment, distribution, grid-snap, and batch rotation.
+        pub fn align_components_json(&mut self, ids_json: &str, mode: &str) -> Result<String, JsValue> {
+            let ids: Vec<String> = serde_json::from_str(ids_json)
+                .map_err(|e| JsValue::from_str(&format!("invalid ids json: {e}")))?;
+            if ids.is_empty() {
+                return Ok(serde_json::to_string(&self.circuit).unwrap_or_else(|_| "{}".into()));
+            }
+            self.push_undo_internal();
+
+            // Gather positions of matching components AND spatial noise probes
+            let mut coords: Vec<(String, f64, f64)> = Vec::new();
+            for id in &ids {
+                if let Some(c) = self.circuit.components.iter().find(|c| c.id == *id) {
+                    coords.push((id.clone(), c.position_mm.x, c.position_mm.y));
+                } else if let Some(p) = self.circuit.spatial_noise_probes.iter().find(|p| p.id == *id) {
+                    coords.push((id.clone(), p.position_mm.x, p.position_mm.y));
+                }
+            }
+            if coords.is_empty() {
+                return Ok(serde_json::to_string(&self.circuit).unwrap_or_else(|_| "{}".into()));
+            }
+
+            let min_x = coords.iter().map(|c| c.1).fold(f64::INFINITY, f64::min);
+            let max_x = coords.iter().map(|c| c.1).fold(f64::NEG_INFINITY, f64::max);
+            let min_y = coords.iter().map(|c| c.2).fold(f64::INFINITY, f64::min);
+            let max_y = coords.iter().map(|c| c.2).fold(f64::NEG_INFINITY, f64::max);
+            let avg_x = coords.iter().map(|c| c.1).sum::<f64>() / coords.len() as f64;
+            let avg_y = coords.iter().map(|c| c.2).sum::<f64>() / coords.len() as f64;
+
+            let mut target_pos: std::collections::HashMap<String, (f64, f64)> =
+                std::collections::HashMap::new();
+
+            match mode {
+                "align_left" => {
+                    for (id, _, y) in &coords {
+                        target_pos.insert(id.clone(), (min_x, *y));
+                    }
+                }
+                "align_right" => {
+                    for (id, _, y) in &coords {
+                        target_pos.insert(id.clone(), (max_x, *y));
+                    }
+                }
+                "align_center_x" => {
+                    for (id, _, y) in &coords {
+                        target_pos.insert(id.clone(), ((avg_x * 2.0).round() * 0.5, *y));
+                    }
+                }
+                "align_top" => {
+                    for (id, x, _) in &coords {
+                        target_pos.insert(id.clone(), (*x, min_y));
+                    }
+                }
+                "align_bottom" => {
+                    for (id, x, _) in &coords {
+                        target_pos.insert(id.clone(), (*x, max_y));
+                    }
+                }
+                "align_center_y" => {
+                    for (id, x, _) in &coords {
+                        target_pos.insert(id.clone(), (*x, (avg_y * 2.0).round() * 0.5));
+                    }
+                }
+                "distribute_h" if coords.len() >= 3 => {
+                    let mut sorted = coords.clone();
+                    sorted.sort_by(|a, b| a.1.total_cmp(&b.1));
+                    let step = (max_x - min_x) / (sorted.len() - 1) as f64;
+                    for (i, (id, _, y)) in sorted.iter().enumerate() {
+                        let nx = ((min_x + step * i as f64) * 2.0).round() * 0.5;
+                        target_pos.insert(id.clone(), (nx, *y));
+                    }
+                }
+                "distribute_v" if coords.len() >= 3 => {
+                    let mut sorted = coords.clone();
+                    sorted.sort_by(|a, b| a.2.total_cmp(&b.2));
+                    let step = (max_y - min_y) / (sorted.len() - 1) as f64;
+                    for (i, (id, x, _)) in sorted.iter().enumerate() {
+                        let ny = ((min_y + step * i as f64) * 2.0).round() * 0.5;
+                        target_pos.insert(id.clone(), (*x, ny));
+                    }
+                }
+                "snap_grid" => {
+                    let pitch = if matches!(
+                        self.circuit.board.style,
+                        BoardStyle::Breadboard | BoardStyle::Perfboard
+                    ) {
+                        2.54
+                    } else {
+                        2.0
+                    };
+                    for (id, x, y) in &coords {
+                        target_pos.insert(
+                            id.clone(),
+                            ((x / pitch).round() * pitch, (y / pitch).round() * pitch),
+                        );
+                    }
+                }
+                "rotate_90" => {
+                    for comp in &mut self.circuit.components {
+                        if ids.iter().any(|id| id == &comp.id) {
+                            comp.rotation_deg = (comp.rotation_deg + 90.0) % 360.0;
+                        }
+                    }
+                }
+                _ => {}
+            }
+
+            let hx = (self.circuit.board.width_mm * 0.5 - 3.0).max(8.0);
+            let hy = (self.circuit.board.height_mm * 0.5 - 3.0).max(8.0);
+            let mut moved_elec = false;
+            for (id, (nx, ny)) in target_pos {
+                let cx = nx.clamp(-hx, hx);
+                let cy = ny.clamp(-hy, hy);
+                if let Some(comp) = self.circuit.components.iter_mut().find(|c| c.id == id) {
+                    comp.position_mm = Vec2::new(cx, cy);
+                    moved_elec = true;
+                } else if let Some(p) = self.circuit.spatial_noise_probes.iter_mut().find(|p| p.id == id) {
+                    p.position_mm = Vec2::new(cx, cy);
+                }
+            }
+            if moved_elec || mode == "rotate_90" {
+                autoroute_board(&mut self.circuit);
+            }
+            self.simulator.update_circuit(self.circuit.clone());
+            self.mesh_dirty = true;
+            Ok(serde_json::to_string(&self.circuit).unwrap_or_else(|_| "{}".into()))
+        }
+
+        /// Restores a full circuit JSON snapshot (used by Experiment Lab Baseline A Restore).
+        pub fn restore_circuit_json(&mut self, circuit_json: &str) -> Result<String, JsValue> {
+            let circuit: Circuit = serde_json::from_str(circuit_json)
+                .map_err(|e| JsValue::from_str(&format!("invalid circuit snapshot: {e}")))?;
+            self.push_undo_internal();
+            self.circuit = circuit;
+            self.simulator.update_circuit(self.circuit.clone());
+            let _ = self.simulator.solve_dc_operating_point();
+            self.mesh_dirty = true;
+            Ok(serde_json::to_string(&self.circuit).unwrap_or_else(|_| "{}".into()))
         }
 
         fn push_undo_internal(&mut self) {

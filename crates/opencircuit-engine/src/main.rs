@@ -1,4 +1,5 @@
 mod bench;
+mod mcp;
 
 use anyhow::Result;
 use clap::{Parser, Subcommand};
@@ -96,6 +97,8 @@ enum Commands {
         #[command(subcommand)]
         action: SpecCommands,
     },
+    /// Start the OpenCircuit Model Context Protocol (MCP) JSON-RPC 2.0 server over stdio.
+    Mcp,
 }
 
 #[derive(Subcommand)]
@@ -751,6 +754,10 @@ async fn main() -> Result<()> {
                 );
             }
         },
+        Commands::Mcp => {
+            let mut server = mcp::McpServer::new();
+            server.run_stdio()?;
+        }
     }
 
     Ok(())

@@ -1,0 +1,728 @@
+package api
+
+import (
+	"context"
+	"encoding/base64"
+	"encoding/json"
+	"fmt"
+	"math"
+	"net/http"
+	"strings"
+
+	"connectrpc.com/connect"
+	v1 "github.com/opencircuit/opencircuit/server/gen/opencircuit/v1"
+	"google.golang.org/protobuf/encoding/protojson"
+)
+
+// GatewayAPI exposes clean REST JSON (/api/v1/*), OpenAPI 3.1 (/openapi.json),
+// interactive API docs (/docs), and a Streamable HTTP MCP endpoint (POST /mcp)
+// on top of the Connect-Go EngineBridge.
+type GatewayAPI struct {
+	bridge *EngineBridge
+}
+
+func NewGatewayAPI(bridge *EngineBridge) *GatewayAPI {
+	return &GatewayAPI{bridge: bridge}
+}
+
+func (g *GatewayAPI) RegisterRoutes(mux *http.ServeMux) {
+	mux.HandleFunc("/openapi.json", g.handleOpenAPI)
+	mux.HandleFunc("/docs", g.handleDocs)
+	mux.HandleFunc("/mcp", g.handleMCP)
+
+	mux.HandleFunc("/api/v1/presets", g.handlePresets)
+	mux.HandleFunc("/api/v1/presets/", g.handlePresetAction)
+	mux.HandleFunc("/api/v1/circuits", g.handleCircuits)
+	mux.HandleFunc("/api/v1/circuits/", g.handleCircuitByID)
+	mux.HandleFunc("/api/v1/simulate", g.handleSimulate)
+	mux.HandleFunc("/api/v1/render", g.handleRender)
+	mux.HandleFunc("/api/v1/impedance", g.handleImpedance)
+}
+
+func writeJSON(w http.ResponseWriter, status int, v any) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(v)
+}
+
+var protoMarshaler = protojson.MarshalOptions{
+	EmitUnpopulated: false,
+	UseProtoNames:   true,
+}
+
+func writeProtoMsg(w http.ResponseWriter, status int, b []byte, err error) {
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(status)
+	_, _ = w.Write(b)
+}
+
+// --- REST JSON API (/api/v1/*) ---
+
+func (g *GatewayAPI) handlePresets(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	resp, err := g.bridge.ListPresets(r.Context(), connect.NewRequest(&v1.ListPresetsRequest{}))
+	if err != nil {
+		writeJSON(w, http.StatusBadGateway, map[string]string{"error": err.Error()})
+		return
+	}
+	b, mErr := protoMarshaler.Marshal(resp.Msg)
+	writeProtoMsg(w, http.StatusOK, b, mErr)
+}
+
+func (g *GatewayAPI) handlePresetAction(w http.ResponseWriter, r *http.Request) {
+	path := strings.TrimPrefix(r.URL.Path, "/api/v1/presets/")
+	parts := strings.Split(strings.Trim(path, "/"), "/")
+	if len(parts) < 1 || parts[0] == "" {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "missing preset id"})
+		return
+	}
+	presetID := parts[0]
+	if r.Method != http.MethodPost && r.Method != http.MethodGet {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	resp, err := g.bridge.LoadPreset(r.Context(), connect.NewRequest(&v1.LoadPresetRequest{PresetId: presetID}))
+	if err != nil {
+		writeJSON(w, http.StatusBadGateway, map[string]string{"error": err.Error()})
+		return
+	}
+	b, mErr := protoMarshaler.Marshal(resp.Msg)
+	writeProtoMsg(w, http.StatusOK, b, mErr)
+}
+
+func (g *GatewayAPI) handleCircuits(w http.ResponseWriter, r *http.Request) {
+	switch r.Method {
+	case http.MethodGet:
+		resp, err := g.bridge.ListCircuits(r.Context(), connect.NewRequest(&v1.ListCircuitsRequest{}))
+		if err != nil {
+			writeJSON(w, http.StatusBadGateway, map[string]string{"error": err.Error()})
+			return
+		}
+		b, mErr := protoMarshaler.Marshal(resp.Msg)
+		writeProtoMsg(w, http.StatusOK, b, mErr)
+	case http.MethodPost:
+		var body struct {
+			YamlSource string `json:"yaml_source"`
+			Persist    bool   `json:"persist"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid JSON body: " + err.Error()})
+			return
+		}
+		resp, err := g.bridge.CompileYaml(r.Context(), connect.NewRequest(&v1.CompileYamlRequest{
+			YamlSource: body.YamlSource,
+			Persist:    body.Persist,
+		}))
+		if err != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+			return
+		}
+		b, mErr := protoMarshaler.Marshal(resp.Msg)
+		writeProtoMsg(w, http.StatusOK, b, mErr)
+	default:
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+	}
+}
+
+func (g *GatewayAPI) handleCircuitByID(w http.ResponseWriter, r *http.Request) {
+	rest := strings.Trim(strings.TrimPrefix(r.URL.Path, "/api/v1/circuits/"), "/")
+	parts := strings.Split(rest, "/")
+	if len(parts) == 0 || parts[0] == "" {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "missing circuit id"})
+		return
+	}
+	if parts[0] == "compile" && r.Method == http.MethodPost {
+		g.handleCircuits(w, r)
+		return
+	}
+	cid := parts[0]
+	sub := ""
+	if len(parts) > 1 {
+		sub = parts[1]
+	}
+
+	switch sub {
+	case "yaml":
+		resp, err := g.bridge.ExportYaml(r.Context(), connect.NewRequest(&v1.ExportYamlRequest{CircuitId: cid}))
+		if err != nil {
+			writeJSON(w, http.StatusNotFound, map[string]string{"error": err.Error()})
+			return
+		}
+		if strings.Contains(r.Header.Get("Accept"), "text/yaml") {
+			w.Header().Set("Content-Type", "text/yaml; charset=utf-8")
+			w.WriteHeader(http.StatusOK)
+			_, _ = w.Write([]byte(resp.Msg.YamlSource))
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]string{"circuit_id": cid, "yaml_source": resp.Msg.YamlSource})
+	case "autoroute":
+		resp, err := g.bridge.AutoRouteBoard(r.Context(), connect.NewRequest(&v1.AutoRouteBoardRequest{CircuitId: cid}))
+		if err != nil {
+			writeJSON(w, http.StatusBadGateway, map[string]string{"error": err.Error()})
+			return
+		}
+		b, mErr := protoMarshaler.Marshal(resp.Msg)
+		writeProtoMsg(w, http.StatusOK, b, mErr)
+	default:
+		if r.Method == http.MethodDelete {
+			resp, err := g.bridge.DeleteCircuit(r.Context(), connect.NewRequest(&v1.DeleteCircuitRequest{CircuitId: cid}))
+			if err != nil {
+				writeJSON(w, http.StatusBadGateway, map[string]string{"error": err.Error()})
+				return
+			}
+			writeJSON(w, http.StatusOK, map[string]any{"deleted": resp.Msg.Deleted, "circuit_id": cid})
+			return
+		}
+		resp, err := g.bridge.GetCircuit(r.Context(), connect.NewRequest(&v1.GetCircuitRequest{CircuitId: cid}))
+		if err != nil {
+			writeJSON(w, http.StatusNotFound, map[string]string{"error": err.Error()})
+			return
+		}
+		b, mErr := protoMarshaler.Marshal(resp.Msg)
+		writeProtoMsg(w, http.StatusOK, b, mErr)
+	}
+}
+
+func (g *GatewayAPI) handleSimulate(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	var body struct {
+		CircuitID string  `json:"circuit_id"`
+		Mode      string  `json:"mode"` // "dc" | "transient" | "ac"
+		DurationS float64 `json:"duration_s"`
+		StepS     float64 `json:"step_s"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+		return
+	}
+	mode := v1.AnalysisMode_ANALYSIS_MODE_TRANSIENT
+	switch strings.ToLower(body.Mode) {
+	case "dc", "operating_point":
+		mode = v1.AnalysisMode_ANALYSIS_MODE_DC_OPERATING_POINT
+	case "ac", "bode":
+		mode = v1.AnalysisMode_ANALYSIS_MODE_AC_SWEEP
+	}
+	if body.DurationS <= 0 {
+		body.DurationS = 0.2
+	}
+	if body.StepS <= 0 {
+		body.StepS = 0.004
+	}
+	resp, err := g.bridge.RunSimulation(r.Context(), connect.NewRequest(&v1.RunSimulationRequest{
+		CircuitId: body.CircuitID,
+		Config: &v1.SimulationConfig{
+			Mode:              mode,
+			DurationS:         body.DurationS,
+			TimeStepS:         body.StepS,
+			AmbientTempC:      25.0,
+			IncludeParasitics: true,
+			IncludeThermal:    true,
+		},
+	}))
+	if err != nil {
+		writeJSON(w, http.StatusBadGateway, map[string]string{"error": err.Error()})
+		return
+	}
+	b, mErr := protoMarshaler.Marshal(resp.Msg)
+	writeProtoMsg(w, http.StatusOK, b, mErr)
+}
+
+func (g *GatewayAPI) handleRender(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	var body struct {
+		CircuitID string `json:"circuit_id"`
+		Mode      string `json:"mode"`
+		Width     uint32 `json:"width"`
+		Height    uint32 `json:"height"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+		return
+	}
+	if body.Width == 0 {
+		body.Width = 1280
+	}
+	if body.Height == 0 {
+		body.Height = 720
+	}
+	rmode := v1.RenderMode_RENDER_MODE_STUDIO_PBR
+	switch strings.ToLower(body.Mode) {
+	case "thermal":
+		rmode = v1.RenderMode_RENDER_MODE_THERMAL_VISION
+	case "xray":
+		rmode = v1.RenderMode_RENDER_MODE_XRAY_COPPER
+	case "blueprint":
+		rmode = v1.RenderMode_RENDER_MODE_TECHNICAL_BLUEPRINT
+	}
+	resp, err := g.bridge.RenderSnapshot(r.Context(), connect.NewRequest(&v1.RenderSnapshotRequest{
+		CircuitId: body.CircuitID,
+		Settings: &v1.RenderSettings{
+			Mode:     rmode,
+			WidthPx:  body.Width,
+			HeightPx: body.Height,
+		},
+	}))
+	if err != nil {
+		writeJSON(w, http.StatusBadGateway, map[string]string{"error": err.Error()})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"circuit_id": body.CircuitID,
+		"width":      resp.Msg.WidthPx,
+		"height":     resp.Msg.HeightPx,
+		"png_base64": base64.StdEncoding.EncodeToString(resp.Msg.PngBytes),
+	})
+}
+
+// --- Altium-grade IPC-2141 / IPC-2221 Controlled Impedance Endpoint ---
+
+type impedanceInput struct {
+	Topology      string  `json:"topology"` // "microstrip" | "stripline"
+	WidthMM       float64 `json:"width_mm"`
+	SpacingMM     float64 `json:"spacing_mm"`
+	DielectricHMM float64 `json:"dielectric_h_mm"`
+	CopperOz      float64 `json:"copper_oz"`
+	EpsilonR      float64 `json:"epsilon_r"`
+}
+
+func computeIPC2141(in impedanceInput) map[string]any {
+	w := math.Max(0.05, math.Min(10.0, in.WidthMM))
+	if in.WidthMM == 0 {
+		w = 0.35
+	}
+	s := math.Max(0.05, math.Min(10.0, in.SpacingMM))
+	if in.SpacingMM == 0 {
+		s = 0.20
+	}
+	h := math.Max(0.04, math.Min(5.0, in.DielectricHMM))
+	if in.DielectricHMM == 0 {
+		h = 0.20
+	}
+	oz := math.Max(0.25, math.Min(6.0, in.CopperOz))
+	if in.CopperOz == 0 {
+		oz = 1.0
+	}
+	t := oz * 0.035
+	er := math.Max(1.2, math.Min(12.0, in.EpsilonR))
+	if in.EpsilonR == 0 {
+		er = 4.2
+	}
+	isStripline := strings.EqualFold(in.Topology, "stripline")
+
+	var z0, eEff float64
+	if isStripline {
+		b := math.Max(0.1, 2.0*h+t)
+		denom := math.Max(1e-4, 0.67*math.Pi*(0.8*w+t))
+		z0 = (60.0 / math.Sqrt(er)) * math.Log(math.Max(1.05, 4.0*b/denom))
+		eEff = er
+	} else {
+		eEff = 0.5*(er+1.0) + 0.5*(er-1.0)/math.Sqrt(1.0+12.0*h/w)
+		denom := math.Max(1e-4, 0.8*w+t)
+		z0 = (87.0 / math.Sqrt(er+1.41)) * math.Log(math.Max(1.05, 5.98*h/denom))
+	}
+	z0 = math.Max(12.0, math.Min(180.0, z0))
+	coupling := 0.48 * math.Exp(-0.96*math.Max(0.05, s/h))
+	if isStripline {
+		coupling = 0.347 * math.Exp(-2.9*math.Max(0.05, s/(2.0*h)))
+	}
+	zDiff := math.Max(20.0, math.Min(260.0, 2.0*z0*(1.0-coupling)))
+	delay := math.Sqrt(eEff) / 0.299792458
+
+	// IPC-2221 external/internal ampacity for 10C rise
+	areaMil2 := (w / 0.0254) * (t / 0.0254)
+	k := 0.048
+	if isStripline {
+		k = 0.024
+	}
+	amp10 := k * math.Pow(10.0, 0.44) * math.Pow(math.Max(0.1, areaMil2), 0.725)
+
+	topo := "microstrip"
+	if isStripline {
+		topo = "stripline"
+	}
+	return map[string]any{
+		"topology":             topo,
+		"width_mm":             w,
+		"spacing_mm":           s,
+		"dielectric_h_mm":      h,
+		"copper_t_mm":          t,
+		"epsilon_r":            er,
+		"z0_ohms":              math.Round(z0*10) / 10,
+		"z_diff_ohms":          math.Round(zDiff*10) / 10,
+		"epsilon_eff":          math.Round(eEff*100) / 100,
+		"prop_delay_ps_per_mm": math.Round(delay*100) / 100,
+		"ampacity_10c_a":       math.Round(amp10*100) / 100,
+	}
+}
+
+func (g *GatewayAPI) handleImpedance(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost && r.Method != http.MethodGet {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	var inp impedanceInput
+	if r.Method == http.MethodPost {
+		_ = json.NewDecoder(r.Body).Decode(&inp)
+	}
+	writeJSON(w, http.StatusOK, computeIPC2141(inp))
+}
+
+// --- Streamable HTTP MCP Endpoint (POST /mcp) ---
+
+type mcpRequest struct {
+	JSONRPC string          `json:"jsonrpc"`
+	ID      any             `json:"id"`
+	Method  string          `json:"method"`
+	Params  json.RawMessage `json:"params"`
+}
+
+func (g *GatewayAPI) handleMCP(w http.ResponseWriter, r *http.Request) {
+	if r.Method == http.MethodGet {
+		writeJSON(w, http.StatusOK, map[string]any{
+			"name":             "opencircuit-http-mcp",
+			"protocolVersion":  "2025-03-26",
+			"transport":        "streamable-http",
+			"stdio_alternative": "opencircuit-engine mcp",
+			"openapi":          "/openapi.json",
+		})
+		return
+	}
+	if r.Method != http.MethodPost {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+
+	var req mcpRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]any{
+			"jsonrpc": "2.0",
+			"id":      nil,
+			"error":   map[string]any{"code": -32700, "message": "Parse error: " + err.Error()},
+		})
+		return
+	}
+
+	if strings.HasPrefix(req.Method, "notifications/") {
+		w.WriteHeader(http.StatusAccepted)
+		return
+	}
+
+	res, rpcErr := g.dispatchMCP(r.Context(), req.Method, req.Params)
+	if rpcErr != nil {
+		writeJSON(w, http.StatusOK, map[string]any{
+			"jsonrpc": "2.0",
+			"id":      req.ID,
+			"error":   rpcErr,
+		})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"jsonrpc": "2.0",
+		"id":      req.ID,
+		"result":  res,
+	})
+}
+
+func (g *GatewayAPI) dispatchMCP(ctx context.Context, method string, rawParams json.RawMessage) (any, map[string]any) {
+	switch method {
+	case "initialize":
+		return map[string]any{
+			"protocolVersion": "2025-03-26",
+			"capabilities": map[string]any{
+				"tools":     map[string]any{"listChanged": false},
+				"resources": map[string]any{"listChanged": false},
+				"prompts":   map[string]any{"listChanged": false},
+			},
+			"serverInfo": map[string]any{
+				"name":    "opencircuit-http-mcp",
+				"version": "0.1.0",
+			},
+		}, nil
+	case "ping":
+		return map[string]any{}, nil
+	case "tools/list":
+		return map[string]any{"tools": httpMCPTools()}, nil
+	case "resources/list":
+		return map[string]any{
+			"resources": []map[string]any{
+				{
+					"uri":         "opencircuit://gateway/openapi",
+					"name":        "OpenCircuit OpenAPI 3.1 Specification",
+					"description": "Full REST, Connect-RPC, Collaboration & MCP API schema.",
+					"mimeType":    "application/json",
+				},
+			},
+		}, nil
+	case "resources/read":
+		var p struct {
+			URI string `json:"uri"`
+		}
+		_ = json.Unmarshal(rawParams, &p)
+		if p.URI == "opencircuit://gateway/openapi" {
+			b, _ := json.MarshalIndent(buildOpenAPISpec(), "", "  ")
+			return map[string]any{
+				"contents": []map[string]any{{
+					"uri":      p.URI,
+					"mimeType": "application/json",
+					"text":     string(b),
+				}},
+			}, nil
+		}
+		return nil, map[string]any{"code": -32002, "message": "Resource not found: " + p.URI}
+	case "prompts/list":
+		return map[string]any{
+			"prompts": []map[string]any{
+				{
+					"name":        "simulate-and-review",
+					"description": "Load a preset, simulate transient electrical & thermal telemetry, and report hotspots.",
+				},
+				{
+					"name":        "impedance-stackup-check",
+					"description": "Compute IPC-2141 single-ended & differential microstrip/stripline impedance.",
+				},
+			},
+		}, nil
+	case "tools/call":
+		var p struct {
+			Name      string         `json:"name"`
+			Arguments map[string]any `json:"arguments"`
+		}
+		if err := json.Unmarshal(rawParams, &p); err != nil {
+			return nil, map[string]any{"code": -32602, "message": "Invalid params: " + err.Error()}
+		}
+		out, err := g.execMCPTool(ctx, p.Name, p.Arguments)
+		if err != nil {
+			return map[string]any{
+				"content": []map[string]any{{"type": "text", "text": err.Error()}},
+				"isError": true,
+			}, nil
+		}
+		pretty, _ := json.MarshalIndent(out, "", "  ")
+		return map[string]any{
+			"content":           []map[string]any{{"type": "text", "text": string(pretty)}},
+			"structuredContent": out,
+			"isError":           false,
+		}, nil
+	default:
+		return nil, map[string]any{"code": -32601, "message": "Method not found: " + method}
+	}
+}
+
+func (g *GatewayAPI) execMCPTool(ctx context.Context, name string, args map[string]any) (any, error) {
+	strArg := func(k string) string {
+		if v, ok := args[k].(string); ok {
+			return v
+		}
+		return ""
+	}
+	numArg := func(k string, def float64) float64 {
+		if v, ok := args[k].(float64); ok {
+			return v
+		}
+		return def
+	}
+
+	switch name {
+	case "calculate_trace_impedance":
+		return computeIPC2141(impedanceInput{
+			Topology:      strArg("topology"),
+			WidthMM:       numArg("width_mm", 0.35),
+			SpacingMM:     numArg("spacing_mm", 0.20),
+			DielectricHMM: numArg("dielectric_h_mm", 0.20),
+			CopperOz:      numArg("copper_oz", 1.0),
+			EpsilonR:      numArg("epsilon_r", 4.2),
+		}), nil
+	case "list_presets":
+		if g.bridge == nil {
+			return nil, fmt.Errorf("engine bridge unavailable")
+		}
+		resp, err := g.bridge.ListPresets(ctx, connect.NewRequest(&v1.ListPresetsRequest{}))
+		if err != nil {
+			return nil, err
+		}
+		b, _ := protoMarshaler.Marshal(resp.Msg)
+		var out any
+		_ = json.Unmarshal(b, &out)
+		return out, nil
+	case "load_preset":
+		if g.bridge == nil {
+			return nil, fmt.Errorf("engine bridge unavailable")
+		}
+		resp, err := g.bridge.LoadPreset(ctx, connect.NewRequest(&v1.LoadPresetRequest{PresetId: strArg("preset_id")}))
+		if err != nil {
+			return nil, err
+		}
+		b, _ := protoMarshaler.Marshal(resp.Msg)
+		var out any
+		_ = json.Unmarshal(b, &out)
+		return out, nil
+	case "list_circuits":
+		if g.bridge == nil {
+			return nil, fmt.Errorf("engine bridge unavailable")
+		}
+		resp, err := g.bridge.ListCircuits(ctx, connect.NewRequest(&v1.ListCircuitsRequest{}))
+		if err != nil {
+			return nil, err
+		}
+		b, _ := protoMarshaler.Marshal(resp.Msg)
+		var out any
+		_ = json.Unmarshal(b, &out)
+		return out, nil
+	case "compile_yaml_circuit":
+		if g.bridge == nil {
+			return nil, fmt.Errorf("engine bridge unavailable")
+		}
+		resp, err := g.bridge.CompileYaml(ctx, connect.NewRequest(&v1.CompileYamlRequest{
+			YamlSource: strArg("yaml_source"),
+			Persist:    true,
+		}))
+		if err != nil {
+			return nil, err
+		}
+		b, _ := protoMarshaler.Marshal(resp.Msg)
+		var out any
+		_ = json.Unmarshal(b, &out)
+		return out, nil
+	case "export_circuit_yaml":
+		if g.bridge == nil {
+			return nil, fmt.Errorf("engine bridge unavailable")
+		}
+		resp, err := g.bridge.ExportYaml(ctx, connect.NewRequest(&v1.ExportYamlRequest{CircuitId: strArg("circuit_id")}))
+		if err != nil {
+			return nil, err
+		}
+		return map[string]string{"circuit_id": strArg("circuit_id"), "yaml_source": resp.Msg.YamlSource}, nil
+	case "autoroute_board":
+		if g.bridge == nil {
+			return nil, fmt.Errorf("engine bridge unavailable")
+		}
+		resp, err := g.bridge.AutoRouteBoard(ctx, connect.NewRequest(&v1.AutoRouteBoardRequest{CircuitId: strArg("circuit_id")}))
+		if err != nil {
+			return nil, err
+		}
+		b, _ := protoMarshaler.Marshal(resp.Msg)
+		var out any
+		_ = json.Unmarshal(b, &out)
+		return out, nil
+	case "run_simulation":
+		if g.bridge == nil {
+			return nil, fmt.Errorf("engine bridge unavailable")
+		}
+		resp, err := g.bridge.RunSimulation(ctx, connect.NewRequest(&v1.RunSimulationRequest{
+			CircuitId: strArg("circuit_id"),
+			Config: &v1.SimulationConfig{
+				Mode:              v1.AnalysisMode_ANALYSIS_MODE_TRANSIENT,
+				DurationS:         numArg("duration_s", 0.2),
+				TimeStepS:         numArg("step_s", 0.004),
+				AmbientTempC:      25.0,
+				IncludeParasitics: true,
+				IncludeThermal:    true,
+			},
+		}))
+		if err != nil {
+			return nil, err
+		}
+		b, _ := protoMarshaler.Marshal(resp.Msg)
+		var out any
+		_ = json.Unmarshal(b, &out)
+		return out, nil
+	default:
+		return nil, fmt.Errorf("unknown tool '%s' (hint: run 'opencircuit-engine mcp' stdio server for all 15 native Rust EDA tools)", name)
+	}
+}
+
+func httpMCPTools() []map[string]any {
+	return []map[string]any{
+		{"name": "list_presets", "description": "List all built-in OpenCircuit hardware presets.", "inputSchema": map[string]any{"type": "object", "properties": map[string]any{}}},
+		{"name": "load_preset", "description": "Load a preset circuit onto the live Rust engine.", "inputSchema": map[string]any{"type": "object", "properties": map[string]any{"preset_id": map[string]any{"type": "string"}}, "required": []string{"preset_id"}}},
+		{"name": "list_circuits", "description": "List active circuits stored on the Rust engine.", "inputSchema": map[string]any{"type": "object", "properties": map[string]any{}}},
+		{"name": "compile_yaml_circuit", "description": "Compile and persist a declarative OpenCircuit YAML circuit.", "inputSchema": map[string]any{"type": "object", "properties": map[string]any{"yaml_source": map[string]any{"type": "string"}}, "required": []string{"yaml_source"}}},
+		{"name": "export_circuit_yaml", "description": "Export a circuit to declarative OpenCircuit YAML.", "inputSchema": map[string]any{"type": "object", "properties": map[string]any{"circuit_id": map[string]any{"type": "string"}}, "required": []string{"circuit_id"}}},
+		{"name": "autoroute_board", "description": "Autoroute copper PCB traces for a circuit.", "inputSchema": map[string]any{"type": "object", "properties": map[string]any{"circuit_id": map[string]any{"type": "string"}}, "required": []string{"circuit_id"}}},
+		{"name": "run_simulation", "description": "Run MNA transient/DC/AC simulation on the Rust core engine.", "inputSchema": map[string]any{"type": "object", "properties": map[string]any{"circuit_id": map[string]any{"type": "string"}, "duration_s": map[string]any{"type": "number"}, "step_s": map[string]any{"type": "number"}}, "required": []string{"circuit_id"}}},
+		{"name": "calculate_trace_impedance", "description": "Calculate IPC-2141 Microstrip/Stripline Z0, Zdiff, propagation delay & IPC-2221 ampacity.", "inputSchema": map[string]any{"type": "object", "properties": map[string]any{"topology": map[string]any{"type": "string"}, "width_mm": map[string]any{"type": "number"}, "spacing_mm": map[string]any{"type": "number"}, "dielectric_h_mm": map[string]any{"type": "number"}, "copper_oz": map[string]any{"type": "number"}, "epsilon_r": map[string]any{"type": "number"}}}},
+	}
+}
+
+// --- OpenAPI 3.1.0 Specification & Interactive Docs ---
+
+func buildOpenAPISpec() map[string]any {
+	return map[string]any{
+		"openapi": "3.1.0",
+		"info": map[string]any{
+			"title":       "OpenCircuit EDA API & MCP Gateway",
+			"version":     "0.1.0",
+			"description": "Connect-RPC (gRPC / gRPC-Web / Connect JSON), REST /api/v1/*, Real-Time Collab SSE, and Streamable HTTP MCP (POST /mcp) gateway bridging the Rust OpenCircuit Core Engine.",
+		},
+		"servers": []map[string]any{
+			{"url": "http://127.0.0.1:8080", "description": "Local Connect-Go Gateway"},
+		},
+		"paths": map[string]any{
+			"/healthz":                map[string]any{"get": map[string]any{"summary": "Gateway health check"}},
+			"/mcp":                    map[string]any{"get": map[string]any{"summary": "MCP server metadata"}, "post": map[string]any{"summary": "Streamable HTTP MCP JSON-RPC 2.0 endpoint"}},
+			"/api/v1/presets":         map[string]any{"get": map[string]any{"summary": "List built-in circuit presets"}},
+			"/api/v1/presets/{id}/load": map[string]any{"post": map[string]any{"summary": "Load a built-in preset into workspace"}},
+			"/api/v1/circuits":        map[string]any{"get": map[string]any{"summary": "List active circuits"}, "post": map[string]any{"summary": "Compile YAML circuit"}},
+			"/api/v1/circuits/{id}":   map[string]any{"get": map[string]any{"summary": "Get circuit JSON"}, "delete": map[string]any{"summary": "Delete circuit"}},
+			"/api/v1/circuits/{id}/yaml": map[string]any{"get": map[string]any{"summary": "Export circuit YAML"}},
+			"/api/v1/circuits/{id}/autoroute": map[string]any{"post": map[string]any{"summary": "Autoroute PCB copper traces"}},
+			"/api/v1/simulate":        map[string]any{"post": map[string]any{"summary": "Run MNA DC/Transient/AC simulation"}},
+			"/api/v1/render":          map[string]any{"post": map[string]any{"summary": "Render stylized 3D hardware PNG snapshot"}},
+			"/api/v1/impedance":       map[string]any{"post": map[string]any{"summary": "IPC-2141 Microstrip/Stripline impedance & IPC-2221 ampacity calculator"}},
+			"/collab/stream":          map[string]any{"get": map[string]any{"summary": "SSE stream for real-time collaborative design rooms"}},
+			"/collab/broadcast":       map[string]any{"post": map[string]any{"summary": "Broadcast YAML/selection update to collaborators"}},
+		},
+	}
+}
+
+func (g *GatewayAPI) handleOpenAPI(w http.ResponseWriter, r *http.Request) {
+	writeJSON(w, http.StatusOK, buildOpenAPISpec())
+}
+
+func (g *GatewayAPI) handleDocs(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.WriteHeader(http.StatusOK)
+	_, _ = w.Write([]byte(`<!doctype html>
+<html lang="en"><head><meta charset="utf-8"/><title>OpenCircuit API &amp; MCP Gateway</title>
+<style>
+body{font:13px/1.55 -apple-system,BlinkMacSystemFont,"Inter",sans-serif;background:#f8f8f7;color:#111;margin:0;padding:32px}
+main{max-width:860px;margin:0 auto;background:#fff;border:1px solid #e4e4e2;border-radius:10px;padding:24px 28px}
+h1{font-size:18px;margin:0 0 6px} .sub{color:#666;margin:0 0 20px}
+code,pre{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12px;background:#f4f4f2;border:1px solid #e7e7e4;border-radius:6px}
+code{padding:2px 5px} pre{padding:12px;overflow:auto}
+.row{display:flex;gap:10px;align-items:center;padding:7px 0;border-bottom:1px solid #f0f0ee}
+.m{font-weight:700;min-width:52px;font-family:ui-monospace,monospace;font-size:11px;color:#d9480f}
+</style></head><body><main>
+<h1>OpenCircuit EDA · Connect-Go, REST &amp; MCP Gateway</h1>
+<p class="sub">Unified API surface: Connect-RPC (HTTP/2 gRPC &amp; JSON), REST <code>/api/v1/*</code>, OpenAPI 3.1 (<code><a href="/openapi.json">/openapi.json</a></code>), and Streamable HTTP MCP (<code>POST /mcp</code>).</p>
+<div class="row"><span class="m">POST</span><code>/mcp</code><span>Streamable HTTP MCP JSON-RPC 2.0 (also available via stdio: <code>opencircuit-engine mcp</code>)</span></div>
+<div class="row"><span class="m">GET</span><code>/openapi.json</code><span>OpenAPI 3.1.0 machine-readable schema</span></div>
+<div class="row"><span class="m">GET</span><code>/api/v1/presets</code><span>List 10 built-in circuits</span></div>
+<div class="row"><span class="m">POST</span><code>/api/v1/circuits/compile</code><span>Compile OpenCircuit YAML into routed PCB</span></div>
+<div class="row"><span class="m">POST</span><code>/api/v1/simulate</code><span>Run MNA DC / Transient / AC simulation</span></div>
+<div class="row"><span class="m">POST</span><code>/api/v1/impedance</code><span>IPC-2141 Microstrip/Stripline Z0 &amp; Zdiff calculator</span></div>
+<div class="row"><span class="m">POST</span><code>/opencircuit.v1.CircuitService/*</code><span>Native Connect-RPC / gRPC-Web Protobuf services</span></div>
+<h3>Native Stdio MCP Config (Claude Desktop / Cursor / Antigravity)</h3>
+<pre>{
+  "mcpServers": {
+    "opencircuit": {
+      "command": "opencircuit-engine",
+      "args": ["mcp"]
+    }
+  }
+}</pre>
+</main></body></html>`))
+}

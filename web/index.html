@@ -137,6 +137,14 @@
           </svg>
         </button>
 
+        <button id="btn-mcp-modal" class="pill-btn mono" title="OpenCircuit MCP Server, REST API &amp; OpenAPI 3.1">
+          <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5">
+            <rect x="2" y="3" width="12" height="10" rx="1.6"/>
+            <polyline points="5,6.5 7,8 5,9.5"/><line x1="8.5" y1="9.5" x2="11.2" y2="9.5"/>
+          </svg>
+          <span>MCP</span>
+        </button>
+
         <button id="btn-cmdk" class="pill-btn mono" title="Quick Command Palette (Cmd+K)">
           <span>⌘K</span>
         </button>
@@ -677,8 +685,46 @@
 
             <button class="dock-btn dock-compact" data-cam="iso" title="Isometric 3D View">Iso</button>
             <button class="dock-btn dock-compact" data-cam="top" title="Top-Down PCB View">Top</button>
+            <button class="dock-btn dock-compact" id="btn-scope-bench" title="Multi-Channel Logic &amp; Analog Scope Bench (S)">Bench</button>
             <button class="dock-btn dock-compact" id="btn-quick-optimize" title="Run Placement Optimizer">Optimize</button>
             <button class="dock-btn dock-compact" id="btn-quick-drc" title="View DRC / DFM Violations">DRC</button>
+          </div>
+
+          <!-- Floating Altium Precision Multi-Select Align & Distribute Bar (appears when >=2 parts Shift-selected) -->
+          <div id="align-bar" class="align-bar hidden" role="toolbar" aria-label="Altium Align and Distribute">
+            <span id="align-count" class="align-count mono">2 selected</span>
+            <span class="dock-sep"></span>
+            <button type="button" data-align="align_left" title="Align Left Edges (X min)">⫣ L</button>
+            <button type="button" data-align="align_center_x" title="Align Horizontal Centers">┼ CX</button>
+            <button type="button" data-align="align_right" title="Align Right Edges (X max)">⫤ R</button>
+            <button type="button" data-align="align_top" title="Align Top Edges (Y min)">⫟ T</button>
+            <button type="button" data-align="align_center_y" title="Align Vertical Centers">┼ CY</button>
+            <button type="button" data-align="align_bottom" title="Align Bottom Edges (Y max)">⫠ B</button>
+            <span class="dock-sep"></span>
+            <button type="button" data-align="distribute_h" title="Distribute Horizontally Evenly (3+ parts)">⇔ H</button>
+            <button type="button" data-align="distribute_v" title="Distribute Vertically Evenly (3+ parts)">⇕ V</button>
+            <button type="button" data-align="snap_grid" title="Snap Selected to Grid">Grid</button>
+            <button type="button" data-align="rotate_90" title="Rotate Selected 90°">90°</button>
+            <button type="button" id="btn-align-clear" class="align-clear" title="Clear Multi-Select">×</button>
+          </div>
+
+          <!-- Collapsible Bottom Multi-Channel Logic & Analog Scope Bench (Shortcut: B) -->
+          <div id="scope-bench" class="scope-bench hidden" aria-label="Multi-Channel Signal Bench">
+            <div class="bench-head">
+              <div class="bench-title-group">
+                <span class="bench-dot"></span>
+                <span class="bench-title">Multi-Channel Scope Bench</span>
+                <span id="bench-subtitle" class="mono muted-xs">Synchronized live MNA nets</span>
+              </div>
+              <div class="bench-channels" id="bench-channel-pills"></div>
+              <div class="bench-actions">
+                <select id="bench-add-net" class="mini-select mono" title="Add net trace to bench"></select>
+                <button id="btn-bench-close" class="mini-btn mono" title="Collapse Scope Bench (B)">Hide</button>
+              </div>
+            </div>
+            <div class="bench-canvas-wrap">
+              <canvas id="bench-scope-canvas"></canvas>
+            </div>
           </div>
         </div>
       </section>
@@ -689,12 +735,69 @@
         <div id="board-inspector" class="inspector-view active">
           <div class="panel-tabs" id="tools-tabs">
             <button data-tool="layout" class="panel-tab active">Design</button>
+            <button data-tool="perf" class="panel-tab">Perf</button>
             <button data-tool="nets" class="panel-tab">SI &amp; FEM</button>
             <button data-tool="drc" class="panel-tab">DRC <span id="tools-drc-count" class="count-sup">0</span></button>
             <button data-tool="bom" class="panel-tab">Export</button>
           </div>
 
           <div class="inspector-scroll">
+            <!-- TAB 1B: CIRCUIT PERFORMANCE & EXPERIMENT LAB (Scorecards, A/B Diff, Power Budget, Bode, Insights) -->
+            <div id="tool-perf" class="tool-pane">
+              <div class="prop-section">
+                <div class="prop-head">
+                  <span class="prop-title">Circuit Performance Scorecard</span>
+                  <button id="btn-perf-refresh" class="mini-btn mono" title="Re-run full transient, Bode &amp; EMC characterization">Analyze</button>
+                </div>
+                <div id="perf-score-grid" class="perf-score-grid">
+                  <div class="perf-kpi"><span class="perf-kpi-lbl">Health</span><span id="kpi-health" class="perf-kpi-val mono">—</span><span class="perf-kpi-bar"><i id="kpi-health-bar"></i></span></div>
+                  <div class="perf-kpi"><span class="perf-kpi-lbl">Efficiency</span><span id="kpi-eff" class="perf-kpi-val mono">—</span><span class="perf-kpi-bar"><i id="kpi-eff-bar"></i></span></div>
+                  <div class="perf-kpi"><span class="perf-kpi-lbl">Thermal</span><span id="kpi-therm" class="perf-kpi-val mono">—</span><span class="perf-kpi-bar"><i id="kpi-therm-bar"></i></span></div>
+                  <div class="perf-kpi"><span class="perf-kpi-lbl">EMC SNR</span><span id="kpi-emc" class="perf-kpi-val mono">—</span><span class="perf-kpi-bar"><i id="kpi-emc-bar"></i></span></div>
+                </div>
+                <div id="perf-summary-strip" class="perf-summary-strip mono">Analyzing steady-state power, thermal &amp; noise margins…</div>
+              </div>
+
+              <div class="prop-section">
+                <div class="prop-head">
+                  <span class="prop-title">Experiment Lab (Baseline A vs B)</span>
+                  <div class="inst-controls">
+                    <button id="btn-exp-pin" class="mini-btn mono" title="Bookmark current circuit &amp; metrics as Baseline A">Pin A</button>
+                    <button id="btn-exp-restore" class="mini-btn mono hidden" title="Restore Baseline A circuit">Restore</button>
+                    <button id="btn-exp-clear" class="mini-btn mono hidden" title="Clear Baseline A">Clear</button>
+                  </div>
+                </div>
+                <div id="exp-compare-card" class="exp-compare-card mono">
+                  Pin Baseline A, then tweak resistor values, toggle switches, or drag EMI spots to quantify exact A/B deltas.
+                </div>
+              </div>
+
+              <div class="prop-section">
+                <div class="prop-head">
+                  <span class="prop-title">Power &amp; Thermal Budget</span>
+                  <span id="perf-power-total" class="mono muted-xs">—</span>
+                </div>
+                <div id="perf-power-waterfall" class="perf-waterfall"></div>
+              </div>
+
+              <div class="prop-section">
+                <div class="prop-head">
+                  <span class="prop-title">AC Bode Frequency Response</span>
+                  <select id="bode-net-select" class="mini-select mono" title="Output Net for Small-Signal AC Bode"></select>
+                </div>
+                <div class="tool-chart-wrap" style="height:142px"><canvas id="bode-canvas"></canvas></div>
+                <div id="bode-stats-line" class="muted-xs mono" style="margin-top:5px"></div>
+              </div>
+
+              <div class="prop-section">
+                <div class="prop-head">
+                  <span class="prop-title">Engineering Insights</span>
+                  <button id="btn-perf-open-bench" class="mini-btn mono">Scope Bench</button>
+                </div>
+                <div id="perf-insights-list" class="perf-insights-list"></div>
+              </div>
+            </div>
+
             <!-- TAB 1: DESIGN (Board Substrate, Placement, High-Speed Routing, Enclosure, Shaders) -->
             <div id="tool-layout" class="tool-pane active">
               <div class="prop-section">
@@ -871,6 +974,25 @@
                   <button id="btn-run-mc" class="mini-btn">Run</button>
                 </div>
                 <div id="mc-table" class="mono-table-wrap"></div>
+              </div>
+
+              <div class="prop-section">
+                <div class="prop-head">
+                  <span class="prop-title">IPC-2141 Impedance Calculator</span>
+                  <div class="mini-seg" id="imp-topo-group">
+                    <button data-imp-topo="microstrip" class="active">Microstrip</button>
+                    <button data-imp-topo="stripline">Stripline</button>
+                  </div>
+                </div>
+                <div class="rules-grid">
+                  <div class="param-field"><label>Width (mm)</label><input id="imp-w" class="swiss-input mono" type="number" step="0.02" value="0.35" /></div>
+                  <div class="param-field"><label>Gap S (mm)</label><input id="imp-s" class="swiss-input mono" type="number" step="0.02" value="0.20" /></div>
+                  <div class="param-field"><label>H (mm)</label><input id="imp-h" class="swiss-input mono" type="number" step="0.02" value="0.20" /></div>
+                  <div class="param-field"><label>Cu (oz)</label><input id="imp-oz" class="swiss-input mono" type="number" step="0.5" value="1.0" /></div>
+                  <div class="param-field"><label>Er (FR4)</label><input id="imp-er" class="swiss-input mono" type="number" step="0.1" value="4.2" /></div>
+                  <div class="param-field"><label>50Ω Width</label><div id="imp-w50" class="imp-pill mono">—</div></div>
+                </div>
+                <div id="imp-readout-grid" class="imp-readout-grid mono"></div>
               </div>
 
               <div class="prop-section">
@@ -1301,6 +1423,87 @@
             <button id="btn-forge-save" class="btn-hairline">Save to Vault</button>
             <button id="btn-forge-dl-yaml" class="mini-btn mono">.yaml</button>
             <button id="btn-forge-dl-json" class="mini-btn mono">.json</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Shadcn Right-Click Component Context Menu -->
+  <div id="ctx-menu" class="ctx-menu hidden" role="menu" aria-label="Component Actions"></div>
+
+  <!-- OpenCircuit MCP Server, REST API & OpenAPI 3.1 Modal -->
+  <div id="mcp-modal" class="catalog-backdrop hidden" aria-label="OpenCircuit MCP and API Connect">
+    <div class="mcp-dialog">
+      <div class="catalog-head">
+        <div class="catalog-head-left">
+          <div class="catalog-head-badge mono">MCP · API</div>
+          <div>
+            <h2 class="catalog-h2">OpenCircuit MCP Server &amp; API Gateway</h2>
+            <p class="catalog-sub">15 native Rust stdio MCP tools, Connect-Go Streamable HTTP MCP (<code>POST /mcp</code>), REST <code>/api/v1/*</code> &amp; OpenAPI 3.1.</p>
+          </div>
+        </div>
+        <div class="catalog-head-right">
+          <span id="mcp-gw-status" class="mcp-status-pill mono">Gateway: Checking…</span>
+          <button id="btn-mcp-ping" class="mini-btn mono">Ping :8080</button>
+          <button id="btn-mcp-close" class="icon-btn" aria-label="Close MCP Modal">
+            <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5">
+              <line x1="3" y1="3" x2="13" y2="13"/><line x1="13" y1="3" x2="3" y2="13"/>
+            </svg>
+          </button>
+        </div>
+      </div>
+
+      <div class="mcp-body">
+        <div class="mcp-col">
+          <div class="mcp-card">
+            <div class="mcp-card-head">
+              <span class="prop-title">1. Native Rust Stdio MCP Server (15 EDA Tools)</span>
+              <button id="btn-copy-mcp-stdio" class="mini-btn mono">Copy Config</button>
+            </div>
+            <p class="mcp-desc">Connect Claude Desktop, Cursor, Antigravity, or any MCP client directly to the Rust core engine with zero network overhead.</p>
+            <pre id="mcp-stdio-pre" class="mcp-code mono">{
+  "mcpServers": {
+    "opencircuit": {
+      "command": "opencircuit-engine",
+      "args": ["mcp"]
+    }
+  }
+}</pre>
+          </div>
+
+          <div class="mcp-card">
+            <div class="mcp-card-head">
+              <span class="prop-title">2. Connect-Go HTTP MCP &amp; REST API (:8080)</span>
+              <button id="btn-copy-mcp-curl" class="mini-btn mono">Copy cURL</button>
+            </div>
+            <div class="mcp-endpoints mono">
+              <div><b>POST</b> <code>/mcp</code> <span>Streamable HTTP MCP JSON-RPC 2.0</span></div>
+              <div><b>GET</b> <code>/openapi.json</code> <span>OpenAPI 3.1 Machine Schema</span></div>
+              <div><b>GET</b> <code>/docs</code> <span>Interactive API Reference</span></div>
+              <div><b>POST</b> <code>/api/v1/simulate</code> <span>MNA DC / Transient / AC Solver</span></div>
+              <div><b>POST</b> <code>/api/v1/impedance</code> <span>IPC-2141 Microstrip/Stripline Z₀</span></div>
+              <div><b>POST</b> <code>/opencircuit.v1.*</code> <span>Connect / gRPC-Web Protobuf</span></div>
+            </div>
+          </div>
+        </div>
+
+        <div class="mcp-col">
+          <div class="mcp-card">
+            <div class="mcp-card-head">
+              <span class="prop-title">Exposed MCP Tools (15) &amp; Live Tester</span>
+              <div class="inst-controls">
+                <select id="mcp-test-tool" class="mini-select mono">
+                  <option value="analyze_circuit_performance">analyze_circuit_performance</option>
+                  <option value="calculate_trace_impedance">calculate_trace_impedance</option>
+                  <option value="search_component_catalog">search_component_catalog</option>
+                  <option value="run_drc">optimize_layout_and_drc (DRC)</option>
+                </select>
+                <button id="btn-mcp-run-test" class="btn-solid mono" style="padding:3px 10px;font-size:11px">Run Tool</button>
+              </div>
+            </div>
+            <div class="mcp-tools-grid mono" id="mcp-tools-badges"></div>
+            <pre id="mcp-test-output" class="mcp-code mcp-code-tall mono">// Click "Run Tool" to execute an MCP tool call live against your active Studio circuit…</pre>
           </div>
         </div>
       </div>

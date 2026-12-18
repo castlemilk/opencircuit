@@ -99,6 +99,11 @@ tasks:
     cmds:
       - task: rust:desktop
 
+  mcp:
+    desc: Launch the OpenCircuit native Rust MCP JSON-RPC 2.0 server over stdio (15 EDA tools + resources + prompts)
+    cmds:
+      - cargo run --manifest-path crates/Cargo.toml -p opencircuit-engine -- mcp
+
   demo:
     desc: Stand up engine + gateway, run live Go/TS/Python/YAML SDK demos, and render all 4 3D hardware modes
     cmds:

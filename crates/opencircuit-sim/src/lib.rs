@@ -2,6 +2,7 @@ pub mod ac;
 pub mod analysis;
 pub mod eye_tdr;
 pub mod pdn_fem;
+pub mod performance;
 pub mod solver;
 
 pub use ac::run_ac_sweep;
@@ -15,6 +16,10 @@ pub use eye_tdr::{
 pub use pdn_fem::{
     run_sparameter_sweep, solve_board_thermal_pdn_fem, SParamPoint, SParamSweepResult,
     ThermalPdnFemResult,
+};
+pub use performance::{
+    analyze_circuit_performance, BodePoint, BodeTransferSummary, CircuitPerformanceReport,
+    ComponentPowerBudgetRow, EngineeringInsight, NetPerformanceRow,
 };
 pub use solver::LiveSimulator;
 

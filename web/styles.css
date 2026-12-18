@@ -4440,3 +4440,629 @@ body[data-canvas-tone="dark"] .hh-mval.hot { color: #f87171; }
 
 
 
+/* Tighten noise palette card slightly so all 4 labels fit without ellipsis */
+.noise-asset-card {
+  padding: 5px 6px !important;
+  gap: 5px !important;
+}
+.noise-asset-ico {
+  width: 22px !important;
+  height: 22px !important;
+}
+
+/* --- Circuit Performance Lab & Experiment A/B Comparator --- */
+.perf-score-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 6px;
+}
+.perf-kpi {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 7px 6px 6px;
+  border-radius: 7px;
+  border: 1px solid var(--sh-border);
+  background: var(--paper-soft);
+}
+.perf-kpi-lbl {
+  font-size: 9.5px;
+  font-weight: 600;
+  color: var(--ink-3);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+.perf-kpi-val {
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+}
+.perf-kpi-bar {
+  display: block;
+  height: 3px;
+  border-radius: 99px;
+  background: rgba(15, 23, 42, 0.08);
+  overflow: hidden;
+}
+.perf-kpi-bar i {
+  display: block;
+  height: 100%;
+  width: 0%;
+  border-radius: 99px;
+  background: #10b981;
+  transition: width 0.25s ease, background-color 0.2s ease;
+}
+.perf-summary-strip {
+  margin-top: 7px;
+  padding: 6px 8px;
+  border-radius: 6px;
+  border: 1px solid var(--sh-border);
+  background: #ffffff;
+  font-size: 10.5px;
+  color: var(--ink-2);
+  line-height: 1.4;
+}
+
+.exp-compare-card {
+  padding: 8px 9px;
+  border-radius: 7px;
+  border: 1px dashed var(--sh-border);
+  background: var(--paper-soft);
+  font-size: 10.5px;
+  color: var(--ink-2);
+  line-height: 1.45;
+}
+.exp-compare-card.has-baseline {
+  border-style: solid;
+  border-color: rgba(14, 165, 233, 0.35);
+  background: #ffffff;
+}
+.exp-delta-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+  margin-top: 6px;
+}
+.exp-delta-cell {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 5px 7px;
+  border-radius: 6px;
+  background: var(--paper-soft);
+  border: 1px solid var(--sh-border);
+}
+.exp-delta-lbl {
+  font-size: 9.5px;
+  color: var(--ink-3);
+}
+.exp-delta-vals {
+  font-size: 10.5px;
+  color: var(--ink);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+}
+.exp-badge {
+  font-size: 9.5px;
+  font-weight: 700;
+  padding: 1px 4px;
+  border-radius: 4px;
+}
+.exp-badge.good {
+  background: rgba(16, 185, 129, 0.14);
+  color: #047857;
+}
+.exp-badge.bad {
+  background: rgba(220, 38, 38, 0.13);
+  color: #b91c1c;
+}
+.exp-badge.flat {
+  background: rgba(100, 116, 139, 0.12);
+  color: var(--ink-3);
+}
+
+.perf-waterfall {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+.wf-row {
+  display: grid;
+  grid-template-columns: 44px minmax(0, 1fr) 54px 42px;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 6px;
+  border-radius: 6px;
+  border: 1px solid transparent;
+  background: var(--paper-soft);
+  cursor: pointer;
+  transition: border-color 0.12s, background-color 0.12s;
+}
+.wf-row:hover {
+  border-color: var(--ink);
+  background: #ffffff;
+}
+.wf-id {
+  font-size: 10.5px;
+  font-weight: 700;
+  color: var(--ink);
+}
+.wf-bar-wrap {
+  height: 7px;
+  border-radius: 99px;
+  background: rgba(15, 23, 42, 0.08);
+  overflow: hidden;
+}
+.wf-bar-fill {
+  display: block;
+  height: 100%;
+  border-radius: 99px;
+  background: #0ea5e9;
+}
+.wf-bar-fill.warm {
+  background: #f59e0b;
+}
+.wf-bar-fill.critical {
+  background: var(--vermilion);
+}
+.wf-mw {
+  font-size: 10px;
+  text-align: right;
+  color: var(--ink);
+}
+.wf-temp {
+  font-size: 10px;
+  text-align: right;
+  color: var(--ink-3);
+}
+.wf-temp.warm {
+  color: #b45309;
+  font-weight: 600;
+}
+.wf-temp.critical {
+  color: var(--vermilion);
+  font-weight: 700;
+}
+
+.perf-insights-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.insight-card {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 7px 9px;
+  border-radius: 7px;
+  border: 1px solid var(--sh-border);
+  border-left: 3px solid #10b981;
+  background: #ffffff;
+  text-align: left;
+  cursor: pointer;
+}
+.insight-card.warn {
+  border-left-color: #f59e0b;
+}
+.insight-card.critical {
+  border-left-color: var(--vermilion);
+  background: rgba(234, 88, 12, 0.04);
+}
+.insight-card.info {
+  border-left-color: #0284c7;
+}
+.insight-card:hover {
+  border-color: var(--ink);
+}
+.insight-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  font-size: 11px;
+  font-weight: 650;
+  color: var(--ink);
+}
+.insight-cat {
+  font-size: 9px;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--ink-3);
+}
+.insight-detail {
+  font-size: 10.5px;
+  color: var(--ink-2);
+  line-height: 1.38;
+}
+
+/* --- IPC-2141 Impedance Calculator --- */
+.imp-pill {
+  height: 26px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 6px;
+  border: 1px solid rgba(14, 165, 233, 0.35);
+  background: rgba(14, 165, 233, 0.08);
+  color: #0369a1;
+  font-size: 11px;
+  font-weight: 700;
+}
+.imp-readout-grid {
+  margin-top: 8px;
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 5px;
+}
+.imp-metric {
+  padding: 6px 5px;
+  border-radius: 6px;
+  border: 1px solid var(--sh-border);
+  background: var(--paper-soft);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  text-align: center;
+}
+.imp-metric span {
+  font-size: 9px;
+  color: var(--ink-3);
+  text-transform: uppercase;
+}
+.imp-metric b {
+  font-size: 11.5px;
+  color: var(--ink);
+}
+
+/* --- Floating Altium Multi-Select Align & Distribute Bar --- */
+.align-bar {
+  position: absolute;
+  left: 50%;
+  bottom: 62px;
+  transform: translateX(-50%);
+  z-index: 26;
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  padding: 4px 7px;
+  border-radius: 9px;
+  border: 1px solid rgba(15, 23, 42, 0.16);
+  background: rgba(255, 255, 255, 0.96);
+  backdrop-filter: blur(12px);
+  box-shadow: 0 8px 24px rgba(15, 23, 42, 0.14);
+}
+.align-bar.hidden {
+  display: none;
+}
+.align-count {
+  font-size: 10.5px;
+  font-weight: 700;
+  color: var(--vermilion);
+  padding: 0 5px;
+  white-space: nowrap;
+}
+.align-bar button {
+  height: 24px;
+  padding: 0 6px;
+  border-radius: 5px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--ink-2);
+  font-size: 10.5px;
+  font-family: var(--mono);
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.align-bar button:hover {
+  background: var(--paper-soft);
+  border-color: var(--sh-border);
+  color: var(--ink);
+}
+.align-bar .align-clear {
+  font-size: 14px;
+  color: var(--ink-3);
+}
+.tree-item.multi-selected {
+  background: rgba(14, 165, 233, 0.11);
+  border-color: rgba(14, 165, 233, 0.38);
+}
+
+/* --- Collapsible Multi-Channel Logic & Analog Scope Bench --- */
+.scope-bench {
+  position: absolute;
+  left: 14px;
+  right: 14px;
+  bottom: 62px;
+  height: 158px;
+  z-index: 24;
+  display: flex;
+  flex-direction: column;
+  border-radius: 10px;
+  border: 1px solid #1e293b;
+  background: rgba(10, 15, 24, 0.96);
+  color: #f8fafc;
+  backdrop-filter: blur(14px);
+  box-shadow: 0 14px 36px rgba(2, 6, 23, 0.34), inset 0 1px 0 rgba(255, 255, 255, 0.06);
+  overflow: hidden;
+}
+.scope-bench.hidden {
+  display: none;
+}
+.bench-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 10px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+  flex-shrink: 0;
+}
+.bench-title-group {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+}
+.bench-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 99px;
+  background: #10b981;
+  box-shadow: 0 0 8px #10b981;
+}
+.bench-title {
+  font-size: 11px;
+  font-weight: 650;
+  letter-spacing: 0.02em;
+  color: #f8fafc;
+  white-space: nowrap;
+}
+.bench-channels {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex: 1;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.bench-channels::-webkit-scrollbar {
+  display: none;
+}
+#bench-subtitle {
+  display: none;
+}
+.bench-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 7px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(255, 255, 255, 0.05);
+  color: #e2e8f0;
+  font-size: 10px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.bench-pill i {
+  width: 7px;
+  height: 7px;
+  border-radius: 99px;
+  display: inline-block;
+}
+.bench-pill .bench-rm {
+  opacity: 0.65;
+  font-weight: 700;
+  margin-left: 2px;
+}
+.bench-pill:hover {
+  border-color: rgba(255, 255, 255, 0.35);
+}
+.bench-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+.bench-actions .mini-select,
+.bench-actions .mini-btn {
+  background: rgba(255, 255, 255, 0.07);
+  border-color: rgba(255, 255, 255, 0.16);
+  color: #e2e8f0;
+}
+.bench-canvas-wrap {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+}
+.bench-canvas-wrap canvas {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+/* --- Shadcn Right-Click Component Context Menu --- */
+.ctx-menu {
+  position: fixed;
+  z-index: 9990;
+  min-width: 196px;
+  padding: 5px;
+  border-radius: 8px;
+  border: 1px solid var(--sh-border);
+  background: rgba(255, 255, 255, 0.98);
+  backdrop-filter: blur(12px);
+  box-shadow: 0 14px 36px rgba(15, 23, 42, 0.16), 0 2px 6px rgba(15, 23, 42, 0.08);
+}
+.ctx-menu.hidden {
+  display: none;
+}
+.ctx-head {
+  padding: 4px 8px 5px;
+  font-size: 10px;
+  font-weight: 700;
+  color: var(--ink-3);
+  border-bottom: 1px solid var(--sh-border);
+  margin-bottom: 4px;
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+}
+.ctx-item {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 6px 8px;
+  border: none;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--ink);
+  font-size: 11.5px;
+  text-align: left;
+  cursor: pointer;
+}
+.ctx-item:hover {
+  background: var(--paper-soft);
+}
+.ctx-item.danger {
+  color: var(--vermilion);
+}
+.ctx-item.danger:hover {
+  background: rgba(220, 38, 38, 0.08);
+}
+.ctx-kbd {
+  font-size: 10px;
+  color: var(--ink-3);
+}
+.ctx-sep {
+  height: 1px;
+  background: var(--sh-border);
+  margin: 4px 2px;
+}
+
+/* --- OpenCircuit MCP Server & API Modal --- */
+.mcp-dialog {
+  width: min(940px, 94vw);
+  max-height: 86vh;
+  background: #ffffff;
+  border: 1px solid var(--sh-border);
+  border-radius: 12px;
+  box-shadow: 0 24px 64px rgba(15, 23, 42, 0.24);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+.mcp-body {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr);
+  gap: 14px;
+  padding: 14px 18px 18px;
+  overflow-y: auto;
+}
+.mcp-col {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+}
+.mcp-card {
+  padding: 12px 13px;
+  border-radius: 9px;
+  border: 1px solid var(--sh-border);
+  background: var(--paper-soft);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+.mcp-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.mcp-desc {
+  margin: 0;
+  font-size: 11.5px;
+  color: var(--ink-2);
+  line-height: 1.42;
+}
+.mcp-code {
+  margin: 0;
+  padding: 9px 10px;
+  border-radius: 7px;
+  border: 1px solid #1e293b;
+  background: #0b1120;
+  color: #e2e8f0;
+  font-size: 10.5px;
+  line-height: 1.48;
+  overflow: auto;
+  max-height: 150px;
+}
+.mcp-code-tall {
+  max-height: 240px;
+}
+.mcp-endpoints {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  font-size: 10.5px;
+}
+.mcp-endpoints > div {
+  display: grid;
+  grid-template-columns: 38px 154px minmax(0, 1fr);
+  gap: 6px;
+  align-items: center;
+  padding: 4px 6px;
+  border-radius: 5px;
+  background: #ffffff;
+  border: 1px solid var(--sh-border);
+}
+.mcp-endpoints b {
+  color: var(--vermilion);
+  font-size: 9.5px;
+}
+.mcp-endpoints code {
+  color: var(--ink);
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.mcp-endpoints span {
+  color: var(--ink-3);
+  font-size: 10px;
+}
+.mcp-tools-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.mcp-tool-badge {
+  padding: 2px 6px;
+  border-radius: 5px;
+  border: 1px solid var(--sh-border);
+  background: #ffffff;
+  color: var(--ink-2);
+  font-size: 9.5px;
+}
+.mcp-status-pill {
+  font-size: 10px;
+  font-weight: 650;
+  padding: 3px 8px;
+  border-radius: 999px;
+  border: 1px solid var(--sh-border);
+  background: var(--paper-soft);
+  color: var(--ink-2);
+}
+.mcp-status-pill.online {
+  border-color: rgba(16, 185, 129, 0.45);
+  background: rgba(16, 185, 129, 0.12);
+  color: #047857;
+}

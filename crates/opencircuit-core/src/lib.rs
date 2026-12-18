@@ -79,7 +79,8 @@ pub use spice_import::{
     apply_spice_model_to_circuit, builtin_spice_model_presets, parse_spice_model, ParsedSpiceModel,
 };
 pub use stackup::{
-    analyze_stackup_and_nets, build_default_stackup, ipc2221_ampacity, microstrip_impedance,
+    analyze_stackup_and_nets, build_default_stackup, calculate_ipc2141_impedance,
+    ipc2221_ampacity, microstrip_impedance, ImpedanceCalcInput, ImpedanceCalcResult,
     NetIntegrityReport, StackupAnalysis, StackupLayer,
 };
 pub use step_export::export_board_step_ap214;

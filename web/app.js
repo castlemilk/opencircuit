@@ -1,4 +1,12 @@
-import { computeDsoStats, drawCharacteristicGraph, drawComponentDso, drawFftSpectrum } from "./dso.js";
+import {
+  BENCH_CHANNEL_COLORS,
+  computeDsoStats,
+  drawBodePlot,
+  drawCharacteristicGraph,
+  drawComponentDso,
+  drawFftSpectrum,
+  drawMultiNetScopeBench,
+} from "./dso.js";
 import {
   componentThumbSrc,
   deviceIconSvg,
@@ -121,6 +129,17 @@ const state = {
     darkCharts: true,
     dsoPersist: false,
   },
+
+  // Circuit Performance Lab, Experiment A/B Comparator, Multi-Channel Scope Bench, Altium Multi-Select & MCP
+  perfReport: null,
+  perfBodeNet: "",
+  expBaseline: null,
+  benchOpen: false,
+  benchChannels: [],
+  multiSelected: new Set(),
+  impTopo: "microstrip",
+  mcpOpen: false,
+  rightClickOrigin: null,
 
   running: true,
   speed: 1.0,
@@ -1036,6 +1055,13 @@ function refreshCircuitState(warmup = false) {
   renderSwitchBench();
   renderSpatialProbesList();
   renderSchematicSvg();
+  state.multiSelected.clear();
+  syncAlignBarUi();
+  state.expBaseline = null;
+  renderExperimentCompareCard();
+  initBenchChannelsForCircuit();
+  if (state.activeToolTab === "perf") refreshPerformanceLab();
+  if (state.activeToolTab === "nets") refreshImpedanceCalc();
 }
 
 function renderSwitchBench() {
@@ -1230,10 +1256,15 @@ function switchToolTab(name) {
   state.activeToolTab = name;
   document.querySelectorAll("#tools-tabs .panel-tab").forEach((t) => t.classList.toggle("active", t.dataset.tool === name));
   document.querySelectorAll(".tool-pane").forEach((p) => p.classList.toggle("active", p.id === `tool-${name}`));
+  if (name === "perf") {
+    requestAnimationFrame(() => refreshPerformanceLab());
+    return;
+  }
   if (name === "drc" || name === "bom" || name === "nets") refreshEngineeringReports();
   if (name === "nets") {
     requestAnimationFrame(() => {
       refreshFemAndSparam();
+      refreshImpedanceCalc();
       if (!state.sweepResult) el("btn-run-sweep")?.click();
       if (!state.mcResult) el("btn-run-mc")?.click();
     });
@@ -1378,6 +1409,9 @@ function refreshEngineeringReports() {
   renderEcoDiffPanel();
   renderEnclosureFitPanel();
   syncHistoryButtons();
+  if (state.activeToolTab === "perf" || state.expBaseline) {
+    refreshPerformanceLab();
+  }
 }
 
 function syncHistoryButtons() {
@@ -1827,6 +1861,7 @@ function addNoiseComponent(kind = "emi_radiator", xMm = Number.NaN, yMm = Number
   renderSpatialProbesList();
   renderOutliner();
   renderSchematicSvg();
+  if (state.activeToolTab === "perf" || state.expBaseline) refreshPerformanceLab();
   openComponentDso(res.probe.id);
   setWhisper(`Added ${res.probe.id} (${m.full}) — drag anywhere on board or tune parameters`);
 }
@@ -1838,6 +1873,7 @@ function updateNoiseProbePatch(id, patch, rebuildForm = false) {
   renderOutliner();
   renderSpatialProbesList();
   renderSchematicSvg();
+  if (state.activeToolTab === "perf" || state.expBaseline) refreshPerformanceLab();
   if (el("stage").dataset.inspecting === "true" && state.engine.selected_component() === id) {
     renderDsoPanel(rebuildForm);
   }
@@ -1855,6 +1891,7 @@ function placeSpatialNoiseAt(xMm, yMm) {
   renderSpatialProbesList();
   renderOutliner();
   renderSchematicSvg();
+  if (state.activeToolTab === "perf" || state.expBaseline) refreshPerformanceLab();
   openComponentDso(res.probe.id);
   setWhisper(`Dropped ${res.probe.id} (${kind.replace("_", " ")}) at (${res.probe.position_mm.x.toFixed(1)}, ${res.probe.position_mm.y.toFixed(1)})mm`);
 }
@@ -1870,6 +1907,7 @@ function scatterRandomSpatialNoise(count = 3) {
   renderSpatialProbesList();
   renderOutliner();
   renderSchematicSvg();
+  if (state.activeToolTab === "perf" || state.expBaseline) refreshPerformanceLab();
   setWhisper(`Scattered ${count} localized noise spots across board (${res.probes.length} active) — inspect traces in DSO`);
 }
 
@@ -1883,6 +1921,7 @@ function removeSpatialNoiseProbe(id) {
   renderSpatialProbesList();
   renderOutliner();
   renderSchematicSvg();
+  if (state.activeToolTab === "perf" || state.expBaseline) refreshPerformanceLab();
   setWhisper(`Removed noise component ${id}`);
 }
 
@@ -1897,6 +1936,7 @@ function clearSpatialNoiseProbes() {
   renderSpatialProbesList();
   renderOutliner();
   renderSchematicSvg();
+  if (state.activeToolTab === "perf" || state.expBaseline) refreshPerformanceLab();
   setWhisper("Cleared all localized board noise components");
 }
 
@@ -2137,6 +2177,10 @@ function bindEvents(canvas) {
       if (key === "n") {
         setActiveTool(state.activeTool === "noise" ? "select" : "noise");
         setWhisper(state.noiseMode ? "Spatial Noise mode — click anywhere on the board to place an EMI/thermal spot" : "Probe & Pan mode");
+        return;
+      }
+      if (key === "s") {
+        toggleScopeBench();
         return;
       }
       if (key === "b") {
@@ -3343,8 +3387,20 @@ function bindEvents(canvas) {
 
     // Right-drag, Option/Alt+Left-drag, or dedicated Orbit tool -> smooth 3D orbital tilt/swivel
     if (e.button === 2 || e.altKey || (state.orbitMode && e.button === 0)) {
+      if (e.button === 2) {
+        state.rightClickOrigin = { x: e.clientX, y: e.clientY, uvX, uvY };
+      }
       state.dragging = "orbit";
       return;
+    }
+
+    // Altium Shift+Left-Click on 3D canvas component/noise emitter -> toggle multi-selection for Align & Distribute!
+    if (e.button === 0 && e.shiftKey) {
+      const hit = state.engine.hit_test_component(uvX, uvY);
+      if (hit) {
+        toggleMultiSelectId(hit);
+        return;
+      }
     }
 
     // Spatial Noise Placement tool -> click board to drop localized EMI / thermal probe
@@ -3523,6 +3579,19 @@ function bindEvents(canvas) {
       if (state.activePointers.size === 0) state.dragging = null;
       return;
     }
+    if (wasMode === "orbit" && e.button === 2 && state.rightClickOrigin) {
+      const dist = Math.hypot(e.clientX - state.rightClickOrigin.x, e.clientY - state.rightClickOrigin.y);
+      const { uvX, uvY } = state.rightClickOrigin;
+      state.rightClickOrigin = null;
+      if (dist < 5) {
+        const hit = state.engine.hit_test_component(uvX, uvY);
+        const pt = JSON.parse(state.engine.screen_uv_to_board_mm_json(uvX, uvY));
+        openStudioContextMenu(e.clientX, e.clientY, hit || null, pt);
+        state.dragging = null;
+        return;
+      }
+    }
+    state.rightClickOrigin = null;
     if (wasMode === "noise_click" && !state.dragMoved && e.button === 0) {
       const rect = canvas.getBoundingClientRect();
       const uvX = (e.clientX - rect.left) / Math.max(rect.width, 1);
@@ -3544,6 +3613,7 @@ function bindEvents(canvas) {
         if (el("stage").dataset.inspecting === "true" && state.engine.selected_component() === cid) {
           renderDsoPanel(false);
         }
+        if (state.activeToolTab === "perf" || state.expBaseline) refreshPerformanceLab();
         setWhisper(`Moved noise component ${cid} to (${noiseItem.position_mm.x.toFixed(1)}, ${noiseItem.position_mm.y.toFixed(1)})mm`);
       } else if (comp && state.dragMoved) {
         state.circuit = JSON.parse(state.engine.move_component_live(cid, comp.position_mm.x, comp.position_mm.y, true));
@@ -3778,6 +3848,8 @@ function bindEvents(canvas) {
     applySchematicViewBox();
     updateZoomHud(true);
   });
+
+  wireProStudioFeatures();
 }
 
 function applyComponentPatch(compId, patch) {
@@ -3903,6 +3975,9 @@ function loop() {
   }
 
   frameCounter++;
+  if (state.benchOpen && frameCounter % 2 === 0) {
+    drawMultiNetScopeBench(el("bench-scope-canvas"), state.benchChannels, state.netHistory);
+  }
   if (frameCounter % 3 === 0 && state.hoverTarget) {
     renderHoverHudContents(false);
   }
@@ -4569,7 +4644,7 @@ function renderOutliner() {
   for (const probe of probes) {
     const m = NOISE_META[probe.kind] || NOISE_META.emi_radiator;
     const row = document.createElement("div");
-    row.className = `tree-item is-noise ${probe.enabled ? "" : "muted"} ${sel === probe.id ? "selected" : ""}`;
+    row.className = `tree-item is-noise ${probe.enabled ? "" : "muted"} ${sel === probe.id ? "selected" : ""} ${state.multiSelected.has(probe.id) ? "multi-selected" : ""}`;
     row.dataset.compTreeId = probe.id;
     row.dataset.noiseTreeId = probe.id;
     row.innerHTML = `
@@ -4585,13 +4660,23 @@ function renderOutliner() {
         updateNoiseProbePatch(probe.id, { enabled: !probe.enabled }, state.engine.selected_component() === probe.id);
       };
     }
-    row.onclick = () => openComponentDso(probe.id);
+    row.onclick = (e) => {
+      if (e.shiftKey) {
+        toggleMultiSelectId(probe.id);
+      } else {
+        openComponentDso(probe.id);
+      }
+    };
+    row.oncontextmenu = (e) => {
+      e.preventDefault();
+      openStudioContextMenu(e.clientX, e.clientY, probe.id, probe.position_mm);
+    };
     list.appendChild(row);
   }
   for (const comp of comps) {
     const st = states[comp.id];
     const row = document.createElement("div");
-    row.className = `tree-item ${sel === comp.id ? "selected" : ""}`;
+    row.className = `tree-item ${sel === comp.id ? "selected" : ""} ${state.multiSelected.has(comp.id) ? "multi-selected" : ""}`;
     row.dataset.compTreeId = comp.id;
     const isSw = comp.kind === "switch";
     const swOn = Boolean(comp.params?.state_active);
@@ -4612,7 +4697,17 @@ function renderOutliner() {
         toggleLiveSwitch(comp.id);
       };
     }
-    row.onclick = () => openComponentDso(comp.id);
+    row.onclick = (e) => {
+      if (e.shiftKey) {
+        toggleMultiSelectId(comp.id);
+      } else {
+        openComponentDso(comp.id);
+      }
+    };
+    row.oncontextmenu = (e) => {
+      e.preventDefault();
+      openStudioContextMenu(e.clientX, e.clientY, comp.id, comp.position_mm);
+    };
     list.appendChild(row);
   }
 }
@@ -5509,6 +5604,49 @@ function buildCmdKCatalog() {
       run: () => toggleLiveSwitch(sw.id),
     });
   }
+  // 1b. Circuit Performance Lab, Scope Bench, Impedance Calculator & MCP API Connect
+  items.push(
+    {
+      group: "Performance & Characterization",
+      tag: "PERF LAB",
+      title: "Open Circuit Performance & Experiment Lab",
+      sub: "Health scorecard, A/B Baseline Diff, Power/Thermal Waterfall, AC Bode & Insights",
+      desc: "Analyze holistic circuit efficiency, sorted component dissipation & thermal headroom, small-signal AC Bode bandwidth & phase margin, and live A/B Experiment comparisons.",
+      keywords: "perf performance efficiency power budget thermal bode experiment baseline compare ab insights",
+      badge: "PERF",
+      run: () => openBoardInspectorTab("perf"),
+    },
+    {
+      group: "Performance & Characterization",
+      tag: "BENCH",
+      title: "Toggle Multi-Channel Logic & Analog Scope Bench",
+      sub: "Watch up to 4 synchronized live circuit nets stacked at the bottom of the canvas",
+      desc: "Simultaneous 4-channel oscilloscope & logic trace bench displaying live voltage waveforms and peak-to-peak readouts across multiple nets.",
+      keywords: "scope bench logic analyzer multi channel waveform oscilloscope trace nets",
+      badge: "S",
+      run: () => toggleScopeBench(),
+    },
+    {
+      group: "Altium EDA Tools",
+      tag: "IPC-2141",
+      title: "IPC-2141 Controlled Impedance Calculator",
+      sub: "Microstrip / Stripline Z₀, differential Z_diff, 50Ω width solver & IPC-2221 ampacity",
+      desc: "Interactive Altium-grade controlled impedance calculator for FR4 microstrip and stripline stackups.",
+      keywords: "impedance ipc2141 microstrip stripline z0 zdiff 50 ohm calculator stackup",
+      badge: "50Ω",
+      run: () => openBoardInspectorTab("nets"),
+    },
+    {
+      group: "API & AI Integration",
+      tag: "MCP / API",
+      title: "OpenCircuit MCP Server, REST API & OpenAPI 3.1",
+      sub: "15 Rust stdio MCP tools, Connect-Go POST /mcp, /openapi.json & live tool runner",
+      desc: "Connect AI agents (Claude Desktop, Cursor, Antigravity) via Model Context Protocol or test live JSON API payloads against the active circuit.",
+      keywords: "mcp api rest openapi connect grpc agent claude cursor tools jsonrpc",
+      badge: "MCP",
+      run: () => openMcpModal(),
+    },
+  );
   // 2. Current Board Components (instant DSO probe)
   for (const c of state.circuit?.components || []) {
     const st = state.lastFrame?.component_states?.[c.id];
@@ -6957,6 +7095,605 @@ function renderCatalogDetail(part) {
       setWhisper(`Normalized ${part.mpn} spec ready`);
     }
   };
+}
+
+// ============================================================================
+// PRO STUDIO FLOWS: PERFORMANCE & EXPERIMENT LAB, MULTI-CHANNEL SCOPE BENCH,
+// ALTIUM ALIGN & CONTEXT MENU, IPC-2141 CALCULATOR & MCP/API CONNECT MODAL
+// ============================================================================
+
+const MCP_TOOLS_CATALOG = [
+  "list_presets",
+  "load_preset",
+  "list_workspace_circuits",
+  "compile_yaml_circuit",
+  "export_circuit_yaml",
+  "search_component_catalog",
+  "ingest_datasheet_to_spec",
+  "add_or_move_component",
+  "add_noise_emitter",
+  "analyze_circuit_performance",
+  "calculate_trace_impedance",
+  "run_monte_carlo",
+  "analyze_si_and_thermal_fem",
+  "optimize_layout_and_drc",
+  "export_fabrication",
+];
+
+function scoreToneColor(score) {
+  if (score >= 80) return "#10b981";
+  if (score >= 52) return "#f59e0b";
+  return "#dc3826";
+}
+
+function fmtFreqHz(hz) {
+  if (!hz || !Number.isFinite(hz)) return "—";
+  if (hz >= 1e6) return `${(hz / 1e6).toFixed(2)} MHz`;
+  if (hz >= 1e3) return `${(hz / 1e3).toFixed(1)} kHz`;
+  return `${hz.toFixed(0)} Hz`;
+}
+
+function refreshPerformanceLab() {
+  if (!state.engine || !state.circuit) return;
+  try {
+    const rep = JSON.parse(state.engine.analyze_performance_json(state.perfBodeNet || ""));
+    state.perfReport = rep;
+    renderPerformanceLab(rep);
+  } catch (err) {
+    if (el("perf-summary-strip")) el("perf-summary-strip").textContent = `Performance analysis unavailable: ${err}`;
+  }
+}
+
+function renderPerformanceLab(rep) {
+  if (!rep) return;
+
+  const setKpi = (valId, barId, txt, pct, scoreForColor) => {
+    const v = el(valId);
+    const b = el(barId);
+    if (v) v.textContent = txt;
+    if (b) {
+      b.style.width = `${Math.max(4, Math.min(100, pct))}%`;
+      b.style.background = scoreToneColor(scoreForColor);
+    }
+  };
+  setKpi("kpi-health", "kpi-health-bar", `${rep.overall_score}/100`, rep.overall_score, rep.overall_score);
+  setKpi("kpi-eff", "kpi-eff-bar", `${rep.efficiency_pct.toFixed(0)}%`, rep.efficiency_pct, rep.efficiency_pct >= 55 ? 85 : 58);
+  setKpi(
+    "kpi-therm",
+    "kpi-therm-bar",
+    `${rep.peak_temp_c.toFixed(0)}°C`,
+    Math.min(100, Math.max(8, rep.thermal_score)),
+    rep.thermal_score,
+  );
+  setKpi("kpi-emc", "kpi-emc-bar", `${rep.worst_snr_db.toFixed(0)}dB`, rep.emc_immunity_score, rep.emc_immunity_score);
+
+  if (el("perf-summary-strip")) {
+    el("perf-summary-strip").textContent =
+      `Input ${rep.total_input_power_w.toFixed(2)}W · Load ${rep.useful_load_power_w.toFixed(2)}W · Peak ${rep.hottest_component_id} (${rep.peak_temp_c.toFixed(1)}°C, +${rep.min_thermal_headroom_c.toFixed(0)}°C margin) · ${rep.active_noise_emitters} noise spot${rep.active_noise_emitters === 1 ? "" : "s"}`;
+  }
+
+  // Power & Thermal Waterfall (clickable rows focus 3D component & open DSO!)
+  if (el("perf-power-total")) {
+    el("perf-power-total").textContent = `${(rep.total_input_power_w * 1000).toFixed(0)} mW total`;
+  }
+  const wf = el("perf-power-waterfall");
+  if (wf) {
+    const rows = (rep.power_budget || [])
+      .filter((r) => r.kind !== "VoltageSource" && r.kind !== "Clock")
+      .slice(0, 8);
+    const maxMw = Math.max(1, ...rows.map((r) => r.power_mw));
+    wf.innerHTML = rows.length
+      ? rows
+          .map(
+            (r) => `<button type="button" class="wf-row mono" data-wf-comp="${r.id}" title="${r.id} (${r.part_number}): ${r.power_mw.toFixed(1)}mW, ${r.current_ma.toFixed(1)}mA, ${r.temp_c.toFixed(1)}°C / ${r.max_temp_c.toFixed(0)}°C">
+              <span class="wf-id">${r.id}</span>
+              <span class="wf-bar-wrap"><span class="wf-bar-fill ${r.status}" style="width:${Math.max(4, (r.power_mw / maxMw) * 100).toFixed(1)}%"></span></span>
+              <span class="wf-mw">${r.power_mw >= 1000 ? `${(r.power_mw / 1000).toFixed(2)}W` : `${r.power_mw.toFixed(0)}mW`}</span>
+              <span class="wf-temp ${r.status}">${r.temp_c.toFixed(0)}°C</span>
+            </button>`,
+          )
+          .join("")
+      : `<div class="muted-xs mono">No dissipating load components yet.</div>`;
+    for (const btn of wf.querySelectorAll("[data-wf-comp]")) {
+      btn.onclick = () => openComponentDso(btn.dataset.wfComp);
+    }
+  }
+
+  // AC Bode Net Selector & Plot
+  const bodeSel = el("bode-net-select");
+  if (bodeSel && state.circuit) {
+    const nets = (state.circuit.nets || []).filter((n) => !n.is_ground).map((n) => n.name);
+    const activeNet = rep.bode?.target_net || nets[0] || "";
+    bodeSel.innerHTML = nets.map((n) => `<option value="${n}" ${n === activeNet ? "selected" : ""}>${n}</option>`).join("");
+  }
+  drawBodePlot(el("bode-canvas"), rep.bode, state.prefs.darkCharts);
+  if (el("bode-stats-line")) {
+    if (rep.bode) {
+      const b = rep.bode;
+      el("bode-stats-line").textContent =
+        `Net ${b.target_net} · DC ${b.dc_gain_db.toFixed(1)}dB · Peak ${b.peak_gain_db.toFixed(1)}dB @ ${fmtFreqHz(b.resonant_freq_hz)} · -3dB BW: ${fmtFreqHz(b.bandwidth_3db_hz)} · PM ${b.phase_margin_deg.toFixed(0)}°`;
+    } else {
+      el("bode-stats-line").textContent = "Add a source and load to view AC Bode transfer response.";
+    }
+  }
+
+  // Actionable Engineering Insights (click to inspect target part or highlight net!)
+  const insBox = el("perf-insights-list");
+  if (insBox) {
+    insBox.innerHTML = (rep.insights || [])
+      .map(
+        (ins, idx) => `<button type="button" class="insight-card ${ins.severity}" data-ins-idx="${idx}">
+          <span class="insight-head"><span>${ins.title}</span><span class="insight-cat mono">${ins.category}</span></span>
+          <span class="insight-detail">${ins.detail}</span>
+        </button>`,
+      )
+      .join("");
+    for (const card of insBox.querySelectorAll("[data-ins-idx]")) {
+      card.onclick = () => {
+        const ins = rep.insights[Number(card.dataset.insIdx)];
+        if (ins?.target_id) {
+          openComponentDso(ins.target_id);
+        } else if (ins?.target_net) {
+          state.highlightedNet = ins.target_net;
+          state.engine.set_render_settings_json(JSON.stringify({ highlighted_net: ins.target_net }));
+          renderNetTree();
+          setWhisper(`Highlighted net ${ins.target_net}`);
+        }
+      };
+    }
+  }
+
+  renderExperimentCompareCard();
+}
+
+function renderExperimentCompareCard() {
+  const card = el("exp-compare-card");
+  const btnRestore = el("btn-exp-restore");
+  const btnClear = el("btn-exp-clear");
+  if (!card) return;
+  if (!state.expBaseline || !state.perfReport) {
+    card.classList.remove("has-baseline");
+    btnRestore?.classList.add("hidden");
+    btnClear?.classList.add("hidden");
+    card.innerHTML =
+      "Pin <b>Baseline A</b>, then edit resistor values, toggle switches, or drag EMI spots to quantify exact A/B performance deltas.";
+    return;
+  }
+  card.classList.add("has-baseline");
+  btnRestore?.classList.remove("hidden");
+  btnClear?.classList.remove("hidden");
+
+  const a = state.expBaseline.report;
+  const b = state.perfReport;
+  const cell = (lbl, valA, valB, unit, lowerIsBetter, digits = 1) => {
+    const diff = valB - valA;
+    const flat = Math.abs(diff) < (digits >= 2 ? 0.01 : 0.1);
+    const good = lowerIsBetter ? diff < 0 : diff > 0;
+    const cls = flat ? "flat" : good ? "good" : "bad";
+    const sign = diff > 0 ? "+" : "";
+    return `<div class="exp-delta-cell">
+      <span class="exp-delta-lbl">${lbl}</span>
+      <span class="exp-delta-vals">
+        <span>${valA.toFixed(digits)} → <b>${valB.toFixed(digits)}${unit}</b></span>
+        <span class="exp-badge ${cls}">${flat ? "0" : `${sign}${diff.toFixed(digits)}${unit}`}</span>
+      </span>
+    </div>`;
+  };
+  card.innerHTML = `
+    <div class="muted-xs">Baseline A pinned (${state.expBaseline.label}) vs Live B:</div>
+    <div class="exp-delta-grid">
+      ${cell("Power", a.total_input_power_w, b.total_input_power_w, "W", true, 2)}
+      ${cell("Peak Temp", a.peak_temp_c, b.peak_temp_c, "°C", true, 1)}
+      ${cell("Worst SNR", a.worst_snr_db, b.worst_snr_db, "dB", false, 0)}
+      ${cell("Health", a.overall_score, b.overall_score, "", false, 0)}
+    </div>
+  `;
+}
+
+// --- IPC-2141 Controlled Impedance Calculator ---
+function refreshImpedanceCalc() {
+  if (!state.engine) return;
+  const inp = {
+    topology: state.impTopo || "microstrip",
+    width_mm: parseFloat(el("imp-w")?.value) || 0.35,
+    spacing_mm: parseFloat(el("imp-s")?.value) || 0.20,
+    dielectric_h_mm: parseFloat(el("imp-h")?.value) || 0.20,
+    copper_oz: parseFloat(el("imp-oz")?.value) || 1.0,
+    epsilon_r: parseFloat(el("imp-er")?.value) || 4.2,
+  };
+  try {
+    const res = JSON.parse(state.engine.calculate_impedance_json(JSON.stringify(inp)));
+    if (el("imp-w50")) el("imp-w50").textContent = `${res.width_for_50ohm_mm.toFixed(2)} mm`;
+    if (el("imp-readout-grid")) {
+      el("imp-readout-grid").innerHTML = `
+        <div class="imp-metric"><span>Z₀ Single</span><b>${res.z0_ohms.toFixed(1)} Ω</b></div>
+        <div class="imp-metric"><span>Z_diff</span><b>${res.z_diff_ohms.toFixed(1)} Ω</b></div>
+        <div class="imp-metric"><span>Delay</span><b>${res.prop_delay_ps_per_mm.toFixed(1)} ps/mm</b></div>
+        <div class="imp-metric"><span>I max 10°C</span><b>${res.ampacity_10c_a.toFixed(2)} A</b></div>
+      `;
+    }
+  } catch {}
+}
+
+// --- Collapsible Multi-Channel Scope Bench ---
+function initBenchChannelsForCircuit() {
+  const nets = (state.circuit?.nets || []).filter((n) => !n.is_ground).map((n) => n.name);
+  const preferred = ["GATE", "DRAIN", "SHUNT", "VCC_12V", "VOUT", "OUT", "CLK", "MID", "Q_OUT"];
+  const picked = [];
+  for (const p of preferred) {
+    const hit = nets.find((n) => n.toUpperCase() === p || n.toUpperCase().includes(p));
+    if (hit && !picked.includes(hit) && picked.length < 4) picked.push(hit);
+  }
+  for (const n of nets) {
+    if (!picked.includes(n) && picked.length < 4) picked.push(n);
+  }
+  state.benchChannels = picked;
+  renderBenchChannelPills();
+}
+
+function renderBenchChannelPills() {
+  const wrap = el("bench-channel-pills");
+  const addSel = el("bench-add-net");
+  if (wrap) {
+    wrap.innerHTML = state.benchChannels
+      .map((net, i) => {
+        const col = BENCH_CHANNEL_COLORS[i % BENCH_CHANNEL_COLORS.length];
+        return `<span class="bench-pill mono" data-bench-hl="${net}" title="Click to highlight ${net} on 3D PCB">
+          <i style="background:${col}"></i>
+          <span>CH${i + 1} ${net}</span>
+          <span class="bench-rm" data-bench-rm="${net}" title="Remove channel">×</span>
+        </span>`;
+      })
+      .join("");
+    for (const pill of wrap.querySelectorAll("[data-bench-hl]")) {
+      pill.onclick = (e) => {
+        if (e.target.closest("[data-bench-rm]")) return;
+        const net = pill.dataset.benchHl;
+        state.highlightedNet = state.highlightedNet === net ? null : net;
+        state.engine.set_render_settings_json(JSON.stringify({ highlighted_net: state.highlightedNet || "" }));
+        renderNetTree();
+        setWhisper(state.highlightedNet ? `Cross-probed net ${net}` : "Cleared net highlight");
+      };
+    }
+    for (const rm of wrap.querySelectorAll("[data-bench-rm]")) {
+      rm.onclick = (e) => {
+        e.stopPropagation();
+        state.benchChannels = state.benchChannels.filter((n) => n !== rm.dataset.benchRm);
+        renderBenchChannelPills();
+      };
+    }
+  }
+  if (addSel && state.circuit) {
+    const avail = (state.circuit.nets || []).filter((n) => !n.is_ground && !state.benchChannels.includes(n.name));
+    addSel.innerHTML =
+      `<option value="">+ Add Net</option>` + avail.map((n) => `<option value="${n.name}">${n.name}</option>`).join("");
+  }
+}
+
+function toggleScopeBench(force = null) {
+  state.benchOpen = force !== null ? force : !state.benchOpen;
+  el("scope-bench")?.classList.toggle("hidden", !state.benchOpen);
+  el("btn-scope-bench")?.classList.toggle("active", state.benchOpen);
+  if (state.benchOpen) {
+    if (state.benchChannels.length === 0) initBenchChannelsForCircuit();
+    renderBenchChannelPills();
+    requestAnimationFrame(() => drawMultiNetScopeBench(el("bench-scope-canvas"), state.benchChannels, state.netHistory));
+    setWhisper(`Scope Bench open (${state.benchChannels.length} live net channels)`);
+  }
+}
+
+// --- Altium Shift+Click Multi-Select & Align / Distribute Bar ---
+function toggleMultiSelectId(id) {
+  if (!id) return;
+  if (state.multiSelected.has(id)) state.multiSelected.delete(id);
+  else state.multiSelected.add(id);
+  syncAlignBarUi();
+  renderOutliner();
+}
+
+function syncAlignBarUi() {
+  const bar = el("align-bar");
+  const cnt = el("align-count");
+  if (!bar) return;
+  const n = state.multiSelected.size;
+  bar.classList.toggle("hidden", n < 2);
+  if (cnt) cnt.textContent = `${n} selected`;
+}
+
+function runAltiumAlign(mode) {
+  if (!state.engine || state.multiSelected.size < 2) return;
+  const ids = [...state.multiSelected];
+  state.circuit = JSON.parse(state.engine.align_components_json(JSON.stringify(ids), mode));
+  el("yaml-editor").value = state.engine.export_yaml();
+  refreshEngineeringReports();
+  renderOutliner();
+  renderSpatialProbesList();
+  renderSchematicSvg();
+  setWhisper(`Altium ${mode.replace("_", " ")} applied to ${ids.length} components`);
+}
+
+// --- Shadcn Right-Click Component Context Menu ---
+function closeStudioContextMenu() {
+  el("ctx-menu")?.classList.add("hidden");
+}
+
+function openStudioContextMenu(clientX, clientY, targetId, boardPt) {
+  const menu = el("ctx-menu");
+  if (!menu) return;
+  const noiseProbe = targetId ? findNoiseProbe(targetId) : null;
+  const comp = targetId ? state.circuit?.components?.find((c) => c.id === targetId) : null;
+
+  let html = "";
+  if (noiseProbe) {
+    html = `
+      <div class="ctx-head mono"><span>${noiseProbe.id}</span><span>NOISE EMITTER</span></div>
+      <button class="ctx-item" data-ctx="inspect"><span>Configure Noise &amp; Victim DSO</span><span class="ctx-kbd mono">Enter</span></button>
+      <button class="ctx-item" data-ctx="toggle-mute"><span>${noiseProbe.enabled ? "Mute Emitter" : "Enable Emitter"}</span><span class="ctx-kbd mono">${noiseProbe.enabled ? "OFF" : "ON"}</span></button>
+      <button class="ctx-item" data-ctx="dup"><span>Duplicate Emitter</span><span class="ctx-kbd mono">⌘D</span></button>
+      <button class="ctx-item" data-ctx="multi"><span>${state.multiSelected.has(noiseProbe.id) ? "Remove from Multi-Select" : "Add to Multi-Select"}</span><span class="ctx-kbd mono">⇧Click</span></button>
+      <div class="ctx-sep"></div>
+      <button class="ctx-item danger" data-ctx="del"><span>Remove Noise Component</span><span class="ctx-kbd mono">Del</span></button>
+    `;
+  } else if (comp) {
+    html = `
+      <div class="ctx-head mono"><span>${comp.id}</span><span>${comp.part_number}</span></div>
+      <button class="ctx-item" data-ctx="inspect"><span>Inspect Live DSO &amp; FFT</span><span class="ctx-kbd mono">Click</span></button>
+      <button class="ctx-item" data-ctx="datasheet"><span>Datasheet &amp; Tolerances</span><span class="ctx-kbd mono">Spec</span></button>
+      <button class="ctx-item" data-ctx="rotate"><span>Rotate 90° CW</span><span class="ctx-kbd mono">90°</span></button>
+      <button class="ctx-item" data-ctx="dup"><span>Duplicate Component</span><span class="ctx-kbd mono">⌘D</span></button>
+      <button class="ctx-item" data-ctx="multi"><span>${state.multiSelected.has(comp.id) ? "Remove from Multi-Select" : "Add to Multi-Select"}</span><span class="ctx-kbd mono">⇧Click</span></button>
+      <div class="ctx-sep"></div>
+      <button class="ctx-item" data-ctx="drop-emi"><span>Drop EMI Emitter Nearby</span><span class="ctx-kbd mono">EMC</span></button>
+      <button class="ctx-item danger" data-ctx="del"><span>Delete Component</span><span class="ctx-kbd mono">Del</span></button>
+    `;
+  } else {
+    html = `
+      <div class="ctx-head mono"><span>BOARD CANVAS</span><span>${boardPt ? `${boardPt.x.toFixed(0)}, ${boardPt.y.toFixed(0)}mm` : "PCB"}</span></div>
+      <button class="ctx-item" data-ctx="drop-emi-here"><span>Drop EMI Noise Emitter Here</span><span class="ctx-kbd mono">EMI</span></button>
+      <button class="ctx-item" data-ctx="drop-thm-here"><span>Drop Thermal Hotspot Here</span><span class="ctx-kbd mono">THM</span></button>
+      <div class="ctx-sep"></div>
+      <button class="ctx-item" data-ctx="open-perf"><span>Open Performance &amp; Exp Lab</span><span class="ctx-kbd mono">Perf</span></button>
+      <button class="ctx-item" data-ctx="open-bench"><span>Toggle Multi-Channel Scope Bench</span><span class="ctx-kbd mono">S</span></button>
+      <button class="ctx-item" data-ctx="open-mcp"><span>MCP Server &amp; API Gateway…</span><span class="ctx-kbd mono">MCP</span></button>
+    `;
+  }
+
+  menu.innerHTML = html;
+  menu.classList.remove("hidden");
+  const mw = 212, mh = menu.offsetHeight || 220;
+  const lx = Math.max(8, Math.min(window.innerWidth - mw - 8, clientX));
+  const ly = Math.max(8, Math.min(window.innerHeight - mh - 8, clientY));
+  menu.style.left = `${lx}px`;
+  menu.style.top = `${ly}px`;
+
+  for (const item of menu.querySelectorAll("[data-ctx]")) {
+    item.onclick = () => {
+      const act = item.dataset.ctx;
+      closeStudioContextMenu();
+      if (act === "inspect" && targetId) openComponentDso(targetId);
+      else if (act === "toggle-mute" && noiseProbe) updateNoiseProbePatch(noiseProbe.id, { enabled: !noiseProbe.enabled }, true);
+      else if (act === "datasheet" && comp) openDatasheetForComponent(comp);
+      else if (act === "rotate" && comp) applyComponentPatch(comp.id, { rotation_deg: (comp.rotation_deg + 90) % 360 });
+      else if (act === "dup" && targetId) {
+        state.engine.select_component(targetId);
+        el("btn-comp-dup")?.click();
+      } else if (act === "multi" && targetId) toggleMultiSelectId(targetId);
+      else if (act === "drop-emi" && comp) addNoiseComponent("emi_radiator", comp.position_mm.x + 5, comp.position_mm.y + 3);
+      else if (act === "drop-emi-here") addNoiseComponent("emi_radiator", boardPt?.x ?? Number.NaN, boardPt?.y ?? Number.NaN);
+      else if (act === "drop-thm-here") addNoiseComponent("thermal_hotspot", boardPt?.x ?? Number.NaN, boardPt?.y ?? Number.NaN);
+      else if (act === "open-perf") openBoardInspectorTab("perf");
+      else if (act === "open-bench") toggleScopeBench();
+      else if (act === "open-mcp") openMcpModal();
+      else if (act === "del" && targetId) {
+        if (noiseProbe) removeSpatialNoiseProbe(targetId);
+        else {
+          state.engine.remove_component(targetId);
+          state.circuit = JSON.parse(state.engine.get_circuit_json());
+          if (state.engine.selected_component() === null) closeComponentDso(false);
+          refreshEngineeringReports();
+          renderOutliner();
+          renderSchematicSvg();
+          setWhisper(`Deleted ${targetId}`);
+        }
+      }
+    };
+  }
+}
+
+// --- OpenCircuit MCP Server & API Gateway Modal ---
+function openMcpModal() {
+  state.mcpOpen = true;
+  el("mcp-modal")?.classList.remove("hidden");
+  const badges = el("mcp-tools-badges");
+  if (badges && !badges.dataset.filled) {
+    badges.dataset.filled = "1";
+    badges.innerHTML = MCP_TOOLS_CATALOG.map((t) => `<span class="mcp-tool-badge">${t}</span>`).join("");
+  }
+  pingConnectGatewayMcp();
+}
+
+function closeMcpModal() {
+  state.mcpOpen = false;
+  el("mcp-modal")?.classList.add("hidden");
+}
+
+async function pingConnectGatewayMcp() {
+  const pill = el("mcp-gw-status");
+  if (!pill) return;
+  pill.classList.remove("online");
+  pill.textContent = "Gateway: Checking…";
+  try {
+    const r = await fetch("http://127.0.0.1:8080/healthz", { signal: AbortSignal.timeout(1200) });
+    if (r.ok) {
+      pill.classList.add("online");
+      pill.textContent = "Gateway :8080 Online (MCP + REST)";
+      return;
+    }
+  } catch {}
+  pill.textContent = "Standalone WASM · Run `task up:web` or `task mcp`";
+}
+
+function runLiveMcpToolPreview() {
+  if (!state.engine) return;
+  const tool = el("mcp-test-tool")?.value || "analyze_circuit_performance";
+  const out = el("mcp-test-output");
+  if (!out) return;
+  let payload = {};
+  try {
+    if (tool === "analyze_circuit_performance") {
+      const rep = JSON.parse(state.engine.analyze_performance_json(""));
+      payload = {
+        circuit_id: rep.circuit_id,
+        overall_score: rep.overall_score,
+        efficiency_pct: Number(rep.efficiency_pct.toFixed(1)),
+        total_input_power_w: Number(rep.total_input_power_w.toFixed(3)),
+        peak_temp_c: Number(rep.peak_temp_c.toFixed(1)),
+        hottest_component_id: rep.hottest_component_id,
+        worst_snr_db: Number(rep.worst_snr_db.toFixed(1)),
+        active_noise_emitters: rep.active_noise_emitters,
+        bode_3db_bw_hz: rep.bode?.bandwidth_3db_hz ? Math.round(rep.bode.bandwidth_3db_hz) : null,
+        top_insights: (rep.insights || []).slice(0, 3).map((i) => `[${i.severity}] ${i.title}`),
+      };
+    } else if (tool === "calculate_trace_impedance") {
+      payload = JSON.parse(
+        state.engine.calculate_impedance_json(
+          JSON.stringify({ topology: state.impTopo || "microstrip", width_mm: 0.35, spacing_mm: 0.2, dielectric_h_mm: 0.2, copper_oz: 1.0, epsilon_r: 4.2 }),
+        ),
+      );
+    } else if (tool === "search_component_catalog") {
+      payload = {
+        total_catalog_size: state.catalog.length,
+        sample_matches: state.catalog.slice(0, 4).map((p) => ({ part_id: p.part_id, mpn: p.mpn, category: p.category, package: p.package })),
+      };
+    } else {
+      payload = JSON.parse(state.engine.run_drc_erc_json());
+    }
+    out.textContent = JSON.stringify(
+      {
+        jsonrpc: "2.0",
+        id: 1,
+        result: {
+          tool,
+          isError: false,
+          structuredContent: payload,
+        },
+      },
+      null,
+      2,
+    );
+  } catch (err) {
+    out.textContent = `// Error: ${err}`;
+  }
+}
+
+function wireProStudioFeatures() {
+  // Performance & Experiment Lab
+  el("btn-perf-refresh")?.addEventListener("click", () => {
+    refreshPerformanceLab();
+    setWhisper("Updated Circuit Performance & AC Bode report");
+  });
+  el("bode-net-select")?.addEventListener("change", (e) => {
+    state.perfBodeNet = e.target.value;
+    refreshPerformanceLab();
+  });
+  el("btn-exp-pin")?.addEventListener("click", () => {
+    if (!state.engine) return;
+    if (!state.perfReport) refreshPerformanceLab();
+    state.expBaseline = {
+      circuitJson: state.engine.get_circuit_json(),
+      report: JSON.parse(JSON.stringify(state.perfReport)),
+      label: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" }),
+    };
+    renderExperimentCompareCard();
+    setWhisper("Pinned Baseline A — tweak parts or drop EMI noise to compare live A/B deltas");
+  });
+  el("btn-exp-restore")?.addEventListener("click", () => {
+    if (!state.expBaseline || !state.engine) return;
+    state.circuit = JSON.parse(state.engine.restore_circuit_json(state.expBaseline.circuitJson));
+    el("yaml-editor").value = state.engine.export_yaml();
+    refreshEngineeringReports();
+    renderOutliner();
+    renderSpatialProbesList();
+    renderSchematicSvg();
+    refreshPerformanceLab();
+    setWhisper("Restored Baseline A circuit snapshot");
+  });
+  el("btn-exp-clear")?.addEventListener("click", () => {
+    state.expBaseline = null;
+    renderExperimentCompareCard();
+  });
+  el("btn-perf-open-bench")?.addEventListener("click", () => toggleScopeBench(true));
+
+  // IPC-2141 Impedance Calculator
+  for (const btn of document.querySelectorAll("#imp-topo-group button")) {
+    btn.onclick = () => {
+      state.impTopo = btn.dataset.impTopo;
+      document.querySelectorAll("#imp-topo-group button").forEach((b) => b.classList.toggle("active", b === btn));
+      refreshImpedanceCalc();
+    };
+  }
+  for (const id of ["imp-w", "imp-s", "imp-h", "imp-oz", "imp-er"]) {
+    el(id)?.addEventListener("input", refreshImpedanceCalc);
+  }
+
+  // Multi-Channel Scope Bench
+  el("btn-scope-bench")?.addEventListener("click", () => toggleScopeBench());
+  el("btn-bench-close")?.addEventListener("click", () => toggleScopeBench(false));
+  el("bench-add-net")?.addEventListener("change", (e) => {
+    const net = e.target.value;
+    if (net && !state.benchChannels.includes(net) && state.benchChannels.length < 4) {
+      state.benchChannels.push(net);
+      renderBenchChannelPills();
+    }
+    e.target.value = "";
+  });
+
+  // Altium Multi-Select Align Bar
+  for (const btn of document.querySelectorAll("#align-bar [data-align]")) {
+    btn.onclick = () => runAltiumAlign(btn.dataset.align);
+  }
+  el("btn-align-clear")?.addEventListener("click", () => {
+    state.multiSelected.clear();
+    syncAlignBarUi();
+    renderOutliner();
+  });
+
+  // Global dismiss for Context Menu & MCP Modal
+  window.addEventListener("pointerdown", (e) => {
+    if (!e.target.closest("#ctx-menu")) closeStudioContextMenu();
+  });
+  window.addEventListener("keydown", (e) => {
+    if (e.key === "Escape") {
+      closeStudioContextMenu();
+      if (state.mcpOpen) closeMcpModal();
+    }
+  });
+
+  // OpenCircuit MCP & API Connect Modal
+  el("btn-mcp-modal")?.addEventListener("click", openMcpModal);
+  el("btn-mcp-close")?.addEventListener("click", closeMcpModal);
+  el("mcp-modal")?.addEventListener("click", (e) => {
+    if (e.target === el("mcp-modal")) closeMcpModal();
+  });
+  el("btn-mcp-ping")?.addEventListener("click", pingConnectGatewayMcp);
+  el("btn-mcp-run-test")?.addEventListener("click", runLiveMcpToolPreview);
+  el("btn-copy-mcp-stdio")?.addEventListener("click", async () => {
+    try {
+      await navigator.clipboard.writeText(el("mcp-stdio-pre").textContent);
+      setWhisper("Copied OpenCircuit stdio MCP server config to clipboard");
+    } catch {
+      setWhisper("MCP stdio config ready");
+    }
+  });
+  el("btn-copy-mcp-curl")?.addEventListener("click", async () => {
+    const cmd = `curl -s http://127.0.0.1:8080/mcp -H 'Content-Type: application/json' -d '{"jsonrpc":"2.0","id":1,"method":"tools/list"}'`;
+    try {
+      await navigator.clipboard.writeText(cmd);
+      setWhisper("Copied HTTP MCP cURL command to clipboard");
+    } catch {
+      setWhisper("HTTP MCP endpoint: POST http://127.0.0.1:8080/mcp");
+    }
+  });
 }
 
 boot();

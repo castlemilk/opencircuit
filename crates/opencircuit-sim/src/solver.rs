@@ -36,6 +36,15 @@ struct CompiledComp {
     net_indices: Vec<usize>,
 }
 
+/// Active IEC 61000-4-2 damped oscillatory ESD / EFT impulse transient injected on a net.
+#[derive(Debug, Clone, Copy)]
+struct EsdPulseState {
+    node_idx: usize, // 1..=num_nodes
+    amplitude_v: f64,
+    start_t: f64,
+    tau_s: f64,
+}
+
 /// Real-time stateful mixed-signal + thermal MNA circuit simulator.
 #[derive(Debug, Clone)]
 pub struct LiveSimulator {
@@ -58,12 +67,21 @@ pub struct LiveSimulator {
     nz_cols: Vec<usize>,
     logic_buf: Vec<(bool, f64)>,
     net_curr_buf: Vec<f64>,
+    comp_noise_buf: Vec<f64>, // Per-component thermal Johnson–Nyquist noise sample (V) for current step
+    node_emi_buf: Vec<f64>,   // Per-node radiated EMI / RFI coupled voltage (V) for current step
+    rng_state: u64,
+    esd_pulse: Option<EsdPulseState>,
     last_solution: Vec<f64>,
     last_frame: SimulationFrame,
 }
 
 impl LiveSimulator {
     pub fn new(circuit: Circuit, config: SimulationConfig) -> Self {
+        let seed = if config.noise.seed == 0 {
+            0x51A7_E9C1_B204_0017
+        } else {
+            config.noise.seed
+        };
         let mut sim = Self {
             circuit,
             config,
@@ -83,11 +101,61 @@ impl LiveSimulator {
             nz_cols: Vec::new(),
             logic_buf: Vec::new(),
             net_curr_buf: Vec::new(),
+            comp_noise_buf: Vec::new(),
+            node_emi_buf: Vec::new(),
+            rng_state: seed,
+            esd_pulse: None,
             last_solution: Vec::new(),
             last_frame: SimulationFrame::default(),
         };
         sim.rebuild_topology();
         sim
+    }
+
+    /// Updates live physical noise / EMI / rail-ripple / brownout-sag parameters without resetting state.
+    pub fn set_noise_config(&mut self, noise: NoiseInjectionConfig) {
+        if noise.seed != self.config.noise.seed && noise.seed != 0 {
+            self.rng_state = noise.seed;
+        }
+        self.config.noise = noise;
+    }
+
+    pub fn noise_config(&self) -> &NoiseInjectionConfig {
+        &self.config.noise
+    }
+
+    /// Injects an IEC 61000-4-2 damped oscillatory ESD / EFT transient glitch onto a net
+    /// (if `target_net` is None or not found, targets the most sensitive non-ground signal net).
+    /// Returns the actual net name hit.
+    pub fn inject_esd_pulse(
+        &mut self,
+        target_net: Option<&str>,
+        amplitude_v: f64,
+        duration_ms: f64,
+    ) -> Option<String> {
+        let node_idx = target_net
+            .and_then(|n| self.node_index.get(n).copied())
+            .or_else(|| {
+                // Prefer high-impedance signal / gate / anode / logic nets over primary VCC rail
+                self.node_names
+                    .iter()
+                    .enumerate()
+                    .find(|(_, name)| {
+                        let up = name.to_uppercase();
+                        !up.starts_with("VCC") && !up.starts_with("VDD") && !up.starts_with("VBUS") && !up.contains("12V") && !up.contains("24V")
+                    })
+                    .map(|(i, _)| i + 1)
+            })
+            .or_else(|| if self.num_nodes > 0 { Some(1) } else { None })?;
+
+        let tau_s = (duration_ms.clamp(4.0, 250.0) * 1e-3) * 0.55;
+        self.esd_pulse = Some(EsdPulseState {
+            node_idx,
+            amplitude_v: amplitude_v.clamp(-24.0, 24.0),
+            start_t: self.time_s,
+            tau_s,
+        });
+        self.node_names.get(node_idx - 1).cloned()
     }
 
     pub fn circuit(&self) -> &Circuit {
@@ -270,6 +338,9 @@ impl LiveSimulator {
         self.nz_cols = Vec::with_capacity(total_vars);
         self.logic_buf = vec![(false, 0.0); n_comp];
         self.net_curr_buf = vec![0.0; self.circuit.nets.len()];
+        self.comp_noise_buf = vec![0.0; n_comp];
+        self.node_emi_buf = vec![0.0; self.num_nodes];
+        self.esd_pulse = None;
         self.last_solution = vec![0.0; total_vars];
     }
 
@@ -400,6 +471,63 @@ impl LiveSimulator {
         let mut converged = false;
         let mut iterations = 0u32;
 
+        // Precompute step-constant physical noise, radiated EMI/RFI & ESD transient samples ONCE per step
+        // (zero overhead when clean, and keeps Newton-Raphson Jacobian 100% deterministic & smooth!)
+        let noise_cfg = self.config.noise.clone();
+        let noise_active = !is_dc_op && noise_cfg.is_active();
+        let thermal_mv = if noise_active { noise_cfg.thermal_noise_mv_rms.clamp(0.0, 500.0) } else { 0.0 };
+        let emi_amp = if noise_active { noise_cfg.emi_amplitude_v.clamp(0.0, 8.0) } else { 0.0 };
+        let emi_freq = noise_cfg.emi_freq_hz.clamp(1.0, 20_000.0);
+        let rail_ripple_vpp = if noise_active { noise_cfg.rail_ripple_vpp.clamp(0.0, 6.0) } else { 0.0 };
+        let sag_factor = if noise_active {
+            1.0 - noise_cfg.supply_sag_pct.clamp(0.0, 60.0) * 0.01
+        } else {
+            1.0
+        };
+
+        if thermal_mv > 1e-6 {
+            let base_v = thermal_mv * 1e-3;
+            for (idx, comp) in self.circuit.components.iter().enumerate() {
+                if comp.kind == ComponentKind::Resistor {
+                    let g = next_gaussian(&mut self.rng_state);
+                    let temp_scale = ((self.memory[idx].temperature_c + 273.15) / 298.15).clamp(0.8, 2.2).sqrt();
+                    let r_scale = (comp.params.primary_value / 1000.0).clamp(0.25, 4.0).sqrt();
+                    self.comp_noise_buf[idx] = g * base_v * temp_scale * r_scale;
+                } else {
+                    self.comp_noise_buf[idx] = 0.0;
+                }
+            }
+        }
+
+        if emi_amp > 1e-6 {
+            let w_emi = 2.0 * PI * emi_freq * time_s;
+            for ni in 0..n_nodes {
+                let phase = (ni as f64) * 0.73;
+                // Fundamental + 3rd harmonic + subtle burst modulation (authentic SMPS/mains EMC signature)
+                let carrier = (w_emi + phase).sin()
+                    + 0.28 * (3.0 * w_emi + phase * 1.4).sin()
+                    + 0.14 * next_gaussian(&mut self.rng_state);
+                self.node_emi_buf[ni] = emi_amp * carrier;
+            }
+        }
+
+        // Evaluate active IEC 61000-4-2 damped ringing ESD/EFT transient pulse (if armed/fired)
+        let mut active_esd: Option<(usize, f64)> = None;
+        if let Some(p) = self.esd_pulse {
+            if !is_dc_op {
+                let elapsed = (time_s - p.start_t).max(0.0);
+                if elapsed > p.tau_s * 5.2 {
+                    self.esd_pulse = None;
+                } else {
+                    let env = (-elapsed / p.tau_s).exp();
+                    let ring = (2.0 * PI * (0.42 / p.tau_s) * elapsed).cos();
+                    // Sharp high-amplitude leading spike + authentic damped oscillatory ringing tail
+                    let v_esd = p.amplitude_v * env * (0.35 + 0.65 * ring);
+                    active_esd = Some((p.node_idx, v_esd));
+                }
+            }
+        }
+
         // Evaluate digital logic outputs once from previous node voltages (zero-alloc flat buffer)
         if self.has_logic {
             for (idx, (comp, cc)) in self.circuit.components.iter().zip(self.compiled.iter()).enumerate() {
@@ -444,6 +572,23 @@ impl LiveSimulator {
             for i in 0..n_nodes {
                 self.a_buf[i * dim + i] += GMIN;
             }
+            // Stamp radiated EMI / RFI coupling via 470Ω Norton mutual-coupling impedance
+            // (naturally couples strongly onto high-Z gates/inputs while stiff power rails reject it!)
+            if emi_amp > 1e-6 {
+                let g_emi = 1.0 / 470.0;
+                for i in 0..n_nodes {
+                    self.a_buf[i * dim + i] += g_emi;
+                    self.rhs_buf[i] += self.node_emi_buf[i] * g_emi;
+                }
+            }
+            // Stamp active ESD / EFT transient glitch via low-impedance 35Ω discharge channel
+            if let Some((esd_node, v_esd)) = active_esd {
+                if esd_node > 0 && esd_node <= n_nodes {
+                    let g_esd = 1.0 / 35.0;
+                    self.a_buf[(esd_node - 1) * dim + (esd_node - 1)] += g_esd;
+                    self.rhs_buf[esd_node - 1] += v_esd * g_esd;
+                }
+            }
 
             let a = &mut self.a_buf;
             let rhs = &mut self.rhs_buf;
@@ -462,7 +607,12 @@ impl LiveSimulator {
                         let r_eff = (comp.params.primary_value
                             * (1.0 + tempco * (mem.temperature_c - 25.0)))
                             .max(1e-3);
-                        stamp_conductance(a, dim, cc.p0, cc.p1, 1.0 / r_eff);
+                        let g = 1.0 / r_eff;
+                        stamp_conductance(a, dim, cc.p0, cc.p1, g);
+                        if thermal_mv > 1e-6 {
+                            let i_noise = self.comp_noise_buf[idx] * g;
+                            stamp_current(rhs, cc.p0, cc.p1, i_noise);
+                        }
                     }
                     ComponentKind::Switch => {
                         let g = if comp.params.state_active {
@@ -510,7 +660,22 @@ impl LiveSimulator {
                         let np = cc.p0;
                         let nn = cc.p1;
                         let row = cc.vsrc_row;
-                        let v_src = Self::eval_source_voltage(comp, time_s, is_dc_op);
+                        let mut v_src = Self::eval_source_voltage(comp, time_s, is_dc_op);
+                        if noise_active {
+                            if comp.kind == ComponentKind::VoltageSource && comp.params.waveform == WaveformKind::Dc {
+                                v_src *= sag_factor;
+                                if rail_ripple_vpp > 1e-6 {
+                                    // Sawtooth-flavored switching PSU ripple at ~18Hz visual or EMI harmonic
+                                    let f_rip = (emi_freq * 0.5).clamp(12.0, 240.0);
+                                    let rip = (2.0 * PI * f_rip * time_s).sin()
+                                        + 0.35 * (4.0 * PI * f_rip * time_s).sin();
+                                    v_src += 0.38 * rail_ripple_vpp * rip;
+                                }
+                            } else if thermal_mv > 1e-6 {
+                                // Subtle oscillator jitter / phase noise on dynamic clock & signal sources
+                                v_src += next_hash_jitter(time_s, idx) * (thermal_mv * 0.25e-3);
+                            }
+                        }
                         if np > 0 {
                             a[(np - 1) * dim + row] += 1.0;
                             a[row * dim + (np - 1)] += 1.0;
@@ -1164,4 +1329,28 @@ pub(crate) fn mosfet_n_iv(
     };
 
     (ids + vds * g_off, gm, gds.max(g_off))
+}
+
+/// Fast deterministic SplitMix64 -> Box-Muller standard normal N(0, 1) sample (zero allocations).
+#[inline]
+fn next_u64(state: &mut u64) -> u64 {
+    *state = state.wrapping_add(0x9E37_79B9_7F4A_7C15);
+    let mut z = *state;
+    z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+    z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+    z ^ (z >> 31)
+}
+
+#[inline]
+fn next_gaussian(state: &mut u64) -> f64 {
+    let u1 = ((next_u64(state) >> 11) as f64 * (1.0 / ((1u64 << 53) as f64))).clamp(1e-12, 1.0 - 1e-12);
+    let u2 = (next_u64(state) >> 11) as f64 * (1.0 / ((1u64 << 53) as f64));
+    (-2.0 * u1.ln()).sqrt() * (2.0 * PI * u2).cos()
+}
+
+#[inline]
+fn next_hash_jitter(time_s: f64, idx: usize) -> f64 {
+    let mut s = time_s.to_bits() ^ ((idx as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15));
+    let u = (next_u64(&mut s) >> 11) as f64 * (1.0 / ((1u64 << 53) as f64));
+    u * 2.0 - 1.0
 }

@@ -482,6 +482,72 @@ mod browser {
             self.get_circuit_json()
         }
 
+        /// Returns active physical noise / EMI / rail-ripple / brownout-sag configuration JSON.
+        pub fn get_noise_config_json(&self) -> String {
+            serde_json::to_string(self.simulator.noise_config()).unwrap_or_else(|_| "{}".into())
+        }
+
+        /// Live-updates physical thermal noise, radiated EMI/RFI, power-rail ripple & brownout sag.
+        pub fn set_noise_config_json(&mut self, patch_json: &str) -> Result<String, JsValue> {
+            #[derive(Deserialize, Default)]
+            struct NoisePatch {
+                thermal_noise_mv_rms: Option<f64>,
+                emi_amplitude_v: Option<f64>,
+                emi_freq_hz: Option<f64>,
+                rail_ripple_vpp: Option<f64>,
+                supply_sag_pct: Option<f64>,
+                seed: Option<u64>,
+            }
+            let p: NoisePatch = serde_json::from_str(patch_json)
+                .map_err(|e| JsValue::from_str(&format!("invalid noise config patch: {e}")))?;
+            let mut cfg = self.simulator.noise_config().clone();
+            if let Some(v) = p.thermal_noise_mv_rms {
+                cfg.thermal_noise_mv_rms = v.clamp(0.0, 500.0);
+            }
+            if let Some(v) = p.emi_amplitude_v {
+                cfg.emi_amplitude_v = v.clamp(0.0, 8.0);
+            }
+            if let Some(v) = p.emi_freq_hz {
+                cfg.emi_freq_hz = v.clamp(1.0, 20_000.0);
+            }
+            if let Some(v) = p.rail_ripple_vpp {
+                cfg.rail_ripple_vpp = v.clamp(0.0, 6.0);
+            }
+            if let Some(v) = p.supply_sag_pct {
+                cfg.supply_sag_pct = v.clamp(0.0, 60.0);
+            }
+            if let Some(v) = p.seed {
+                cfg.seed = v;
+            }
+            self.sim_config.noise = cfg.clone();
+            self.simulator.set_noise_config(cfg);
+            Ok(self.get_noise_config_json())
+        }
+
+        /// Fires a real IEC 61000-4-2 damped oscillatory ESD / EFT spike onto `target_net`
+        /// (or auto-selects the primary signal net if empty).
+        pub fn inject_esd_pulse_json(
+            &mut self,
+            target_net: &str,
+            amplitude_v: f64,
+            duration_ms: f64,
+        ) -> String {
+            let net_opt = if target_net.trim().is_empty() {
+                None
+            } else {
+                Some(target_net.trim())
+            };
+            let hit = self
+                .simulator
+                .inject_esd_pulse(net_opt, amplitude_v, duration_ms);
+            serde_json::json!({
+                "net": hit,
+                "amplitude_v": amplitude_v,
+                "duration_ms": duration_ms,
+            })
+            .to_string()
+        }
+
         /// Switches physical hardware platform (pcb | breadboard | perfboard | flex_fpc).
         pub fn set_board_style_json(&mut self, style_name: &str) -> String {
             self.push_undo_internal();

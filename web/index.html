@@ -35,18 +35,64 @@
       </div>
 
       <nav class="header-center" id="render-mode-group" aria-label="Render mode">
-        <button data-mode="studio_pbr" class="mode-btn active">Studio</button>
-        <button data-mode="monograph_stipple" class="mode-btn">Stipple</button>
-        <button data-mode="thermal_vision" class="mode-btn">Thermal</button>
-        <button data-mode="xray_copper" class="mode-btn">X-Ray</button>
-        <button data-mode="technical_blueprint" class="mode-btn">Blueprint</button>
+        <button data-mode="studio_pbr" class="mode-btn active">
+          <svg class="mode-ico" width="12.5" height="12.5" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.45">
+            <circle cx="8" cy="8" r="4.6"/><path d="M8 1.6v1.6M8 12.8v1.6M1.6 8h1.6M12.8 8h1.6"/>
+          </svg>
+          <span>Studio</span>
+        </button>
+        <button data-mode="monograph_stipple" class="mode-btn">
+          <svg class="mode-ico" width="12.5" height="12.5" viewBox="0 0 16 16" fill="currentColor">
+            <circle cx="4" cy="4" r="1.2"/><circle cx="8" cy="4" r="1.2"/><circle cx="12" cy="4" r="1.2"/>
+            <circle cx="6" cy="8" r="1.35"/><circle cx="10" cy="8" r="1.35"/>
+            <circle cx="4" cy="12" r="1.1"/><circle cx="8" cy="12" r="1.1"/><circle cx="12" cy="12" r="1.1"/>
+          </svg>
+          <span>Stipple</span>
+        </button>
+        <button data-mode="thermal_vision" class="mode-btn">
+          <svg class="mode-ico" width="12.5" height="12.5" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.45">
+            <path d="M8.5 2C8.5 5 5.2 6.2 5.2 9.4a3.3 3.3 0 0 0 6.6 0c0-2-1.4-3.3-1.4-5.2"/>
+            <circle cx="8.5" cy="10.2" r="1.1" fill="currentColor" stroke="none"/>
+          </svg>
+          <span>Thermal</span>
+        </button>
+        <button data-mode="xray_copper" class="mode-btn">
+          <svg class="mode-ico" width="12.5" height="12.5" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4">
+            <polygon points="8,2.2 14,5.4 8,8.6 2,5.4"/>
+            <polyline points="2,8.4 8,11.6 14,8.4"/><polyline points="2,11.2 8,14.2 14,11.2"/>
+          </svg>
+          <span>X-Ray</span>
+        </button>
+        <button data-mode="technical_blueprint" class="mode-btn">
+          <svg class="mode-ico" width="12.5" height="12.5" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4">
+            <rect x="2.2" y="2.2" width="11.6" height="11.6" rx="1.2"/>
+            <path d="M2.2 6.2h11.6M6.2 2.2v11.6"/><circle cx="10.2" cy="10.2" r="1.6"/>
+          </svg>
+          <span>Blueprint</span>
+        </button>
       </nav>
 
       <div class="header-right">
         <div class="view-switch" id="view-tab-group" aria-label="Viewport mode">
-          <button data-view="3d" class="view-btn active" title="3D Hardware Stage">3D</button>
-          <button data-view="2d" class="view-btn" title="2D IEEE Schematic">2D</button>
-          <button data-view="split" class="view-btn" title="3D + 2D Split">Split</button>
+          <button data-view="3d" class="view-btn active" aria-label="3D Hardware Stage">
+            <svg class="mode-ico" width="11.5" height="11.5" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.45">
+              <polygon points="8,2 13.5,5.1 13.5,11 8,14 2.5,11 2.5,5.1"/>
+              <path d="M8 8v6M8 8l5.5-2.9M8 8L2.5 5.1"/>
+            </svg>
+            <span>3D</span>
+          </button>
+          <button data-view="2d" class="view-btn" aria-label="2D IEEE Schematic">
+            <svg class="mode-ico" width="11.5" height="11.5" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.45">
+              <path d="M1.8 8h2.6l1.3-3 2.1 6 2.1-6 1.3 3h3"/>
+            </svg>
+            <span>2D</span>
+          </button>
+          <button data-view="split" class="view-btn" aria-label="3D + 2D Split">
+            <svg class="mode-ico" width="11.5" height="11.5" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.45">
+              <rect x="2" y="2.8" width="12" height="10.4" rx="1.2"/><line x1="8" y1="2.8" x2="8" y2="13.2"/>
+            </svg>
+            <span>Split</span>
+          </button>
         </div>
 
         <div class="icon-pair">
@@ -75,6 +121,20 @@
             <path d="M1.5 8 Q4 3.5 6.5 8 T11.5 8 T14.5 8"/>
           </svg>
           <span id="flow-pop-label">1.0× · 3.0Hz</span>
+        </button>
+
+        <button id="btn-emc-pill" class="pill-btn mono" aria-label="EMC Noise and Fault Injection">
+          <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5">
+            <polyline points="9.2,1.8 4.2,8.8 8.2,8.8 6.8,14.2 11.8,7.2 7.8,7.2"/>
+          </svg>
+          <span id="emc-pill-label">EMC</span>
+        </button>
+
+        <button id="btn-settings" class="icon-btn" aria-label="Studio Settings">
+          <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4">
+            <circle cx="8" cy="8" r="2.3"/>
+            <path d="M8 1.8v1.7M8 12.5v1.7M1.8 8h1.7M12.5 8h1.7M3.6 3.6l1.2 1.2M11.2 11.2l1.2 1.2M12.4 3.6l-1.2 1.2M4.8 11.2l-1.2 1.2"/>
+          </svg>
         </button>
 
         <button id="btn-cmdk" class="pill-btn mono" title="Quick Command Palette (Cmd+K)">
@@ -146,6 +206,98 @@
           <span>Live Source Frequency &amp; Duty</span>
         </div>
         <div id="flow-sources-list" class="flow-sources-list"></div>
+      </div>
+    </div>
+
+    <!-- Floating EMC / Noise, EMI & ESD Fault Injection Bench -->
+    <div id="emc-popover" class="flow-popover emc-popover hidden" aria-label="EMC Noise and Fault Injection Bench">
+      <div class="pop-head">
+        <span class="pop-title">EMC · Noise &amp; Fault Injection</span>
+        <button id="btn-emc-clean" class="mini-btn mono">Clean</button>
+      </div>
+
+      <div class="pop-section">
+        <div class="speed-presets mono" id="emc-presets">
+          <button data-emc="clean" class="active">Clean</button>
+          <button data-emc="hum">60Hz Hum</button>
+          <button data-emc="smps">SMPS</button>
+          <button data-emc="storm">EMI Storm</button>
+          <button data-emc="brownout">Sag 25%</button>
+        </div>
+      </div>
+
+      <div class="pop-section">
+        <div class="pop-row">
+          <span>Thermal Noise (Johnson)</span>
+          <span id="emc-thermal-val" class="mono">0 mV</span>
+        </div>
+        <input id="rng-emc-thermal" type="range" min="0" max="250" step="2" value="0" />
+
+        <div class="pop-row" style="margin-top:8px">
+          <span>Radiated EMI / RFI</span>
+          <span id="emc-emi-val" class="mono">0.00 V · 60Hz</span>
+        </div>
+        <input id="rng-emc-emi" type="range" min="0" max="3.5" step="0.05" value="0" />
+        <div class="emc-freq-row">
+          <span class="muted-xs">Carrier Freq</span>
+          <select id="sel-emc-freq" class="mini-select mono">
+            <option value="50">50 Hz (EU Mains)</option>
+            <option value="60" selected>60 Hz (US Mains)</option>
+            <option value="120">120 Hz (Rectifier)</option>
+            <option value="250">250 Hz (Switch Harm)</option>
+            <option value="800">800 Hz (RFI Burst)</option>
+          </select>
+        </div>
+
+        <div class="pop-row" style="margin-top:8px">
+          <span>Power-Rail Ripple</span>
+          <span id="emc-ripple-val" class="mono">0.00 Vpp</span>
+        </div>
+        <input id="rng-emc-ripple" type="range" min="0" max="2.0" step="0.05" value="0" />
+
+        <div class="pop-row" style="margin-top:8px">
+          <span>Supply Brownout Sag</span>
+          <span id="emc-sag-val" class="mono">0%</span>
+        </div>
+        <input id="rng-emc-sag" type="range" min="0" max="45" step="1" value="0" />
+      </div>
+
+      <div class="pop-section">
+        <div class="pop-row" style="margin-bottom:6px">
+          <span>IEC 61000-4-2 ESD / EFT Impulse</span>
+          <select id="sel-esd-net" class="mini-select mono" style="max-width:128px">
+            <option value="">Auto Signal Net</option>
+          </select>
+        </div>
+        <div class="action-row-2" style="margin-top:0">
+          <button id="btn-esd-pos" class="btn-solid mono">+4.5V ESD Spike</button>
+          <button id="btn-esd-neg" class="btn-hairline mono">-4.5V ESD Spike</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Floating Studio Preferences / Settings Popover -->
+    <div id="settings-popover" class="flow-popover settings-popover hidden" aria-label="Studio Preferences">
+      <div class="pop-head">
+        <span class="pop-title">Studio Preferences</span>
+      </div>
+      <div class="pop-section settings-list">
+        <label class="check-row">
+          <span>Rich Hover Tooltips</span>
+          <input id="pref-rich-tooltips" type="checkbox" checked />
+        </label>
+        <label class="check-row">
+          <span>3D Component Mini-DSO Card</span>
+          <input id="pref-3d-hover" type="checkbox" checked />
+        </label>
+        <label class="check-row">
+          <span>OLED Dark Instrument Charts</span>
+          <input id="pref-dark-charts" type="checkbox" checked />
+        </label>
+        <label class="check-row">
+          <span>DSO Phosphor Persistence</span>
+          <input id="pref-dso-persist" type="checkbox" />
+        </label>
       </div>
     </div>
 
@@ -477,10 +629,34 @@
                   <span id="board-dim-badge" class="mono muted-xs">96×64mm · 4L PCB</span>
                 </div>
                 <div class="platform-seg" id="board-style-group" role="radiogroup" aria-label="Board Platform">
-                  <button data-style="pcb" class="active">PCB</button>
-                  <button data-style="breadboard">Breadboard</button>
-                  <button data-style="perfboard">Perfboard</button>
-                  <button data-style="flex_fpc">Flex FPC</button>
+                  <button data-style="pcb" class="active">
+                    <svg class="plat-ico" width="11" height="11" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5">
+                      <rect x="2" y="2.5" width="12" height="11" rx="1.4"/><circle cx="5.5" cy="8" r="1.4"/><path d="M6.9 8h3.6l1.5-2"/>
+                    </svg>
+                    <span>PCB</span>
+                  </button>
+                  <button data-style="breadboard">
+                    <svg class="plat-ico" width="11" height="11" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4">
+                      <rect x="1.8" y="3" width="12.4" height="10" rx="1.2"/><line x1="1.8" y1="8" x2="14.2" y2="8"/>
+                      <circle cx="5" cy="5.5" r="0.7" fill="currentColor"/><circle cx="8" cy="5.5" r="0.7" fill="currentColor"/><circle cx="11" cy="5.5" r="0.7" fill="currentColor"/>
+                      <circle cx="5" cy="10.5" r="0.7" fill="currentColor"/><circle cx="8" cy="10.5" r="0.7" fill="currentColor"/><circle cx="11" cy="10.5" r="0.7" fill="currentColor"/>
+                    </svg>
+                    <span>Breadboard</span>
+                  </button>
+                  <button data-style="perfboard">
+                    <svg class="plat-ico" width="11" height="11" viewBox="0 0 16 16" fill="currentColor">
+                      <circle cx="4" cy="4" r="1.2"/><circle cx="8" cy="4" r="1.2"/><circle cx="12" cy="4" r="1.2"/>
+                      <circle cx="4" cy="8" r="1.2"/><circle cx="8" cy="8" r="1.2"/><circle cx="12" cy="8" r="1.2"/>
+                      <circle cx="4" cy="12" r="1.2"/><circle cx="8" cy="12" r="1.2"/><circle cx="12" cy="12" r="1.2"/>
+                    </svg>
+                    <span>Perfboard</span>
+                  </button>
+                  <button data-style="flex_fpc">
+                    <svg class="plat-ico" width="11" height="11" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5">
+                      <path d="M2 10.5c3-5.5 9-5.5 12 0"/><path d="M2 13c3-5.5 9-5.5 12 0" opacity="0.55"/>
+                    </svg>
+                    <span>Flex FPC</span>
+                  </button>
                 </div>
                 <div id="pcb-mask-wrap">
                   <div class="swatch-row" id="mask-swatches"></div>
@@ -563,6 +739,7 @@
                 <label class="range-row"><span>Optical Bloom</span><input id="rng-bloom" type="range" min="0" max="2.0" step="0.05" value="0.75" /></label>
                 <label class="range-row"><span>Exposure</span><input id="rng-exposure" type="range" min="0.6" max="1.8" step="0.05" value="1.05" /></label>
                 <label class="check-row"><input id="chk-grid" type="checkbox" checked /><span>Studio Reference Grid</span></label>
+                <label class="check-row"><input id="chk-rich-tooltips-panel" type="checkbox" checked /><span>Rich Descriptive Tooltips</span></label>
                 <div class="action-row-2">
                   <button id="btn-step" class="btn-hairline">Step Frame</button>
                   <button id="btn-reset" class="btn-hairline">Reset Sim</button>
@@ -776,25 +953,31 @@
           </div>
 
           <div class="dso-scroll">
-            <!-- Instrument 1: Triggered Dual-Trace + CH3 Reference Net DSO -->
+            <!-- Instrument 1: Lab-Grade Triggered Dual-Trace + CH3 Reference Net DSO -->
             <section class="instrument-block">
               <div class="inst-bar inst-bar-dso">
                 <div class="inst-title-group inst-title-spread">
                   <div class="inst-title-group">
                     <span class="inst-title">DSO Signal Sampler</span>
+                    <span id="dso-trig-pill" class="dso-status-pill mono">AUTO</span>
                     <span class="ch-tag ch1">CH1 V</span>
                     <span class="ch-tag ch2">CH2 mA</span>
                     <span id="ch3-tag" class="ch-tag ch3 hidden">CH3</span>
                   </div>
                   <select id="dso-ref-net" class="mini-select mono" title="Compare Reference Net (CH3)">
-                    <option value="">+ Compare Net</option>
+                    <option value="">+ CH3 Net</option>
                   </select>
                 </div>
-                <div class="inst-controls">
-                  <div class="mini-seg" id="dso-trigger-group" title="Trigger Mode">
-                    <button data-trig="auto" class="active">Auto</button>
-                    <button data-trig="rising">Rise ↗</button>
-                    <button data-trig="falling">Fall ↘</button>
+                <div class="inst-controls inst-controls-wrap">
+                  <div class="mini-seg" id="dso-acq-group">
+                    <button data-acq="auto" class="active">Auto</button>
+                    <button data-acq="normal">Norm</button>
+                    <button data-acq="single">Single</button>
+                  </div>
+                  <div class="mini-seg" id="dso-slope-group">
+                    <button data-slope="rising" class="active">↗</button>
+                    <button data-slope="falling">↘</button>
+                    <button data-slope="either">↕</button>
                   </div>
                   <select id="dso-timebase" class="mini-select mono" title="Timebase">
                     <option value="40">2 ms/div</option>
@@ -802,7 +985,16 @@
                     <option value="150">10 ms/div</option>
                     <option value="240">25 ms/div</option>
                   </select>
-                  <button id="btn-dso-hold" class="mini-btn mono" title="Freeze / Hold Capture">HOLD</button>
+                </div>
+                <div class="dso-trig-strip">
+                  <span class="dso-trig-lbl mono">TRIG <b id="dso-trig-lvl-val">AUTO</b></span>
+                  <input id="dso-trig-level" type="range" min="-2" max="14" step="0.05" value="2.5" />
+                  <button id="btn-dso-trig-50" class="mini-btn mono">50%</button>
+                  <button id="btn-dso-arm" class="mini-btn mono">Arm</button>
+                  <button id="btn-dso-force" class="mini-btn mono">Force</button>
+                  <button id="btn-dso-persist" class="mini-btn mono">Persist</button>
+                  <button id="btn-dso-hold" class="mini-btn mono">Hold</button>
+                  <button id="btn-dso-csv" class="mini-btn mono">CSV</button>
                 </div>
               </div>
 
@@ -811,8 +1003,14 @@
                 <div id="dso-cursor-readout" class="dso-cursor-readout mono hidden"></div>
               </div>
               <div class="inst-footnote mono">
-                <span>Hover or drag graticule to sample exact waveform &amp; Δt/f</span>
+                <span id="dso-noise-readout">Noise: 0.0mV · SNR: 96dB · Duty: 50%</span>
                 <span id="dso-trig-info">TRIG: AUTO</span>
+              </div>
+              <div class="dso-emc-quick mono">
+                <span class="dso-emc-lbl">EMC Stress:</span>
+                <button id="btn-dso-open-emc" class="mini-btn">Noise / EMI Lab…</button>
+                <button id="btn-dso-esd-pos" class="mini-btn">+4.5V ESD</button>
+                <button id="btn-dso-esd-neg" class="mini-btn">-4.5V ESD</button>
               </div>
             </section>
 
@@ -853,17 +1051,27 @@
     </main>
   </div>
 
-  <!-- Figma-Style Quick Command Palette (Cmd+K) -->
+  <!-- Figma × Linear Quick Command Palette (Cmd+K) -->
   <div id="cmdk-modal" class="cmdk-backdrop hidden" aria-label="Command Palette">
     <div class="cmdk-dialog">
       <div class="cmdk-input-wrap">
         <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5">
           <circle cx="7" cy="7" r="4.8"/><line x1="10.6" y1="10.6" x2="14" y2="14"/>
         </svg>
-        <input id="cmdk-input" type="text" placeholder="Search circuits, components, tools, or actions…" autocomplete="off" />
+        <input id="cmdk-input" type="text" placeholder="Search shaders, circuits, components, EMC noise, triggers, or descriptions…" autocomplete="off" />
+        <span id="cmdk-count" class="cmdk-count mono hidden"></span>
         <span class="cmdk-kbd mono">ESC</span>
       </div>
       <div id="cmdk-list" class="cmdk-list"></div>
+      <div id="cmdk-footer" class="cmdk-footer">
+        <div class="cmdk-preview-text" id="cmdk-preview-text">
+          <span class="cmdk-preview-tag mono" id="cmdk-preview-tag">STUDIO</span>
+          <span id="cmdk-preview-desc">Search by name, shader, noise model, component MPN, or description.</span>
+        </div>
+        <div class="cmdk-keys mono">
+          <span>↑↓</span><span>↵</span>
+        </div>
+      </div>
     </div>
   </div>
 

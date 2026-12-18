@@ -567,6 +567,7 @@ impl From<pb::SimulationConfig> for SimulationConfig {
             } else {
                 def.max_iterations
             },
+            noise: def.noise,
         }
     }
 }

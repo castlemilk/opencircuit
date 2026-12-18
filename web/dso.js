@@ -1,16 +1,57 @@
 /**
- * Precision Digital Storage Oscilloscope (DSO), Interactive Signal Sampler,
- * and Component-Specific Characteristic Curve Renderers.
+ * OpenCircuit Studio — Lab-Grade Digital Storage Oscilloscope (DSO),
+ * Trigger Engine (Auto / Normal / Single-Shot + Persistence),
+ * Hann-Windowed FFT Spectrum Analyzer & Adaptive Device Characteristic Curves.
  */
 
-const PAPER = "#fbfbf9";
-const GRID = "#e8e8e3";
-const GRID_MAJOR = "#d6d6d0";
-const INK = "#1a1a1a";
-const INK_MUTED = "#787873";
-const VERMILION = "#dc3826";
-const COBALT = "#1d4ed8";
-const EMERALD = "#15803d";
+function scopePalette(dark = true) {
+  if (dark) {
+    return {
+      dark: true,
+      bg: "#0a0f18",
+      bgGlow: "rgba(30, 58, 138, 0.14)",
+      grid: "rgba(148, 163, 184, 0.11)",
+      gridMajor: "rgba(148, 163, 184, 0.24)",
+      ink: "#f1f5f9",
+      inkMuted: "#94a3b8",
+      ch1: "#fb7185",
+      ch1Glow: "rgba(251, 113, 133, 0.22)",
+      ch1FillTop: "rgba(251, 113, 133, 0.18)",
+      ch1FillBot: "rgba(251, 113, 133, 0.0)",
+      ch2: "#38bdf8",
+      ch2Glow: "rgba(56, 189, 248, 0.20)",
+      ch3: "#34d399",
+      trig: "#fbbf24",
+      trigSoft: "rgba(251, 191, 36, 0.45)",
+      cursorBg: "rgba(248, 250, 252, 0.08)",
+      barFill: "rgba(56, 189, 248, 0.30)",
+      barPeak: "#fb7185",
+      envelope: "rgba(226, 232, 240, 0.85)",
+    };
+  }
+  return {
+    dark: false,
+    bg: "#fbfbf9",
+    bgGlow: "rgba(0, 0, 0, 0.0)",
+    grid: "#ecece7",
+    gridMajor: "#d4d4cc",
+    ink: "#18181b",
+    inkMuted: "#71717a",
+    ch1: "#dc3826",
+    ch1Glow: "rgba(220, 56, 38, 0.16)",
+    ch1FillTop: "rgba(220, 56, 38, 0.14)",
+    ch1FillBot: "rgba(220, 56, 38, 0.0)",
+    ch2: "#1d4ed8",
+    ch2Glow: "rgba(29, 78, 216, 0.14)",
+    ch3: "#15803d",
+    trig: "#d97706",
+    trigSoft: "rgba(217, 119, 6, 0.45)",
+    cursorBg: "rgba(24, 24, 27, 0.06)",
+    barFill: "rgba(29, 78, 216, 0.24)",
+    barPeak: "#dc3826",
+    envelope: "#18181b",
+  };
+}
 
 function prepCanvas(canvas) {
   const rect = canvas.parentElement.getBoundingClientRect();
@@ -24,12 +65,26 @@ function prepCanvas(canvas) {
   return { ctx: canvas.getContext("2d"), w, h, dpr };
 }
 
+function paintScopeBackdrop(ctx, w, h, pal) {
+  ctx.fillStyle = pal.bg;
+  ctx.fillRect(0, 0, w, h);
+  if (pal.dark) {
+    const rad = ctx.createRadialGradient(w * 0.5, h * 0.42, 10, w * 0.5, h * 0.5, Math.max(w, h) * 0.72);
+    rad.addColorStop(0, pal.bgGlow);
+    rad.addColorStop(1, "rgba(0,0,0,0)");
+    ctx.fillStyle = rad;
+    ctx.fillRect(0, 0, w, h);
+  }
+}
+
 /**
- * Finds a stable trigger alignment index in `samples` using CH1 voltage crossing midpoint.
+ * Finds a stable triggered sweep window inside `samples` matching edge `slope` and threshold `trigLevelV`.
+ * Supports Auto, Normal, and Single-Shot modes with 25% pre-trigger history.
  */
-function findTriggerWindow(samples, windowLen, trigMode) {
-  if (samples.length <= windowLen) return samples;
-  if (trigMode === "auto") return samples.slice(-windowLen);
+export function resolveTriggerWindow(samples, windowLen, acqMode, slope, explicitTrigV) {
+  if (!samples || samples.length < 2) {
+    return { window: samples || [], triggered: false, trigLevelV: explicitTrigV ?? 0, trigIdx: -1 };
+  }
 
   let vMin = Infinity;
   let vMax = -Infinity;
@@ -37,37 +92,76 @@ function findTriggerWindow(samples, windowLen, trigMode) {
     if (s.v < vMin) vMin = s.v;
     if (s.v > vMax) vMax = s.v;
   }
-  const mid = 0.5 * (vMin + vMax);
-  const span = vMax - vMin;
-  if (span < 0.08) return samples.slice(-windowLen);
+  const autoMid = 0.5 * (vMin + vMax);
+  const trigV = explicitTrigV !== null && explicitTrigV !== undefined && Number.isFinite(explicitTrigV)
+    ? explicitTrigV
+    : autoMid;
 
-  // Search backwards for clean rising or falling edge leaving room for a full window
+  if (samples.length <= windowLen) {
+    return { window: samples, triggered: false, trigLevelV: trigV, trigIdx: -1 };
+  }
+
   const preTrig = Math.floor(windowLen * 0.25);
-  const maxStart = samples.length - windowLen;
-  for (let i = maxStart + preTrig; i > preTrig; i--) {
-    const prev = samples[i - 1].v;
-    const curr = samples[i].v;
-    const crossed =
-      trigMode === "rising"
-        ? prev <= mid && curr > mid
-        : prev >= mid && curr < mid;
-    if (crossed) {
-      const start = Math.max(0, i - preTrig);
-      return samples.slice(start, start + windowLen);
+  const minPost = acqMode === "single" ? Math.min(18, Math.floor(windowLen * 0.3)) : windowLen - preTrig;
+  const maxTrigIdx = Math.max(preTrig + 1, samples.length - minPost);
+  const hyst = Math.max(0.02, (vMax - vMin) * 0.015);
+
+  const checkEdge = (prev, curr) => {
+    if (slope === "rising") return prev <= trigV - hyst * 0.5 && curr > trigV + hyst * 0.5;
+    if (slope === "falling") return prev >= trigV + hyst * 0.5 && curr < trigV - hyst * 0.5;
+    return (
+      (prev <= trigV - hyst * 0.5 && curr > trigV + hyst * 0.5) ||
+      (prev >= trigV + hyst * 0.5 && curr < trigV - hyst * 0.5)
+    );
+  };
+
+  // Scan backwards for the newest trigger event that has pre-trigger & post-trigger samples
+  for (let i = maxTrigIdx; i > preTrig; i--) {
+    if (checkEdge(samples[i - 1].v, samples[i].v)) {
+      const idealStart = Math.max(0, i - preTrig);
+      const start = Math.min(idealStart, Math.max(0, samples.length - windowLen));
+      return {
+        window: samples.slice(start, start + windowLen),
+        triggered: true,
+        trigLevelV: trigV,
+        trigIdx: i - start,
+        trigTimeS: samples[i].t,
+      };
     }
   }
-  return samples.slice(-windowLen);
+
+  // Fallback for Auto mode: roll latest window cleanly even on flat DC signals
+  return {
+    window: samples.slice(-windowLen),
+    triggered: false,
+    trigLevelV: trigV,
+    trigIdx: -1,
+    trigTimeS: null,
+  };
 }
 
 /**
- * Computes DSO summary metrics (Vpp, Vrms, Ipeak, estimated freq, average power).
+ * Computes rich DSO signal metrics: Vpp, Vrms, Vmin, Vmax, Ipeak, Freq, Duty %, Noise RMS (mV), SNR (dB).
  */
 export function computeDsoStats(samples) {
   if (!samples || samples.length === 0) {
-    return { vpp: 0, vrms: 0, iPeakMa: 0, freqHz: 0, avgPowerMw: 0, trigLevel: 0 };
+    return {
+      vpp: 0,
+      vrms: 0,
+      vMin: 0,
+      vMax: 0,
+      iPeakMa: 0,
+      freqHz: 0,
+      dutyPct: 0,
+      avgPowerMw: 0,
+      trigLevel: 0,
+      noiseRmsMv: 0,
+      snrDb: 99,
+    };
   }
   let vMin = Infinity;
   let vMax = -Infinity;
+  let sumV = 0;
   let sumV2 = 0;
   let iPeakMa = 0;
   let sumP = 0;
@@ -75,16 +169,21 @@ export function computeDsoStats(samples) {
   for (const s of samples) {
     if (s.v < vMin) vMin = s.v;
     if (s.v > vMax) vMax = s.v;
+    sumV += s.v;
     sumV2 += s.v * s.v;
     const ia = Math.abs(s.iMa);
     if (ia > iPeakMa) iPeakMa = ia;
     sumP += s.pMw;
   }
+  const n = samples.length;
+  const meanV = sumV / n;
   const mid = 0.5 * (vMin + vMax);
-  let crossings = [];
-  if (vMax - vMin > 0.15) {
-    for (let i = 1; i < samples.length; i++) {
-      if (samples[i - 1].v <= mid && samples[i].v > mid) {
+  let hiCount = 0;
+  const crossings = [];
+  if (vMax - vMin > 0.12) {
+    for (let i = 0; i < n; i++) {
+      if (samples[i].v > mid) hiCount++;
+      if (i > 0 && samples[i - 1].v <= mid && samples[i].v > mid) {
         crossings.push(samples[i].t);
       }
     }
@@ -94,72 +193,129 @@ export function computeDsoStats(samples) {
     const dtAvg = (crossings[crossings.length - 1] - crossings[0]) / (crossings.length - 1);
     if (dtAvg > 1e-5) freqHz = 1 / dtAvg;
   }
+  const dutyPct = vMax - vMin > 0.12 ? (hiCount / n) * 100 : 0;
+
+  // High-frequency noise estimator using jump-rejected 2nd-difference RMS (captures noise on PWM plateaus too!)
+  let noiseRmsV = 0;
+  if (n >= 6) {
+    const SQRT6 = Math.sqrt(6);
+    const edgeCut = Math.max(1.2, (vMax - vMin) * 0.42);
+    const diffs = [];
+    for (let i = 1; i < n - 1; i++) {
+      const jump = Math.max(Math.abs(samples[i + 1].v - samples[i].v), Math.abs(samples[i].v - samples[i - 1].v));
+      if (jump > edgeCut) continue;
+      const d2 = Math.abs(samples[i + 1].v - 2 * samples[i].v + samples[i - 1].v) / SQRT6;
+      diffs.push(d2);
+    }
+    if (diffs.length >= 4) {
+      diffs.sort((a, b) => a - b);
+      // 75th percentile / 1.1503 estimates Gaussian sigma accurately even if half the duty cycle is GND-clamped
+      const q75 = diffs[Math.floor(diffs.length * 0.75)] || 0;
+      noiseRmsV = q75 / 1.1503;
+    }
+  }
+  const acRms = Math.sqrt(Math.max(0, sumV2 / n - meanV * meanV));
+  const sigRef = Math.max(acRms, Math.abs(meanV) * 0.5, 0.05);
+  const snrDb = noiseRmsV > 1e-5 ? Math.max(-10, Math.min(96, 20 * Math.log10(sigRef / noiseRmsV))) : 96;
+
   return {
     vpp: Math.max(0, vMax - vMin),
-    vrms: Math.sqrt(sumV2 / samples.length),
+    vrms: Math.sqrt(sumV2 / n),
+    vMin,
+    vMax,
     iPeakMa,
     freqHz,
-    avgPowerMw: sumP / samples.length,
+    dutyPct,
+    avgPowerMw: sumP / n,
     trigLevel: mid,
+    noiseRmsMv: noiseRmsV * 1000,
+    snrDb,
   };
 }
 
 /**
- * Draws the Dual-Trace Triggered DSO + Interactive Sample Cursor Scrubber.
- * Returns the sampled point under `cursorUvX` (if hovering/scrubbing).
+ * Draws the Lab-Grade Dual/Tri-Trace Triggered DSO + Phosphor Persistence + Interactive Scrubber.
  */
 export function drawComponentDso(canvas, allSamples, opts) {
   const { ctx, w, h, dpr } = prepCanvas(canvas);
-  const { windowLen = 80, trigMode = "auto", cursorU = null, dragStartU = null, refNetName = "", netHistory = [] } = opts;
+  const {
+    windowLen = 80,
+    acqMode = "auto",
+    trigSlope = "rising",
+    trigLevelV = null,
+    cursorU = null,
+    dragStartU = null,
+    refNetName = "",
+    netHistory = [],
+    darkScope = true,
+    persistTrails = [],
+    frozenWindow = null,
+  } = opts;
 
-  ctx.fillStyle = PAPER;
-  ctx.fillRect(0, 0, w, h);
+  const pal = scopePalette(darkScope);
+  paintScopeBackdrop(ctx, w, h, pal);
 
   const padL = 44 * dpr;
   const padR = 44 * dpr;
-  const padT = 14 * dpr;
+  const padT = 16 * dpr;
   const padB = 20 * dpr;
   const pw = w - padL - padR;
   const ph = h - padT - padB;
 
-  // Swiss Tektronix-inspired 10x6 precision graticule
+  // Tektronix-inspired 10×6 precision graticule
   ctx.lineWidth = 1;
   for (let i = 0; i <= 10; i++) {
-    const x = padL + (pw * i) / 10;
-    ctx.strokeStyle = i === 5 ? GRID_MAJOR : GRID;
+    const x = Math.round(padL + (pw * i) / 10) + 0.5;
+    ctx.strokeStyle = i === 5 ? pal.gridMajor : pal.grid;
     ctx.beginPath();
     ctx.moveTo(x, padT);
     ctx.lineTo(x, padT + ph);
     ctx.stroke();
   }
   for (let j = 0; j <= 6; j++) {
-    const y = padT + (ph * j) / 6;
-    ctx.strokeStyle = j === 3 ? GRID_MAJOR : GRID;
+    const y = Math.round(padT + (ph * j) / 6) + 0.5;
+    ctx.strokeStyle = j === 3 ? pal.gridMajor : pal.grid;
     ctx.beginPath();
     ctx.moveTo(padL, y);
     ctx.lineTo(padL + pw, y);
     ctx.stroke();
   }
 
-  // Minor center-axis calibration ticks
-  ctx.strokeStyle = GRID_MAJOR;
+  // Minor center-axis vernier calibration ticks (horizontal & vertical)
+  ctx.strokeStyle = pal.gridMajor;
   const midY = padT + ph * 0.5;
+  const midX = padL + pw * 0.5;
   for (let k = 0; k <= 50; k++) {
     const x = padL + (pw * k) / 50;
     ctx.beginPath();
-    ctx.moveTo(x, midY - 2.5 * dpr);
-    ctx.lineTo(x, midY + 2.5 * dpr);
+    ctx.moveTo(x, midY - 2.2 * dpr);
+    ctx.lineTo(x, midY + 2.2 * dpr);
+    ctx.stroke();
+  }
+  for (let k = 0; k <= 30; k++) {
+    const y = padT + (ph * k) / 30;
+    ctx.beginPath();
+    ctx.moveTo(midX - 2.2 * dpr, y);
+    ctx.lineTo(midX + 2.2 * dpr, y);
     ctx.stroke();
   }
 
-  const samples = findTriggerWindow(allSamples, windowLen, trigMode);
-  if (samples.length < 2) return null;
+  // Outer bezel hairline
+  ctx.strokeStyle = pal.gridMajor;
+  ctx.strokeRect(padL, padT, pw, ph);
+
+  const trigRes = frozenWindow
+    ? { window: frozenWindow, triggered: true, trigLevelV: trigLevelV ?? 0, trigIdx: Math.floor(frozenWindow.length * 0.25) }
+    : resolveTriggerWindow(allSamples, windowLen, acqMode, trigSlope, trigLevelV);
+
+  const samples = trigRes.window;
+  if (!samples || samples.length < 2) {
+    return { sampled: null, trigRes, vMin: 0, vMax: 5 };
+  }
 
   let vMin = Infinity, vMax = -Infinity, iMin = Infinity, iMax = -Infinity;
-  // Optional CH3 Reference Net lookup aligned by simulation timestamp
   const refVals = refNetName && netHistory.length > 0
     ? samples.map((s) => {
-        // Fast scan from end of netHistory for nearest timestamp
         let best = 0;
         let bestDt = Infinity;
         for (let k = netHistory.length - 1; k >= 0; k--) {
@@ -185,7 +341,14 @@ export function drawComponentDso(canvas, allSamples, opts) {
     if (s.iMa < iMin) iMin = s.iMa;
     if (s.iMa > iMax) iMax = s.iMa;
   }
-  const vPad = Math.max(0.4, (vMax - vMin) * 0.22);
+
+  // Keep user-specified trigger level nicely visible in scale when within reasonable range
+  if (trigLevelV !== null && trigLevelV !== undefined && Number.isFinite(trigLevelV)) {
+    if (trigLevelV < vMin) vMin = trigLevelV;
+    if (trigLevelV > vMax) vMax = trigLevelV;
+  }
+
+  const vPad = Math.max(0.45, (vMax - vMin) * 0.22);
   vMin -= vPad;
   vMax += vPad;
 
@@ -193,36 +356,85 @@ export function drawComponentDso(canvas, allSamples, opts) {
   iMin -= iPad;
   iMax += iPad;
 
-  const mapX = (idx) => padL + (idx / (samples.length - 1)) * pw;
+  const mapX = (idx, len = samples.length) => padL + (idx / Math.max(1, len - 1)) * pw;
   const mapV = (v) => padT + ((vMax - v) / Math.max(1e-6, vMax - vMin)) * ph;
   const mapI = (im) => padT + ((iMax - im) / Math.max(1e-6, iMax - iMin)) * ph;
 
-  // Trigger level dashed reference line
-  if (trigMode !== "auto") {
-    const trigV = 0.5 * (vMin + vMax);
-    const ty = mapV(trigV);
+  // 1. Phosphor Persistence Afterglow Trails (visualizes thermal noise spread, EMI & jitter!)
+  if (persistTrails && persistTrails.length > 0) {
+    const count = persistTrails.length;
+    for (let tIdx = 0; tIdx < count; tIdx++) {
+      const trail = persistTrails[tIdx];
+      if (!trail || trail.length < 2) continue;
+      const alpha = 0.05 + (tIdx / Math.max(1, count)) * 0.22;
+      ctx.save();
+      ctx.globalAlpha = alpha;
+      ctx.strokeStyle = pal.ch1;
+      ctx.lineWidth = 1.3 * dpr;
+      ctx.beginPath();
+      for (let i = 0; i < trail.length; i++) {
+        const x = mapX(i, trail.length);
+        const y = mapV(trail[i].v);
+        if (i === 0) ctx.moveTo(x, y);
+        else ctx.lineTo(x, y);
+      }
+      ctx.stroke();
+      ctx.restore();
+    }
+  }
+
+  // 2. Trigger Level Reference Line + Left Chevron + Top Trigger-Time Marker (▼ T)
+  const showTrigOverlay = acqMode !== "auto" || (trigLevelV !== null && trigLevelV !== undefined);
+  if (showTrigOverlay) {
+    const ty = Math.max(padT + 2, Math.min(padT + ph - 2, mapV(trigRes.trigLevelV)));
     ctx.save();
-    ctx.setLineDash([4 * dpr, 4 * dpr]);
-    ctx.strokeStyle = "rgba(220, 56, 38, 0.35)";
+    ctx.setLineDash([4 * dpr, 3.5 * dpr]);
+    ctx.strokeStyle = pal.trigSoft;
+    ctx.lineWidth = 1.2 * dpr;
     ctx.beginPath();
     ctx.moveTo(padL, ty);
     ctx.lineTo(padL + pw, ty);
     ctx.stroke();
     ctx.restore();
-    // Small trigger chevron at left margin
-    ctx.fillStyle = VERMILION;
+
+    // Left amber trigger level arrow
+    ctx.fillStyle = pal.trig;
     ctx.beginPath();
-    ctx.moveTo(padL - 5 * dpr, ty - 3 * dpr);
-    ctx.lineTo(padL, ty);
-    ctx.lineTo(padL - 5 * dpr, ty + 3 * dpr);
+    ctx.moveTo(padL - 6 * dpr, ty - 3.5 * dpr);
+    ctx.lineTo(padL + 1 * dpr, ty);
+    ctx.lineTo(padL - 6 * dpr, ty + 3.5 * dpr);
+    ctx.closePath();
+    ctx.fill();
+
+    // Compact right-inside trigger voltage badge
+    const tLabel = `T ${trigRes.trigLevelV.toFixed(2)}V`;
+    ctx.font = `600 ${8.5 * dpr}px ui-monospace, monospace`;
+    const tw = ctx.measureText(tLabel).width + 8 * dpr;
+    ctx.fillStyle = pal.dark ? "rgba(15, 23, 42, 0.88)" : "rgba(255, 255, 255, 0.92)";
+    ctx.strokeStyle = pal.trigSoft;
+    ctx.lineWidth = 1;
+    const bx = padL + pw - tw - 4 * dpr;
+    const by = Math.max(padT + 2 * dpr, Math.min(padT + ph - 14 * dpr, ty - 7 * dpr));
+    ctx.fillRect(bx, by, tw, 13 * dpr);
+    ctx.strokeRect(bx, by, tw, 13 * dpr);
+    ctx.fillStyle = pal.trig;
+    ctx.fillText(tLabel, bx + 4 * dpr, by + 9.5 * dpr);
+
+    // Top pre-trigger horizontal time marker (▼ at 25%)
+    const tx = padL + pw * 0.25;
+    ctx.fillStyle = pal.trig;
+    ctx.beginPath();
+    ctx.moveTo(tx - 3.5 * dpr, padT - 5 * dpr);
+    ctx.lineTo(tx + 3.5 * dpr, padT - 5 * dpr);
+    ctx.lineTo(tx, padT + 1 * dpr);
     ctx.closePath();
     ctx.fill();
   }
 
-  // CH3 Optional Reference Net Voltage Trace (Swiss Emerald dashed/solid)
+  // 3. CH3 Optional Reference Net Voltage Trace (Emerald)
   if (refVals) {
     ctx.save();
-    ctx.strokeStyle = EMERALD;
+    ctx.strokeStyle = pal.ch3;
     ctx.lineWidth = 1.65 * dpr;
     ctx.setLineDash([5 * dpr, 2.5 * dpr]);
     ctx.beginPath();
@@ -236,9 +448,15 @@ export function drawComponentDso(canvas, allSamples, opts) {
     ctx.restore();
   }
 
-  // CH2 Current Trace (Cobalt)
-  ctx.strokeStyle = COBALT;
-  ctx.lineWidth = 1.6 * dpr;
+  // 4. CH2 Current Trace (Cyan / Cobalt with subtle phosphor glow)
+  ctx.save();
+  if (pal.dark) {
+    ctx.shadowColor = pal.ch2Glow;
+    ctx.shadowBlur = 5 * dpr;
+  }
+  ctx.strokeStyle = pal.ch2;
+  ctx.lineWidth = 1.7 * dpr;
+  ctx.lineJoin = "round";
   ctx.beginPath();
   samples.forEach((s, idx) => {
     const x = mapX(idx);
@@ -247,10 +465,33 @@ export function drawComponentDso(canvas, allSamples, opts) {
     else ctx.lineTo(x, y);
   });
   ctx.stroke();
+  ctx.restore();
 
-  // CH1 Voltage Trace (Signal Vermilion) with subtle translucent under-fill
-  ctx.strokeStyle = VERMILION;
-  ctx.lineWidth = 2.0 * dpr;
+  // 5. CH1 Voltage Trace (Coral-Vermilion with smooth area gradient + phosphor glow)
+  const ch1Grad = ctx.createLinearGradient(0, padT, 0, padT + ph);
+  ch1Grad.addColorStop(0, pal.ch1FillTop);
+  ch1Grad.addColorStop(1, pal.ch1FillBot);
+  ctx.beginPath();
+  samples.forEach((s, idx) => {
+    const x = mapX(idx);
+    const y = mapV(s.v);
+    if (idx === 0) ctx.moveTo(x, y);
+    else ctx.lineTo(x, y);
+  });
+  ctx.lineTo(mapX(samples.length - 1), padT + ph);
+  ctx.lineTo(mapX(0), padT + ph);
+  ctx.closePath();
+  ctx.fillStyle = ch1Grad;
+  ctx.fill();
+
+  ctx.save();
+  if (pal.dark) {
+    ctx.shadowColor = pal.ch1Glow;
+    ctx.shadowBlur = 6 * dpr;
+  }
+  ctx.strokeStyle = pal.ch1;
+  ctx.lineWidth = 2.1 * dpr;
+  ctx.lineJoin = "round";
   ctx.beginPath();
   samples.forEach((s, idx) => {
     const x = mapX(idx);
@@ -259,14 +500,15 @@ export function drawComponentDso(canvas, allSamples, opts) {
     else ctx.lineTo(x, y);
   });
   ctx.stroke();
+  ctx.restore();
 
   // Y-Axis Labels (Left: Volts CH1, Right: mA CH2)
-  ctx.font = `${9.5 * dpr}px ui-monospace, monospace`;
-  ctx.fillStyle = VERMILION;
+  ctx.font = `600 ${9 * dpr}px ui-monospace, monospace`;
+  ctx.fillStyle = pal.ch1;
   ctx.fillText(`${vMax.toFixed(1)}V`, 4 * dpr, padT + 8 * dpr);
   ctx.fillText(`${vMin.toFixed(1)}V`, 4 * dpr, padT + ph);
 
-  ctx.fillStyle = COBALT;
+  ctx.fillStyle = pal.ch2;
   const rX = padL + pw + 4 * dpr;
   ctx.fillText(`${iMax.toFixed(0)}mA`, rX, padT + 8 * dpr);
   ctx.fillText(`${iMin.toFixed(0)}mA`, rX, padT + ph);
@@ -274,9 +516,9 @@ export function drawComponentDso(canvas, allSamples, opts) {
   // X-Axis Time Span
   const t0 = samples[0].t;
   const t1 = samples[samples.length - 1].t;
-  ctx.fillStyle = INK_MUTED;
+  ctx.fillStyle = pal.inkMuted;
   ctx.fillText(`${(t0 * 1000).toFixed(0)}ms`, padL, h - 5 * dpr);
-  ctx.fillText(`Δ${((t1 - t0) * 1000).toFixed(0)}ms`, padL + pw * 0.45, h - 5 * dpr);
+  ctx.fillText(`Δ${((t1 - t0) * 1000).toFixed(0)}ms`, padL + pw * 0.44, h - 5 * dpr);
   ctx.fillText(`${(t1 * 1000).toFixed(0)}ms`, padL + pw - 34 * dpr, h - 5 * dpr);
 
   // Interactive Sample Scrubber / Delta Measurement Cursor
@@ -289,15 +531,14 @@ export function drawComponentDso(canvas, allSamples, opts) {
     const vy = mapV(s.v);
     const iy = mapI(s.iMa);
 
-    // Optional drag measurement window highlight
     let delta = null;
     if (dragStartU !== null) {
       const f0 = Math.min(1, Math.max(0, (dragStartU * w - padL) / pw));
       const idx0 = Math.min(samples.length - 1, Math.max(0, Math.round(f0 * (samples.length - 1))));
       const x0 = mapX(idx0);
-      ctx.fillStyle = "rgba(26, 26, 26, 0.07)";
+      ctx.fillStyle = pal.cursorBg;
       ctx.fillRect(Math.min(x0, cx), padT, Math.abs(cx - x0), ph);
-      ctx.strokeStyle = INK;
+      ctx.strokeStyle = pal.ink;
       ctx.lineWidth = 1;
       ctx.beginPath();
       ctx.moveTo(x0, padT);
@@ -307,69 +548,67 @@ export function drawComponentDso(canvas, allSamples, opts) {
       delta = { dtMs: (s.t - s0.t) * 1000, dv: s.v - s0.v };
     }
 
-    ctx.strokeStyle = INK;
+    ctx.strokeStyle = pal.ink;
     ctx.lineWidth = 1 * dpr;
     ctx.beginPath();
     ctx.moveTo(cx, padT);
     ctx.lineTo(cx, padT + ph);
     ctx.stroke();
 
-    // Sample dots on CH1, CH2, and optional CH3 Reference Net
-    ctx.fillStyle = VERMILION;
+    ctx.fillStyle = pal.ch1;
     ctx.beginPath(); ctx.arc(cx, vy, 3.8 * dpr, 0, Math.PI * 2); ctx.fill();
-    ctx.fillStyle = COBALT;
+    ctx.fillStyle = pal.ch2;
     ctx.beginPath(); ctx.arc(cx, iy, 3.4 * dpr, 0, Math.PI * 2); ctx.fill();
     let refV = null;
     if (refVals) {
       refV = refVals[idx];
-      ctx.fillStyle = EMERALD;
+      ctx.fillStyle = pal.ch3;
       ctx.beginPath(); ctx.arc(cx, mapV(refV), 3.4 * dpr, 0, Math.PI * 2); ctx.fill();
     }
-
     sampled = { ...s, delta, refV, refNetName };
   }
-  return sampled;
+
+  return { sampled, trigRes, vMin, vMax, windowSamples: samples };
 }
 
 /**
- * Draws the Component-Specific Secondary Characteristic Sampler Graph!
- * Automatically adapts to MOSFET/BJT, LED/Diode, Resistor Thermal, Capacitor/Inductor Lissajous,
- * Op-Amp Bode, or CMOS Digital Logic Analyzer!
+ * Draws the Component-Specific Secondary Characteristic Sampler Graph
+ * styled in precision dark OLED lab instrument aesthetic (or light paper if selected).
  */
-export function drawCharacteristicGraph(canvas, comp, samples, acSweep, frame) {
+export function drawCharacteristicGraph(canvas, comp, samples, acSweep, frame, darkScope = true) {
   const { ctx, w, h, dpr } = prepCanvas(canvas);
-  ctx.fillStyle = PAPER;
-  ctx.fillRect(0, 0, w, h);
+  const pal = scopePalette(darkScope);
+  paintScopeBackdrop(ctx, w, h, pal);
 
   const padL = 42 * dpr, padR = 16 * dpr, padT = 16 * dpr, padB = 22 * dpr;
   const pw = w - padL - padR, ph = h - padT - padB;
 
   const drawAxes = (xLabel, yLabel) => {
-    ctx.strokeStyle = GRID;
+    ctx.strokeStyle = pal.grid;
     ctx.lineWidth = 1;
     for (let i = 0; i <= 4; i++) {
-      const y = padT + (ph * i) / 4;
+      const y = Math.round(padT + (ph * i) / 4) + 0.5;
       ctx.beginPath(); ctx.moveTo(padL, y); ctx.lineTo(padL + pw, y); ctx.stroke();
     }
     for (let i = 0; i <= 6; i++) {
-      const x = padL + (pw * i) / 6;
+      const x = Math.round(padL + (pw * i) / 6) + 0.5;
       ctx.beginPath(); ctx.moveTo(x, padT); ctx.lineTo(x, padT + ph); ctx.stroke();
     }
-    ctx.strokeStyle = GRID_MAJOR;
+    ctx.strokeStyle = pal.gridMajor;
     ctx.beginPath();
     ctx.moveTo(padL, padT);
     ctx.lineTo(padL, padT + ph);
     ctx.lineTo(padL + pw, padT + ph);
     ctx.stroke();
-    ctx.font = `${9.5 * dpr}px ui-monospace, monospace`;
-    ctx.fillStyle = INK_MUTED;
+    ctx.font = `600 ${9 * dpr}px ui-monospace, monospace`;
+    ctx.fillStyle = pal.inkMuted;
     ctx.fillText(yLabel, 4 * dpr, padT + 8 * dpr);
     ctx.fillText(xLabel, padL + pw - 52 * dpr, h - 5 * dpr);
   };
 
   const curState = frame?.component_states?.[comp.id];
 
-  // 1. LED / Diode: Shockley I-V Exponential Curve + Live Operating Point Dot
+  // 1. LED / Diode: Shockley I-V Exponential Curve + Glowing Q-Point
   if (comp.kind === "led" || comp.kind === "diode") {
     drawAxes("Vf (V)", "If (mA)");
     const vf = comp.params.primary_value || 2.1;
@@ -378,8 +617,8 @@ export function drawCharacteristicGraph(canvas, comp, samples, acSweep, frame) {
     const nVt = Math.max(0.035, 0.02585 * Math.min(6.5, Math.max(1.2, vf / 0.36)));
     const isVal = 20 / Math.exp(vf / nVt);
 
-    ctx.strokeStyle = INK;
-    ctx.lineWidth = 1.6 * dpr;
+    ctx.strokeStyle = pal.ch2;
+    ctx.lineWidth = 1.9 * dpr;
     ctx.beginPath();
     for (let k = 0; k <= 80; k++) {
       const v = (k / 80) * vMax;
@@ -390,31 +629,30 @@ export function drawCharacteristicGraph(canvas, comp, samples, acSweep, frame) {
     }
     ctx.stroke();
 
-    // Knee reference line at Vf
     const vx = padL + (vf / vMax) * pw;
     ctx.save();
     ctx.setLineDash([3 * dpr, 3 * dpr]);
-    ctx.strokeStyle = GRID_MAJOR;
+    ctx.strokeStyle = pal.trigSoft;
     ctx.beginPath(); ctx.moveTo(vx, padT); ctx.lineTo(vx, padT + ph); ctx.stroke();
     ctx.restore();
-    ctx.fillStyle = INK_MUTED;
-    ctx.fillText(`Vf=${vf.toFixed(1)}V`, vx + 3 * dpr, padT + 10 * dpr);
+    ctx.fillStyle = pal.trig;
+    ctx.fillText(`Vf=${vf.toFixed(1)}V`, vx + 4 * dpr, padT + 10 * dpr);
 
     if (curState) {
       const vOp = Math.max(0, Math.min(vMax, curState.voltage_drop_v));
       const iOp = Math.max(0, Math.min(iMax, curState.current_a * 1000));
       const ox = padL + (vOp / vMax) * pw;
       const oy = padT + (1 - iOp / iMax) * ph;
-      ctx.fillStyle = "rgba(220, 56, 38, 0.22)";
-      ctx.beginPath(); ctx.arc(ox, oy, 9 * dpr, 0, Math.PI * 2); ctx.fill();
-      ctx.fillStyle = VERMILION;
+      ctx.fillStyle = pal.ch1Glow;
+      ctx.beginPath(); ctx.arc(ox, oy, 9.5 * dpr, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = pal.ch1;
       ctx.beginPath(); ctx.arc(ox, oy, 4 * dpr, 0, Math.PI * 2); ctx.fill();
-      ctx.fillText(`Q(${vOp.toFixed(2)}V, ${iOp.toFixed(1)}mA)`, Math.min(ox + 8 * dpr, padL + pw - 95 * dpr), Math.max(oy - 6 * dpr, padT + 12 * dpr));
+      ctx.fillText(`Q(${vOp.toFixed(2)}V, ${iOp.toFixed(1)}mA)`, Math.min(ox + 8 * dpr, padL + pw - 98 * dpr), Math.max(oy - 6 * dpr, padT + 12 * dpr));
     }
     return { title: comp.kind === "led" ? "Shockley LED I–V Curve" : "Diode I–V Characteristic", subtitle: `Vf ${vf.toFixed(2)}V · Live Q-Point` };
   }
 
-  // 2. MOSFET / BJT: Family I-V Output Curves + Live Switching Trajectory
+  // 2. MOSFET / BJT: Family I-V Output Curves + Live Switching Locus
   if (comp.kind === "mosfet_n" || comp.kind === "mosfet_p" || comp.kind === "bjt_npn") {
     drawAxes("Vds (V)", "Ids (mA)");
     const vMax = 12.5;
@@ -422,10 +660,9 @@ export function drawCharacteristicGraph(canvas, comp, samples, acSweep, frame) {
     const vth = comp.params.primary_value || 2.0;
     const kn = comp.params.gain || 1.0;
 
-    // Draw 3 subtle Vgs family reference curves
     const vgsLevels = [vth + 0.6, vth + 1.4, vth + 2.5];
-    ctx.strokeStyle = GRID_MAJOR;
-    ctx.lineWidth = 1.1 * dpr;
+    ctx.strokeStyle = pal.gridMajor;
+    ctx.lineWidth = 1.15 * dpr;
     for (const vg of vgsLevels) {
       const vov = Math.max(0.1, vg - vth);
       ctx.beginPath();
@@ -440,10 +677,9 @@ export function drawCharacteristicGraph(canvas, comp, samples, acSweep, frame) {
       ctx.stroke();
     }
 
-    // Switching load-line trajectory from recent samples
     if (samples.length > 2) {
-      ctx.strokeStyle = "rgba(29, 78, 216, 0.55)";
-      ctx.lineWidth = 1.6 * dpr;
+      ctx.strokeStyle = pal.ch2;
+      ctx.lineWidth = 1.75 * dpr;
       ctx.beginPath();
       samples.slice(-60).forEach((s, idx) => {
         const x = padL + (Math.max(0, Math.min(vMax, s.v)) / vMax) * pw;
@@ -456,36 +692,37 @@ export function drawCharacteristicGraph(canvas, comp, samples, acSweep, frame) {
     if (curState) {
       const ox = padL + (Math.max(0, Math.min(vMax, curState.voltage_drop_v)) / vMax) * pw;
       const oy = padT + (1 - Math.max(0, Math.min(iMax, curState.current_a * 1000)) / iMax) * ph;
-      ctx.fillStyle = "rgba(220, 56, 38, 0.22)";
-      ctx.beginPath(); ctx.arc(ox, oy, 8.5 * dpr, 0, Math.PI * 2); ctx.fill();
-      ctx.fillStyle = VERMILION;
+      ctx.fillStyle = pal.ch1Glow;
+      ctx.beginPath(); ctx.arc(ox, oy, 9 * dpr, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = pal.ch1;
       ctx.beginPath(); ctx.arc(ox, oy, 4 * dpr, 0, Math.PI * 2); ctx.fill();
     }
     return { title: "Output I–V Load-Line Trajectory", subtitle: `Vth ${vth.toFixed(1)}V · Switching locus` };
   }
 
-  // 3. CMOS Logic Gates & Clocks: Multi-Rail Digital Logic Analyzer Timing Diagram
+  // 3. CMOS Logic Gates & Clocks: Multi-Rail Digital Logic Analyzer
   if (comp.kind.startsWith("logic_") || comp.kind === "clock") {
     const recent = samples.slice(-90);
     const pins = comp.pins.filter((p) => !p.net_name.toUpperCase().startsWith("GND"));
     const lanes = Math.max(1, pins.length);
     const laneH = (h - 24 * dpr) / lanes;
 
-    ctx.font = `${10 * dpr}px ui-monospace, monospace`;
+    ctx.font = `600 ${9.5 * dpr}px ui-monospace, monospace`;
     pins.forEach((pin, idx) => {
       const yBase = 12 * dpr + idx * laneH;
       const yHi = yBase + laneH * 0.24;
       const yLo = yBase + laneH * 0.78;
-      ctx.strokeStyle = GRID;
+      ctx.strokeStyle = pal.grid;
       ctx.lineWidth = 1;
       ctx.beginPath(); ctx.moveTo(padL, yLo); ctx.lineTo(w - padR, yLo); ctx.stroke();
 
-      ctx.fillStyle = pin.name === "Y" || pin.name === "+" ? VERMILION : INK;
+      const isOut = pin.name === "Y" || pin.name === "+";
+      ctx.fillStyle = isOut ? pal.ch1 : pal.ch2;
       ctx.fillText(pin.name, 8 * dpr, yBase + laneH * 0.56);
 
       if (recent.length > 1) {
-        ctx.strokeStyle = pin.name === "Y" || pin.name === "+" ? VERMILION : COBALT;
-        ctx.lineWidth = 1.8 * dpr;
+        ctx.strokeStyle = isOut ? pal.ch1 : pal.ch2;
+        ctx.lineWidth = 1.9 * dpr;
         ctx.beginPath();
         recent.forEach((s, k) => {
           const pv = s.pinVoltages?.[pin.name] ?? s.v;
@@ -512,8 +749,8 @@ export function drawCharacteristicGraph(canvas, comp, samples, acSweep, frame) {
     const fMin = Math.log10(acSweep[0].frequency_hz);
     const fMax = Math.log10(acSweep[acSweep.length - 1].frequency_hz);
     const dbMin = -45, dbMax = 25;
-    ctx.strokeStyle = VERMILION;
-    ctx.lineWidth = 2 * dpr;
+    ctx.strokeStyle = pal.ch1;
+    ctx.lineWidth = 2.1 * dpr;
     ctx.beginPath();
     let started = false;
     for (const pt of acSweep) {
@@ -544,8 +781,8 @@ export function drawCharacteristicGraph(canvas, comp, samples, acSweep, frame) {
       const vc = 0.5 * (vMin + vMax);
       const ic = 0.5 * (iMin + iMax);
 
-      ctx.strokeStyle = COBALT;
-      ctx.lineWidth = 1.7 * dpr;
+      ctx.strokeStyle = pal.ch2;
+      ctx.lineWidth = 1.8 * dpr;
       ctx.beginPath();
       recent.forEach((s, idx) => {
         const x = padL + (0.5 + (s.v - vc) / vSpan) * pw;
@@ -557,7 +794,7 @@ export function drawCharacteristicGraph(canvas, comp, samples, acSweep, frame) {
       const last = recent[recent.length - 1];
       const lx = padL + (0.5 + (last.v - vc) / vSpan) * pw;
       const ly = padT + (0.5 - (last.iMa - ic) / iSpan) * ph;
-      ctx.fillStyle = VERMILION;
+      ctx.fillStyle = pal.ch1;
       ctx.beginPath(); ctx.arc(lx, ly, 4 * dpr, 0, Math.PI * 2); ctx.fill();
     }
     const energy =
@@ -567,24 +804,23 @@ export function drawCharacteristicGraph(canvas, comp, samples, acSweep, frame) {
     return { title: "Reactive V–I Phase Portrait", subtitle: `Stored E = ${energy.toFixed(3)} mJ` };
   }
 
-  // 6. Default (Resistor / Sources / Switch): Power & Thermal Trajectory vs Rated Limit
+  // 6. Default (Resistor / Sources / Switch): Power & Thermal Trajectory
   drawAxes("Time", "Temp °C");
   const recent = samples.slice(-90);
   const maxT = comp.params.thermal?.max_temp_c || 125;
   const yMax = Math.max(maxT * 1.05, ...(recent.map((s) => s.tempC * 1.1)));
 
-  // Safe thermal limit dashed line
   const limY = padT + (1 - (maxT * 0.82) / yMax) * ph;
   ctx.save();
   ctx.setLineDash([4 * dpr, 3 * dpr]);
-  ctx.strokeStyle = "rgba(220, 56, 38, 0.5)";
+  ctx.strokeStyle = pal.trigSoft;
   ctx.beginPath(); ctx.moveTo(padL, limY); ctx.lineTo(padL + pw, limY); ctx.stroke();
   ctx.restore();
-  ctx.fillStyle = VERMILION;
+  ctx.fillStyle = pal.trig;
   ctx.fillText(`Derate ${(maxT * 0.82).toFixed(0)}°C`, padL + 4 * dpr, limY - 3 * dpr);
 
   if (recent.length > 1) {
-    ctx.strokeStyle = VERMILION;
+    ctx.strokeStyle = pal.ch1;
     ctx.lineWidth = 2 * dpr;
     ctx.beginPath();
     recent.forEach((s, idx) => {
@@ -594,10 +830,9 @@ export function drawCharacteristicGraph(canvas, comp, samples, acSweep, frame) {
     });
     ctx.stroke();
 
-    // Instantaneous power envelope in emerald
     const pMax = Math.max((comp.params.thermal?.rated_power_w || 0.25) * 1500, ...(recent.map((s) => s.pMw * 1.2)));
-    ctx.strokeStyle = EMERALD;
-    ctx.lineWidth = 1.4 * dpr;
+    ctx.strokeStyle = pal.ch3;
+    ctx.lineWidth = 1.5 * dpr;
     ctx.beginPath();
     recent.forEach((s, idx) => {
       const x = padL + (idx / (recent.length - 1)) * pw;
@@ -613,29 +848,27 @@ export function drawCharacteristicGraph(canvas, comp, samples, acSweep, frame) {
 }
 
 /**
- * Live Hann-Windowed FFT Harmonic Spectrum & Total Harmonic Distortion (THD %) Analyzer
- * rendered in crisp Swiss precision dBV scale inside the Component DSO drawer!
+ * Live Hann-Windowed FFT Harmonic Spectrum, THD % & Noise Floor Analyzer (OLED Dark / Light Lab Theme).
  */
-export function drawFftSpectrum(canvas, allSamples) {
+export function drawFftSpectrum(canvas, allSamples, darkScope = true) {
   const { ctx, w, h, dpr } = prepCanvas(canvas);
-  ctx.fillStyle = PAPER;
-  ctx.fillRect(0, 0, w, h);
+  const pal = scopePalette(darkScope);
+  paintScopeBackdrop(ctx, w, h, pal);
 
   const padL = 42 * dpr, padR = 16 * dpr, padT = 16 * dpr, padB = 22 * dpr;
   const pw = w - padL - padR, ph = h - padT - padB;
 
-  // Grid & dBV axes (0 dBV down to -60 dBV)
-  ctx.strokeStyle = GRID;
+  ctx.strokeStyle = pal.grid;
   ctx.lineWidth = 1;
   for (let i = 0; i <= 4; i++) {
-    const y = padT + (ph * i) / 4;
+    const y = Math.round(padT + (ph * i) / 4) + 0.5;
     ctx.beginPath(); ctx.moveTo(padL, y); ctx.lineTo(padL + pw, y); ctx.stroke();
   }
   for (let i = 0; i <= 6; i++) {
-    const x = padL + (pw * i) / 6;
+    const x = Math.round(padL + (pw * i) / 6) + 0.5;
     ctx.beginPath(); ctx.moveTo(x, padT); ctx.lineTo(x, padT + ph); ctx.stroke();
   }
-  ctx.strokeStyle = GRID_MAJOR;
+  ctx.strokeStyle = pal.gridMajor;
   ctx.beginPath();
   ctx.moveTo(padL, padT); ctx.lineTo(padL, padT + ph); ctx.lineTo(padL + pw, padT + ph);
   ctx.stroke();
@@ -652,11 +885,11 @@ export function drawFftSpectrum(canvas, allSamples) {
   for (const s of seg) mean += s.v;
   mean /= N;
 
-  // Compute Hann-windowed real DFT magnitude for bins 1..N/2
   const half = N >> 1;
   const mags = new Float64Array(half);
   let maxMag = 1e-6;
   let peakBin = 1;
+  const sortedMags = [];
 
   for (let k = 1; k < half; k++) {
     let re = 0, im = 0;
@@ -668,17 +901,21 @@ export function drawFftSpectrum(canvas, allSamples) {
       re += x * Math.cos(ang);
       im -= x * Math.sin(ang);
     }
-    const mag = (2 * Math.hypot(re, im)) / (N * 0.5); // compensated for Hann coherent gain
+    const mag = (2 * Math.hypot(re, im)) / (N * 0.5);
     mags[k] = mag;
+    sortedMags.push(mag);
     if (mag > maxMag) {
       maxMag = mag;
       peakBin = k;
     }
   }
 
+  sortedMags.sort((a, b) => a - b);
+  const floorMag = sortedMags[Math.floor(sortedMags.length * 0.35)] || 1e-4;
+  const floorDb = 20 * Math.log10(Math.max(floorMag, 1e-4));
+
   const fFund = (peakBin * fs) / N;
   const fNyq = fs * 0.5;
-  // Total Harmonic Distortion (THD) relative to fundamental peak bin
   let harmEnergy = 0;
   for (let hIdx = 2; hIdx <= 6; hIdx++) {
     const b = peakBin * hIdx;
@@ -689,47 +926,63 @@ export function drawFftSpectrum(canvas, allSamples) {
   }
   const thdPct = maxMag > 0.02 ? (Math.sqrt(harmEnergy) / maxMag) * 100 : 0;
 
-  const dbMin = -60, dbMax = 12;
+  const dbMin = -66, dbMax = 14;
   const mapDb = (v) => {
     const db = 20 * Math.log10(Math.max(v, 1e-4));
     const norm = Math.min(1, Math.max(0, (db - dbMin) / (dbMax - dbMin)));
     return padT + (1 - norm) * ph;
   };
 
-  // Draw crisp vertical spectral bars + continuous envelope
-  const barW = Math.max(1.5 * dpr, (pw / half) * 0.65);
+  // Noise floor dashed indicator line
+  const floorY = mapDb(floorMag);
+  ctx.save();
+  ctx.setLineDash([3 * dpr, 3 * dpr]);
+  ctx.strokeStyle = pal.trigSoft;
+  ctx.lineWidth = 1;
+  ctx.beginPath(); ctx.moveTo(padL, floorY); ctx.lineTo(padL + pw, floorY); ctx.stroke();
+  ctx.restore();
+
+  // Gradient spectral bars + glowing continuous envelope
+  const barW = Math.max(1.8 * dpr, (pw / half) * 0.68);
+  const barGrad = ctx.createLinearGradient(0, padT, 0, padT + ph);
+  barGrad.addColorStop(0, pal.ch2);
+  barGrad.addColorStop(1, pal.barFill);
+
   ctx.beginPath();
   for (let k = 1; k < half; k++) {
     const x = padL + ((k - 1) / Math.max(1, half - 2)) * pw;
     const y = mapDb(mags[k]);
-    ctx.fillStyle = k === peakBin ? VERMILION : "rgba(29, 78, 216, 0.28)";
+    ctx.fillStyle = k === peakBin ? pal.barPeak : barGrad;
     ctx.fillRect(x - barW * 0.5, y, barW, padT + ph - y);
     if (k === 1) ctx.moveTo(x, y);
     else ctx.lineTo(x, y);
   }
-  ctx.strokeStyle = INK;
-  ctx.lineWidth = 1.2 * dpr;
+  ctx.strokeStyle = pal.envelope;
+  ctx.lineWidth = 1.25 * dpr;
   ctx.stroke();
 
-  // Annotate fundamental peak
   const pxPeak = padL + ((peakBin - 1) / Math.max(1, half - 2)) * pw;
   const pyPeak = mapDb(mags[peakBin]);
-  ctx.fillStyle = VERMILION;
-  ctx.beginPath(); ctx.arc(pxPeak, pyPeak, 3.6 * dpr, 0, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = pal.ch1Glow;
+  ctx.beginPath(); ctx.arc(pxPeak, pyPeak, 7 * dpr, 0, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = pal.barPeak;
+  ctx.beginPath(); ctx.arc(pxPeak, pyPeak, 3.4 * dpr, 0, Math.PI * 2); ctx.fill();
 
-  ctx.font = `${9.5 * dpr}px ui-monospace, monospace`;
-  ctx.fillStyle = INK_MUTED;
-  ctx.fillText(`+12dB`, 3 * dpr, padT + 8 * dpr);
-  ctx.fillText(`-60dB`, 3 * dpr, padT + ph);
+  ctx.font = `600 ${9 * dpr}px ui-monospace, monospace`;
+  ctx.fillStyle = pal.inkMuted;
+  ctx.fillText(`+14dB`, 3 * dpr, padT + 8 * dpr);
+  ctx.fillText(`-66dB`, 3 * dpr, padT + ph);
   ctx.fillText(`0Hz`, padL, h - 5 * dpr);
   ctx.fillText(`${(fNyq * 0.5).toFixed(0)}Hz`, padL + pw * 0.45, h - 5 * dpr);
   ctx.fillText(`${fNyq.toFixed(0)}Hz`, padL + pw - 32 * dpr, h - 5 * dpr);
 
-  ctx.fillStyle = VERMILION;
-  ctx.fillText(`f₁ ${fFund.toFixed(1)}Hz`, Math.min(padL + pw - 68 * dpr, pxPeak + 6 * dpr), Math.max(padT + 10 * dpr, pyPeak - 3 * dpr));
+  ctx.fillStyle = pal.barPeak;
+  ctx.fillText(`f₁ ${fFund.toFixed(1)}Hz`, Math.min(padL + pw - 74 * dpr, pxPeak + 7 * dpr), Math.max(padT + 10 * dpr, pyPeak - 3 * dpr));
+  ctx.fillStyle = pal.trig;
+  ctx.fillText(`Floor ${floorDb.toFixed(0)}dBV`, padL + pw - 72 * dpr, Math.max(padT + 12 * dpr, floorY - 3 * dpr));
 
   return {
     title: "FFT Harmonic Spectrum (Hann)",
-    subtitle: `f₁ ${fFund.toFixed(1)}Hz · THD ${thdPct.toFixed(1)}% · N=${N}`,
+    subtitle: `f₁ ${fFund.toFixed(1)}Hz · THD ${thdPct.toFixed(1)}% · Floor ${floorDb.toFixed(0)}dBV`,
   };
 }

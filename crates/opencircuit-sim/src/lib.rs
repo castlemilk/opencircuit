@@ -315,4 +315,44 @@ nets:
             );
         }
     }
+
+    #[test]
+    fn test_noise_emi_brownout_and_esd_injection_physics() {
+        let circuit = load_preset("breadboard_logic_switches").unwrap();
+        let mut sim = LiveSimulator::new(circuit, SimulationConfig::default());
+        let base = sim.solve_dc_operating_point();
+        let v_base_rail = base.node_voltages_v["VDD_5V"];
+        assert!((v_base_rail - 5.0).abs() < 0.15);
+
+        // 1. Enable thermal noise + radiated EMI + 20% brownout sag
+        sim.set_noise_config(NoiseInjectionConfig {
+            thermal_noise_mv_rms: 80.0,
+            emi_amplitude_v: 0.6,
+            emi_freq_hz: 60.0,
+            rail_ripple_vpp: 0.4,
+            supply_sag_pct: 20.0,
+            seed: 42,
+        });
+        let mut v_rail_samples = Vec::new();
+        let mut v_sigb_samples = Vec::new();
+        for _ in 0..24 {
+            let f = sim.step(0.002);
+            assert!(f.converged, "noisy MNA step must remain converged");
+            v_rail_samples.push(f.node_voltages_v["VDD_5V"]);
+            v_sigb_samples.push(f.node_voltages_v["SIG_B"]);
+        }
+        let avg_rail = v_rail_samples.iter().sum::<f64>() / v_rail_samples.len() as f64;
+        assert!(avg_rail < 4.4 && avg_rail > 3.5, "expected ~4.0V under 20% brownout sag, got {avg_rail}");
+        let sigb_min = v_sigb_samples.iter().cloned().fold(f64::INFINITY, f64::min);
+        let sigb_max = v_sigb_samples.iter().cloned().fold(f64::NEG_INFINITY, f64::max);
+        assert!(sigb_max - sigb_min > 0.05, "expected EMI/noise ripple on high-Z SIG_B node, got span {}", sigb_max - sigb_min);
+
+        // 2. Fire an ESD impulse spike on SIG_B and verify transient jump & decay
+        sim.set_noise_config(NoiseInjectionConfig::default());
+        let hit_net = sim.inject_esd_pulse(Some("SIG_B"), 4.5, 25.0).expect("net hit");
+        assert_eq!(hit_net, "SIG_B");
+        let f_esd = sim.step(0.001);
+        assert!(f_esd.converged);
+        assert!(f_esd.node_voltages_v["SIG_B"] > 1.5, "expected ESD spike on SIG_B, got {}", f_esd.node_voltages_v["SIG_B"]);
+    }
 }

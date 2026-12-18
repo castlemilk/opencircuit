@@ -606,6 +606,61 @@ pub enum LogicLevel {
     HighZ,
 }
 
+fn default_emi_freq_hz() -> f64 {
+    60.0
+}
+
+fn default_noise_seed() -> u64 {
+    0x51A7_E9C1_B204_0017
+}
+
+/// Real-time physical noise, radiated EMI/RFI coupling, power-rail ripple, brownout sag,
+/// and ESD glitch parameters evaluated directly inside the nonlinear MNA circuit solver.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct NoiseInjectionConfig {
+    /// Thermal Johnson–Nyquist noise floor across resistive & signal nodes (mV RMS; 0 = clean).
+    #[serde(default)]
+    pub thermal_noise_mv_rms: f64,
+    /// Radiated EMI / RFI carrier coupled onto high-impedance nets (V peak; 0 = off).
+    #[serde(default)]
+    pub emi_amplitude_v: f64,
+    /// Radiated EMI carrier frequency in Hz (e.g. 50/60 Hz mains hum, 120 Hz, or RFI).
+    #[serde(default = "default_emi_freq_hz")]
+    pub emi_freq_hz: f64,
+    /// Switching power-rail ripple superimposed onto DC supply rails (V peak-to-peak; 0 = clean).
+    #[serde(default)]
+    pub rail_ripple_vpp: f64,
+    /// Power-rail brownout / voltage sag percentage (0..60%; drops DC rails to test margins).
+    #[serde(default)]
+    pub supply_sag_pct: f64,
+    /// Deterministic PRNG seed for reproducible EMC stress runs.
+    #[serde(default = "default_noise_seed")]
+    pub seed: u64,
+}
+
+impl Default for NoiseInjectionConfig {
+    fn default() -> Self {
+        Self {
+            thermal_noise_mv_rms: 0.0,
+            emi_amplitude_v: 0.0,
+            emi_freq_hz: default_emi_freq_hz(),
+            rail_ripple_vpp: 0.0,
+            supply_sag_pct: 0.0,
+            seed: default_noise_seed(),
+        }
+    }
+}
+
+impl NoiseInjectionConfig {
+    #[inline]
+    pub fn is_active(&self) -> bool {
+        self.thermal_noise_mv_rms > 1e-6
+            || self.emi_amplitude_v > 1e-6
+            || self.rail_ripple_vpp > 1e-6
+            || self.supply_sag_pct > 1e-6
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct SimulationConfig {
     pub mode: AnalysisMode,
@@ -618,6 +673,8 @@ pub struct SimulationConfig {
     pub ac_stop_hz: f64,
     pub ac_points_per_decade: u32,
     pub max_iterations: u32,
+    #[serde(default)]
+    pub noise: NoiseInjectionConfig,
 }
 
 impl Default for SimulationConfig {
@@ -633,6 +690,7 @@ impl Default for SimulationConfig {
             ac_stop_hz: 100_000.0,
             ac_points_per_decade: 12,
             max_iterations: 40,
+            noise: NoiseInjectionConfig::default(),
         }
     }
 }

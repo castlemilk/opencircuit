@@ -448,21 +448,30 @@
 }
 
 @media (max-width: 380px) {
+  .oc-mast {
+    padding: 8px 8px 0;
+  }
   .oc-mast-inner {
-    padding: 5px 7px 5px 11px;
-    gap: 6px;
+    padding: 5px 6px 5px 10px;
+    gap: 8px;
   }
   .oc-brand {
-    font-size: 0.9rem;
-    gap: 5px;
+    font-size: 0.82rem;
+    gap: 4px;
+  }
+  .oc-brand img {
+    width: 18px;
+    height: 18px;
   }
   .oc-mast-menu > summary.oc-menu-trigger {
-    padding: 6px 9px;
-    font-size: 0.8rem;
+    padding: 5px 8px;
+    font-size: 0.75rem;
+    min-height: 32px;
   }
   .oc-mast-launch {
-    padding: 7px 10px;
-    font-size: 0.78rem;
+    padding: 6px 9px;
+    font-size: 0.74rem;
+    min-height: 32px;
   }
 }
 

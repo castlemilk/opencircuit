@@ -1,0 +1,526 @@
+<!DOCTYPE html>
+<html lang="en" data-curve="out" data-heading-reveal="fade" data-hovers="colour" data-type="software">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>The OpenCircuit Spec — opencircuit: v1 &amp; ocspec/v1 Reference</title>
+  <meta name="description" content="Formal technical specification for opencircuit: v1 declarative circuit boards and ocspec/v1 normalized electronic components, with an interactive schema validator." />
+  <link rel="icon" type="image/svg+xml" href="./assets/brand/opencircuit-mark.svg" />
+  <link rel="stylesheet" href="./site/font.css" />
+  <link rel="stylesheet" href="./site/motion.css" />
+  <link rel="stylesheet" href="./site/mast.css" />
+  <link rel="stylesheet" href="./site/spec.css" />
+  <script src="./site/mast.js" defer></script>
+  <script type="module" src="./site/motion.js"></script>
+  <script src="./site/spec.js" defer></script>
+</head>
+<body>
+  <!-- SHARED FLOATING PILL MASTHEAD -->
+  <header class="oc-mast">
+    <div class="oc-mast-inner">
+      <a class="oc-brand" href="./landing.html" aria-label="OpenCircuit home">
+        <img src="./assets/brand/opencircuit-mark.svg" width="24" height="24" alt="" aria-hidden="true" />
+        <span>OpenCircuit</span>
+      </a>
+
+      <nav class="oc-nav" aria-label="Primary navigation">
+        <details class="oc-mast-menu" open>
+          <summary class="oc-menu-trigger">Menu <i class="oc-mast-chevron" aria-hidden="true"></i></summary>
+          <div class="oc-mast-links">
+            <details class="oc-mast-group" name="oc-sections">
+              <summary class="oc-mast-link">Studio <i class="oc-mast-chevron" aria-hidden="true"></i></summary>
+              <div class="oc-flyout">
+                <div class="oc-fly-panel">
+                  <div class="oc-fly-index">
+                    <a href="./studio.html" class="oc-fly-row" data-preview-img="./site/media/seam-studio-pbr.jpg" data-preview-caption="Studio features & downloads">
+                      <span class="oc-fly-thumb"><img src="./site/media/seam-studio-pbr.jpg" alt="" width="46" height="46" loading="lazy" /></span>
+                      <span><strong>Studio &amp; Downloads</strong><small>Native Rust desktop app, WebGPU browser CAD &amp; OS matrix.</small></span>
+                    </a>
+                    <a href="./landing.html#studio-anatomy" class="oc-fly-row" data-preview-img="./site/media/seam-xray-copper.jpg" data-preview-caption="Inspect 3D workspace anatomy">
+                      <span class="oc-fly-thumb"><img src="./site/media/seam-xray-copper.jpg" alt="" width="46" height="46" loading="lazy" /></span>
+                      <span><strong>3D Workspace Anatomy</strong><small>Project sidebar, live PBR viewport, DSO &amp; BOM inspector.</small></span>
+                    </a>
+                    <a href="./landing.html#optics" class="oc-fly-row" data-preview-img="./site/media/sub-breadboard.jpg" data-preview-caption="Switch optics & substrates">
+                      <span class="oc-fly-thumb"><img src="./site/media/sub-breadboard.jpg" alt="" width="46" height="46" loading="lazy" /></span>
+                      <span><strong>Optics &amp; Substrates</strong><small>5 real-time HDR shaders across PCB, breadboard, perf &amp; flex.</small></span>
+                    </a>
+                    <a href="./landing.html#precision" class="oc-fly-row" data-preview-img="./site/media/bench-macro-probe.jpg" data-preview-caption="Probe DSO & EMC noise">
+                      <span class="oc-fly-thumb"><img src="./site/media/bench-macro-probe.jpg" alt="" width="46" height="46" loading="lazy" /></span>
+                      <span><strong>DSO &amp; EMC Noise Lab</strong><small>Triggered oscilloscope, Hann FFT &amp; movable EMI probes.</small></span>
+                    </a>
+                    <a class="oc-fly-all" href="./landing.html">Full product overview <span aria-hidden="true">→</span></a>
+                  </div>
+                  <a class="oc-fly-feature" href="./studio.html">
+                    <span class="oc-fly-preview-box"><img src="./site/media/seam-studio-pbr.jpg" alt="" width="320" height="200" loading="lazy" /></span>
+                    <span class="oc-fly-caption"><span class="oc-fly-caption-text">Studio features &amp; downloads</span><span aria-hidden="true">↗</span></span>
+                  </a>
+                </div>
+              </div>
+            </details>
+
+            <a class="oc-mast-link" href="./components.html">Components</a>
+            <a class="oc-mast-link" href="./spec.html" aria-current="page">Spec</a>
+            <a class="oc-mast-link" href="./docs.html">Docs</a>
+            <a class="oc-mast-link" href="./mcp.html">
+              <span class="oc-mast-icon" aria-hidden="true">
+                <svg width="11" height="11" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8">
+                  <circle cx="3.5" cy="4" r="2" />
+                  <circle cx="3.5" cy="12" r="2" />
+                  <circle cx="12.5" cy="8" r="2" />
+                  <path d="M5.5 4h2.5l2.5 4M5.5 12h2.5l2.5-4" />
+                </svg>
+              </span>
+              <span>Circuit MCP</span>
+            </a>
+          </div>
+        </details>
+      </nav>
+
+      <a class="oc-mast-launch" href="./index.html">Open Studio <span class="oc-launch-arrow" aria-hidden="true">↗</span></a>
+    </div>
+  </header>
+
+  <main>
+    <!-- DARK OBSIDIAN HERO -->
+    <section class="spec-hero" aria-labelledby="spec-hero-h">
+      <div class="spec-hero-inner">
+        <div>
+          <a href="./landing.html#platform" class="spec-back-link">← OpenCircuit platform</a>
+          <h1 id="spec-hero-h" class="ts-title">The OpenCircuit Specification</h1>
+          <p class="spec-lead">
+            Two declarative, git-diffable YAML and JSON specifications that unify schematic netlists, nonlinear MNA simulation, parametric 3D hardware geometry, keepout DRC rules, and fabrication CAM outputs.
+          </p>
+          <div class="spec-hero-actions">
+            <a href="#validator" class="spec-btn-light m-roll">Open spec validator</a>
+            <a href="#circuit-ir" class="spec-link-quiet">Jump to opencircuit: v1 ↓</a>
+          </div>
+        </div>
+
+        <dl class="spec-meta-card" aria-label="Specification versions">
+          <div>
+            <dt>Circuit &amp; Board IR</dt>
+            <dd><code>opencircuit: v1</code></dd>
+          </div>
+          <div>
+            <dt>Component Datasheet</dt>
+            <dd><code>ocspec: v1</code></dd>
+          </div>
+          <div>
+            <dt>Wire &amp; Storage Formats</dt>
+            <dd>YAML 1.2 · JSON · Protobuf</dd>
+          </div>
+          <div>
+            <dt>Reference Compilers</dt>
+            <dd>Rust core · WASM · MCP</dd>
+          </div>
+        </dl>
+      </div>
+    </section>
+
+    <!-- SPECIFICATION SHELL: STICKY TOC + DOCUMENT -->
+    <div class="spec-shell">
+      <aside class="spec-toc" aria-label="Specification sections">
+        <p class="spec-toc-title">On this page</p>
+        <nav>
+          <a href="#overview">1. Dual-schema architecture</a>
+          <a href="#circuit-ir">2. Circuit IR (opencircuit: v1)</a>
+          <a href="#board">3. Board, substrates &amp; keepouts</a>
+          <a href="#components-nets">4. Components, nets &amp; SI units</a>
+          <a href="#noise-probes">5. Spatial EMC noise probes</a>
+          <a href="#ocspec">6. Component spec (ocspec: v1)</a>
+          <a href="#validator">7. Interactive spec validator</a>
+        </nav>
+
+        <div class="spec-toc-box">
+          <p><strong>Need real parts?</strong></p>
+          <p>Inspect all 100 built-in <code>ocspec/v1</code> components with live YAML/JSON export.</p>
+          <a href="./components.html">Browse Component Library →</a>
+        </div>
+      </aside>
+
+      <article class="spec-doc">
+        <!-- 1. OVERVIEW -->
+        <section id="overview" class="spec-sec" aria-labelledby="h-overview">
+          <h2 id="h-overview" class="ts-title">1. Dual-schema architecture</h2>
+          <p>
+            Traditional EDA suites split schematic symbols, SPICE subcircuits, 2D PCB footprints, 3D STEP bodies, and BOM metadata across separate binary databases. OpenCircuit replaces those silos with two clean, human-readable specifications parsed directly by <code>opencircuit-core</code>:
+          </p>
+
+          <div class="spec-two-col">
+            <div class="spec-card">
+              <h3><code>opencircuit: v1</code> — Board &amp; Circuit IR</h3>
+              <p>Declares a complete hardware design: board dimensions, physical substrate, stackup, keepouts, mounting holes, placed components, electrical nets, and spatial EMC/thermal test emitters.</p>
+              <p class="spec-card-foot">Defined in <code>crates/opencircuit-core/src/yaml_ir.rs</code></p>
+            </div>
+            <div class="spec-card">
+              <h3><code>ocspec: v1</code> — Component Datasheet Spec</h3>
+              <p>Normalizes any real electronic part from a vendor datasheet into electrical limits, tolerance distributions, thermal resistance, pinout mappings, LCSC sourcing, and parametric 3D package geometry.</p>
+              <p class="spec-card-foot">Defined in <code>crates/opencircuit-core/src/component_spec.rs</code></p>
+            </div>
+          </div>
+        </section>
+
+        <!-- 2. CIRCUIT IR -->
+        <section id="circuit-ir" class="spec-sec" aria-labelledby="h-circuit">
+          <h2 id="h-circuit" class="ts-title">2. Circuit Document (<code>opencircuit: v1</code>)</h2>
+          <p>
+            An <code>opencircuit: v1</code> document compiles deterministically into a routed PCB or breadboard, an MNA transient/AC simulation graph, a DRC/ERC check list, and a 3D WebGPU scene.
+          </p>
+
+          <div class="spec-table-wrap">
+            <table class="spec-table m-rows">
+              <thead>
+                <tr>
+                  <th>Top-level key</th>
+                  <th>Type</th>
+                  <th>Default / Req</th>
+                  <th>Description</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td><code>opencircuit</code></td>
+                  <td><code>string</code></td>
+                  <td><code>"v1"</code></td>
+                  <td>Schema version identifier. Must be <code>v1</code>.</td>
+                </tr>
+                <tr>
+                  <td><code>name</code></td>
+                  <td><code>string</code></td>
+                  <td>Required</td>
+                  <td>Human-readable circuit title (also used as default silkscreen title).</td>
+                </tr>
+                <tr>
+                  <td><code>id</code></td>
+                  <td><code>string</code></td>
+                  <td>Auto UUID</td>
+                  <td>Stable circuit slug used by MCP tools, projects, and exports.</td>
+                </tr>
+                <tr>
+                  <td><code>description</code></td>
+                  <td><code>string</code></td>
+                  <td><code>""</code></td>
+                  <td>Engineering notes or revision summary.</td>
+                </tr>
+                <tr>
+                  <td><code>board</code></td>
+                  <td><code>YamlBoard</code></td>
+                  <td>92×64mm 4L PCB</td>
+                  <td>Physical dimensions, substrate style, solder mask, keepouts, and mounting holes.</td>
+                </tr>
+                <tr>
+                  <td><code>components</code></td>
+                  <td><code>Map&lt;RefDes, Comp&gt;</code></td>
+                  <td><code>{}</code></td>
+                  <td>Keyed by reference designator (<code>R1</code>, <code>Q1</code>, <code>U1</code>, <code>V1</code>).</td>
+                </tr>
+                <tr>
+                  <td><code>nets</code></td>
+                  <td><code>Map&lt;Net, PinRef[]&gt;</code></td>
+                  <td><code>{}</code></td>
+                  <td>Named electrical nets listing connected <code>DESIGNATOR.PIN</code> terminals.</td>
+                </tr>
+                <tr>
+                  <td><code>spatial_noise_probes</code></td>
+                  <td><code>NoiseSource[]</code></td>
+                  <td><code>[]</code></td>
+                  <td>Movable localized EMI, thermal, ground-bounce, or ESD emitters on the board.</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+
+        <!-- 3. BOARD & KEEPOUTS -->
+        <section id="board" class="spec-sec" aria-labelledby="h-board">
+          <h2 id="h-board" class="ts-title">3. Board, substrates, keepouts &amp; mounting holes</h2>
+          <p>
+            The <code>board</code> object controls substrate physics, copper pour ground planes, manufacturing clearance zones, and mechanical mounting hardware. Coordinates use board-center origin <code>(0, 0)</code> in millimeters.
+          </p>
+
+          <div class="spec-table-wrap">
+            <table class="spec-table m-rows">
+              <thead>
+                <tr>
+                  <th>Field</th>
+                  <th>Type / Allowed Values</th>
+                  <th>Default</th>
+                  <th>Notes</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td><code>width_mm</code>, <code>height_mm</code></td>
+                  <td><code>f64</code> (&gt; 0)</td>
+                  <td><code>92.0</code>, <code>64.0</code></td>
+                  <td>Board outline span centered on origin <code>[-w/2, +w/2]</code>.</td>
+                </tr>
+                <tr>
+                  <td><code>thickness_mm</code></td>
+                  <td><code>f64</code></td>
+                  <td><code>1.6</code></td>
+                  <td>FR4 / polyimide / perfboard thickness in mm.</td>
+                </tr>
+                <tr>
+                  <td><code>layers</code></td>
+                  <td><code>u32</code> (1, 2, 4, 6)</td>
+                  <td><code>4</code></td>
+                  <td>Copper layer count for IPC-2141 stackup and autorouting.</td>
+                </tr>
+                <tr>
+                  <td><code>style</code></td>
+                  <td><code>pcb</code> | <code>breadboard</code> | <code>perfboard</code> | <code>flex_fpc</code></td>
+                  <td><code>pcb</code></td>
+                  <td>Switches both 3D geometry (830-tie ivory strips, copper islands, Kapton flex) and jumper/trace routing.</td>
+                </tr>
+                <tr>
+                  <td><code>solder_mask</code></td>
+                  <td><code>matte_obsidian</code> | <code>emerald</code> | <code>cobalt</code> | <code>crimson</code> | <code>arctic_white</code> | <code>amber_polyimide</code></td>
+                  <td><code>matte_obsidian</code></td>
+                  <td>PBR shader albedo and specular roughness finish.</td>
+                </tr>
+                <tr>
+                  <td><code>gnd_copper_pour</code></td>
+                  <td><code>bool</code></td>
+                  <td><code>false</code></td>
+                  <td>Enables solid ground plane copper fill with thermal relief spokes.</td>
+                </tr>
+                <tr>
+                  <td><code>keepouts[]</code></td>
+                  <td><code>{ id, label, kind, center_mm: {x, y}, width_mm, height_mm }</code></td>
+                  <td><code>[]</code></td>
+                  <td><code>kind</code>: <code>rf_antenna</code>, <code>copper_keepout</code>, <code>mechanical</code>, <code>high_voltage</code>. Enforced by <code>DRC-301</code> and the octilinear detour autorouter.</td>
+                </tr>
+                <tr>
+                  <td><code>mounting_holes[]</code></td>
+                  <td><code>{ id, position_mm: {x, y}, drill_mm, pad_mm, plated }</code></td>
+                  <td><code>[]</code></td>
+                  <td>PTH/NPTH holes (M2, M2.5, M3). Enforced by <code>DFM-302</code> annular ring clearance.</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+
+        <!-- 4. COMPONENTS, NETS & SI UNITS -->
+        <section id="components-nets" class="spec-sec" aria-labelledby="h-comp">
+          <h2 id="h-comp" class="ts-title">4. Components, nets &amp; SI unit grammar</h2>
+          <p>
+            Every entry in <code>components</code> maps a reference designator to a <code>YamlComponent</code>. If <code>position</code> is omitted, the compiler computes a deterministic grid placement automatically.
+          </p>
+
+          <h3>Supported component <code>type</code> values (20 native primitives)</h3>
+          <div class="spec-code-wrap">
+            <pre><code>Passives:        resistor · capacitor · inductor
+Sources:         voltage_source · current_source · clock · ground · probe
+Semiconductors:  diode · led · mosfet_n · mosfet_p · bjt_npn · op_amp
+Electromech:     switch (supports `closed: true | false` live toggle)
+Digital Logic:   logic_and · logic_or · logic_not · logic_nand · logic_xor</code></pre>
+          </div>
+
+          <h3>Supported <code>footprint</code> packages (14 built-in footprints)</h3>
+          <div class="spec-code-wrap">
+            <pre><code>smd0603 · smd0805 · smd1206 · axial_tht · electrolytic_radial · led5mm · led_smd
+sot23 · to220 · soic8 · dip8 · qfp32 · terminal2_p · inductor_shielded</code></pre>
+          </div>
+
+          <h3>Component properties &amp; SI value parser</h3>
+          <p>
+            Numeric parameters (<code>value</code>, <code>frequency</code>, <code>offset</code>, <code>esr</code>) accept either a JSON/YAML float or an engineering SI string. Suffixes are case-sensitive for milli (<code>m</code>) versus mega (<code>M</code>):
+          </p>
+
+          <div class="spec-table-wrap">
+            <table class="spec-table m-rows">
+              <thead>
+                <tr>
+                  <th>Prefix</th>
+                  <th>Multiplier</th>
+                  <th>Examples</th>
+                  <th>Accepted unit suffixes</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr><td><code>p</code></td><td><code>1e-12</code></td><td><code>22pF</code>, <code>100p</code></td><td><code>Ω</code>, <code>ohm</code>, <code>R</code></td></tr>
+                <tr><td><code>n</code></td><td><code>1e-9</code></td><td><code>100nF</code>, <code>47nH</code></td><td><code>F</code> (Farads)</td></tr>
+                <tr><td><code>u</code> / <code>µ</code></td><td><code>1e-6</code></td><td><code>10uF</code>, <code>4.7µH</code></td><td><code>H</code> (Henries)</td></tr>
+                <tr><td><code>m</code></td><td><code>1e-3</code></td><td><code>25mΩ</code>, <code>500mA</code></td><td><code>V</code>, <code>A</code>, <code>W</code></td></tr>
+                <tr><td><code>k</code> / <code>K</code></td><td><code>1e3</code></td><td><code>4.7kΩ</code>, <code>25kHz</code></td><td><code>Hz</code> (Hertz)</td></tr>
+                <tr><td><code>M</code></td><td><code>1e6</code></td><td><code>16MHz</code>, <code>1.2M</code></td><td>Optional (inferred from type)</td></tr>
+                <tr><td><code>G</code></td><td><code>1e9</code></td><td><code>2.4GHz</code></td><td>Optional</td></tr>
+              </tbody>
+            </table>
+          </div>
+
+          <h3>Net pin-reference grammar</h3>
+          <p>
+            Nets connect component terminals using <code>DESIGNATOR.PIN</code> syntax (for example <code>V1.+</code>, <code>R1.1</code>, <code>Q1.G</code>, <code>Q1.D</code>, <code>Q1.S</code>, <code>LED1.A</code>, <code>LED1.K</code>). Any net named <code>GND</code> or <code>0</code> automatically binds to node <code>0</code> in the MNA conductance matrix.
+          </p>
+        </section>
+
+        <!-- 5. SPATIAL NOISE PROBES -->
+        <section id="noise-probes" class="spec-sec" aria-labelledby="h-noise">
+          <h2 id="h-noise" class="ts-title">5. Spatial EMC &amp; thermal noise probes</h2>
+          <p>
+            OpenCircuit treats electromagnetic and thermal disturbances as first-class movable board objects inside <code>spatial_noise_probes[]</code>. Each emitter couples into nearby traces and pins using inverse-square near-field attenuation within <code>radius_mm</code>:
+          </p>
+
+          <div class="spec-table-wrap">
+            <table class="spec-table m-rows">
+              <thead>
+                <tr>
+                  <th><code>kind</code></th>
+                  <th>Prefix</th>
+                  <th>Physical injection model</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td><code>emi_radiator</code></td>
+                  <td><code>EMI</code></td>
+                  <td>Radiated high-frequency RF sine/harmonic coupling into nearby nets based on Euclidean distance to pad centroids.</td>
+                </tr>
+                <tr>
+                  <td><code>thermal_hotspot</code></td>
+                  <td><code>THM</code></td>
+                  <td>Localized ambient heating + Johnson-Nyquist thermal voltage noise scaled by component tempco.</td>
+                </tr>
+                <tr>
+                  <td><code>ground_bounce</code></td>
+                  <td><code>GBN</code></td>
+                  <td>Transient return-path L·di/dt ground lift coupled into local reference pins.</td>
+                </tr>
+                <tr>
+                  <td><code>esd_zap</code></td>
+                  <td><code>ESD</code></td>
+                  <td>IEC 61000-4-2 fast rising electrostatic discharge spike tested against component HBM ratings.</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+
+        <!-- 6. OCSPEC/V1 -->
+        <section id="ocspec" class="spec-sec" aria-labelledby="h-ocspec">
+          <h2 id="h-ocspec" class="ts-title">6. Component Datasheet Spec (<code>ocspec: v1</code>)</h2>
+          <p>
+            Every part in OpenCircuit's 100-component library — and any custom component ingested from a PDF or text datasheet — conforms to <code>ocspec: v1</code>. Validated specs compile directly into simulatable MNA primitives and parametric 3D meshes.
+          </p>
+
+          <div class="spec-table-wrap">
+            <table class="spec-table m-rows">
+              <thead>
+                <tr>
+                  <th>Section</th>
+                  <th>Required fields</th>
+                  <th>Validation invariants enforced by Rust</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td>Identity</td>
+                  <td><code>ocspec</code>, <code>part_id</code>, <code>mpn</code>, <code>manufacturer</code>, <code>name</code>, <code>category</code></td>
+                  <td><code>ocspec == "v1"</code>; lowercase snake_case <code>part_id</code>; non-empty MPN &amp; manufacturer.</td>
+                </tr>
+                <tr>
+                  <td><code>simulation</code></td>
+                  <td><code>kind</code>, <code>primary_value</code>, <code>esr_ohms</code>, <code>esl_nh</code></td>
+                  <td>Valid <code>ComponentKind</code>; finite non-negative ESR/ESL; <code>duty_cycle</code> in <code>(0, 1)</code>.</td>
+                </tr>
+                <tr>
+                  <td><code>ratings</code></td>
+                  <td><code>v_supply_min_v</code>, <code>v_supply_nom_v</code>, <code>v_supply_max_v</code>, <code>v_abs_max_v</code>, <code>i_max_a</code>, <code>p_max_w</code>, <code>temp_min_c</code>, <code>temp_max_c</code>, <code>r_theta_ja_c_w</code>, <code>esd_hbm_kv</code></td>
+                  <td>Monotonic rails (<code>v_min &lt;= v_nom &lt;= v_max &lt;= v_abs_max</code>), <code>temp_min &lt; temp_max</code>, positive <code>r_theta_ja_c_w</code>.</td>
+                </tr>
+                <tr>
+                  <td><code>tolerances</code></td>
+                  <td><code>tolerance_pct</code>, <code>tempco_ppm</code>, <code>distribution</code>, <code>technology</code></td>
+                  <td><code>tolerance_pct &gt;= 0</code>; feeds Monte Carlo worst-case corner sweeps.</td>
+                </tr>
+                <tr>
+                  <td><code>package</code></td>
+                  <td><code>name</code>, <code>footprint</code>, <code>body_style</code>, <code>dimensions_mm: [x, z, y]</code>, <code>body_color_hex</code>, <code>has_rf_shield</code>, <code>pin_pitch_mm</code></td>
+                  <td>Positive 3D dimensions; valid <code>#RRGGBB</code> color; one of 10 <code>SpecBodyStyle</code> primitives.</td>
+                </tr>
+                <tr>
+                  <td><code>pins[]</code></td>
+                  <td><code>number</code>, <code>name</code>, <code>pin_type</code>, <code>description</code>, optional <code>sim_pin</code></td>
+                  <td>Unique positive pin numbers; at least 2 electrical pins; valid MNA <code>sim_pin</code> mapping.</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+
+          <h3>Parametric 3D <code>body_style</code> primitives (10 procedural meshes)</h3>
+          <div class="spec-code-wrap">
+            <pre><code>ic_module_rf      · Carrier PCB + brushed-nickel EMI shield can + gold PCB antenna
+ic_package        · Molded epoxy QFN / LQFP / SOIC / DIP with perimeter pins
+smd_chip          · 0603 / 0805 / 1206 ceramic body with tin-plated end caps
+radial_can        · Vented aluminum electrolytic cylinder with polarity stripe
+power_tab_to220   · Vertical epoxy body + brushed aluminum heatsink tab + mount hole
+led_dome          · Optical epoxy dome with HDR emissive semiconductor die
+axial_body        · Tubular resistor/diode body with EIA color bands &amp; bent leads
+shielded_inductor · Molded ferrite power drum choke with bottom solder tabs
+terminal_block    · Industrial screw terminal / tactile switch housing
+custom_box        · Parametric sensor / enclosure block matching dimensions_mm</code></pre>
+          </div>
+        </section>
+
+        <!-- 7. INTERACTIVE SPEC VALIDATOR & PLAYGROUND -->
+        <section id="validator" class="spec-sec" aria-labelledby="h-validator">
+          <h2 id="h-validator" class="ts-title">7. Interactive spec playground &amp; validator</h2>
+          <p>
+            Load any canonical example below, edit the YAML directly, and run schema validation in-browser — or compile an <code>opencircuit: v1</code> board live against your local Connect-Go gateway on <code>:8080</code>.
+          </p>
+
+          <div class="spec-preset-bar" id="spec-preset-bar" role="group" aria-label="Specification examples">
+            <button type="button" class="spec-pill active" data-preset="rf_keepout" aria-pressed="true">4-Layer RF Keepout PCB</button>
+            <button type="button" class="spec-pill" data-preset="breadboard" aria-pressed="false">Breadboard Switch Lab</button>
+            <button type="button" class="spec-pill" data-preset="emc_noise" aria-pressed="false">Spatial EMC Noise Probe</button>
+            <button type="button" class="spec-pill" data-preset="ocspec_esp32" aria-pressed="false">ESP32-C3 (ocspec/v1)</button>
+          </div>
+
+          <div class="spec-playground">
+            <div class="spec-editor-pane">
+              <div class="spec-bar">
+                <span id="spec-file-label">rf-driver.oc.yaml · opencircuit: v1</span>
+                <div class="spec-bar-actions">
+                  <button type="button" id="btn-spec-copy" class="spec-sm-btn">Copy YAML</button>
+                  <button type="button" id="btn-spec-validate" class="spec-run-btn">Validate spec</button>
+                </div>
+              </div>
+              <label class="sr-only" for="spec-editor">OpenCircuit YAML specification editor</label>
+              <textarea id="spec-editor" class="spec-textarea" spellcheck="false" rows="22"></textarea>
+            </div>
+
+            <div class="spec-result-pane">
+              <div class="spec-bar">
+                <span id="spec-status-label">Validation output</span>
+                <button type="button" id="btn-spec-compile" class="spec-sm-btn">Compile on :8080</button>
+              </div>
+              <div id="spec-report" class="spec-report" aria-live="polite"></div>
+            </div>
+          </div>
+        </section>
+      </article>
+    </div>
+  </main>
+
+  <footer class="spec-foot">
+    <div class="spec-foot-inner">
+      <a class="oc-brand" href="./landing.html">
+        <img src="./assets/brand/opencircuit-mark.svg" width="22" height="22" alt="" aria-hidden="true" />
+        <span>OpenCircuit</span>
+      </a>
+      <nav aria-label="Footer navigation">
+        <a href="./landing.html">Overview</a>
+        <a href="./studio.html">Studio &amp; Downloads</a>
+        <a href="./components.html">Components</a>
+        <a href="./spec.html">Spec</a>
+        <a href="./docs.html">Docs</a>
+        <a href="./mcp.html">Circuit MCP</a>
+        <a href="https://github.com/castlemilk/opencircuit" target="_blank" rel="noopener noreferrer">GitHub</a>
+      </nav>
+    </div>
+  </footer>
+</body>
+</html>

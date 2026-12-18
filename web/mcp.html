@@ -3,8 +3,8 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Circuit MCP — OpenCircuit 20-Tool Hardware MCP Server</title>
-  <meta name="description" content="Connect Claude Code, Codex, or Cursor to OpenCircuit's 20 native Rust EDA tools over stdio or Streamable HTTP with live 3D WebGPU Studio sync." />
+  <title>Circuit MCP — Setup, Docs &amp; Usage for OpenCircuit's 20-Tool MCP Server</title>
+  <meta name="description" content="Connect Claude Code, Codex, or Cursor to OpenCircuit's 20 native Rust EDA tools over stdio or Streamable HTTP with live 3D WebGPU Studio sync, usage recipes, resources, and prompts." />
   <link rel="icon" type="image/svg+xml" href="./assets/brand/opencircuit-mark.svg" />
   <link rel="stylesheet" href="./site/font.css" />
   <link rel="stylesheet" href="./site/motion.css" />
@@ -28,67 +28,38 @@
           <summary class="oc-menu-trigger">Menu <i class="oc-mast-chevron" aria-hidden="true"></i></summary>
           <div class="oc-mast-links">
             <details class="oc-mast-group" name="oc-sections">
-              <summary class="oc-mast-link">Platform <i class="oc-mast-chevron" aria-hidden="true"></i></summary>
+              <summary class="oc-mast-link">Studio <i class="oc-mast-chevron" aria-hidden="true"></i></summary>
               <div class="oc-flyout">
                 <div class="oc-fly-panel">
                   <div class="oc-fly-index">
-                    <a href="./index.html" class="oc-fly-row" data-preview-img="./site/media/seam-studio-pbr.jpg" data-preview-caption="Launch WebGPU Studio">
+                    <a href="./studio.html" class="oc-fly-row" data-preview-img="./site/media/seam-studio-pbr.jpg" data-preview-caption="Studio features & downloads">
                       <span class="oc-fly-thumb"><img src="./site/media/seam-studio-pbr.jpg" alt="" width="46" height="46" loading="lazy" /></span>
-                      <span><strong>WebGPU Studio</strong><small>Design PCBs &amp; breadboards live at 120 FPS.</small></span>
+                      <span><strong>Studio &amp; Downloads</strong><small>Native Rust desktop app, WebGPU browser CAD &amp; OS matrix.</small></span>
                     </a>
                     <a href="./landing.html#studio-anatomy" class="oc-fly-row" data-preview-img="./site/media/seam-xray-copper.jpg" data-preview-caption="Inspect 3D workspace anatomy">
                       <span class="oc-fly-thumb"><img src="./site/media/seam-xray-copper.jpg" alt="" width="46" height="46" loading="lazy" /></span>
-                      <span><strong>Rust Core &amp; Sim</strong><small>Nonlinear MNA, 2D Thermal/PDN FEM &amp; keepout DRC.</small></span>
+                      <span><strong>3D Workspace Anatomy</strong><small>Project sidebar, live PBR viewport, DSO &amp; BOM inspector.</small></span>
                     </a>
-                    <a href="./landing.html#sdks" class="oc-fly-row" data-preview-img="./site/media/rf-shield-detail.jpg" data-preview-caption="Explore polyglot SDKs">
-                      <span class="oc-fly-thumb"><img src="./site/media/rf-shield-detail.jpg" alt="" width="46" height="46" loading="lazy" /></span>
-                      <span><strong>Polyglot SDKs</strong><small>YAML DSL, TypeScript, Python, Go &amp; Connect-Go.</small></span>
-                    </a>
-                    <a href="./mcp.html" class="oc-fly-row" data-preview-img="./site/media/keepout-detour-clean.jpg" data-preview-caption="Configure 20-tool Circuit MCP">
-                      <span class="oc-fly-thumb"><img src="./site/media/keepout-detour-clean.jpg" alt="" width="46" height="46" loading="lazy" /></span>
-                      <span><strong>Circuit MCP</strong><small>20 native EDA tools &amp; live 3D SSE studio sync.</small></span>
-                    </a>
-                    <a class="oc-fly-all" href="./landing.html#platform">All platform components <span aria-hidden="true">→</span></a>
-                  </div>
-                  <a class="oc-fly-feature" href="./index.html">
-                    <span class="oc-fly-preview-box"><img src="./site/media/seam-studio-pbr.jpg" alt="" width="320" height="200" loading="lazy" /></span>
-                    <span class="oc-fly-caption"><span class="oc-fly-caption-text">Launch WebGPU Studio</span><span aria-hidden="true">↗</span></span>
-                  </a>
-                </div>
-              </div>
-            </details>
-
-            <details class="oc-mast-group" name="oc-sections">
-              <summary class="oc-mast-link">Circuits <i class="oc-mast-chevron" aria-hidden="true"></i></summary>
-              <div class="oc-flyout">
-                <div class="oc-fly-panel">
-                  <div class="oc-fly-index">
-                    <a href="./landing.html#workflow" class="oc-fly-row" data-preview-img="./site/media/seam-studio-pbr.jpg" data-preview-caption="Walk through 4-layer stackup">
-                      <span class="oc-fly-thumb"><img src="./site/media/seam-studio-pbr.jpg" alt="" width="46" height="46" loading="lazy" /></span>
-                      <span><strong>MOSFET PWM Driver</strong><small>4-layer FR4 board with live current &amp; keepout detour.</small></span>
-                    </a>
-                    <a href="./landing.html#optics" class="oc-fly-row" data-preview-img="./site/media/sub-breadboard.jpg" data-preview-caption="Switch substrates live">
+                    <a href="./landing.html#optics" class="oc-fly-row" data-preview-img="./site/media/sub-breadboard.jpg" data-preview-caption="Switch optics & substrates">
                       <span class="oc-fly-thumb"><img src="./site/media/sub-breadboard.jpg" alt="" width="46" height="46" loading="lazy" /></span>
-                      <span><strong>Solderless Breadboard</strong><small>830-tie ivory protoboard with 3D arched jumpers.</small></span>
+                      <span><strong>Optics &amp; Substrates</strong><small>5 real-time HDR shaders across PCB, breadboard, perf &amp; flex.</small></span>
                     </a>
-                    <a href="./landing.html#precision" class="oc-fly-row" data-preview-img="./site/media/bench-macro-probe.jpg" data-preview-caption="Probe DSO &amp; EMC noise">
+                    <a href="./landing.html#precision" class="oc-fly-row" data-preview-img="./site/media/bench-macro-probe.jpg" data-preview-caption="Probe DSO & EMC noise">
                       <span class="oc-fly-thumb"><img src="./site/media/bench-macro-probe.jpg" alt="" width="46" height="46" loading="lazy" /></span>
-                      <span><strong>DSO &amp; EMC Noise Lab</strong><small>Dual-channel scope, FFT &amp; movable EMI/ESD probes.</small></span>
+                      <span><strong>DSO &amp; EMC Noise Lab</strong><small>Triggered oscilloscope, Hann FFT &amp; movable EMI probes.</small></span>
                     </a>
-                    <a href="./landing.html#benchmarks" class="oc-fly-row" data-preview-img="./site/media/seam-thermal.jpg" data-preview-caption="Read release benchmarks">
-                      <span class="oc-fly-thumb"><img src="./site/media/seam-thermal.jpg" alt="" width="46" height="46" loading="lazy" /></span>
-                      <span><strong>Thermal &amp; RF Benchmarks</strong><small>3.6 µs MNA, 2D FEM &amp; 120 FPS browser soak.</small></span>
-                    </a>
-                    <a class="oc-fly-all" href="./landing.html#optics">Explore all substrates &amp; optics <span aria-hidden="true">→</span></a>
+                    <a class="oc-fly-all" href="./landing.html">Full product overview <span aria-hidden="true">→</span></a>
                   </div>
-                  <a class="oc-fly-feature" href="./landing.html#workflow">
+                  <a class="oc-fly-feature" href="./studio.html">
                     <span class="oc-fly-preview-box"><img src="./site/media/seam-studio-pbr.jpg" alt="" width="320" height="200" loading="lazy" /></span>
-                    <span class="oc-fly-caption"><span class="oc-fly-caption-text">Walk through 4-layer stackup</span><span aria-hidden="true">↗</span></span>
+                    <span class="oc-fly-caption"><span class="oc-fly-caption-text">Studio features &amp; downloads</span><span aria-hidden="true">↗</span></span>
                   </a>
                 </div>
               </div>
             </details>
 
+            <a class="oc-mast-link" href="./components.html">Components</a>
+            <a class="oc-mast-link" href="./spec.html">Spec</a>
             <a class="oc-mast-link" href="./docs.html">Docs</a>
             <a class="oc-mast-link" href="./mcp.html" aria-current="page">
               <span class="oc-mast-icon" aria-hidden="true">
@@ -117,11 +88,11 @@
           <a href="./landing.html#platform" class="mcp-back-link">← OpenCircuit platform</a>
           <h1 id="mcp-hero-h" class="ts-title">An MCP server for your hardware</h1>
           <p class="mcp-lead">
-            Give Claude Code, Codex, or Cursor direct access to OpenCircuit's Rust physics engine, keepout-aware DRC, datasheet ingestion, and CAM exporters through 20 native MCP tools.
+            Give Claude Code, Codex, or Cursor direct access to OpenCircuit's Rust physics engine, keepout-aware DRC, datasheet ingestion, and CAM exporters through 20 native MCP tools, live resources, and workflow prompts.
           </p>
           <div class="mcp-hero-actions">
             <a href="#connect" class="mcp-btn-light m-roll">Connect an assistant</a>
-            <a href="#live-demo" class="mcp-link-quiet">Test a live tool ↓</a>
+            <a href="#recipes" class="mcp-link-quiet">Usage recipes ↓</a>
           </div>
         </div>
 
@@ -135,12 +106,10 @@
               <line x1="190" y1="0" x2="190" y2="220" />
               <line x1="285" y1="0" x2="285" y2="220" />
             </g>
-            <!-- Copper routed traces -->
             <path d="M 76 62 L 154 62 L 188 110 L 296 110" fill="none" stroke="#c76e3b" stroke-width="10" stroke-linecap="round" stroke-linejoin="round" />
             <path d="M 76 158 L 154 158 L 188 110" fill="none" stroke="#c76e3b" stroke-width="10" stroke-linecap="round" stroke-linejoin="round" />
             <path d="M 218 110 L 254 58 L 304 58" fill="none" stroke="rgba(243,242,238,0.28)" stroke-width="4" stroke-linecap="round" stroke-linejoin="round" />
             <path d="M 218 110 L 254 162 L 304 162" fill="none" stroke="rgba(243,242,238,0.28)" stroke-width="4" stroke-linecap="round" stroke-linejoin="round" />
-            <!-- ENIG gold pads -->
             <circle cx="76" cy="62" r="14" fill="#f3f2ee" stroke="#c76e3b" stroke-width="4" />
             <circle cx="76" cy="158" r="14" fill="#f3f2ee" stroke="#c76e3b" stroke-width="4" />
             <circle cx="296" cy="110" r="15" fill="#f3f2ee" stroke="#c76e3b" stroke-width="4" />
@@ -149,13 +118,26 @@
           </svg>
           <div class="mcp-hero-card-bar">
             <span>Circuit MCP · 2025-03-26</span>
-            <span>oc.yaml → 20 tools + SSE</span>
+            <span>20 tools · 4 resources · 3 prompts</span>
           </div>
         </div>
       </div>
     </section>
 
-    <!-- INTERACTIVE ASSISTANT CONFIGURATOR -->
+    <!-- IN-PAGE SUB-NAVIGATION STRIP -->
+    <nav class="mcp-subnav" aria-label="Circuit MCP sections">
+      <div class="mcp-subnav-inner">
+        <a href="#connect">Setup</a>
+        <a href="#recipes">Usage recipes</a>
+        <a href="#live-demo">Live tester</a>
+        <a href="#http-flow">SSE sync</a>
+        <a href="#tools">20 tools</a>
+        <a href="#resources">Resources &amp; prompts</a>
+        <a href="#troubleshooting">Troubleshooting</a>
+      </div>
+    </nav>
+
+    <!-- 1. INTERACTIVE ASSISTANT CONFIGURATOR -->
     <section class="mcp-section" id="connect" aria-labelledby="connect-h">
       <div class="mcp-container">
         <div class="mcp-section-head">
@@ -184,9 +166,9 @@
             </div>
 
             <div class="mcp-field-group">
-              <label for="mcp-target-input" id="mcp-target-label" class="mcp-field-label">OpenCircuit repository or binary path</label>
+              <label for="mcp-target-input" id="mcp-target-label" class="mcp-field-label">OpenCircuit binary or command path</label>
               <input id="mcp-target-input" type="text" class="mcp-input" value="opencircuit-engine" />
-              <p id="mcp-target-hint" class="mcp-hint">Uses the compiled Rust binary (<code>task mcp</code> or <code>cargo install --path crates/opencircuit-engine</code>).</p>
+              <p id="mcp-target-hint" class="mcp-hint">Uses the compiled Rust binary (<code>task mcp</code> or <code>crates/target/release/opencircuit-engine</code>).</p>
             </div>
           </div>
 
@@ -198,15 +180,54 @@
             <pre id="mcp-snippet-code"><code></code></pre>
             <div class="mcp-output-foot">
               <span>Start local stack with live 3D sync: <code>task up:web</code></span>
-              <a href="./docs.html#mcp-server" class="m-line">Read full MCP docs</a>
+              <a href="./spec.html" class="m-line">Read OpenCircuit Spec</a>
             </div>
           </div>
         </div>
       </div>
     </section>
 
-    <!-- LIVE INTERACTIVE TOOL RUNNER -->
-    <section class="mcp-section mcp-section-tinted" id="live-demo" aria-labelledby="demo-h">
+    <!-- 2. END-TO-END USAGE RECIPES -->
+    <section class="mcp-section mcp-section-tinted" id="recipes" aria-labelledby="recipes-h">
+      <div class="mcp-container">
+        <div class="mcp-section-head">
+          <h2 id="recipes-h" class="ts-title">End-to-end agent usage workflows</h2>
+          <p>Paste any recipe below directly into Claude Code, Codex, or Cursor to chain real Rust physics, keepout DRC, datasheet normalization, and CAM exports.</p>
+        </div>
+
+        <div class="mcp-recipe-grid">
+          <article class="mcp-recipe-card">
+            <div class="mcp-recipe-head">
+              <h3>1. RF keepout &amp; DRC auto-fix</h3>
+              <button type="button" class="mcp-recipe-copy" data-copy-target="recipe-1">Copy prompt</button>
+            </div>
+            <p class="mcp-recipe-chain"><code>load_preset</code> → <code>add_keepout_zone</code> → <code>auto_fix_drc</code> → <code>generate_design_review</code></p>
+            <pre class="mcp-recipe-prompt"><code id="recipe-1">Load the mosfet_led_driver preset in OpenCircuit, add a 16×11mm rf_antenna keepout zone at (34, -20), add 4 M3 corner mounting holes, run auto_fix_drc so DRC-301 and DFM-302 both hit 0 errors, and produce the 6-gate design sign-off dossier.</code></pre>
+          </article>
+
+          <article class="mcp-recipe-card">
+            <div class="mcp-recipe-head">
+              <h3>2. Datasheet to placed 3D PCB part</h3>
+              <button type="button" class="mcp-recipe-copy" data-copy-target="recipe-2">Copy prompt</button>
+            </div>
+            <p class="mcp-recipe-chain"><code>ingest_datasheet_to_spec</code> → <code>add_or_move_component</code> → <code>optimize_layout_and_drc</code></p>
+            <pre class="mcp-recipe-prompt"><code id="recipe-2">Ingest the esp32_c6_wroom_1 sample datasheet into a validated ocspec/v1 spec and place it on the active board at (0, 0). Add a 100nF bypass cap and 10k pull-up resistor, optimize placement with signal_flow strategy, and report thermal and electrical margins.</code></pre>
+          </article>
+
+          <article class="mcp-recipe-card">
+            <div class="mcp-recipe-head">
+              <h3>3. Spatial EMC stress &amp; FMEA audit</h3>
+              <button type="button" class="mcp-recipe-copy" data-copy-target="recipe-3">Copy prompt</button>
+            </div>
+            <p class="mcp-recipe-chain"><code>add_noise_emitter</code> → <code>analyze_si_and_thermal_fem</code> → <code>inject_component_fault</code> → <code>export_fabrication</code></p>
+            <pre class="mcp-recipe-prompt"><code id="recipe-3">Capture a clean analyze_circuit_performance baseline on mosfet_led_driver, then drop a 3.5V emi_radiator at (13, 5) with 18mm radius. Quantify SNR loss and 2D thermal FEM peak temperature, test an open-circuit FMEA fault on R4, then export the Gerber CAM manifest.</code></pre>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <!-- 3. LIVE INTERACTIVE TOOL RUNNER -->
+    <section class="mcp-section" id="live-demo" aria-labelledby="demo-h">
       <div class="mcp-container">
         <div class="mcp-section-head">
           <h2 id="demo-h" class="ts-title">Preview a real MCP tool call</h2>
@@ -240,8 +261,8 @@
       </div>
     </section>
 
-    <!-- STREAMABLE HTTP + LIVE 3D SSE FLOW -->
-    <section class="mcp-section" id="http-flow" aria-labelledby="flow-h">
+    <!-- 4. STREAMABLE HTTP + LIVE 3D SSE FLOW -->
+    <section class="mcp-section mcp-section-tinted" id="http-flow" aria-labelledby="flow-h">
       <div class="mcp-container">
         <div class="mcp-flow-grid">
           <div class="mcp-flow-copy">
@@ -278,12 +299,12 @@
       </div>
     </section>
 
-    <!-- COMPLETE 20-TOOL REFERENCE TABLE -->
-    <section class="mcp-section mcp-section-tinted" id="tools" aria-labelledby="tools-h">
+    <!-- 5. COMPLETE 20-TOOL REFERENCE TABLE (VERIFIED 1:1 WITH RUST MCP SERVER) -->
+    <section class="mcp-section" id="tools" aria-labelledby="tools-h">
       <div class="mcp-container">
         <div class="mcp-section-head">
           <h2 id="tools-h" class="ts-title">All 20 native Rust MCP tools</h2>
-          <p>Exposed identically over local stdio (<code>opencircuit-engine mcp</code>) and Streamable HTTP (<code>POST /mcp</code>).</p>
+          <p>Verified 1:1 against <code>crates/opencircuit-engine/src/mcp.rs</code> and exposed identically over stdio (<code>opencircuit-engine mcp</code>) and Streamable HTTP (<code>POST /mcp</code>).</p>
         </div>
 
         <table class="mcp-table">
@@ -295,28 +316,109 @@
             </tr>
           </thead>
           <tbody class="m-rows">
-            <tr><td><code>list_presets</code></td><td>Authoring</td><td>Lists all 10 built-in hardware topologies and active board ID.</td></tr>
-            <tr><td><code>load_preset</code></td><td>Authoring</td><td>Loads a reference board into the live engine state.</td></tr>
-            <tr><td><code>compile_yaml_circuit</code></td><td>Authoring</td><td>Compiles an OpenCircuit YAML v1 document into the Rust circuit graph.</td></tr>
-            <tr><td><code>export_yaml_circuit</code></td><td>Authoring</td><td>Serializes the active circuit, keepouts, mounting holes, and noise emitters back to YAML.</td></tr>
-            <tr><td><code>search_catalog</code></td><td>Component Vault</td><td>Searches the 100-part normalized hardware catalog by MPN, category, or ratings.</td></tr>
-            <tr><td><code>convert_datasheet</code></td><td>Component Vault</td><td>Parses vendor datasheet text into a validated <code>ocspec/v1</code> component spec.</td></tr>
-            <tr><td><code>toggle_switch</code></td><td>Simulation</td><td>Toggles SPST hardware switches live between 0.05 Ω closed and 1 GΩ open.</td></tr>
-            <tr><td><code>simulate_transient</code></td><td>Simulation</td><td>Runs nonlinear Newton-Raphson MNA steps and returns node voltages, currents, and power.</td></tr>
-            <tr><td><code>analyze_circuit_performance</code></td><td>Simulation</td><td>Computes health score, thermal margins, efficiency, AC Bode response, and worst SNR.</td></tr>
-            <tr><td><code>run_thermal_pdn_fem</code></td><td>Thermal &amp; PDN</td><td>Solves the 36 × 24 2D steady-state thermal and power-rail IR-drop PDE mesh.</td></tr>
-            <tr><td><code>run_rf_sparam_eye</code></td><td>RF &amp; SI</td><td>Computes 1 MHz–5 GHz S11/S21 VNA curves, 50 ps TDR impedance, and PRBS-7 eye margins.</td></tr>
-            <tr><td><code>calculate_impedance</code></td><td>RF &amp; SI</td><td>Runs IPC-2141 microstrip and stripline single-ended and differential Z0 calculations.</td></tr>
-            <tr><td><code>add_noise_emitter</code></td><td>EMC Lab</td><td>Places a movable EMI, thermal, ground-bounce, or ESD source onto the board.</td></tr>
-            <tr><td><code>inject_fmea_fault</code></td><td>EMC Lab</td><td>Injects component open, short, or parametric drift faults for FMEA stress testing.</td></tr>
-            <tr><td><code>add_keepout_zone</code></td><td>Layout &amp; DRC</td><td>Adds an RF antenna, copper, courtyard, or thermal keepout polygon to the board.</td></tr>
-            <tr><td><code>add_mounting_holes</code></td><td>Layout &amp; DRC</td><td>Inserts plated or NPTH corner M3/M2.5 mounting holes with courtyard clearance rules.</td></tr>
-            <tr><td><code>optimize_placement</code></td><td>Layout &amp; DRC</td><td>Runs force-directed placement optimization and overlap legalization.</td></tr>
-            <tr><td><code>run_drc_erc</code></td><td>Layout &amp; DRC</td><td>Evaluates full DRC/DFM rules including DRC-301 keepouts, DFM-302 mounting holes, and acid traps.</td></tr>
-            <tr><td><code>auto_fix_drc</code></td><td>Layout &amp; DRC</td><td>Relocates conflicting parts and runs keepout-aware octilinear detour autorouting.</td></tr>
-            <tr><td><code>generate_design_review</code></td><td>CAM &amp; Review</td><td>Generates the six-gate Engineering Design Review dossier and fabrication readiness score.</td></tr>
+            <tr><td><code>list_presets</code></td><td>Authoring</td><td>Lists all 10 built-in hardware topologies and active circuit ID.</td></tr>
+            <tr><td><code>load_preset</code></td><td>Authoring</td><td>Loads a reference board (<code>preset_id</code>) into the active MCP workspace.</td></tr>
+            <tr><td><code>list_workspace_circuits</code></td><td>Authoring</td><td>Lists all circuits currently loaded or compiled in the active MCP session.</td></tr>
+            <tr><td><code>compile_yaml_circuit</code></td><td>Authoring</td><td>Compiles an <code>opencircuit: v1</code> YAML document (<code>yaml_source</code>), autoroutes PCB traces, and activates it.</td></tr>
+            <tr><td><code>export_circuit_yaml</code></td><td>Authoring</td><td>Serializes the active circuit, keepouts, mounting holes, and noise emitters back to YAML.</td></tr>
+            <tr><td><code>search_component_catalog</code></td><td>Component Vault</td><td>Searches the 100-part normalized hardware catalog by MPN, category, or ratings.</td></tr>
+            <tr><td><code>ingest_datasheet_to_spec</code></td><td>Component Vault</td><td>Parses raw datasheet text or sample IDs into a validated <code>ocspec/v1</code> component spec and optionally places it on the PCB.</td></tr>
+            <tr><td><code>add_or_move_component</code></td><td>Authoring</td><td>Inserts a catalog/primitive part or moves, rotates, tunes value, or wires <code>pin_nets</code> on an existing component.</td></tr>
+            <tr><td><code>add_noise_emitter</code></td><td>EMC Lab</td><td>Places, moves, mutes, or configures a localized <code>emi_radiator</code>, <code>thermal_hotspot</code>, <code>ground_bounce</code>, or <code>esd_zap</code> emitter.</td></tr>
+            <tr><td><code>analyze_circuit_performance</code></td><td>Simulation</td><td>Computes efficiency, component power/thermal margins, per-net SNR/ripple, AC Bode (-3dB BW &amp; phase margin), and health scores.</td></tr>
+            <tr><td><code>calculate_trace_impedance</code></td><td>RF &amp; SI</td><td>Runs IPC-2141 microstrip/stripline Z0 &amp; Zdiff controlled impedance, 50 Ω width solver, and IPC-2221 ampacity calculations.</td></tr>
+            <tr><td><code>run_monte_carlo</code></td><td>Simulation</td><td>Runs component tolerance Monte Carlo sensitivity sweeps across N randomized Gaussian trials.</td></tr>
+            <tr><td><code>analyze_si_and_thermal_fem</code></td><td>Thermal &amp; RF</td><td>Solves 2D Thermal/PDN IR-drop FEM, 1 MHz–5 GHz VNA S11/S21 parameters, TDR impedance, and PRBS-7 Eye diagrams.</td></tr>
+            <tr><td><code>optimize_layout_and_drc</code></td><td>Layout &amp; DRC</td><td>Runs placement optimization (<code>signal_flow</code>, <code>min_wirelength</code>, <code>thermal_spread</code>, <code>compact_grid</code>), autorouting, and DRC/ERC checks.</td></tr>
+            <tr><td><code>export_fabrication</code></td><td>CAM &amp; Review</td><td>Exports Gerber/Drill/CPL <code>cam_manifest</code>, <code>bom_csv</code>, SPICE <code>.cir</code>, <code>ipc2581</code> XML, or 3D <code>step</code> AP214.</td></tr>
+            <tr><td><code>auto_fix_drc</code></td><td>Layout &amp; DRC</td><td>Relocates conflicting parts, fixes undersized trace widths, and runs keepout-aware octilinear detour autorouting.</td></tr>
+            <tr><td><code>inject_component_fault</code></td><td>EMC &amp; FMEA</td><td>Injects component <code>open</code> (1 GΩ), <code>short</code> (0.05 Ω), or <code>normal</code> fault states to inspect electrical and thermal cascades.</td></tr>
+            <tr><td><code>generate_design_review</code></td><td>CAM &amp; Review</td><td>Generates the 6-gate Engineering Design Sign-Off Dossier, BOM cost rollup, and Markdown review report.</td></tr>
+            <tr><td><code>add_keepout_zone</code></td><td>Layout &amp; DRC</td><td>Adds an <code>rf_antenna</code>, <code>copper_keepout</code>, or <code>courtyard_keepout</code> rectangle and checks <code>DRC-301</code> intrusion rules.</td></tr>
+            <tr><td><code>add_mounting_holes</code></td><td>Layout &amp; DRC</td><td>Adds 4 corner M2/M2.5/M3 plated holes or custom PTH/NPTH holes and verifies <code>DFM-302</code> clearance rules.</td></tr>
           </tbody>
         </table>
+      </div>
+    </section>
+
+    <!-- 6. MCP RESOURCES & BUILT-IN PROMPTS -->
+    <section class="mcp-section mcp-section-tinted" id="resources" aria-labelledby="res-h">
+      <div class="mcp-container">
+        <div class="mcp-section-head">
+          <h2 id="res-h" class="ts-title">MCP resources &amp; built-in prompts</h2>
+          <p>Clients supporting MCP resources and slash-style prompts can read live circuit YAML and invoke guided hardware audits directly.</p>
+        </div>
+
+        <div class="mcp-dual-grid">
+          <div class="mcp-doc-card">
+            <h3>Readable MCP Resources (<code>resources/read</code>)</h3>
+            <dl class="mcp-dl">
+              <div>
+                <dt><code>opencircuit://presets</code></dt>
+                <dd>JSON catalog of all 10 built-in reference circuits ready to load and simulate.</dd>
+              </div>
+              <div>
+                <dt><code>opencircuit://catalog</code></dt>
+                <dd>Full 100-part normalized hardware vault with ratings, pinouts, and process tolerances.</dd>
+              </div>
+              <div>
+                <dt><code>opencircuit://spec/samples</code></dt>
+                <dd>Sample vendor datasheets (ESP32-C6, INA219, TPS62130, Si2302, BME280) for ingestion tests.</dd>
+              </div>
+              <div>
+                <dt><code>opencircuit://workspace/{id}/yaml</code></dt>
+                <dd>Live declarative <code>opencircuit: v1</code> YAML of any active or compiled circuit in the session.</dd>
+              </div>
+            </dl>
+          </div>
+
+          <div class="mcp-doc-card">
+            <h3>Guided Workflow Prompts (<code>prompts/get</code>)</h3>
+            <dl class="mcp-dl">
+              <div>
+                <dt><code>circuit-performance-audit</code></dt>
+                <dd>Runs MNA performance, 2D Thermal/PDN FEM, and Monte Carlo corners to summarize efficiency, hottest parts, -3dB bandwidth, and worst-case SNR.</dd>
+              </div>
+              <div>
+                <dt><code>emi-hardening-review</code></dt>
+                <dd>Captures a clean baseline, injects localized <code>emi_radiator</code> and <code>thermal_hotspot</code> emitters over sensitive nets, and quantifies decoupling fixes.</dd>
+              </div>
+              <div>
+                <dt><code>datasheet-to-pcb-design</code></dt>
+                <dd>Ingests a part MPN into validated <code>ocspec/v1</code>, places it onto the PCB, wires rails, optimizes layout, and verifies DRC.</dd>
+              </div>
+            </dl>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 7. TROUBLESHOOTING & OPERATIONS -->
+    <section class="mcp-section" id="troubleshooting" aria-labelledby="ts-h">
+      <div class="mcp-container">
+        <div class="mcp-section-head">
+          <h2 id="ts-h" class="ts-title">Operations &amp; troubleshooting</h2>
+          <p>Quick checks for local stdio binaries, Streamable HTTP port bindings, and live browser SSE synchronization.</p>
+        </div>
+
+        <div class="mcp-trouble-grid">
+          <div class="mcp-trouble-card">
+            <h3>Binary not found in stdio mode</h3>
+            <p>Build the release binary once with <code>cargo build --release --manifest-path crates/Cargo.toml -p opencircuit-engine</code> and pass the absolute path to <code>crates/target/release/opencircuit-engine</code> in your client config.</p>
+          </div>
+          <div class="mcp-trouble-card">
+            <h3>HTTP gateway unreachable on :8080</h3>
+            <p>Start the full local stack with <code>task up:web</code> (or headless with <code>task up:headless</code>). Verify health with <code>curl http://127.0.0.1:8080/healthz</code>.</p>
+          </div>
+          <div class="mcp-trouble-card">
+            <h3>Studio not updating during agent edits</h3>
+            <p>Switch your MCP assistant from stdio to Streamable HTTP (<code>http://127.0.0.1:8080/mcp</code>). Stdio runs in a private subprocess; Streamable HTTP shares state with the Connect-Go SSE CollabHub streamed to <code>:5178</code>.</p>
+          </div>
+          <div class="mcp-trouble-card">
+            <h3>Localhost-only security model</h3>
+            <p>Both the Rust gRPC engine (<code>127.0.0.1:50051</code>) and Connect-Go MCP gateway (<code>127.0.0.1:8080</code>) bind exclusively to loopback by default so circuit designs never leave your workstation.</p>
+          </div>
+        </div>
       </div>
     </section>
   </main>
@@ -331,8 +433,10 @@
       </div>
       <nav class="mcp-footer-links" aria-label="Footer links">
         <a href="./landing.html" class="m-line">Overview</a>
-        <a href="./index.html" class="m-line">WebGPU Studio</a>
-        <a href="./docs.html" class="m-line">Documentation</a>
+        <a href="./studio.html" class="m-line">Studio &amp; Downloads</a>
+        <a href="./components.html" class="m-line">Components</a>
+        <a href="./spec.html" class="m-line">Spec</a>
+        <a href="./docs.html" class="m-line">Docs</a>
         <a href="https://github.com/castlemilk/opencircuit" class="m-line" target="_blank" rel="noopener noreferrer">GitHub</a>
       </nav>
     </div>

@@ -1,0 +1,400 @@
+<!DOCTYPE html>
+<html lang="en" data-curve="out" data-heading-reveal="fade" data-hovers="colour" data-type="software">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>OpenCircuit Studio — Features, Downloads &amp; Platform Support</title>
+  <meta name="description" content="Launch OpenCircuit Studio in WebGPU or run the native Rust desktop app on macOS Metal, Linux Vulkan, and Windows DX12 with live MNA physics, DSO probing, keepout DRC, and CAM export." />
+  <link rel="icon" type="image/svg+xml" href="./assets/brand/opencircuit-mark.svg" />
+  <link rel="stylesheet" href="./site/font.css" />
+  <link rel="stylesheet" href="./site/motion.css" />
+  <link rel="stylesheet" href="./site/mast.css" />
+  <link rel="stylesheet" href="./site/studio.css" />
+  <script src="./site/mast.js" defer></script>
+  <script type="module" src="./site/motion.js"></script>
+  <script src="./site/studio.js" defer></script>
+</head>
+<body>
+  <!-- SHARED FLOATING PILL MASTHEAD -->
+  <header class="oc-mast">
+    <div class="oc-mast-inner">
+      <a class="oc-brand" href="./landing.html" aria-label="OpenCircuit home">
+        <img src="./assets/brand/opencircuit-mark.svg" width="24" height="24" alt="" aria-hidden="true" />
+        <span>OpenCircuit</span>
+      </a>
+
+      <nav class="oc-nav" aria-label="Primary navigation">
+        <details class="oc-mast-menu" open>
+          <summary class="oc-menu-trigger">Menu <i class="oc-mast-chevron" aria-hidden="true"></i></summary>
+          <div class="oc-mast-links">
+            <details class="oc-mast-group" name="oc-sections">
+              <summary class="oc-mast-link" aria-current="page">Studio <i class="oc-mast-chevron" aria-hidden="true"></i></summary>
+              <div class="oc-flyout">
+                <div class="oc-fly-panel">
+                  <div class="oc-fly-index">
+                    <a href="./studio.html" class="oc-fly-row" data-preview-img="./site/media/seam-studio-pbr.jpg" data-preview-caption="Studio features & downloads">
+                      <span class="oc-fly-thumb"><img src="./site/media/seam-studio-pbr.jpg" alt="" width="46" height="46" loading="lazy" /></span>
+                      <span><strong>Studio &amp; Downloads</strong><small>Native Rust desktop app, WebGPU browser CAD &amp; OS matrix.</small></span>
+                    </a>
+                    <a href="./landing.html#studio-anatomy" class="oc-fly-row" data-preview-img="./site/media/seam-xray-copper.jpg" data-preview-caption="Inspect 3D workspace anatomy">
+                      <span class="oc-fly-thumb"><img src="./site/media/seam-xray-copper.jpg" alt="" width="46" height="46" loading="lazy" /></span>
+                      <span><strong>3D Workspace Anatomy</strong><small>Project sidebar, live PBR viewport, DSO &amp; BOM inspector.</small></span>
+                    </a>
+                    <a href="./landing.html#optics" class="oc-fly-row" data-preview-img="./site/media/sub-breadboard.jpg" data-preview-caption="Switch optics & substrates">
+                      <span class="oc-fly-thumb"><img src="./site/media/sub-breadboard.jpg" alt="" width="46" height="46" loading="lazy" /></span>
+                      <span><strong>Optics &amp; Substrates</strong><small>5 real-time HDR shaders across PCB, breadboard, perf &amp; flex.</small></span>
+                    </a>
+                    <a href="./landing.html#precision" class="oc-fly-row" data-preview-img="./site/media/bench-macro-probe.jpg" data-preview-caption="Probe DSO & EMC noise">
+                      <span class="oc-fly-thumb"><img src="./site/media/bench-macro-probe.jpg" alt="" width="46" height="46" loading="lazy" /></span>
+                      <span><strong>DSO &amp; EMC Noise Lab</strong><small>Triggered oscilloscope, Hann FFT &amp; movable EMI probes.</small></span>
+                    </a>
+                    <a class="oc-fly-all" href="./landing.html">Full product overview <span aria-hidden="true">→</span></a>
+                  </div>
+                  <a class="oc-fly-feature" href="./studio.html">
+                    <span class="oc-fly-preview-box"><img src="./site/media/seam-studio-pbr.jpg" alt="" width="320" height="200" loading="lazy" /></span>
+                    <span class="oc-fly-caption"><span class="oc-fly-caption-text">Studio features &amp; downloads</span><span aria-hidden="true">↗</span></span>
+                  </a>
+                </div>
+              </div>
+            </details>
+
+            <a class="oc-mast-link" href="./components.html">Components</a>
+            <a class="oc-mast-link" href="./spec.html">Spec</a>
+            <a class="oc-mast-link" href="./docs.html">Docs</a>
+            <a class="oc-mast-link" href="./mcp.html">
+              <span class="oc-mast-icon" aria-hidden="true">
+                <svg width="11" height="11" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8">
+                  <circle cx="3.5" cy="4" r="2" />
+                  <circle cx="3.5" cy="12" r="2" />
+                  <circle cx="12.5" cy="8" r="2" />
+                  <path d="M5.5 4h2.5l2.5 4M5.5 12h2.5l2.5-4" />
+                </svg>
+              </span>
+              <span>Circuit MCP</span>
+            </a>
+          </div>
+        </details>
+      </nav>
+
+      <a class="oc-mast-launch" href="./index.html">Open Studio <span class="oc-launch-arrow" aria-hidden="true">↗</span></a>
+    </div>
+  </header>
+
+  <main>
+    <!-- DARK OBSIDIAN HERO -->
+    <section class="st-hero" aria-labelledby="st-hero-h">
+      <div class="st-hero-inner">
+        <div class="st-hero-copy">
+          <a href="./landing.html#platform" class="st-back-link">← OpenCircuit platform</a>
+          <h1 id="st-hero-h" class="ts-title">One Rust CAD engine, browser or native</h1>
+          <p class="st-lead">
+            One Rust CAD and simulation engine compiled natively for macOS Metal, Linux Vulkan, and Windows DX12 — and directly to WebAssembly + WebGPU in your browser at 120 FPS.
+          </p>
+          <div class="st-hero-actions">
+            <a href="./index.html" class="st-btn-light m-roll">Launch Browser Studio ↗</a>
+            <a href="#download" class="st-link-quiet">Download &amp; install native app ↓</a>
+          </div>
+          <p class="st-detected" id="st-os-banner">Checking your platform…</p>
+        </div>
+
+        <figure class="st-hero-media">
+          <video id="st-hero-video" autoplay loop muted playsinline poster="./site/media/seam-studio-pbr.jpg" width="720" height="450">
+            <source src="./site/media/studio-live-flow.webm" type="video/webm" />
+            <source src="./site/media/studio-live-flow.mp4" type="video/mp4" />
+          </video>
+          <figcaption class="st-media-bar">
+            <span>Live wgpu viewport · 4-layer PWM driver with electron flow</span>
+            <button type="button" class="st-vid-toggle" data-video="st-hero-video">Pause clip</button>
+          </figcaption>
+        </figure>
+      </div>
+    </section>
+
+    <!-- SMART DOWNLOAD & INSTALL HUB -->
+    <section class="st-section" id="download" aria-labelledby="dl-h">
+      <div class="st-container">
+        <div class="st-sec-head">
+          <h2 id="dl-h" class="ts-title">Run in browser or install native desktop</h2>
+          <p>Both targets execute identical Rust physics (<code>opencircuit-sim</code>), identical autorouting (<code>opencircuit-core</code>), and identical <code>wgpu</code> shaders.</p>
+        </div>
+
+        <div class="st-dl-grid">
+          <!-- Card 1: Instant Browser WebGPU -->
+          <div class="st-dl-card st-dl-featured">
+            <div class="st-dl-top">
+              <h3>Browser WebGPU Studio</h3>
+              <span class="st-dl-tag">Zero install · Recommended</span>
+            </div>
+            <p class="st-dl-desc">
+              Runs the full Rust engine locally in your browser via WebAssembly and WebGPU (with automatic WebGL2 fallback). Supports multi-project workspaces, 100 normalized components, DSO probing, and live SSE sync with Circuit MCP.
+            </p>
+            <dl class="st-dl-specs">
+              <div><dt>Runtime</dt><dd>wasm32 + WebGPU / WebGL2</dd></div>
+              <div><dt>Measured FPS</dt><dd>120 FPS (0 leak soak)</dd></div>
+              <div><dt>Storage</dt><dd>Local projects + YAML export</dd></div>
+            </dl>
+            <div class="st-dl-actions">
+              <a href="./index.html" class="st-btn-dark m-roll">Launch Web Studio ↗</a>
+              <a href="./docs.html#quick-start" class="st-link-dark m-line">Self-host with task up:web</a>
+            </div>
+          </div>
+
+          <!-- Card 2: Native Rust Desktop App -->
+          <div class="st-dl-card">
+            <div class="st-dl-top">
+              <h3>Native Rust Desktop Studio</h3>
+              <span class="st-dl-tag" id="dl-gpu-tag">wgpu + egui</span>
+            </div>
+            <p class="st-dl-desc">
+              Zero-browser native binary (<code>opencircuit-desktop</code>) built directly on <code>wgpu</code> and <code>egui</code> with hardware MSAA, direct filesystem access, and embedded Connect-Go / gRPC server orchestration.
+            </p>
+
+            <div class="st-os-tabs" id="st-os-tabs" role="group" aria-label="Select desktop operating system">
+              <button type="button" class="st-os-btn active" data-os="macos" aria-pressed="true">macOS</button>
+              <button type="button" class="st-os-btn" data-os="linux" aria-pressed="false">Linux</button>
+              <button type="button" class="st-os-btn" data-os="windows" aria-pressed="false">Windows</button>
+            </div>
+
+            <div class="st-cmd-box">
+              <div class="st-cmd-bar">
+                <span id="st-cmd-meta">macOS (Apple Silicon &amp; Intel) · Metal backend</span>
+                <button type="button" id="btn-st-copy" class="st-copy-btn">Copy commands</button>
+              </div>
+              <pre><code id="st-cmd-code"></code></pre>
+            </div>
+
+            <div class="st-dl-actions">
+              <a href="https://github.com/castlemilk/opencircuit/releases" target="_blank" rel="noopener noreferrer" class="st-btn-dark">GitHub Releases ↗</a>
+              <a href="https://github.com/castlemilk/opencircuit" target="_blank" rel="noopener noreferrer" class="st-link-dark m-line">Build from source</a>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- INTERACTIVE OPTICS & SUBSTRATES EXPLORER -->
+    <section class="st-section st-section-tinted" id="capabilities" aria-labelledby="cap-h">
+      <div class="st-container">
+        <div class="st-sec-head">
+          <h2 id="cap-h" class="ts-title">Five real-time optics &amp; four substrates</h2>
+          <p>Toggle shader passes with <code>S</code> and switch physical substrates with <code>B</code> inside Studio without breaking net connectivity or MNA telemetry.</p>
+        </div>
+
+        <div class="st-viewer-grid">
+          <div class="st-viewer-controls">
+            <div class="st-ctrl-group">
+              <p class="st-ctrl-label">Render optics (<code>S</code>)</p>
+              <div class="st-pick-list" id="st-optic-picks" role="group" aria-label="Render optics">
+                <button type="button" class="st-pick active" data-img="./site/media/seam-studio-pbr.jpg" data-title="Studio PBR" data-note="Physically based matte solder mask, ENIG gold pads, specular metallic RF cans, and emissive HDR current pulses." aria-pressed="true">Studio PBR</button>
+                <button type="button" class="st-pick" data-img="./site/media/seam-xray-copper.jpg" data-title="Copper X-Ray" data-note="Translucent FR4 dielectric reveals inner power planes, buried vias, and keepout detour routing across all copper layers." aria-pressed="false">Copper X-Ray</button>
+                <button type="button" class="st-pick" data-img="./site/media/seam-thermal.jpg" data-title="Thermal IR" data-note="2D finite-element thermal field mapped directly onto board geometry from live component I²R power dissipation and RθJA." aria-pressed="false">Thermal IR</button>
+                <button type="button" class="st-pick" data-img="./site/media/seam-stipple.jpg" data-title="Technical Stipple" data-note="High-contrast hardware engraving pass built for datasheets, patent figures, and monochrome print documentation." aria-pressed="false">Technical Stipple</button>
+                <button type="button" class="st-pick" data-img="./site/media/seam-blueprint.jpg" data-title="Engineering Blueprint" data-note="Orthographic cyanotype drafting projection highlighting dimensions, silkscreen references, and pin grids." aria-pressed="false">Blueprint</button>
+              </div>
+            </div>
+
+            <div class="st-ctrl-group">
+              <p class="st-ctrl-label">Physical substrate (<code>B</code>)</p>
+              <div class="st-pick-list" id="st-sub-picks" role="group" aria-label="Physical substrates">
+                <button type="button" class="st-pick" data-img="./site/media/sub-pcb.jpg" data-title="Multi-Layer FR4 PCB" data-note="1-to-6 layer rigid FR4 stackup with solder mask colors, GND copper pours, keepouts, and plated mounting holes." aria-pressed="false">FR4 PCB</button>
+                <button type="button" class="st-pick" data-img="./site/media/sub-breadboard.jpg" data-title="830-Tie Solderless Breadboard" data-note="Ivory ABS tie-strip matrix with color-coded power rails and 3D arched insulated jumper wires." aria-pressed="false">Breadboard</button>
+                <button type="button" class="st-pick" data-img="./site/media/sub-perfboard.jpg" data-title="Phenolic Perfboard" data-note="2.54mm through-hole protoboard with copper solder islands and point-to-point tinned jumpers." aria-pressed="false">Perfboard</button>
+                <button type="button" class="st-pick" data-img="./site/media/sub-flex.jpg" data-title="Polyimide Flex FPC" data-note="0.25mm amber Kapton flexible printed circuit substrate with curved copper trace relief." aria-pressed="false">Flex FPC</button>
+              </div>
+            </div>
+          </div>
+
+          <figure class="st-viewer-stage">
+            <img id="st-stage-img" src="./site/media/seam-studio-pbr.jpg" alt="OpenCircuit Studio PBR hardware viewport" width="800" height="500" />
+            <figcaption>
+              <strong id="st-stage-title">Studio PBR</strong>
+              <span id="st-stage-note">Physically based matte solder mask, ENIG gold pads, specular metallic RF cans, and emissive HDR current pulses.</span>
+            </figcaption>
+          </figure>
+        </div>
+      </div>
+    </section>
+
+    <!-- WORKFLOW FEATURES GRID -->
+    <section class="st-section" aria-labelledby="wf-h">
+      <div class="st-container">
+        <div class="st-sec-head">
+          <h2 id="wf-h" class="ts-title">Built for the complete hardware engineering loop</h2>
+          <p>From blank project canvas to triggered waveform capture, DRC keepout clearance, and production Gerber/STEP archives.</p>
+        </div>
+
+        <div class="st-feature-bands">
+          <article class="st-band">
+            <div class="st-band-copy">
+              <h3>Triggered Component DSO, FFT &amp; Movable EMC Probes</h3>
+              <p>
+                Click any placed part to open a dual-channel digital storage oscilloscope with rising/falling edge trigger capture, RMS/Vpp/frequency readouts, and a live Hann-window FFT spectrum.
+              </p>
+              <p>
+                Drop movable <code>EMI</code>, <code>THM</code>, <code>GBN</code>, or <code>ESD</code> noise emitters anywhere on the board and drag them toward sensitive analog or clock traces to inspect real-time SNR impact.
+              </p>
+              <a href="./spec.html#noise-probes" class="st-link-dark m-line">Spatial noise specification →</a>
+            </div>
+            <figure class="st-band-media">
+              <video id="st-dso-video" autoplay loop muted playsinline poster="./site/media/bench-macro-probe.jpg" width="640" height="400">
+                <source src="./site/media/dso-emc-bench.webm" type="video/webm" />
+                <source src="./site/media/dso-emc-bench.mp4" type="video/mp4" />
+              </video>
+              <figcaption class="st-media-bar">
+                <span>Live DSO capture + movable EMI probe near MOSFET gate</span>
+                <button type="button" class="st-vid-toggle" data-video="st-dso-video">Pause clip</button>
+              </figcaption>
+            </figure>
+          </article>
+
+          <article class="st-band st-band-rev">
+            <div class="st-band-copy">
+              <h3>Keepout-Aware Detour Autorouter &amp; Fabrication CAM</h3>
+              <p>
+                Define RF antenna keepouts, mechanical exclusions, and M2/M2.5/M3 mounting holes. OpenCircuit's octilinear detour router bends copper traces cleanly around <code>DRC-301</code> keepout boxes and verifies <code>DFM-302</code> annular ring clearances automatically.
+              </p>
+              <p>
+                Export production-ready RS-274X Gerbers, Excellon drill files, IPC-2581 rev B XML, STEP AP214 3D assemblies, KiCad <code>.kicad_pcb</code>, LCSC BOMs, and Pick-and-Place CSV directly from Studio or CLI.
+              </p>
+              <a href="./components.html" class="st-link-dark m-line">Explore 100 LCSC-mapped components →</a>
+            </div>
+            <figure class="st-band-media">
+              <img src="./site/media/keepout-detour-clean.jpg" alt="Octilinear PCB traces cleanly detouring around an RF keepout zone" width="640" height="400" loading="lazy" />
+              <figcaption class="st-media-bar">
+                <span>DRC-301: 0 violations · Octilinear detour around RF keepout</span>
+              </figcaption>
+            </figure>
+          </article>
+
+          <div class="st-mini-grid">
+            <div class="st-mini-card">
+              <h3>Project-Centric Workspaces</h3>
+              <p>Create multi-circuit hardware projects in the sidebar, start from a blank slate, or bootstrap all 10 reference circuits with one click.</p>
+            </div>
+            <div class="st-mini-card">
+              <h3>Live Engine Profiler HUD</h3>
+              <p>Press <code>P</code> to inspect frame pacing, MNA solve latency (3.6 µs median), GPU draw calls, JS heap pressure, and export Perfetto Chrome traces.</p>
+            </div>
+            <div class="st-mini-card">
+              <h3>Live Circuit MCP Sync</h3>
+              <p>When backed by the Connect-Go gateway, edits made by Claude Code, Codex, or Cursor stream live into your open Studio canvas over SSE.</p>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- PLATFORM & BROWSER SUPPORT MATRIX -->
+    <section class="st-section st-section-tinted" id="platforms" aria-labelledby="plat-h">
+      <div class="st-container">
+        <div class="st-sec-head">
+          <h2 id="plat-h" class="ts-title">Platform, GPU &amp; browser support</h2>
+          <p>Hardware-accelerated rendering across native desktop graphics APIs and modern WebGPU / WebGL2 browsers.</p>
+        </div>
+
+        <div class="st-table-wrap">
+          <table class="st-table m-rows">
+            <thead>
+              <tr>
+                <th>Platform / Target</th>
+                <th>Architecture</th>
+                <th>Graphics Backend</th>
+                <th>Capabilities</th>
+                <th>Status</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><strong>macOS Desktop</strong></td>
+                <td>Apple Silicon (arm64) &amp; Intel (x86_64)</td>
+                <td><code>wgpu</code> Metal</td>
+                <td>Native Studio, CLI, gRPC, Connect-Go, MCP</td>
+                <td>Full support</td>
+              </tr>
+              <tr>
+                <td><strong>Linux Desktop</strong></td>
+                <td>x86_64 &amp; arm64 (Wayland / X11)</td>
+                <td><code>wgpu</code> Vulkan / GL</td>
+                <td>Native Studio, CLI, gRPC, Connect-Go, MCP</td>
+                <td>Full support</td>
+              </tr>
+              <tr>
+                <td><strong>Windows 10 / 11</strong></td>
+                <td>x86_64</td>
+                <td><code>wgpu</code> DX12 / Vulkan</td>
+                <td>Native Studio, CLI, gRPC, Connect-Go, MCP</td>
+                <td>Full support</td>
+              </tr>
+              <tr>
+                <td><strong>Chrome / Edge / Arc (113+)</strong></td>
+                <td>WebAssembly (wasm32)</td>
+                <td>WebGPU + WebGL2 fallback</td>
+                <td>Full Browser Studio, 120 FPS, SSE MCP sync</td>
+                <td>Recommended</td>
+              </tr>
+              <tr>
+                <td><strong>Safari 18+ (macOS)</strong></td>
+                <td>WebAssembly (wasm32)</td>
+                <td>WebGPU / WebGL2</td>
+                <td>Full Browser Studio, DSO, CAM export</td>
+                <td>Supported</td>
+              </tr>
+              <tr>
+                <td><strong>Firefox (120+)</strong></td>
+                <td>WebAssembly (wasm32)</td>
+                <td>WebGL2 (Nightly WebGPU)</td>
+                <td>Full Browser Studio, DSO, CAM export</td>
+                <td>Supported</td>
+              </tr>
+              <tr>
+                <td><strong>CI &amp; Headless Servers</strong></td>
+                <td>Linux / macOS / Containers</td>
+                <td>Headless software / offscreen</td>
+                <td>CLI DRC/MNA/CAM, gRPC <code>:50051</code>, MCP <code>:8080</code></td>
+                <td>Full support</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- KEYBOARD SHORTCUTS -->
+    <section class="st-section" id="shortcuts" aria-labelledby="keys-h">
+      <div class="st-container">
+        <div class="st-sec-head">
+          <h2 id="keys-h" class="ts-title">Studio keyboard controls</h2>
+          <p>Every tool, render pass, substrate switch, and diagnostic panel is one keystroke away or searchable inside <code>⌘K</code>.</p>
+        </div>
+
+        <dl class="st-keys-grid">
+          <div><dt><kbd>⌘K</kbd> / <kbd>Ctrl+K</kbd></dt><dd>Search components, actions, optics, and routes</dd></div>
+          <div><dt><kbd>V</kbd> · <kbd>M</kbd> · <kbd>R</kbd></dt><dd>Select &amp; drag · Move mode · Rotate 90°</dd></div>
+          <div><dt><kbd>W</kbd> · <kbd>Space</kbd></dt><dd>Interactive wire routing · Play / Pause simulation</dd></div>
+          <div><dt><kbd>S</kbd> · <kbd>B</kbd></dt><dd>Cycle 5 HDR render optics · Cycle 4 substrates</dd></div>
+          <div><dt><kbd>P</kbd> · <kbd>⌘\</kbd></dt><dd>Toggle Engine Profiler HUD · Zen full-canvas mode</dd></div>
+          <div><dt><kbd>⌘Z</kbd> · <kbd>⇧⌘Z</kbd></dt><dd>Undo / Redo board edits and placement moves</dd></div>
+        </dl>
+      </div>
+    </section>
+  </main>
+
+  <footer class="st-foot">
+    <div class="st-foot-inner">
+      <a class="oc-brand" href="./landing.html">
+        <img src="./assets/brand/opencircuit-mark.svg" width="22" height="22" alt="" aria-hidden="true" />
+        <span>OpenCircuit</span>
+      </a>
+      <nav aria-label="Footer navigation">
+        <a href="./landing.html">Overview</a>
+        <a href="./studio.html">Studio &amp; Downloads</a>
+        <a href="./components.html">Components</a>
+        <a href="./spec.html">Spec</a>
+        <a href="./docs.html">Docs</a>
+        <a href="./mcp.html">Circuit MCP</a>
+        <a href="https://github.com/castlemilk/opencircuit" target="_blank" rel="noopener noreferrer">GitHub</a>
+      </nav>
+    </div>
+  </footer>
+</body>
+</html>

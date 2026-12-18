@@ -151,6 +151,7 @@ body {
 
 /* Sections */
 .mcp-section {
+  scroll-margin-top: 86px;
   padding: clamp(3.25rem, 6.5vw, 5.25rem) clamp(1.25rem, 4vw, 4.5rem);
 }
 
@@ -497,6 +498,209 @@ html:not([data-motion="off"]) .tabs.m-has-ind .mcp-seg[aria-selected="true"],
   color: var(--ink-2);
 }
 
+/* In-page sub-navigation strip */
+.mcp-subnav {
+  background: var(--surface);
+  border-bottom: 1px solid var(--line);
+  padding: 0 clamp(1.25rem, 4vw, 4.5rem);
+}
+
+.mcp-subnav-inner {
+  max-width: 1120px;
+  margin: 0 auto;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 1.35rem;
+  padding: 0.72rem 0;
+}
+
+.mcp-subnav a {
+  color: var(--ink-2);
+  text-decoration: none;
+  font-size: 0.88rem;
+  font-weight: 520;
+  padding: 0.2rem 0;
+  border-bottom: 2px solid transparent;
+  transition: color 140ms ease, border-color 140ms ease;
+}
+
+.mcp-subnav a:hover {
+  color: var(--ink);
+  border-bottom-color: var(--copper);
+}
+
+/* Usage Recipes */
+.mcp-recipe-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 1.1rem;
+}
+
+.mcp-recipe-card {
+  border: 1px solid var(--line);
+  background: var(--paper);
+  padding: 1.15rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.65rem;
+  min-width: 0;
+}
+
+.mcp-recipe-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.mcp-recipe-head h3 {
+  margin: 0;
+  font-size: 1rem;
+  font-weight: 600;
+}
+
+.mcp-recipe-copy {
+  padding: 0.25rem 0.6rem;
+  border: 1px solid rgba(22, 22, 20, 0.24);
+  background: var(--surface);
+  color: var(--ink);
+  font-family: var(--sans);
+  font-size: 0.78rem;
+  font-weight: 540;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: background-color 150ms ease, border-color 150ms ease, color 150ms ease;
+}
+
+.mcp-recipe-copy:hover {
+  background: var(--ink);
+  border-color: var(--ink);
+  color: var(--surface);
+}
+
+.mcp-recipe-chain {
+  margin: 0;
+  font-size: 0.78rem;
+  color: var(--ink-3);
+  line-height: 1.5;
+}
+
+.mcp-recipe-chain code {
+  font-family: var(--mono);
+  font-size: 0.92em;
+  background: var(--surface);
+  color: var(--ink);
+  padding: 0.08rem 0.28rem;
+}
+
+.mcp-recipe-prompt {
+  margin: 0;
+  padding: 0.85rem;
+  background: var(--obsidian);
+  color: #e9e7e0;
+  font-family: var(--mono);
+  font-size: 0.77rem;
+  line-height: 1.52;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  flex: 1 1 auto;
+}
+
+/* Resources & Prompts */
+.mcp-dual-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 1.25rem;
+}
+
+.mcp-doc-card {
+  border: 1px solid var(--line);
+  background: var(--paper);
+  padding: 1.35rem;
+}
+
+.mcp-doc-card h3 {
+  margin: 0 0 1rem;
+  font-size: 1.05rem;
+}
+
+.mcp-doc-card h3 code {
+  font-family: var(--mono);
+  font-size: 0.86em;
+  background: var(--surface-2);
+  padding: 0.1rem 0.32rem;
+}
+
+.mcp-dl {
+  margin: 0;
+  display: grid;
+  gap: 0.85rem;
+}
+
+.mcp-dl > div {
+  padding-bottom: 0.85rem;
+  border-bottom: 1px solid var(--line);
+}
+
+.mcp-dl > div:last-child {
+  padding-bottom: 0;
+  border-bottom: 0;
+}
+
+.mcp-dl dt {
+  margin-bottom: 0.25rem;
+}
+
+.mcp-dl dt code {
+  font-family: var(--mono);
+  font-size: 0.84rem;
+  font-weight: 600;
+  color: var(--copper);
+  background: var(--surface);
+  padding: 0.1rem 0.35rem;
+  overflow-wrap: anywhere;
+}
+
+.mcp-dl dd {
+  margin: 0;
+  font-size: 0.88rem;
+  color: var(--ink-2);
+}
+
+/* Troubleshooting */
+.mcp-trouble-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 1rem;
+}
+
+.mcp-trouble-card {
+  border: 1px solid var(--line);
+  background: var(--surface);
+  padding: 1.2rem;
+}
+
+.mcp-trouble-card h3 {
+  margin: 0 0 0.45rem;
+  font-size: 0.98rem;
+  font-weight: 600;
+}
+
+.mcp-trouble-card p {
+  margin: 0;
+  font-size: 0.88rem;
+  color: var(--ink-2);
+}
+
+.mcp-trouble-card code {
+  font-family: var(--mono);
+  font-size: 0.85em;
+  background: var(--surface-2);
+  color: var(--ink);
+  padding: 0.08rem 0.28rem;
+  overflow-wrap: anywhere;
+}
+
 /* Footer */
 .mcp-footer {
   border-top: 1px solid var(--line);
@@ -540,7 +744,10 @@ html:not([data-motion="off"]) .tabs.m-has-ind .mcp-seg[aria-selected="true"],
   .mcp-section-head,
   .mcp-config-grid,
   .mcp-runner-grid,
-  .mcp-flow-grid {
+  .mcp-flow-grid,
+  .mcp-recipe-grid,
+  .mcp-dual-grid,
+  .mcp-trouble-grid {
     grid-template-columns: 1fr;
   }
 

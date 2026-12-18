@@ -302,4 +302,21 @@ codex mcp add opencircuit --url ${val}`,
   });
 
   renderDemo("list_presets");
+
+  // 3. Copy buttons for usage workflow recipes
+  for (const btn of document.querySelectorAll(".mcp-recipe-copy")) {
+    btn.addEventListener("click", async () => {
+      const target = document.getElementById(btn.dataset.copyTarget || "");
+      const text = target?.textContent || "";
+      try {
+        await navigator.clipboard.writeText(text);
+        btn.textContent = "Copied";
+      } catch {
+        btn.textContent = "Select text";
+      }
+    });
+    btn.addEventListener("blur", () => {
+      btn.textContent = "Copy prompt";
+    });
+  }
 })();

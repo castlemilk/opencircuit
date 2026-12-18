@@ -589,6 +589,7 @@ pub fn build_stress_circuit(stages: usize) -> Circuit {
         ambient_temp_c: 25.0,
         silkscreen_title: format!("STRESS BENCH {} STAGES", stages),
         gnd_copper_pour: true,
+        ..Default::default()
     };
 
     let mut vcc = make_component("V1", ComponentKind::VoltageSource, Vec2::new(-width_mm * 0.44, -height_mm * 0.35));

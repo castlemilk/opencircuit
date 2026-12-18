@@ -139,6 +139,12 @@ const state = {
   multiSelected: new Set(),
   impTopo: "microstrip",
   mcpOpen: false,
+  mcpLiveSync: false,
+  mcpEventSource: null,
+  mcpClientId: `studio-${Math.random().toString(36).slice(2, 8)}`,
+  mcpSyncLog: [],
+  mcpPushTimer: null,
+  mcpApplyingRemote: false,
   rightClickOrigin: null,
 
   running: true,
@@ -1054,6 +1060,7 @@ function refreshCircuitState(warmup = false) {
   renderNetTree();
   renderSwitchBench();
   renderSpatialProbesList();
+  renderBoardMechanicsList();
   renderSchematicSvg();
   state.multiSelected.clear();
   syncAlignBarUi();
@@ -5413,7 +5420,11 @@ function renderSchematicSvg() {
 
   const bStyle = state.circuit.board.style || "pcb";
   const gridStep = bStyle === "breadboard" || bStyle === "perfboard" ? 2.54 : 5;
-  let out = `<defs><pattern id="schgrid" width="${gridStep}" height="${gridStep}" patternUnits="userSpaceOnUse"><path d="M ${gridStep} 0 L 0 0 0 ${gridStep}" fill="none" stroke="#efefec" stroke-width="0.22"/></pattern></defs>`;
+  let out = `<defs>
+    <pattern id="schgrid" width="${gridStep}" height="${gridStep}" patternUnits="userSpaceOnUse"><path d="M ${gridStep} 0 L 0 0 0 ${gridStep}" fill="none" stroke="#efefec" stroke-width="0.22"/></pattern>
+    <pattern id="ko-hatch-rf" width="3.2" height="3.2" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><line x1="0" y1="0" x2="0" y2="3.2" stroke="#d97706" stroke-width="0.55" opacity="0.65"/></pattern>
+    <pattern id="ko-hatch-cu" width="3.2" height="3.2" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><line x1="0" y1="0" x2="0" y2="3.2" stroke="#dc2626" stroke-width="0.55" opacity="0.65"/></pattern>
+  </defs>`;
   out += `<rect x="${-bw * 3}" y="${-bh * 3}" width="${bw * 6}" height="${bh * 6}" fill="url(#schgrid)"/>`;
 
   if (bStyle === "breadboard") {
@@ -5458,6 +5469,34 @@ function renderSchematicSvg() {
     }
   } else {
     out += `<rect x="${-bw / 2}" y="${-bh / 2}" width="${bw}" height="${bh}" rx="1.5" fill="rgba(255,255,255,0.8)" stroke="#d6d6d0" stroke-width="0.5" />`;
+  }
+
+  // Altium RF Antenna / Copper / Courtyard Keepout Zones on 2D Schematic
+  for (const kz of state.circuit.board.keepouts || []) {
+    const x = kz.center_mm.x - kz.width_mm * 0.5;
+    const y = kz.center_mm.y - kz.height_mm * 0.5;
+    const isCu = kz.kind === "copper_keepout";
+    const stroke = isCu ? "#dc2626" : kz.kind === "courtyard_keepout" ? "#7c3aed" : "#d97706";
+    const pat = isCu ? "url(#ko-hatch-cu)" : "url(#ko-hatch-rf)";
+    out += `<g class="sch-keepout">
+      <rect x="${x.toFixed(2)}" y="${y.toFixed(2)}" width="${kz.width_mm.toFixed(2)}" height="${kz.height_mm.toFixed(2)}" rx="0.6" fill="${pat}" stroke="${stroke}" stroke-width="0.55" stroke-dasharray="1.6,0.9"/>
+      <text x="${kz.center_mm.x.toFixed(2)}" y="${(kz.center_mm.y + 0.9).toFixed(2)}" text-anchor="middle" font-size="2.1" font-family="ui-monospace,monospace" font-weight="700" fill="${stroke}">${escapeHtml(kz.id)} · ${escapeHtml(kz.kind === "rf_antenna" ? "RF KO" : isCu ? "CU KO" : "CY KO")}</text>
+    </g>`;
+  }
+
+  // Explicit Plated / NPTH Mounting Holes on 2D Schematic
+  for (const mh of state.circuit.board.mounting_holes || []) {
+    const mx = mh.position_mm.x;
+    const my = mh.position_mm.y;
+    const rPad = (mh.pad_mm || 6.2) * 0.5;
+    const rDrill = (mh.drill_mm || 3.2) * 0.5;
+    const rClear = rPad + 1.2;
+    out += `<g class="sch-mhole">
+      <circle cx="${mx.toFixed(2)}" cy="${my.toFixed(2)}" r="${rClear.toFixed(2)}" fill="none" stroke="#94a3b8" stroke-width="0.28" stroke-dasharray="1.0,0.8"/>
+      <circle cx="${mx.toFixed(2)}" cy="${my.toFixed(2)}" r="${rPad.toFixed(2)}" fill="${mh.plated ? "#eab308" : "#cbd5e1"}" fill-opacity="0.35" stroke="${mh.plated ? "#b45309" : "#64748b"}" stroke-width="0.42"/>
+      <circle cx="${mx.toFixed(2)}" cy="${my.toFixed(2)}" r="${rDrill.toFixed(2)}" fill="#18181b" stroke="#09090b" stroke-width="0.25"/>
+      <text x="${mx.toFixed(2)}" y="${(my + rClear + 2.1).toFixed(2)}" text-anchor="middle" font-size="1.8" font-family="ui-monospace,monospace" font-weight="700" fill="#78716c">${escapeHtml(mh.id)}</text>
+    </g>`;
   }
 
   for (const tr of state.circuit.traces) {
@@ -5724,14 +5763,44 @@ function buildCmdKCatalog() {
       run: () => openDesignReviewModal(),
     },
     {
+      group: "Altium EDA Tools",
+      tag: "MECH",
+      title: "Add 4× M3 Plated Corner Mounting Holes",
+      sub: "Place Ø3.2mm ENIG-ringed corner mounting holes & verify DFM-302 clearances",
+      desc: "Adds symmetric M3 plated corner mounting holes to the PCB, 3D WebGPU mesh, 2D schematic, and Excellon drill output.",
+      keywords: "mounting holes m3 m2 drill mechanical dfm-302 corner standoffs",
+      badge: "M3",
+      run: () => addBoardCornerMountingHolesUi("M3"),
+    },
+    {
+      group: "Altium EDA Tools",
+      tag: "RF KO",
+      title: "Add RF Antenna Keepout Zone (DRC-301)",
+      sub: "Drop a 3D hatched RF antenna keepout region & enforce DRC-301 copper/courtyard exclusion",
+      desc: "Creates an Altium-style RF antenna keepout zone on the board edge and runs live DRC-301 violation detection.",
+      keywords: "keepout rf antenna copper exclusion drc-301 hatch zone ble wifi",
+      badge: "RF",
+      run: () => addBoardKeepoutZoneUi("rf_antenna"),
+    },
+    {
       group: "API & AI Integration",
       tag: "MCP / API",
       title: "OpenCircuit MCP Server, REST API & OpenAPI 3.1",
-      sub: "15 Rust stdio MCP tools, Connect-Go POST /mcp, /openapi.json & live tool runner",
-      desc: "Connect AI agents (Claude Desktop, Cursor, Antigravity) via Model Context Protocol or test live JSON API payloads against the active circuit.",
-      keywords: "mcp api rest openapi connect grpc agent claude cursor tools jsonrpc",
+      sub: "20 Rust stdio MCP tools, Connect-Go POST /mcp, live SSE sync & tool runner",
+      desc: "Connect AI agents (Claude Desktop, Cursor, Antigravity) via Model Context Protocol or stream live AI hardware edits into the 3D WebGPU Studio.",
+      keywords: "mcp api rest openapi connect grpc agent claude cursor tools jsonrpc live sync",
       badge: "MCP",
       run: () => openMcpModal(),
+    },
+    {
+      group: "API & AI Integration",
+      tag: "LIVE SYNC",
+      title: "Toggle Live Bidirectional MCP ↔ 3D Studio Sync",
+      sub: "Stream AI agent MCP tool edits in real time into the 3D WebGPU PCB via :8080 SSE",
+      desc: "Subscribes to /collab/stream?room=studio-live so any mutating MCP call immediately updates the live 3D board without resetting camera framing.",
+      keywords: "live sync sse mcp agent realtime bidirectional stream collab",
+      badge: "SSE",
+      run: () => toggleMcpLiveSync(),
     },
   );
   // 2. Current Board Components (instant DSO probe)
@@ -6424,8 +6493,9 @@ function renderCmdKIconHtml(it) {
 }
 
 function escAttr(s) {
-  return String(s || "").replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;");
+  return String(s || "").replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 }
+const escapeHtml = escAttr;
 
 function renderCmdKList() {
   const list = el("cmdk-list");
@@ -7208,6 +7278,8 @@ const MCP_TOOLS_CATALOG = [
   "auto_fix_drc",
   "inject_component_fault",
   "generate_design_review",
+  "add_keepout_zone",
+  "add_mounting_holes",
 ];
 
 function scoreToneColor(score) {
@@ -7684,14 +7756,19 @@ async function pingConnectGatewayMcp() {
   pill.classList.remove("online");
   pill.textContent = "Gateway: Checking…";
   try {
-    const r = await fetch("http://127.0.0.1:8080/healthz", { signal: AbortSignal.timeout(1200) });
+    const r = await fetch("http://127.0.0.1:8080/mcp", { signal: AbortSignal.timeout(1200) });
     if (r.ok) {
       pill.classList.add("online");
-      pill.textContent = "Gateway :8080 Online (MCP + REST)";
+      pill.textContent = "MCP + SSE :8080 Online";
+      return;
+    }
+    const h = await fetch("http://127.0.0.1:8080/healthz", { signal: AbortSignal.timeout(1200) });
+    if (h.ok) {
+      pill.textContent = ":8080 Legacy (restart `task up`)";
       return;
     }
   } catch {}
-  pill.textContent = "Standalone WASM · Run `task up:web` or `task mcp`";
+  pill.textContent = "Standalone WASM · `task up:web`";
 }
 
 function runLiveMcpToolPreview() {
@@ -7727,7 +7804,7 @@ function runLiveMcpToolPreview() {
         sign_off_status: d.sign_off_status,
         readiness_score: d.readiness_score,
         passed_gates: `${d.passed_gates}/${d.total_gates}`,
-        bom_total_usd: d.bom_total_usd,
+        bom_total_usd: Number((d.bom_total_usd || 0).toFixed(2)),
         cam_file_count: d.cam_file_count,
         gates: (d.gates || []).map((g) => `${g.passed ? "PASS" : "ACTION"} · ${g.name}: ${g.metric}`),
       };
@@ -7735,8 +7812,36 @@ function runLiveMcpToolPreview() {
       const res = JSON.parse(state.engine.auto_fix_drc_json());
       state.circuit = res.circuit;
       refreshEngineeringReports();
+      renderBoardMechanicsList();
       renderSchematicSvg();
       payload = res.fix;
+    } else if (tool === "add_keepout_zone") {
+      const bw = state.circuit?.board?.width_mm || 92;
+      const bh = state.circuit?.board?.height_mm || 64;
+      state.circuit = JSON.parse(
+        state.engine.add_keepout_zone_json("rf_antenna", "2.4GHz RF Antenna", bw * 0.5 - 11, -bh * 0.5 + 8.5, 16, 11),
+      );
+      el("yaml-editor").value = state.engine.export_yaml();
+      refreshEngineeringReports();
+      renderBoardMechanicsList();
+      renderSchematicSvg();
+      payload = {
+        action: "added",
+        total_keepouts: state.circuit.board.keepouts?.length || 0,
+        keepouts: state.circuit.board.keepouts,
+      };
+    } else if (tool === "add_mounting_holes") {
+      state.circuit = JSON.parse(state.engine.add_corner_mounting_holes_json("M3"));
+      el("yaml-editor").value = state.engine.export_yaml();
+      refreshEngineeringReports();
+      renderBoardMechanicsList();
+      renderSchematicSvg();
+      payload = {
+        action: "updated",
+        preset: "corners_m3",
+        total_holes: state.circuit.board.mounting_holes?.length || 0,
+        mounting_holes: state.circuit.board.mounting_holes,
+      };
     } else if (tool === "search_component_catalog") {
       payload = {
         total_catalog_size: state.catalog.length,
@@ -7897,13 +8002,30 @@ function wireProStudioFeatures() {
     }
   });
 
-  // OpenCircuit MCP & API Connect Modal
+  // OpenCircuit MCP & API Connect Modal + Live Bidirectional SSE Sync + Board Mechanics
+  el("btn-mech-m3")?.addEventListener("click", () => addBoardCornerMountingHolesUi("M3"));
+  el("btn-mech-m2")?.addEventListener("click", () => addBoardCornerMountingHolesUi("M2"));
+  el("btn-mech-rf-ko")?.addEventListener("click", () => addBoardKeepoutZoneUi("rf_antenna"));
+  el("btn-mech-cu-ko")?.addEventListener("click", () => addBoardKeepoutZoneUi("copper_keepout"));
+  el("btn-mech-clear")?.addEventListener("click", () => {
+    if (!state.engine) return;
+    state.circuit = JSON.parse(state.engine.clear_board_mechanics_json());
+    el("yaml-editor").value = state.engine.export_yaml();
+    refreshEngineeringReports();
+    renderBoardMechanicsList();
+    renderSchematicSvg();
+    scheduleLiveMcpPush("clear_board_mechanics");
+    setWhisper("Cleared board keepout zones & mounting holes");
+  });
+
   el("btn-mcp-modal")?.addEventListener("click", openMcpModal);
   el("btn-mcp-close")?.addEventListener("click", closeMcpModal);
   el("mcp-modal")?.addEventListener("click", (e) => {
     if (e.target === el("mcp-modal")) closeMcpModal();
   });
   el("btn-mcp-ping")?.addEventListener("click", pingConnectGatewayMcp);
+  el("btn-mcp-live-sync")?.addEventListener("click", () => toggleMcpLiveSync());
+  el("btn-mcp-push-board")?.addEventListener("click", () => pushStudioBoardToMcp("manual_push"));
   el("btn-mcp-run-test")?.addEventListener("click", runLiveMcpToolPreview);
   el("btn-copy-mcp-stdio")?.addEventListener("click", async () => {
     try {
@@ -7966,6 +8088,243 @@ function openDesignReviewModal() {
 
 function closeDesignReviewModal() {
   el("review-modal")?.classList.add("hidden");
+}
+
+// ============================================================================
+// ALTIUM BOARD MECHANICS (KEEPOUTS & MOUNTING HOLES) & LIVE BIDIRECTIONAL MCP SYNC
+// ============================================================================
+
+function addBoardCornerMountingHolesUi(metric = "M3") {
+  if (!state.engine) return;
+  state.circuit = JSON.parse(state.engine.add_corner_mounting_holes_json(metric));
+  el("yaml-editor").value = state.engine.export_yaml();
+  syncHistoryButtons();
+  refreshEngineeringReports();
+  renderBoardMechanicsList();
+  renderSchematicSvg();
+  scheduleLiveMcpPush("add_mounting_holes");
+  setWhisper(`Added 4× ${metric} plated corner mounting holes (ENIG rings + DFM-302 check)`);
+}
+
+function addBoardKeepoutZoneUi(kind = "rf_antenna") {
+  if (!state.engine || !state.circuit) return;
+  const bw = state.circuit.board.width_mm || 92;
+  const bh = state.circuit.board.height_mm || 64;
+  const existing = (state.circuit.board.keepouts || []).length;
+  const isCu = kind === "copper_keepout";
+  const x = isCu ? -bw * 0.5 + 13 + (existing % 3) * 4 : bw * 0.5 - 12 - (existing % 3) * 4;
+  const y = isCu ? bh * 0.5 - 9.5 : -bh * 0.5 + 8.5 + (existing % 2) * 12;
+  const w = isCu ? 15 : 17;
+  const h = isCu ? 10 : 11;
+  const label = isCu ? "HV Copper Keepout" : "2.4GHz RF Antenna";
+  state.circuit = JSON.parse(state.engine.add_keepout_zone_json(kind, label, x, y, w, h));
+  el("yaml-editor").value = state.engine.export_yaml();
+  syncHistoryButtons();
+  refreshEngineeringReports();
+  renderBoardMechanicsList();
+  renderSchematicSvg();
+  scheduleLiveMcpPush("add_keepout_zone");
+  setWhisper(`Added ${label} (${w}×${h}mm) — checking DRC-301 exclusions`);
+}
+
+function renderBoardMechanicsList() {
+  const list = el("board-mechanics-list");
+  const badge = el("mech-count-badge");
+  const clearBtn = el("btn-mech-clear");
+  if (!list || !state.circuit) return;
+  const keepouts = state.circuit.board.keepouts || [];
+  const holes = state.circuit.board.mounting_holes || [];
+  const total = keepouts.length + holes.length;
+  if (badge) badge.textContent = `${total} ${total === 1 ? "item" : "items"}`;
+  if (clearBtn) clearBtn.classList.toggle("hidden", total === 0);
+
+  if (total === 0) {
+    list.innerHTML = `<div class="muted-xs" style="padding:2px 0">No explicit keepout zones or mounting holes.</div>`;
+    return;
+  }
+
+  let html = "";
+  for (const kz of keepouts) {
+    const isCu = kz.kind === "copper_keepout";
+    const tagCls = isCu ? "cu" : "rf";
+    const tagTxt = isCu ? "CU KO" : kz.kind === "courtyard_keepout" ? "CY KO" : "RF KO";
+    html += `<div class="mech-row">
+      <div class="mech-row-left">
+        <span class="mech-tag ${tagCls}">${tagTxt}</span>
+        <span>${escapeHtml(kz.id)} · ${kz.width_mm.toFixed(0)}×${kz.height_mm.toFixed(0)}mm @ (${kz.center_mm.x.toFixed(0)},${kz.center_mm.y.toFixed(0)})</span>
+      </div>
+      <button class="mech-del-btn" data-del-ko="${escapeHtml(kz.id)}" title="Remove ${escapeHtml(kz.id)}">×</button>
+    </div>`;
+  }
+  if (holes.length > 0) {
+    const d = holes[0].drill_mm?.toFixed(1) || "3.2";
+    const p = holes[0].pad_mm?.toFixed(1) || "6.2";
+    html += `<div class="mech-row">
+      <div class="mech-row-left">
+        <span class="mech-tag mh">PTH ×${holes.length}</span>
+        <span>Ø${d}mm drill / Ø${p}mm ENIG (${holes.map((h) => h.id).join(", ")})</span>
+      </div>
+      <button class="mech-del-btn" data-del-all-mh="1" title="Remove Mounting Holes">×</button>
+    </div>`;
+  }
+  list.innerHTML = html;
+
+  for (const btn of list.querySelectorAll("[data-del-ko]")) {
+    btn.onclick = () => {
+      const id = btn.dataset.delKo;
+      state.circuit = JSON.parse(state.engine.remove_keepout_zone_json(id));
+      el("yaml-editor").value = state.engine.export_yaml();
+      refreshEngineeringReports();
+      renderBoardMechanicsList();
+      renderSchematicSvg();
+      scheduleLiveMcpPush("remove_keepout_zone");
+      setWhisper(`Removed keepout ${id}`);
+    };
+  }
+  const delMh = list.querySelector("[data-del-all-mh]");
+  if (delMh) {
+    delMh.onclick = () => {
+      for (const h of [...(state.circuit.board.mounting_holes || [])]) {
+        state.circuit = JSON.parse(state.engine.remove_mounting_hole_json(h.id));
+      }
+      el("yaml-editor").value = state.engine.export_yaml();
+      refreshEngineeringReports();
+      renderBoardMechanicsList();
+      renderSchematicSvg();
+      scheduleLiveMcpPush("remove_mounting_holes");
+      setWhisper("Removed mounting holes");
+    };
+  }
+}
+
+function appendMcpSyncLog(line) {
+  const ts = new Date().toLocaleTimeString([], { hour12: false, hour: "2-digit", minute: "2-digit", second: "2-digit" });
+  state.mcpSyncLog.unshift(`[${ts}] ${line}`);
+  if (state.mcpSyncLog.length > 18) state.mcpSyncLog.pop();
+  const box = el("mcp-live-log");
+  if (box) box.textContent = state.mcpSyncLog.join("\n");
+}
+
+function updateMcpSyncButtonsUi() {
+  const btn = el("btn-mcp-live-sync");
+  const dot = el("mcp-sync-dot");
+  const lbl = el("mcp-pill-label");
+  if (btn) {
+    btn.classList.toggle("active", state.mcpLiveSync);
+    btn.textContent = state.mcpLiveSync ? "Live Sync: ON" : "Live Sync: OFF";
+  }
+  if (dot) dot.classList.toggle("active", state.mcpLiveSync);
+  if (lbl) lbl.textContent = state.mcpLiveSync ? "MCP · LIVE" : "MCP";
+}
+
+function toggleMcpLiveSync(forceOn = null) {
+  const next = forceOn === null ? !state.mcpLiveSync : Boolean(forceOn);
+  if (state.mcpEventSource) {
+    state.mcpEventSource.close();
+    state.mcpEventSource = null;
+  }
+  state.mcpLiveSync = next;
+  updateMcpSyncButtonsUi();
+
+  if (!next) {
+    appendMcpSyncLog("Disconnected from :8080 Live Sync SSE stream");
+    setWhisper("MCP Live Sync paused");
+    return;
+  }
+
+  const url = `http://127.0.0.1:8080/collab/stream?room=studio-live&client_id=${encodeURIComponent(state.mcpClientId)}`;
+  appendMcpSyncLog("Connecting to :8080/collab/stream?room=studio-live …");
+  try {
+    const es = new EventSource(url);
+    state.mcpEventSource = es;
+    es.onopen = () => {
+      appendMcpSyncLog("Connected · listening for AI agent MCP edits in real time");
+      setWhisper("Live MCP ↔ 3D Studio Sync active (:8080)");
+    };
+    es.onmessage = (evt) => {
+      if (!evt.data) return;
+      try {
+        const msg = JSON.parse(evt.data);
+        if (msg.event_type === "connected") {
+          appendMcpSyncLog(`Room studio-live joined (${msg.peers || 1} peer(s))`);
+          return;
+        }
+        if (msg.client_id && msg.client_id === state.mcpClientId) return;
+        if (msg.yaml_src && (msg.event_type === "mcp_sync" || msg.event_type === "sync")) {
+          applyRemoteMcpYaml(msg.yaml_src, msg.user_name || "MCP Agent", msg.tool_name || msg.event_type);
+        }
+      } catch (err) {
+        appendMcpSyncLog(`SSE parse notice: ${err}`);
+      }
+    };
+    es.onerror = () => {
+      appendMcpSyncLog("Waiting for Connect-Go Gateway (:8080) — run `task up:web`");
+    };
+  } catch (err) {
+    state.mcpLiveSync = false;
+    updateMcpSyncButtonsUi();
+    appendMcpSyncLog(`SSE unavailable: ${err}`);
+  }
+}
+
+function applyRemoteMcpYaml(yamlSrc, actor = "MCP Agent", toolName = "mcp_sync") {
+  if (!state.engine || !yamlSrc) return;
+  try {
+    state.mcpApplyingRemote = true;
+    const res = JSON.parse(state.engine.apply_synced_yaml_json(yamlSrc));
+    state.circuit = res.circuit;
+    el("circuit-title").textContent = state.circuit.name;
+    el("yaml-editor").value = state.engine.export_yaml();
+    el("yaml-status").textContent = "Synced (MCP)";
+    syncBoardPlatformUi();
+    syncHistoryButtons();
+    refreshEngineeringReports();
+    renderOutliner();
+    renderNetTree();
+    renderSwitchBench();
+    renderSpatialProbesList();
+    renderBoardMechanicsList();
+    renderSchematicSvg();
+    if (state.activeToolTab === "perf") refreshPerformanceLab();
+    appendMcpSyncLog(`← ${actor} · ${toolName} (${state.circuit.components.length} parts, ${state.circuit.board.keepouts?.length || 0} KO, ${state.circuit.board.mounting_holes?.length || 0} MH)`);
+    setWhisper(`Live MCP Sync: ${actor} executed ${toolName}`);
+  } catch (err) {
+    appendMcpSyncLog(`Failed applying synced YAML: ${err}`);
+  } finally {
+    state.mcpApplyingRemote = false;
+  }
+}
+
+function scheduleLiveMcpPush(reason = "studio_edit") {
+  if (!state.mcpLiveSync || state.mcpApplyingRemote) return;
+  clearTimeout(state.mcpPushTimer);
+  state.mcpPushTimer = setTimeout(() => {
+    pushStudioBoardToMcp(reason);
+  }, 450);
+}
+
+async function pushStudioBoardToMcp(reason = "studio_sync") {
+  if (!state.engine) return;
+  const yaml = state.engine.export_yaml();
+  try {
+    const r = await fetch("http://127.0.0.1:8080/api/v1/mcp/tools/compile_yaml_circuit", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "X-OpenCircuit-Source": state.mcpClientId,
+      },
+      body: JSON.stringify({ yaml_source: yaml }),
+      signal: AbortSignal.timeout(3000),
+    });
+    if (r.ok) {
+      appendMcpSyncLog(`→ Studio pushed board YAML to MCP gateway (${reason})`);
+      if (reason === "manual_push") setWhisper("Pushed active 3D Studio PCB into MCP agent workspace");
+    } else {
+      appendMcpSyncLog(`Push returned HTTP ${r.status}`);
+    }
+  } catch (err) {
+    appendMcpSyncLog(`Gateway :8080 unreachable for push (${err.message || err})`);
+  }
 }
 
 boot();

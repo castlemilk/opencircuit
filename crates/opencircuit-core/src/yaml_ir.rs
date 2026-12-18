@@ -30,6 +30,8 @@ pub struct YamlDocument {
     pub components: BTreeMap<String, YamlComponent>,
     #[serde(default)]
     pub nets: BTreeMap<String, Vec<String>>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub spatial_noise_probes: Vec<SpatialNoiseSource>,
 }
 
 fn default_version() -> String {
@@ -54,6 +56,12 @@ pub struct YamlBoard {
     pub ambient_temp_c: f64,
     #[serde(default)]
     pub silkscreen: Option<String>,
+    #[serde(default)]
+    pub gnd_copper_pour: bool,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub keepouts: Vec<KeepoutZone>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub mounting_holes: Vec<MountingHole>,
 }
 
 fn default_board_w() -> f64 {
@@ -83,6 +91,9 @@ impl Default for YamlBoard {
             layers: default_layers(),
             ambient_temp_c: default_ambient(),
             silkscreen: None,
+            gnd_copper_pour: false,
+            keepouts: Vec::new(),
+            mounting_holes: Vec::new(),
         }
     }
 }
@@ -188,9 +199,12 @@ pub fn compile_yaml(yaml_source: &str) -> Result<(Circuit, Vec<String>), YamlCom
             .board
             .silkscreen
             .unwrap_or_else(|| doc.name.to_ascii_uppercase()),
-        gnd_copper_pour: false,
+        gnd_copper_pour: doc.board.gnd_copper_pour,
         style: doc.board.style,
+        keepouts: doc.board.keepouts,
+        mounting_holes: doc.board.mounting_holes,
     };
+    circuit.spatial_noise_probes = doc.spatial_noise_probes;
 
     // Grid auto-placement fallback when position is omitted
     let total = doc.components.len().max(1);
@@ -456,10 +470,51 @@ pub fn export_yaml(circuit: &Circuit) -> Result<String, serde_yaml::Error> {
             layers: circuit.board.layer_count,
             ambient_temp_c: circuit.board.ambient_temp_c,
             silkscreen: Some(circuit.board.silkscreen_title.clone()),
+            gnd_copper_pour: circuit.board.gnd_copper_pour,
+            keepouts: circuit.board.keepouts.clone(),
+            mounting_holes: circuit.board.mounting_holes.clone(),
         },
         components,
         nets,
+        spatial_noise_probes: circuit.spatial_noise_probes.clone(),
     };
 
     serde_yaml::to_string(&doc)
+}
+
+#[cfg(test)]
+mod yaml_roundtrip_tests {
+    use super::*;
+
+    #[test]
+    fn yaml_roundtrip_preserves_keepouts_mounting_and_noise() {
+        let mut c = crate::presets::load_preset("mosfet_led_driver").unwrap();
+        c.board.add_corner_mounting_holes("M3");
+        c.board.keepouts.push(KeepoutZone {
+            id: "KO1".into(),
+            label: "2.4GHz BLE Antenna".into(),
+            kind: KeepoutKind::RfAntenna,
+            center_mm: Vec2::new(34.0, -20.0),
+            width_mm: 14.0,
+            height_mm: 10.0,
+        });
+        c.spatial_noise_probes.push(SpatialNoiseSource {
+            id: "EMI1".into(),
+            label: "Buck EMI".into(),
+            kind: NoiseSourceKind::EmiRadiator,
+            position_mm: Vec2::new(4.0, -6.0),
+            radius_mm: 12.0,
+            amplitude_v: 0.45,
+            frequency_hz: 240_000.0,
+            enabled: true,
+        });
+
+        let yaml = export_yaml(&c).unwrap();
+        let (rebuilt, _diag) = compile_yaml(&yaml).unwrap();
+        assert_eq!(rebuilt.board.mounting_holes.len(), 4);
+        assert_eq!(rebuilt.board.keepouts.len(), 1);
+        assert_eq!(rebuilt.board.keepouts[0].kind, KeepoutKind::RfAntenna);
+        assert_eq!(rebuilt.spatial_noise_probes.len(), 1);
+        assert_eq!(rebuilt.spatial_noise_probes[0].id, "EMI1");
+    }
 }

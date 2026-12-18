@@ -344,6 +344,7 @@ mod browser {
                 ambient_temp_c: 25.0,
                 silkscreen_title: clean_name.to_uppercase(),
                 gnd_copper_pour: style == BoardStyle::Pcb,
+                ..Default::default()
             };
 
             let mut v1_x: f64 = (-w * 0.36).max(-w * 0.5 + 10.0);
@@ -2550,6 +2551,93 @@ mod browser {
                 "circuit": self.circuit
             })
             .to_string()
+        }
+
+        /// Adds an Altium-style RF Antenna, Copper, or Courtyard Keepout Zone onto the active PCB.
+        pub fn add_keepout_zone_json(
+            &mut self,
+            kind: &str,
+            label: &str,
+            x_mm: f64,
+            y_mm: f64,
+            width_mm: f64,
+            height_mm: f64,
+        ) -> String {
+            self.push_undo_internal();
+            let ko_kind = KeepoutKind::parse_str(kind);
+            let mut idx = 1usize;
+            let ko_id = loop {
+                let cand = format!("KO{idx}");
+                if !self.circuit.board.keepouts.iter().any(|k| k.id == cand) {
+                    break cand;
+                }
+                idx += 1;
+            };
+            let clean_label = if label.trim().is_empty() {
+                ko_kind.display_name().to_string()
+            } else {
+                label.trim().to_string()
+            };
+            self.circuit.board.keepouts.push(KeepoutZone {
+                id: ko_id,
+                label: clean_label,
+                kind: ko_kind,
+                center_mm: Vec2::new(x_mm, y_mm),
+                width_mm: width_mm.clamp(3.0, 80.0),
+                height_mm: height_mm.clamp(3.0, 80.0),
+            });
+            self.mesh_dirty = true;
+            self.get_circuit_json()
+        }
+
+        /// Removes a Keepout Zone by ID.
+        pub fn remove_keepout_zone_json(&mut self, id: &str) -> String {
+            self.push_undo_internal();
+            self.circuit.board.keepouts.retain(|k| k.id != id);
+            self.mesh_dirty = true;
+            self.get_circuit_json()
+        }
+
+        /// Adds 4 symmetric plated corner mounting holes (`M2`, `M2.5`, or `M3`).
+        pub fn add_corner_mounting_holes_json(&mut self, metric: &str) -> String {
+            self.push_undo_internal();
+            self.circuit.board.add_corner_mounting_holes(metric);
+            self.mesh_dirty = true;
+            self.get_circuit_json()
+        }
+
+        /// Removes a Mounting Hole by ID.
+        pub fn remove_mounting_hole_json(&mut self, id: &str) -> String {
+            self.push_undo_internal();
+            self.circuit.board.mounting_holes.retain(|h| h.id != id);
+            self.mesh_dirty = true;
+            self.get_circuit_json()
+        }
+
+        /// Clears all explicit Keepout Zones & Mounting Holes from the active board.
+        pub fn clear_board_mechanics_json(&mut self) -> String {
+            self.push_undo_internal();
+            self.circuit.board.keepouts.clear();
+            self.circuit.board.mounting_holes.clear();
+            self.mesh_dirty = true;
+            self.get_circuit_json()
+        }
+
+        /// Applies a live-synced YAML update from an MCP agent or collaborator WITHOUT resetting the user's 3D camera.
+        pub fn apply_synced_yaml_json(&mut self, yaml_src: &str) -> Result<String, JsValue> {
+            let (circuit, diagnostics) = compile_yaml(yaml_src)
+                .map_err(|e| JsValue::from_str(&e.to_string()))?;
+            self.push_undo_internal();
+            self.circuit = circuit;
+            self.simulator = LiveSimulator::new(self.circuit.clone(), self.sim_config.clone());
+            let _ = self.simulator.solve_dc_operating_point();
+            let _ = self.simulator.step(0.004);
+            self.mesh_dirty = true;
+            Ok(serde_json::json!({
+                "circuit": &self.circuit,
+                "diagnostics": diagnostics,
+            })
+            .to_string())
         }
 
         fn push_undo_internal(&mut self) {

@@ -14,7 +14,8 @@ type CollabEvent struct {
 	Room      string `json:"room"`
 	ClientID  string `json:"client_id"`
 	UserName  string `json:"user_name"`
-	EventType string `json:"event_type"` // "sync" | "select" | "join" | "leave"
+	EventType string `json:"event_type"` // "sync" | "mcp_sync" | "select" | "join" | "leave"
+	ToolName  string `json:"tool_name,omitempty"`
 	Selected  string `json:"selected,omitempty"`
 	YamlSrc   string `json:"yaml_src,omitempty"`
 	Timestamp string `json:"timestamp"`
@@ -40,7 +41,9 @@ func (h *CollabHub) RegisterRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("/collab/rooms", h.handleRooms)
 }
 
-func (h *CollabHub) publish(room string, ev CollabEvent) int {
+// Publish broadcasts a live hardware sync event to all SSE subscribers in `room`
+// and caches the latest circuit YAML for late-joining browser Studio clients.
+func (h *CollabHub) Publish(room string, ev CollabEvent) int {
 	ev.Room = room
 	if ev.Timestamp == "" {
 		ev.Timestamp = time.Now().UTC().Format(time.RFC3339)
@@ -65,6 +68,13 @@ func (h *CollabHub) publish(room string, ev CollabEvent) int {
 	}
 	h.mu.Unlock()
 	return delivered
+}
+
+// LastYAML returns the most recently cached circuit YAML for a room.
+func (h *CollabHub) LastYAML(room string) string {
+	h.mu.RLock()
+	defer h.mu.RUnlock()
+	return h.lastYaml[room]
 }
 
 func (h *CollabHub) handleStream(w http.ResponseWriter, r *http.Request) {
@@ -153,7 +163,7 @@ func (h *CollabHub) handleBroadcast(w http.ResponseWriter, r *http.Request) {
 	if ev.Room == "" {
 		ev.Room = "default-lab"
 	}
-	delivered := h.publish(ev.Room, ev)
+	delivered := h.Publish(ev.Room, ev)
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(map[string]any{
 		"ok":        true,

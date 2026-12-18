@@ -699,6 +699,130 @@ impl McpServer {
                 let dossier = sim::generate_design_review_report(c, &self.sim_config, &core::DesignRules::default());
                 serde_json::to_value(dossier).map_err(|e| e.to_string())
             }
+            "add_keepout_zone" => {
+                let cid = self.resolve_circuit_id(args)?;
+                let c = self.circuits.get_mut(&cid).unwrap();
+                if args.get("clear_all").and_then(Value::as_bool).unwrap_or(false) {
+                    c.board.keepouts.clear();
+                    let drc = core::run_drc_erc(c, None);
+                    return Ok(json!({
+                        "action": "cleared",
+                        "circuit_id": cid,
+                        "total_keepouts": 0,
+                        "drc_errors": drc.error_count
+                    }));
+                }
+                let kind_str = args
+                    .get("kind")
+                    .and_then(Value::as_str)
+                    .unwrap_or("rf_antenna");
+                let kind = core::KeepoutKind::parse_str(kind_str);
+                let mut idx = 1usize;
+                let ko_id = loop {
+                    let cand = format!("KO{idx}");
+                    if !c.board.keepouts.iter().any(|k| k.id == cand) {
+                        break cand;
+                    }
+                    idx += 1;
+                };
+                let label = args
+                    .get("label")
+                    .and_then(Value::as_str)
+                    .map(String::from)
+                    .unwrap_or_else(|| kind.display_name().to_string());
+                let x = args
+                    .get("x_mm")
+                    .and_then(Value::as_f64)
+                    .unwrap_or(c.board.width_mm * 0.5 - 10.0);
+                let y = args
+                    .get("y_mm")
+                    .and_then(Value::as_f64)
+                    .unwrap_or(-c.board.height_mm * 0.5 + 8.0);
+                let w = args.get("width_mm").and_then(Value::as_f64).unwrap_or(16.0).clamp(3.0, 80.0);
+                let h = args.get("height_mm").and_then(Value::as_f64).unwrap_or(11.0).clamp(3.0, 80.0);
+                let zone = core::KeepoutZone {
+                    id: ko_id,
+                    label,
+                    kind,
+                    center_mm: core::Vec2::new(x, y),
+                    width_mm: w,
+                    height_mm: h,
+                };
+                c.board.keepouts.push(zone.clone());
+                let drc = core::run_drc_erc(c, None);
+                let ko_violations: Vec<_> = drc
+                    .violations
+                    .iter()
+                    .filter(|v| v.code == "DRC-301")
+                    .cloned()
+                    .collect();
+                Ok(json!({
+                    "action": "added",
+                    "circuit_id": cid,
+                    "keepout": zone,
+                    "total_keepouts": c.board.keepouts.len(),
+                    "drc_301_count": ko_violations.len(),
+                    "violations": ko_violations
+                }))
+            }
+            "add_mounting_holes" => {
+                let cid = self.resolve_circuit_id(args)?;
+                let c = self.circuits.get_mut(&cid).unwrap();
+                if args.get("clear_all").and_then(Value::as_bool).unwrap_or(false) {
+                    c.board.mounting_holes.clear();
+                    return Ok(json!({
+                        "action": "cleared",
+                        "circuit_id": cid,
+                        "total_holes": 0
+                    }));
+                }
+                if let Some(preset) = args.get("preset").and_then(Value::as_str) {
+                    let metric = match preset.to_ascii_lowercase().as_str() {
+                        "corners_m2" | "m2" => "M2",
+                        "corners_m2_5" | "corners_m2.5" | "m2.5" | "m2_5" => "M2.5",
+                        _ => "M3",
+                    };
+                    c.board.add_corner_mounting_holes(metric);
+                } else if args.get("x_mm").is_some() || args.get("y_mm").is_some() {
+                    let mut idx = 1usize;
+                    let mh_id = loop {
+                        let cand = format!("MH{idx}");
+                        if !c.board.mounting_holes.iter().any(|h| h.id == cand) {
+                            break cand;
+                        }
+                        idx += 1;
+                    };
+                    let drill_mm = args.get("drill_mm").and_then(Value::as_f64).unwrap_or(3.2).clamp(1.0, 10.0);
+                    let pad_mm = args.get("pad_mm").and_then(Value::as_f64).unwrap_or(drill_mm + 3.0).max(drill_mm + 1.0);
+                    c.board.mounting_holes.push(core::MountingHole {
+                        id: mh_id,
+                        position_mm: core::Vec2::new(
+                            args.get("x_mm").and_then(Value::as_f64).unwrap_or(0.0),
+                            args.get("y_mm").and_then(Value::as_f64).unwrap_or(0.0),
+                        ),
+                        drill_mm,
+                        pad_mm,
+                        plated: args.get("plated").and_then(Value::as_bool).unwrap_or(true),
+                    });
+                } else {
+                    c.board.add_corner_mounting_holes("M3");
+                }
+                let drc = core::run_drc_erc(c, None);
+                let dfm_302: Vec<_> = drc
+                    .violations
+                    .iter()
+                    .filter(|v| v.code == "DFM-302")
+                    .cloned()
+                    .collect();
+                Ok(json!({
+                    "action": "updated",
+                    "circuit_id": cid,
+                    "total_holes": c.board.mounting_holes.len(),
+                    "mounting_holes": c.board.mounting_holes,
+                    "dfm_302_count": dfm_302.len(),
+                    "violations": dfm_302
+                }))
+            }
             other => Err(format!("Unknown OpenCircuit MCP tool '{other}'")),
         }
     }
@@ -1036,6 +1160,40 @@ fn tool_definitions() -> Vec<Value> {
                 "properties": { "circuit_id": { "type": "string" } }
             }
         }),
+        json!({
+            "name": "add_keepout_zone",
+            "description": "Add an Altium-style RF Antenna, Copper, or Courtyard Keepout Zone onto the PCB and immediately verify DRC-301 intrusion rules.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "circuit_id": { "type": "string" },
+                    "kind": { "type": "string", "enum": ["rf_antenna", "copper_keepout", "courtyard_keepout"], "default": "rf_antenna" },
+                    "label": { "type": "string" },
+                    "x_mm": { "type": "number" },
+                    "y_mm": { "type": "number" },
+                    "width_mm": { "type": "number", "default": 16.0 },
+                    "height_mm": { "type": "number", "default": 11.0 },
+                    "clear_all": { "type": "boolean", "default": false }
+                }
+            }
+        }),
+        json!({
+            "name": "add_mounting_holes",
+            "description": "Add 4 symmetric M2 / M2.5 / M3 plated corner mounting holes or a custom plated/NPTH mounting hole and verify DFM-302 mechanical clearances.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "circuit_id": { "type": "string" },
+                    "preset": { "type": "string", "enum": ["corners_m3", "corners_m2_5", "corners_m2"] },
+                    "x_mm": { "type": "number" },
+                    "y_mm": { "type": "number" },
+                    "drill_mm": { "type": "number", "default": 3.2 },
+                    "pad_mm": { "type": "number", "default": 6.2 },
+                    "plated": { "type": "boolean", "default": true },
+                    "clear_all": { "type": "boolean", "default": false }
+                }
+            }
+        }),
     ]
 }
 
@@ -1108,11 +1266,11 @@ mod tests {
             .unwrap();
         assert_eq!(init["result"]["serverInfo"]["name"], "opencircuit-mcp");
 
-        // 2. Tools list exposes all 18 engineering tools
+        // 2. Tools list exposes all 20 engineering tools
         let tools = srv
             .handle_jsonrpc(&json!({ "jsonrpc": "2.0", "id": 2, "method": "tools/list" }))
             .unwrap();
-        assert_eq!(tools["result"]["tools"].as_array().unwrap().len(), 18);
+        assert_eq!(tools["result"]["tools"].as_array().unwrap().len(), 20);
 
         // 3. Drop an EMI noise component & analyze circuit performance
         let add_emi = srv
@@ -1203,5 +1361,24 @@ mod tests {
             .unwrap();
         assert_eq!(rev["result"]["isError"], false);
         assert_eq!(rev["result"]["structuredContent"]["gates"].as_array().unwrap().len(), 6);
+
+        // 7. Test Board Mechanical Tools (#19 add_keepout_zone, #20 add_mounting_holes)
+        let ko = srv
+            .handle_jsonrpc(&json!({
+                "jsonrpc": "2.0", "id": 12, "method": "tools/call",
+                "params": { "name": "add_keepout_zone", "arguments": { "circuit_id": "mosfet_led_driver", "kind": "rf_antenna", "label": "2.4GHz BLE Antenna", "x_mm": 34.0, "y_mm": -20.0, "width_mm": 14.0, "height_mm": 10.0 } }
+            }))
+            .unwrap();
+        assert_eq!(ko["result"]["isError"], false);
+        assert_eq!(ko["result"]["structuredContent"]["total_keepouts"], 1);
+
+        let mh = srv
+            .handle_jsonrpc(&json!({
+                "jsonrpc": "2.0", "id": 13, "method": "tools/call",
+                "params": { "name": "add_mounting_holes", "arguments": { "circuit_id": "mosfet_led_driver", "preset": "corners_m3" } }
+            }))
+            .unwrap();
+        assert_eq!(mh["result"]["isError"], false);
+        assert_eq!(mh["result"]["structuredContent"]["total_holes"], 4);
     }
 }

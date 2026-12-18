@@ -105,10 +105,12 @@ func (nb *NativeMCPBridge) ForwardRaw(rawJSON []byte) ([]byte, error) {
 
 // GatewayAPI exposes clean REST JSON (/api/v1/*), OpenAPI 3.1 (/openapi.json),
 // interactive API docs (/docs), and a Streamable HTTP MCP endpoint (POST /mcp)
-// on top of the Connect-Go EngineBridge + optional NativeMCPBridge (all 18 Rust EDA tools).
+// on top of the Connect-Go EngineBridge + optional NativeMCPBridge (all 20 Rust EDA tools)
+// with live SSE CollabHub bidirectional broadcast into the 3D WebGPU Studio.
 type GatewayAPI struct {
 	bridge    *EngineBridge
 	nativeMCP *NativeMCPBridge
+	collab    *CollabHub
 }
 
 func NewGatewayAPI(bridge *EngineBridge) *GatewayAPI {
@@ -117,6 +119,89 @@ func NewGatewayAPI(bridge *EngineBridge) *GatewayAPI {
 		nb = &NativeMCPBridge{bin: bin}
 	}
 	return &GatewayAPI{bridge: bridge, nativeMCP: nb}
+}
+
+// AttachCollabHub connects GatewayAPI to the live SSE CollabHub so mutating MCP tool calls
+// immediately stream updated circuit YAML to connected 3D WebGPU Browser Studios.
+func (g *GatewayAPI) AttachCollabHub(hub *CollabHub) {
+	g.collab = hub
+}
+
+var mutatingMCPTools = map[string]bool{
+	"load_preset":              true,
+	"compile_yaml_circuit":     true,
+	"add_or_move_component":    true,
+	"add_noise_emitter":        true,
+	"ingest_datasheet_to_spec": true,
+	"optimize_layout_and_drc":  true,
+	"auto_fix_drc":             true,
+	"inject_component_fault":   true,
+	"add_keepout_zone":         true,
+	"add_mounting_holes":       true,
+	"autoroute_board":          true,
+}
+
+func (g *GatewayAPI) broadcastMCPSync(ctx context.Context, toolName string, args map[string]any, sourceClient string) {
+	if g.collab == nil || !mutatingMCPTools[toolName] {
+		return
+	}
+	var yamlSrc string
+	if g.nativeMCP != nil {
+		expArgs := map[string]any{}
+		if cid, ok := args["circuit_id"].(string); ok && cid != "" {
+			expArgs["circuit_id"] = cid
+		}
+		reqBytes, _ := json.Marshal(map[string]any{
+			"jsonrpc": "2.0",
+			"id":      "live-sync-export",
+			"method":  "tools/call",
+			"params": map[string]any{
+				"name":      "export_circuit_yaml",
+				"arguments": expArgs,
+			},
+		})
+		if respBytes, err := g.nativeMCP.ForwardRaw(reqBytes); err == nil {
+			var parsed struct {
+				Result struct {
+					StructuredContent struct {
+						Yaml string `json:"yaml"`
+					} `json:"structuredContent"`
+				} `json:"result"`
+			}
+			if json.Unmarshal(respBytes, &parsed) == nil && parsed.Result.StructuredContent.Yaml != "" {
+				yamlSrc = parsed.Result.StructuredContent.Yaml
+			}
+		}
+	}
+	if yamlSrc == "" && toolName == "compile_yaml_circuit" {
+		if ys, ok := args["yaml_source"].(string); ok {
+			yamlSrc = ys
+		}
+	}
+	if yamlSrc == "" && g.bridge != nil {
+		if cid, ok := args["circuit_id"].(string); ok && cid != "" {
+			if resp, err := g.bridge.ExportYaml(ctx, connect.NewRequest(&v1.ExportYamlRequest{CircuitId: cid})); err == nil {
+				yamlSrc = resp.Msg.YamlSource
+			}
+		}
+	}
+	if yamlSrc == "" {
+		return
+	}
+	clientID := sourceClient
+	userName := "MCP Agent"
+	if clientID == "" {
+		clientID = "mcp-agent"
+	} else if strings.HasPrefix(clientID, "studio-") {
+		userName = "Browser Studio"
+	}
+	g.collab.Publish("studio-live", CollabEvent{
+		ClientID:  clientID,
+		UserName:  userName,
+		EventType: "mcp_sync",
+		ToolName:  toolName,
+		YamlSrc:   yamlSrc,
+	})
 }
 
 func (g *GatewayAPI) RegisterRoutes(mux *http.ServeMux) {
@@ -487,12 +572,13 @@ type mcpRequest struct {
 func (g *GatewayAPI) handleMCP(w http.ResponseWriter, r *http.Request) {
 	if r.Method == http.MethodGet {
 		writeJSON(w, http.StatusOK, map[string]any{
-			"name":              "opencircuit-http-mcp",
-			"protocolVersion":   "2025-03-26",
-			"transport":         "streamable-http",
+			"name":               "opencircuit-http-mcp",
+			"protocolVersion":    "2025-03-26",
+			"transport":          "streamable-http",
 			"native_rust_bridge": g.nativeMCP != nil,
-			"stdio_alternative": "opencircuit-engine mcp",
-			"openapi":           "/openapi.json",
+			"live_sync_sse":      "/collab/stream?room=studio-live",
+			"stdio_alternative":  "opencircuit-engine mcp",
+			"openapi":            "/openapi.json",
 		})
 		return
 	}
@@ -526,9 +612,20 @@ func (g *GatewayAPI) handleMCP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Prefer native 18-tool Rust MCP bridge when local opencircuit-engine binary is present
+	sourceClient := strings.TrimSpace(r.Header.Get("X-OpenCircuit-Source"))
+
+	// Prefer native 20-tool Rust MCP bridge when local opencircuit-engine binary is present
 	if g.nativeMCP != nil {
 		if respBytes, bErr := g.nativeMCP.ForwardRaw(rawBody); bErr == nil {
+			if req.Method == "tools/call" && !strings.Contains(string(respBytes), `"isError":true`) {
+				var p struct {
+					Name      string         `json:"name"`
+					Arguments map[string]any `json:"arguments"`
+				}
+				if json.Unmarshal(req.Params, &p) == nil {
+					g.broadcastMCPSync(r.Context(), p.Name, p.Arguments, sourceClient)
+				}
+			}
 			w.Header().Set("Content-Type", "application/json")
 			w.WriteHeader(http.StatusOK)
 			_, _ = w.Write(respBytes)
@@ -544,6 +641,17 @@ func (g *GatewayAPI) handleMCP(w http.ResponseWriter, r *http.Request) {
 			"error":   rpcErr,
 		})
 		return
+	}
+	if req.Method == "tools/call" {
+		if rm, ok := res.(map[string]any); ok && rm["isError"] == false {
+			var p struct {
+				Name      string         `json:"name"`
+				Arguments map[string]any `json:"arguments"`
+			}
+			if json.Unmarshal(req.Params, &p) == nil {
+				g.broadcastMCPSync(r.Context(), p.Name, p.Arguments, sourceClient)
+			}
+		}
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
 		"jsonrpc": "2.0",
@@ -568,6 +676,7 @@ func (g *GatewayAPI) handleRESTToolCall(w http.ResponseWriter, r *http.Request) 
 	if args == nil {
 		args = map[string]any{}
 	}
+	sourceClient := strings.TrimSpace(r.Header.Get("X-OpenCircuit-Source"))
 	rpcReq, _ := json.Marshal(map[string]any{
 		"jsonrpc": "2.0",
 		"id":      1,
@@ -579,6 +688,9 @@ func (g *GatewayAPI) handleRESTToolCall(w http.ResponseWriter, r *http.Request) 
 	})
 	if g.nativeMCP != nil {
 		if respBytes, err := g.nativeMCP.ForwardRaw(rpcReq); err == nil {
+			if !strings.Contains(string(respBytes), `"isError":true`) {
+				g.broadcastMCPSync(r.Context(), toolName, args, sourceClient)
+			}
 			w.Header().Set("Content-Type", "application/json")
 			w.WriteHeader(http.StatusOK)
 			_, _ = w.Write(respBytes)
@@ -590,6 +702,7 @@ func (g *GatewayAPI) handleRESTToolCall(w http.ResponseWriter, r *http.Request) 
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
 		return
 	}
+	g.broadcastMCPSync(r.Context(), toolName, args, sourceClient)
 	writeJSON(w, http.StatusOK, map[string]any{"tool": toolName, "result": out})
 }
 
@@ -839,7 +952,7 @@ func buildOpenAPISpec() map[string]any {
 			"/api/v1/simulate":        map[string]any{"post": map[string]any{"summary": "Run MNA DC/Transient/AC simulation"}},
 			"/api/v1/render":          map[string]any{"post": map[string]any{"summary": "Render stylized 3D hardware PNG snapshot"}},
 			"/api/v1/impedance":       map[string]any{"post": map[string]any{"summary": "IPC-2141 Microstrip/Stripline impedance & IPC-2221 ampacity calculator"}},
-			"/api/v1/mcp/tools/{tool}": map[string]any{"post": map[string]any{"summary": "Invoke any of the 18 OpenCircuit MCP EDA tools over plain REST JSON"}},
+			"/api/v1/mcp/tools/{tool}": map[string]any{"post": map[string]any{"summary": "Invoke any of the 20 OpenCircuit MCP EDA tools over plain REST JSON (auto-broadcasts live SSE sync to 3D Studio)"}},
 			"/collab/stream":          map[string]any{"get": map[string]any{"summary": "SSE stream for real-time collaborative design rooms"}},
 			"/collab/broadcast":       map[string]any{"post": map[string]any{"summary": "Broadcast YAML/selection update to collaborators"}},
 		},

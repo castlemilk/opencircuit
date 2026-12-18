@@ -72,3 +72,24 @@ func TestOpenAPIAndImpedanceAndHTTPMCP(t *testing.T) {
 		t.Fatalf("expected 200 on /api/v1/mcp/tools/calculate_trace_impedance, got %d", recTool.Code)
 	}
 }
+
+func TestMCPMutatingToolBroadcastsToCollabHub(t *testing.T) {
+	hub := NewCollabHub()
+	gw := NewGatewayAPI(nil)
+	gw.AttachCollabHub(hub)
+
+	sampleYAML := "opencircuit: v1\nname: Live Sync Bench\ncomponents:\n  R1:\n    type: resistor\n    value: 1k\n"
+	gw.broadcastMCPSync(t.Context(), "compile_yaml_circuit", map[string]any{"yaml_source": sampleYAML}, "mcp-agent")
+	got := hub.LastYAML("studio-live")
+	if got == "" {
+		t.Fatalf("expected CollabHub studio-live room to cache synced YAML after mutating MCP call")
+	}
+
+	// Non-mutating tools must not overwrite the cached room YAML
+	hub2 := NewCollabHub()
+	gw.AttachCollabHub(hub2)
+	gw.broadcastMCPSync(t.Context(), "calculate_trace_impedance", map[string]any{"width_mm": 0.35}, "mcp-agent")
+	if hub2.LastYAML("studio-live") != "" {
+		t.Fatalf("expected read-only MCP tool not to broadcast studio-live sync")
+	}
+}

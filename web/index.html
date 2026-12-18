@@ -137,12 +137,13 @@
           </svg>
         </button>
 
-        <button id="btn-mcp-modal" class="pill-btn mono" title="OpenCircuit MCP Server, REST API &amp; OpenAPI 3.1">
+        <button id="btn-mcp-modal" class="pill-btn mono" title="OpenCircuit MCP Server, REST API &amp; Live AI Agent Sync">
+          <span id="mcp-sync-dot" class="live-sync-dot" aria-hidden="true"></span>
           <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5">
             <rect x="2" y="3" width="12" height="10" rx="1.6"/>
             <polyline points="5,6.5 7,8 5,9.5"/><line x1="8.5" y1="9.5" x2="11.2" y2="9.5"/>
           </svg>
-          <span>MCP</span>
+          <span id="mcp-pill-label">MCP</span>
         </button>
 
         <button id="btn-cmdk" class="pill-btn mono" title="Quick Command Palette (Cmd+K)">
@@ -938,6 +939,25 @@
 
               <div class="prop-section">
                 <div class="prop-head">
+                  <span class="prop-title">Mechanical, Keepouts &amp; Mounting</span>
+                  <div class="inst-controls">
+                    <span id="mech-count-badge" class="mono muted-xs">0 items</span>
+                    <button id="btn-mech-clear" class="mini-btn mono hidden" title="Clear all Keepout Zones and Mounting Holes">Clear</button>
+                  </div>
+                </div>
+                <div class="action-row-2">
+                  <button id="btn-mech-m3" class="btn-hairline mono">+ 4× M3 Holes</button>
+                  <button id="btn-mech-m2" class="btn-hairline mono">+ 4× M2 Holes</button>
+                </div>
+                <div class="action-row-2" style="margin-top:5px">
+                  <button id="btn-mech-rf-ko" class="btn-hairline mono">+ RF Keepout</button>
+                  <button id="btn-mech-cu-ko" class="btn-hairline mono">+ Cu Keepout</button>
+                </div>
+                <div id="board-mechanics-list" class="mech-list mono"></div>
+              </div>
+
+              <div class="prop-section">
+                <div class="prop-head">
                   <span class="prop-title">3D Mechanical Enclosure Fit</span>
                   <label class="check-inline"><input id="chk-enclosure" type="checkbox" /><span>Show Cage</span></label>
                 </div>
@@ -1482,11 +1502,12 @@
           <div class="catalog-head-badge mono">MCP · API</div>
           <div>
             <h2 class="catalog-h2">OpenCircuit MCP Server &amp; API Gateway</h2>
-            <p class="catalog-sub">18 native Rust stdio MCP tools, Connect-Go Streamable HTTP MCP (<code>POST /mcp</code>), REST <code>/api/v1/*</code> &amp; OpenAPI 3.1.</p>
+            <p class="catalog-sub">20 native Rust stdio MCP tools, Connect-Go Streamable HTTP MCP (<code>POST /mcp</code>), live SSE Studio Sync &amp; OpenAPI 3.1.</p>
           </div>
         </div>
         <div class="catalog-head-right">
           <span id="mcp-gw-status" class="mcp-status-pill mono">Gateway: Checking…</span>
+          <button id="btn-mcp-live-sync" class="mini-btn mono mcp-sync-toggle" title="Stream live AI agent MCP edits directly into this 3D WebGPU board over SSE">Live Sync: OFF</button>
           <button id="btn-mcp-ping" class="mini-btn mono">Ping :8080</button>
           <button id="btn-mcp-close" class="icon-btn" aria-label="Close MCP Modal">
             <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5">
@@ -1500,7 +1521,7 @@
         <div class="mcp-col">
           <div class="mcp-card">
             <div class="mcp-card-head">
-              <span class="prop-title">1. Native Rust Stdio MCP Server (18 EDA Tools)</span>
+              <span class="prop-title">1. Native Stdio MCP (20 Tools)</span>
               <button id="btn-copy-mcp-stdio" class="mini-btn mono">Copy Config</button>
             </div>
             <p class="mcp-desc">Connect Claude Desktop, Cursor, Antigravity, or any MCP client directly to the Rust core engine with zero network overhead.</p>
@@ -1516,28 +1537,33 @@
 
           <div class="mcp-card">
             <div class="mcp-card-head">
-              <span class="prop-title">2. Connect-Go HTTP MCP &amp; REST API (:8080)</span>
-              <button id="btn-copy-mcp-curl" class="mini-btn mono">Copy cURL</button>
+              <span class="prop-title">2. Live MCP ↔ Studio Sync (:8080)</span>
+              <div class="inst-controls">
+                <button id="btn-mcp-push-board" class="mini-btn mono" title="Push current 3D Studio board YAML to the MCP gateway">Push → MCP</button>
+                <button id="btn-copy-mcp-curl" class="mini-btn mono">Copy cURL</button>
+              </div>
             </div>
             <div class="mcp-endpoints mono">
-              <div><b>POST</b> <code>/mcp</code> <span>Streamable HTTP MCP JSON-RPC 2.0</span></div>
+              <div><b>POST</b> <code>/mcp</code> <span>Streamable HTTP MCP JSON-RPC 2.0 (20 tools)</span></div>
+              <div><b>POST</b> <code>/api/v1/mcp/tools/{tool}</code> <span>REST Tool Invoke + Auto-Broadcast</span></div>
+              <div><b>GET</b> <code>/collab/stream?room=studio-live</code> <span>Live AI → 3D Studio SSE Stream</span></div>
               <div><b>GET</b> <code>/openapi.json</code> <span>OpenAPI 3.1 Machine Schema</span></div>
-              <div><b>GET</b> <code>/docs</code> <span>Interactive API Reference</span></div>
-              <div><b>POST</b> <code>/api/v1/simulate</code> <span>MNA DC / Transient / AC Solver</span></div>
               <div><b>POST</b> <code>/api/v1/impedance</code> <span>IPC-2141 Microstrip/Stripline Z₀</span></div>
-              <div><b>POST</b> <code>/opencircuit.v1.*</code> <span>Connect / gRPC-Web Protobuf</span></div>
             </div>
+            <div id="mcp-live-log" class="mcp-live-log mono">Live Sync idle · Toggle "Live Sync" to watch AI agent MCP calls update the 3D PCB in real time.</div>
           </div>
         </div>
 
         <div class="mcp-col">
           <div class="mcp-card">
             <div class="mcp-card-head">
-              <span class="prop-title">Exposed MCP Tools (18) &amp; Live Tester</span>
+              <span class="prop-title">MCP Tools (20) &amp; Tester</span>
               <div class="inst-controls">
                 <select id="mcp-test-tool" class="mini-select mono">
                   <option value="analyze_circuit_performance">analyze_circuit_performance</option>
                   <option value="generate_design_review">generate_design_review</option>
+                  <option value="add_keepout_zone">add_keepout_zone</option>
+                  <option value="add_mounting_holes">add_mounting_holes</option>
                   <option value="calculate_trace_impedance">calculate_trace_impedance</option>
                   <option value="auto_fix_drc">auto_fix_drc</option>
                   <option value="search_component_catalog">search_component_catalog</option>

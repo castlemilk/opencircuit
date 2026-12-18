@@ -115,6 +115,7 @@ pub fn build_mosfet_led_driver() -> Circuit {
         silkscreen_title: "OC-DRV-01  PWM MOSFET LED BENCH".into(),
         gnd_copper_pour: false,
         style: BoardStyle::Pcb,
+        ..Default::default()
     };
 
     // 12V main supply
@@ -250,6 +251,7 @@ pub fn build_rlc_opamp_filter() -> Circuit {
         silkscreen_title: "OC-ANA-02  RLC FILTER + LM358".into(),
         gnd_copper_pour: false,
         style: BoardStyle::Pcb,
+        ..Default::default()
     };
 
     let mut vin = make_component("V1", ComponentKind::VoltageSource, Vec2::new(-36.0, 0.0));
@@ -341,6 +343,7 @@ pub fn build_cmos_logic_clock() -> Circuit {
         silkscreen_title: "OC-DIG-03  74HC MIXED-SIGNAL".into(),
         gnd_copper_pour: false,
         style: BoardStyle::Pcb,
+        ..Default::default()
     };
 
     let mut clk_a = make_component("CLK1", ComponentKind::Clock, Vec2::new(-38.0, -14.0));
@@ -424,6 +427,7 @@ pub fn build_thermal_stress_array() -> Circuit {
         silkscreen_title: "OC-THM-04  24V THERMAL BENCH".into(),
         gnd_copper_pour: false,
         style: BoardStyle::Pcb,
+        ..Default::default()
     };
 
     let mut v1 = make_component("V1", ComponentKind::VoltageSource, Vec2::new(-36.0, 0.0));
@@ -526,6 +530,7 @@ pub fn build_buck_converter_stage() -> Circuit {
         silkscreen_title: "OC-PWR-05  BUCK 12V TO 5V".into(),
         gnd_copper_pour: false,
         style: BoardStyle::Pcb,
+        ..Default::default()
     };
 
     let mut vin = make_component("V1", ComponentKind::VoltageSource, Vec2::new(-38.0, -10.0));
@@ -597,6 +602,7 @@ pub fn build_bjt_amplifier_stage() -> Circuit {
         silkscreen_title: "OC-BJT-06  2N2222 GAIN STAGE".into(),
         gnd_copper_pour: false,
         style: BoardStyle::Pcb,
+        ..Default::default()
     };
 
     let mut vcc = make_component("V1", ComponentKind::VoltageSource, Vec2::new(-36.0, -14.0));
@@ -678,6 +684,7 @@ pub fn build_wheatstone_sensor_bridge() -> Circuit {
         silkscreen_title: "OC-SNS-07  WHEATSTONE BRIDGE".into(),
         gnd_copper_pour: false,
         style: BoardStyle::Pcb,
+        ..Default::default()
     };
 
     let mut vref = make_component("V1", ComponentKind::VoltageSource, Vec2::new(-36.0, 0.0));
@@ -764,6 +771,7 @@ pub fn build_dual_rc_cascade() -> Circuit {
         silkscreen_title: "OC-RC-08  2-STAGE RC FILTER".into(),
         gnd_copper_pour: false,
         style: BoardStyle::Pcb,
+        ..Default::default()
     };
 
     let mut clk = make_component("CLK1", ComponentKind::Clock, Vec2::new(-36.0, 0.0));
@@ -831,6 +839,7 @@ pub fn build_h_bridge_switch_bench() -> Circuit {
         silkscreen_title: "OC-SW-09  DUAL-SWITCH POWER BENCH".into(),
         gnd_copper_pour: false,
         style: BoardStyle::Pcb,
+        ..Default::default()
     };
 
     let mut v1 = make_component("V1", ComponentKind::VoltageSource, Vec2::new(-38.0, -14.0));
@@ -962,6 +971,7 @@ pub fn build_breadboard_logic_switches() -> Circuit {
         silkscreen_title: "OC-BB-10  BREADBOARD LOGIC LAB".into(),
         gnd_copper_pour: false,
         style: BoardStyle::Breadboard,
+        ..Default::default()
     };
 
     let mut v5 = make_component("V1", ComponentKind::VoltageSource, Vec2::new(-38.1, -15.24));

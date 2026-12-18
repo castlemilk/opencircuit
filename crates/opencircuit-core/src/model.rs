@@ -442,6 +442,56 @@ pub struct Via {
     pub drill_diameter_mm: f64,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum KeepoutKind {
+    #[default]
+    RfAntenna,
+    CopperKeepout,
+    CourtyardKeepout,
+}
+
+impl KeepoutKind {
+    pub fn display_name(self) -> &'static str {
+        match self {
+            Self::RfAntenna => "RF Antenna Keepout",
+            Self::CopperKeepout => "Copper Keepout",
+            Self::CourtyardKeepout => "Courtyard Keepout",
+        }
+    }
+
+    pub fn parse_str(raw: &str) -> Self {
+        match raw.trim().to_ascii_lowercase().as_str() {
+            "copper" | "copper_keepout" | "cu" => Self::CopperKeepout,
+            "courtyard" | "courtyard_keepout" | "component" | "mechanical" => Self::CourtyardKeepout,
+            _ => Self::RfAntenna,
+        }
+    }
+}
+
+/// Altium-style mechanical, RF antenna, or copper keepout region on the PCB.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct KeepoutZone {
+    pub id: String,
+    pub label: String,
+    #[serde(default)]
+    pub kind: KeepoutKind,
+    pub center_mm: Vec2,
+    pub width_mm: f64,
+    pub height_mm: f64,
+}
+
+/// Plated (PTH) or Non-Plated (NPTH) PCB mounting hole (M2 / M2.5 / M3 / custom).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct MountingHole {
+    pub id: String,
+    pub position_mm: Vec2,
+    pub drill_mm: f64,
+    pub pad_mm: f64,
+    #[serde(default = "default_true")]
+    pub plated: bool,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct BoardConfig {
     pub width_mm: f64,
@@ -455,6 +505,10 @@ pub struct BoardConfig {
     pub gnd_copper_pour: bool,
     #[serde(default)]
     pub style: BoardStyle,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub keepouts: Vec<KeepoutZone>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub mounting_holes: Vec<MountingHole>,
 }
 
 impl BoardConfig {
@@ -466,6 +520,35 @@ impl BoardConfig {
             BoardStyle::Breadboard => 4.4,
             BoardStyle::FlexFpc => 0.25,
         }
+    }
+
+    /// Adds 4 symmetric corner mounting holes (`M2`, `M2.5`, or `M3`), replacing any prior auto-corner `MH1..MH4` holes.
+    pub fn add_corner_mounting_holes(&mut self, metric: &str) -> usize {
+        let (drill_mm, pad_mm, inset) = match metric.trim().to_ascii_uppercase().as_str() {
+            "M2" => (2.2, 4.4, 4.0),
+            "M2.5" | "M2_5" => (2.7, 5.2, 4.4),
+            _ => (3.2, 6.2, 4.8),
+        };
+        self.mounting_holes
+            .retain(|h| !matches!(h.id.as_str(), "MH1" | "MH2" | "MH3" | "MH4"));
+        let hx = (self.width_mm * 0.5 - inset).max(4.0);
+        let hy = (self.height_mm * 0.5 - inset).max(4.0);
+        let corners = [
+            ("MH1", -hx, -hy),
+            ("MH2", hx, -hy),
+            ("MH3", hx, hy),
+            ("MH4", -hx, hy),
+        ];
+        for (id, x, y) in corners {
+            self.mounting_holes.push(MountingHole {
+                id: id.to_string(),
+                position_mm: Vec2::new((x * 10.0).round() / 10.0, (y * 10.0).round() / 10.0),
+                drill_mm,
+                pad_mm,
+                plated: true,
+            });
+        }
+        4
     }
 }
 
@@ -481,6 +564,8 @@ impl Default for BoardConfig {
             silkscreen_title: "OPENCIRCUIT REV 1.0".to_string(),
             gnd_copper_pour: false,
             style: BoardStyle::Pcb,
+            keepouts: Vec::new(),
+            mounting_holes: Vec::new(),
         }
     }
 }

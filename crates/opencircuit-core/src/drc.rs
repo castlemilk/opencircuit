@@ -83,6 +83,44 @@ fn point_to_segment_dist(p: Vec2, a: Vec2, b: Vec2) -> f64 {
     p.dist(proj)
 }
 
+/// Exact slab-intersection test for a 2D segment against an axis-aligned rectangle.
+fn segment_intersects_aabb(a: Vec2, b: Vec2, min_x: f64, max_x: f64, min_y: f64, max_y: f64) -> bool {
+    let mut t0 = 0.0f64;
+    let mut t1 = 1.0f64;
+    let dx = b.x - a.x;
+    let dy = b.y - a.y;
+    for &(p, q) in &[
+        (-dx, a.x - min_x),
+        (dx, max_x - a.x),
+        (-dy, a.y - min_y),
+        (dy, max_y - a.y),
+    ] {
+        if p.abs() < 1e-12 {
+            if q < 0.0 {
+                return false;
+            }
+        } else {
+            let r = q / p;
+            if p < 0.0 {
+                if r > t1 {
+                    return false;
+                }
+                if r > t0 {
+                    t0 = r;
+                }
+            } else {
+                if r < t0 {
+                    return false;
+                }
+                if r < t1 {
+                    t1 = r;
+                }
+            }
+        }
+    }
+    t0 <= t1
+}
+
 /// Runs configurable Constraint Matrix DRC, ERC, DFM (Acid-Trap, Solder-Mask Sliver,
 /// Annular Ring, Power Net Class), and Thermal/Power Integrity verification.
 pub fn run_drc_erc_with_rules(
@@ -186,18 +224,61 @@ pub fn run_drc_erc_with_rules(
                 net_name: None,
             });
         }
-        for (hx, hy) in mounts {
-            let d = comp.position_mm.dist(Vec2::new(hx, hy));
-            if d < cw.max(ch) + 2.4 {
+        if circuit.board.mounting_holes.is_empty() {
+            for (hx, hy) in mounts {
+                let d = comp.position_mm.dist(Vec2::new(hx, hy));
+                if d < cw.max(ch) + 2.4 {
+                    violations.push(RuleViolation {
+                        code: "DRC-103".into(),
+                        category: RuleCategory::Drc,
+                        severity: RuleSeverity::Warning,
+                        message: format!("Component {} is close to a corner mounting hole ({d:.1}mm)", comp.id),
+                        component_id: Some(comp.id.clone()),
+                        net_name: None,
+                    });
+                    break;
+                }
+            }
+        } else {
+            for mh in &circuit.board.mounting_holes {
+                let req = mh.pad_mm * 0.5 + 1.2 + cw.max(ch);
+                let d = comp.position_mm.dist(mh.position_mm);
+                if d + 0.05 < req {
+                    violations.push(RuleViolation {
+                        code: "DFM-302".into(),
+                        category: RuleCategory::Dfm,
+                        severity: RuleSeverity::Warning,
+                        message: format!(
+                            "Component {} violates mounting hole {} (Ø{:.1}mm) clearance ({d:.1}mm < {req:.1}mm)",
+                            comp.id, mh.id, mh.drill_mm
+                        ),
+                        component_id: Some(comp.id.clone()),
+                        net_name: None,
+                    });
+                }
+            }
+        }
+
+        // --- DRC-301: Explicit Keepout Zone Intrusion (RF Antenna / Copper / Courtyard) ---
+        for kz in &circuit.board.keepouts {
+            let dx = (comp.position_mm.x - kz.center_mm.x).abs();
+            let dy = (comp.position_mm.y - kz.center_mm.y).abs();
+            if dx < (cw + kz.width_mm * 0.5 - 0.1) && dy < (ch + kz.height_mm * 0.5 - 0.1) {
                 violations.push(RuleViolation {
-                    code: "DRC-103".into(),
+                    code: "DRC-301".into(),
                     category: RuleCategory::Drc,
-                    severity: RuleSeverity::Warning,
-                    message: format!("Component {} is close to a corner mounting hole ({d:.1}mm)", comp.id),
+                    severity: RuleSeverity::Error,
+                    message: format!(
+                        "Component {} intrudes into {} '{}' ({:.0}×{:.0}mm)",
+                        comp.id,
+                        kz.kind.display_name(),
+                        kz.label,
+                        kz.width_mm,
+                        kz.height_mm
+                    ),
                     component_id: Some(comp.id.clone()),
                     net_name: None,
                 });
-                break;
             }
         }
     }
@@ -306,6 +387,36 @@ pub fn run_drc_erc_with_rules(
                         break 'seg_check;
                     }
                 }
+            }
+        }
+
+        // --- DRC-301: Copper trace crossing RF Antenna or Copper Keepout Zone ---
+        for kz in &circuit.board.keepouts {
+            if !matches!(kz.kind, KeepoutKind::RfAntenna | KeepoutKind::CopperKeepout) {
+                continue;
+            }
+            let min_x = kz.center_mm.x - kz.width_mm * 0.5 - trace.width_mm * 0.5;
+            let max_x = kz.center_mm.x + kz.width_mm * 0.5 + trace.width_mm * 0.5;
+            let min_y = kz.center_mm.y - kz.height_mm * 0.5 - trace.width_mm * 0.5;
+            let max_y = kz.center_mm.y + kz.height_mm * 0.5 + trace.width_mm * 0.5;
+            if trace
+                .points_mm
+                .windows(2)
+                .any(|seg| segment_intersects_aabb(seg[0], seg[1], min_x, max_x, min_y, max_y))
+            {
+                violations.push(RuleViolation {
+                    code: "DRC-301".into(),
+                    category: RuleCategory::Drc,
+                    severity: RuleSeverity::Error,
+                    message: format!(
+                        "Copper trace '{}' crosses {} '{}'",
+                        trace.net_name,
+                        kz.kind.display_name(),
+                        kz.label
+                    ),
+                    component_id: None,
+                    net_name: Some(trace.net_name.clone()),
+                });
             }
         }
     }
@@ -486,6 +597,94 @@ pub fn auto_fix_drc_with_rules(
         actions.push(format!("Pulled {edge_fixed} component(s) inside {:.1}mm board edge keepout", rules.min_edge_clearance_mm));
     }
 
+    // 1b. Push components cleanly out of explicit Keepout Zones (DRC-301) and Mounting Holes (DFM-302)
+    let mut mechanics_fixed = 0usize;
+    let keepouts_snapshot = circuit.board.keepouts.clone();
+    let holes_snapshot = circuit.board.mounting_holes.clone();
+    if !keepouts_snapshot.is_empty() || !holes_snapshot.is_empty() {
+        for comp in &mut circuit.components {
+            let (hx, hy) = component_courtyard_half(comp);
+            let max_x = (half_w - hx - edge_pad).max(2.0);
+            let max_y = (half_h - hy - edge_pad).max(2.0);
+            let mut moved = false;
+
+            for kz in &keepouts_snapshot {
+                let req_x = hx + kz.width_mm * 0.5 + 0.8;
+                let req_y = hy + kz.height_mm * 0.5 + 0.8;
+                let dx = comp.position_mm.x - kz.center_mm.x;
+                let dy = comp.position_mm.y - kz.center_mm.y;
+                if dx.abs() < req_x && dy.abs() < req_y {
+                    let ox = req_x - dx.abs();
+                    let oy = req_y - dy.abs();
+                    if ox < oy {
+                        // Prefer pushing toward board center if near edge
+                        let dir = if dx.abs() > 1e-3 {
+                            dx.signum()
+                        } else if kz.center_mm.x >= 0.0 {
+                            -1.0
+                        } else {
+                            1.0
+                        };
+                        let cand = kz.center_mm.x + dir * req_x;
+                        let target_x = if cand.abs() <= max_x {
+                            cand
+                        } else {
+                            kz.center_mm.x - dir * req_x
+                        };
+                        comp.position_mm.x = target_x.clamp(-max_x, max_x);
+                    } else {
+                        let dir = if dy.abs() > 1e-3 {
+                            dy.signum()
+                        } else if kz.center_mm.y >= 0.0 {
+                            -1.0
+                        } else {
+                            1.0
+                        };
+                        let cand = kz.center_mm.y + dir * req_y;
+                        let target_y = if cand.abs() <= max_y {
+                            cand
+                        } else {
+                            kz.center_mm.y - dir * req_y
+                        };
+                        comp.position_mm.y = target_y.clamp(-max_y, max_y);
+                    }
+                    moved = true;
+                }
+            }
+
+            for mh in &holes_snapshot {
+                let req = mh.pad_mm * 0.5 + 1.6 + hx.max(hy);
+                let dx = comp.position_mm.x - mh.position_mm.x;
+                let dy = comp.position_mm.y - mh.position_mm.y;
+                let d = dx.hypot(dy);
+                if d < req {
+                    let (ux, uy) = if d > 1e-3 {
+                        (dx / d, dy / d)
+                    } else {
+                        let cx = -mh.position_mm.x;
+                        let cy = -mh.position_mm.y;
+                        let cl = cx.hypot(cy).max(1.0);
+                        (cx / cl, cy / cl)
+                    };
+                    comp.position_mm.x = (mh.position_mm.x + ux * req).clamp(-max_x, max_x);
+                    comp.position_mm.y = (mh.position_mm.y + uy * req).clamp(-max_y, max_y);
+                    moved = true;
+                }
+            }
+
+            if moved {
+                comp.position_mm.x = (comp.position_mm.x * 2.0).round() * 0.5;
+                comp.position_mm.y = (comp.position_mm.y * 2.0).round() * 0.5;
+                mechanics_fixed += 1;
+            }
+        }
+    }
+    if mechanics_fixed > 0 {
+        actions.push(format!(
+            "Moved {mechanics_fixed} component(s) clear of Keepout Zones & Mounting Holes"
+        ));
+    }
+
     // 2. Iteratively resolve courtyard overlaps via gentle deterministic separation
     let mut overlap_pushes = 0usize;
     let n = circuit.components.len();
@@ -528,8 +727,10 @@ pub fn auto_fix_drc_with_rules(
             break;
         }
     }
-    if overlap_pushes > 0 {
-        actions.push("Resolved component courtyard collisions & rerouted copper".into());
+    if overlap_pushes > 0 || mechanics_fixed > 0 {
+        if overlap_pushes > 0 {
+            actions.push("Resolved component courtyard collisions & rerouted copper".into());
+        }
         crate::autorouter::autoroute_board(circuit);
     } else if circuit.traces.is_empty() && circuit.nets.len() > 1 {
         crate::autorouter::autoroute_board(circuit);
@@ -627,5 +828,51 @@ mod autofix_tests {
             res.errors_after
         );
         assert!(!res.actions.is_empty());
+    }
+
+    #[test]
+    fn keepout_and_mounting_hole_drc_and_autofix() {
+        let mut circuit = crate::presets::load_preset("mosfet_led_driver").unwrap();
+        circuit.board.add_corner_mounting_holes("M3");
+        // Drop an RF Antenna Keepout right on top of component 0 to trigger DRC-301
+        let c0 = circuit.components[0].position_mm;
+        circuit.board.keepouts.push(KeepoutZone {
+            id: "KO1".into(),
+            label: "2.4GHz RF Antenna".into(),
+            kind: KeepoutKind::RfAntenna,
+            center_mm: c0,
+            width_mm: 12.0,
+            height_mm: 10.0,
+        });
+        // Move component 1 right onto mounting hole MH1 to trigger DFM-302
+        let mh1 = circuit.board.mounting_holes[0].position_mm;
+        circuit.components[1].position_mm = mh1;
+
+        let rules = DesignRules::default();
+        let before = run_drc_erc_with_rules(&circuit, None, &rules);
+        assert!(
+            before.violations.iter().any(|v| v.code == "DRC-301"),
+            "expected DRC-301 keepout intrusion violation"
+        );
+        assert!(
+            before.violations.iter().any(|v| v.code == "DFM-302"),
+            "expected DFM-302 mounting hole clearance violation"
+        );
+
+        let fix = auto_fix_drc_with_rules(&mut circuit, None, &rules);
+        assert!(
+            !fix.report_after
+                .violations
+                .iter()
+                .any(|v| v.code == "DRC-301" && v.component_id.as_deref() == Some(circuit.components[0].id.as_str())),
+            "expected auto-fix to move component 0 out of RF keepout"
+        );
+        assert!(
+            !fix.report_after
+                .violations
+                .iter()
+                .any(|v| v.code == "DFM-302" && v.component_id.as_deref() == Some(circuit.components[1].id.as_str())),
+            "expected auto-fix to clear component 1 from mounting hole"
+        );
     }
 }

@@ -351,9 +351,15 @@ pub fn export_excellon_drill(circuit: &Circuit) -> String {
     let _ = writeln!(out, "; OpenCircuit Excellon NC Drill — {}", circuit.name);
     let _ = writeln!(out, "M48");
     let _ = writeln!(out, "METRIC,TZ");
+    let mount_drill_mm = circuit
+        .board
+        .mounting_holes
+        .first()
+        .map(|h| h.drill_mm)
+        .unwrap_or(2.5);
     let _ = writeln!(out, "T1C0.300"); // Standard 0.30mm plated via drill
     let _ = writeln!(out, "T2C0.900"); // Standard 0.90mm THT component lead drill
-    let _ = writeln!(out, "T3C2.500"); // M2.5 corner mounting holes
+    let _ = writeln!(out, "T3C{mount_drill_mm:.3}"); // Mounting holes
     let _ = writeln!(out, "%");
     let _ = writeln!(out, "G90");
     let _ = writeln!(out, "G05");
@@ -383,12 +389,18 @@ pub fn export_excellon_drill(circuit: &Circuit) -> String {
         }
     }
 
-    // T3: 4 corner mounting holes
-    let mx = circuit.board.width_mm * 0.5 - 4.2;
-    let mz = circuit.board.height_mm * 0.5 - 4.2;
+    // T3: Explicit mounting holes (or 4 default corner holes)
     let _ = writeln!(out, "T3");
-    for (sx, sy) in [(-mx, -mz), (mx, -mz), (mx, mz), (-mx, mz)] {
-        let _ = writeln!(out, "X{:.3}Y{:.3}", sx, -sy);
+    if !circuit.board.mounting_holes.is_empty() {
+        for mh in &circuit.board.mounting_holes {
+            let _ = writeln!(out, "X{:.3}Y{:.3}", mh.position_mm.x, -mh.position_mm.y);
+        }
+    } else {
+        let mx = circuit.board.width_mm * 0.5 - 4.2;
+        let mz = circuit.board.height_mm * 0.5 - 4.2;
+        for (sx, sy) in [(-mx, -mz), (mx, -mz), (mx, mz), (-mx, mz)] {
+            let _ = writeln!(out, "X{:.3}Y{:.3}", sx, -sy);
+        }
     }
 
     let _ = writeln!(out, "T0");

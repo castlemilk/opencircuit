@@ -753,12 +753,14 @@ pub fn build_circuit_scene(
                 mb.add_box(Vec3::new(inset_x, y_silk, 0.0), Vec3::new(line_w * 0.5, 0.02, inset_z), 0.0, silk_color, [0.0; 3], silk_mat, [0.0; 4]);
             }
 
-            let mx = bw * 0.5 - 4.2;
-            let mz = bh * 0.5 - 4.2;
-            let barrel_h = bt + 0.12 + y_cu_off * 2.0;
-            for (sx, sz) in [(-mx, -mz), (mx, -mz), (mx, mz), (-mx, mz)] {
-                mb.add_cylinder_y(Vec3::new(sx, -top_y - y_cu_off - 0.06, sz), 2.3, 2.3, barrel_h, 16, gold_color, [0.0; 3], gold_mat, [0.0; 4]);
-                mb.add_cylinder_y(Vec3::new(sx, -top_y - y_cu_off - 0.10, sz), 1.25, 1.25, barrel_h + 0.08, 14, [0.03, 0.03, 0.04, 1.0], [0.0; 3], [0.1, 0.8, 0.0, 3.0], [0.0; 4]);
+            if circuit.board.mounting_holes.is_empty() {
+                let mx = bw * 0.5 - 4.2;
+                let mz = bh * 0.5 - 4.2;
+                let barrel_h = bt + 0.12 + y_cu_off * 2.0;
+                for (sx, sz) in [(-mx, -mz), (mx, -mz), (mx, mz), (-mx, mz)] {
+                    mb.add_cylinder_y(Vec3::new(sx, -top_y - y_cu_off - 0.06, sz), 2.3, 2.3, barrel_h, 16, gold_color, [0.0; 3], gold_mat, [0.0; 4]);
+                    mb.add_cylinder_y(Vec3::new(sx, -top_y - y_cu_off - 0.10, sz), 1.25, 1.25, barrel_h + 0.08, 14, [0.03, 0.03, 0.04, 1.0], [0.0; 3], [0.1, 0.8, 0.0, 3.0], [0.0; 4]);
+                }
             }
         }
         BoardStyle::Breadboard => {
@@ -1793,6 +1795,121 @@ pub fn build_circuit_scene(
         }
     }
 
+    // 4e. Altium Explicit Plated / NPTH Mounting Holes & Screw-Head Clearance Rings
+    if !circuit.board.mounting_holes.is_empty() {
+        let barrel_h = bt + 0.16 + y_cu_off * 2.0;
+        let y_bot = -top_y - y_cu_off - 0.08;
+        let ring_y = comp_top_y + 0.09;
+        let ring_mat = [0.08, 0.40, 0.0, 5.0];
+        let clear_col = [0.88, 0.90, 0.94, 0.92];
+        for mh in &circuit.board.mounting_holes {
+            let sx = mh.position_mm.x as f32;
+            let sz = mh.position_mm.y as f32;
+            let r_pad = (mh.pad_mm * 0.5).max(mh.drill_mm * 0.5 + 0.6) as f32;
+            let r_drill = (mh.drill_mm * 0.5).max(0.75) as f32;
+            if mh.plated {
+                mb.add_cylinder_y(Vec3::new(sx, y_bot, sz), r_pad, r_pad, barrel_h, 20, gold_color, [0.08, 0.06, 0.01], gold_mat, [0.0; 4]);
+            } else {
+                mb.add_cylinder_y(Vec3::new(sx, y_bot, sz), r_pad, r_pad, barrel_h * 0.96, 20, [0.22, 0.24, 0.27, 1.0], [0.0; 3], [0.08, 0.58, 0.0, 3.0], [0.0; 4]);
+            }
+            // Dark bored drill aperture
+            mb.add_cylinder_y(Vec3::new(sx, y_bot - 0.05, sz), r_drill, r_drill, barrel_h + 0.10, 18, [0.025, 0.027, 0.035, 1.0], [0.0; 3], [0.08, 0.85, 0.0, 3.0], [0.0; 4]);
+
+            // Dashed silkscreen screw-head clearance ring (r_pad + 1.2mm)
+            let r_clear = r_pad + 1.2;
+            let segs = 16usize;
+            for s in 0..segs {
+                let ang = (s as f32 / segs as f32) * 2.0 * PI;
+                let (sa, ca) = ang.sin_cos();
+                mb.add_box(
+                    Vec3::new(sx + ca * r_clear, ring_y, sz + sa * r_clear),
+                    Vec3::new(0.11, 0.04, (r_clear * 0.14).max(0.32)),
+                    -ang,
+                    clear_col,
+                    [0.06, 0.07, 0.09],
+                    ring_mat,
+                    [0.0; 4],
+                );
+            }
+        }
+    }
+
+    // 4f. Altium RF Antenna / Copper / Courtyard Keepout Zones (3D hatched hazard polygons)
+    if !circuit.board.keepouts.is_empty() {
+        let ko_y = comp_top_y + 0.14;
+        let ko_mat = [0.06, 0.34, 0.0, 6.0];
+        for kz in &circuit.board.keepouts {
+            let cx = kz.center_mm.x as f32;
+            let cz = kz.center_mm.y as f32;
+            let hw = (kz.width_mm * 0.5).max(1.5) as f32;
+            let hh = (kz.height_mm * 0.5).max(1.5) as f32;
+
+            let violated = circuit.components.iter().any(|c| {
+                let (cw, ch) = opencircuit_core::component_courtyard_half(c);
+                let dx = (c.position_mm.x - kz.center_mm.x).abs();
+                let dy = (c.position_mm.y - kz.center_mm.y).abs();
+                dx < (cw + kz.width_mm * 0.5 - 0.1) && dy < (ch + kz.height_mm * 0.5 - 0.1)
+            });
+
+            let (col, em) = if violated {
+                ([0.99, 0.18, 0.22, 1.0], [1.75, 0.24, 0.22])
+            } else {
+                match kz.kind {
+                    KeepoutKind::RfAntenna => ([0.96, 0.66, 0.14, 1.0], [0.85, 0.52, 0.08]),
+                    KeepoutKind::CopperKeepout => ([0.92, 0.26, 0.36, 1.0], [0.76, 0.18, 0.26]),
+                    KeepoutKind::CourtyardKeepout => ([0.62, 0.44, 0.96, 1.0], [0.46, 0.30, 0.78]),
+                }
+            };
+
+            let rail = 0.22f32;
+            // 4 perimeter border rails
+            mb.add_box(Vec3::new(cx, ko_y, cz - hh), Vec3::new(hw + rail, 0.08, rail * 0.5), 0.0, col, em, ko_mat, [0.0; 4]);
+            mb.add_box(Vec3::new(cx, ko_y, cz + hh), Vec3::new(hw + rail, 0.08, rail * 0.5), 0.0, col, em, ko_mat, [0.0; 4]);
+            mb.add_box(Vec3::new(cx - hw, ko_y, cz), Vec3::new(rail * 0.5, 0.08, hh + rail), 0.0, col, em, ko_mat, [0.0; 4]);
+            mb.add_box(Vec3::new(cx + hw, ko_y, cz), Vec3::new(rail * 0.5, 0.08, hh + rail), 0.0, col, em, ko_mat, [0.0; 4]);
+
+            // Subtle corner posts so the keepout envelope pops in perspective
+            for &(sx, sz) in &[(-1.0f32, -1.0f32), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)] {
+                mb.add_box(
+                    Vec3::new(cx + sx * hw, ko_y + 0.12, cz + sz * hh),
+                    Vec3::new(0.32, 0.16, 0.32),
+                    0.0,
+                    col,
+                    em,
+                    ko_mat,
+                    [0.0; 4],
+                );
+            }
+
+            // 45° diagonal hatch stripes clipped analytically to [-hw, hw] x [-hh, hh]
+            // Line family: z - x = c  =>  x in [max(-hw, -hh - c), min(hw, hh - c)]
+            let step = 2.8f32;
+            let mut c_off = -(hw + hh) + step;
+            let hatch_em = [em[0] * 0.55, em[1] * 0.55, em[2] * 0.55];
+            while c_off < (hw + hh) {
+                let x0 = (-hw).max(-hh - c_off);
+                let x1 = hw.min(hh - c_off);
+                if x1 - x0 > 0.6 {
+                    let z0 = x0 + c_off;
+                    let z1 = x1 + c_off;
+                    let mx = (x0 + x1) * 0.5;
+                    let mz = (z0 + z1) * 0.5;
+                    let half_len = ((x1 - x0).hypot(z1 - z0) * 0.5 - 0.15).max(0.2);
+                    mb.add_box(
+                        Vec3::new(cx + mx, ko_y - 0.02, cz + mz),
+                        Vec3::new(half_len, 0.045, 0.11),
+                        -PI * 0.25,
+                        col,
+                        hatch_em,
+                        ko_mat,
+                        [0.0; 4],
+                    );
+                }
+                c_off += step;
+            }
+        }
+    }
+
     // 5. Optional 3D Mechanical Enclosure Wireframe Cage & Ceiling Interference Highlight!
     if settings.enclosure.enabled {
         let enc = &settings.enclosure;
@@ -2717,6 +2834,28 @@ mod tests {
         settings.multi_selected_ids = vec!["LED1".into(), "LED2".into()];
         let overlay_scene = build_circuit_scene(&circuit, None, None, &settings);
         assert!(overlay_scene.vertices.len() > base_scene.vertices.len() + 600);
+    }
+
+    #[test]
+    fn mounting_holes_and_hatched_keepout_zones_generate_3d_geometry() {
+        let mut circuit = opencircuit_core::load_preset("mosfet_led_driver").unwrap();
+        let base_scene = build_circuit_scene(&circuit, None, None, &RenderSettings::default());
+        circuit.board.add_corner_mounting_holes("M3");
+        circuit.board.keepouts.push(opencircuit_core::KeepoutZone {
+            id: "KO1".into(),
+            label: "RF Antenna Keepout".into(),
+            kind: opencircuit_core::KeepoutKind::RfAntenna,
+            center_mm: opencircuit_core::Vec2::new(34.0, -20.0),
+            width_mm: 16.0,
+            height_mm: 12.0,
+        });
+        let mech_scene = build_circuit_scene(&circuit, None, None, &RenderSettings::default());
+        assert!(
+            mech_scene.vertices.len() > base_scene.vertices.len() + 500,
+            "expected mounting holes + keepout zones to generate 3D vertices ({} vs {})",
+            mech_scene.vertices.len(),
+            base_scene.vertices.len()
+        );
     }
 }
 

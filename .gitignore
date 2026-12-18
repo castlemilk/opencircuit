@@ -36,4 +36,5 @@ benchmarks/baseline_before.json
 # Local agent skill caches (copied runtime assets live in web/site/)
 .agents/
 .taste-skill/
+.deslop-reviews/
 skills-lock.json

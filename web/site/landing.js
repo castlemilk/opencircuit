@@ -1,22 +1,188 @@
 (() => {
   "use strict";
 
-  // 1. Interactive Render Optics & Hardware Platform Preview (Section 3)
+  const reducedMotion = () =>
+    window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const finePointer = () =>
+    window.matchMedia("(hover: hover) and (pointer: fine)").matches;
+
+  // 1. Subtle 3D Pointer Parallax on Exploded Hero PCB (page's single pointer effect)
+  const heroStage = document.getElementById("hero-tilt-stage");
+  if (heroStage && finePointer() && !reducedMotion()) {
+    const heroSection = document.getElementById("hero");
+    heroSection?.addEventListener("pointermove", (e) => {
+      const rect = heroStage.getBoundingClientRect();
+      if (!rect.width || !rect.height) return;
+      const nx = Math.max(-1, Math.min(1, ((e.clientX - rect.left) / rect.width - 0.5) * 2));
+      const ny = Math.max(-1, Math.min(1, ((e.clientY - rect.top) / rect.height - 0.5) * 2));
+      heroStage.style.setProperty("--tilt-x", `${(-ny * 4.2).toFixed(2)}deg`);
+      heroStage.style.setProperty("--tilt-y", `${(nx * 4.8).toFixed(2)}deg`);
+    });
+    heroSection?.addEventListener("pointerleave", () => {
+      heroStage.style.setProperty("--tilt-x", "0deg");
+      heroStage.style.setProperty("--tilt-y", "0deg");
+    });
+  }
+
+  // 2. Sync Chapter Progress Meter for data-scroll="steps"
+  const chapterItems = Array.from(document.querySelectorAll("#workflow [data-step]"));
+  const chapterCounter = document.getElementById("chapter-counter");
+  const chapterBar = document.getElementById("chapter-bar");
+  if (chapterItems.length && chapterCounter && chapterBar) {
+    const syncChapterMeter = () => {
+      const idx = Math.max(
+        0,
+        chapterItems.findIndex((item) => item.classList.contains("is-active"))
+      );
+      chapterCounter.textContent = `${idx + 1} / ${chapterItems.length}`;
+      chapterBar.style.setProperty("--bar-scale", String((idx + 1) / chapterItems.length));
+    };
+    const obs = new MutationObserver(syncChapterMeter);
+    for (const item of chapterItems) {
+      obs.observe(item, { attributes: true, attributeFilter: ["class"] });
+    }
+    syncChapterMeter();
+  }
+
+  // 3. THE BIG MOMENT: Self-Hosted Window-Names-Its-Parts (3D CSS Depth Lift-Apart)
+  const anatomy = document.getElementById("studio-anatomy");
+  const wnTrack = document.getElementById("wn-track");
+  const wnWindow = document.getElementById("wn-window");
+  const wnSlots = Array.from(document.querySelectorAll("#wn-list .wn-slot"));
+  const wnParts = Array.from(document.querySelectorAll("#wn-window .wn-part[data-part]"));
+
+  if (anatomy && wnTrack && wnWindow && wnParts.length) {
+    const LIFTS = [0, 26, 64, 108, 152];
+    const partMap = new Map(wnParts.map((el) => [el.dataset.part, el]));
+    const slotMap = new Map(wnSlots.map((el) => [el.dataset.part, el]));
+    const order = wnSlots.map((el) => el.dataset.part).filter((k) => partMap.has(k));
+
+    const easeOutCubic = (t) => 1 - Math.pow(1 - Math.max(0, Math.min(1, t)), 3);
+    const seg = (p, a, b) => Math.max(0, Math.min(1, (p - a) / (b - a)));
+
+    // Hover & click inspection works even at rest or on mobile
+    const focusPart = (key) => {
+      for (const [k, el] of partMap) el.classList.toggle("is-lit", k === key);
+      for (const [k, el] of slotMap) el.classList.toggle("is-active", k === key);
+    };
+    for (const [key, el] of partMap) {
+      el.addEventListener("pointerenter", () => focusPart(key));
+      el.addEventListener("click", () => focusPart(key));
+    }
+    for (const [key, el] of slotMap) {
+      el.addEventListener("pointerenter", () => focusPart(key));
+      el.addEventListener("click", () => focusPart(key));
+    }
+
+    const desktopQ = window.matchMedia("(min-width: 1100px)");
+    const isStill = /HeadlessChrome/.test(navigator.userAgent) && document.documentElement.dataset.motion !== "live";
+
+    const applyAnatomyProgress = (p) => {
+      const tipIn = easeOutCubic(seg(p, 0.0, 0.2));
+      const tipOut = easeOutCubic(seg(p, 0.82, 1.0));
+      const tiltAmt = Math.max(0, tipIn - tipOut);
+
+      const scale = 1 - 0.075 * tiltAmt;
+      const rx = 11.5 * tiltAmt;
+      const ry = -5.5 * tiltAmt;
+      wnWindow.style.setProperty("--wn-scale", scale.toFixed(4));
+      wnWindow.style.setProperty("--wn-rx", `${rx.toFixed(2)}deg`);
+      wnWindow.style.setProperty("--wn-ry", `${ry.toFixed(2)}deg`);
+
+      for (const el of wnParts) {
+        const tier = Number(el.dataset.tier || 1);
+        const liftStart = 0.02 + (tier - 1) * 0.03;
+        const liftIn = easeOutCubic(seg(p, liftStart, liftStart + 0.16));
+        const settleStart = 0.82 + (4 - tier) * 0.015;
+        const liftOut = easeOutCubic(seg(p, settleStart, settleStart + 0.13));
+        const up = Math.max(0, liftIn - liftOut);
+        const z = (LIFTS[tier] || 26) * up;
+        el.style.setProperty("--wn-up", up.toFixed(3));
+        el.style.setProperty("--wn-z", `${z.toFixed(1)}px`);
+      }
+
+      // Sweep through parts sequentially from p = 0.04 to 0.78 so the list never starts bare
+      const sweep = seg(p, 0.04, 0.78);
+      const count = order.length;
+      const activeIdx = sweep > 0 && sweep < 1 ? Math.min(count - 1, Math.floor(sweep * count)) : (p <= 0.04 ? 0 : -1);
+
+      order.forEach((key, idx) => {
+        const threshold = idx === 0 ? 0 : (idx + 0.15) / count;
+        const arrived = sweep >= threshold || p >= 0.78 || idx < 2;
+        const slot = slotMap.get(key);
+        const part = partMap.get(key);
+        slot?.classList.toggle("is-in", arrived);
+        slot?.classList.toggle("is-active", idx === activeIdx);
+        part?.classList.toggle("is-lit", idx === activeIdx);
+      });
+    };
+
+    const syncLiveMode = () => {
+      const live = desktopQ.matches && !reducedMotion() && !isStill;
+      anatomy.classList.toggle("is-live", live);
+      if (!live) {
+        wnWindow.style.setProperty("--wn-scale", "1");
+        wnWindow.style.setProperty("--wn-rx", "0deg");
+        wnWindow.style.setProperty("--wn-ry", "0deg");
+        for (const el of wnParts) {
+          el.style.setProperty("--wn-up", "0");
+          el.style.setProperty("--wn-z", "0px");
+          el.classList.remove("is-lit");
+        }
+        for (const s of wnSlots) {
+          s.classList.add("is-in");
+          s.classList.remove("is-active");
+        }
+      }
+    };
+
+    const updateAnatomyNow = () => {
+      if (!anatomy.classList.contains("is-live")) return;
+      const rect = wnTrack.getBoundingClientRect();
+      const travel = Math.max(1, rect.height - window.innerHeight);
+      const p = Math.max(0, Math.min(1, -rect.top / travel));
+      applyAnatomyProgress(p);
+    };
+
+    syncLiveMode();
+    updateAnatomyNow();
+    window.addEventListener("scroll", updateAnatomyNow, { passive: true });
+    window.addEventListener("resize", () => {
+      syncLiveMode();
+      updateAnatomyNow();
+    });
+  }
+
+  // 4. Interactive Render Optics & Hardware Platform Preview (Crossfade + Sliding Tabs)
   const previewImg = document.getElementById("stage-preview-img");
   const previewCap = document.getElementById("stage-preview-caption");
-  const allChoiceBtns = Array.from(document.querySelectorAll(".choice-btn"));
+  const viewport = document.getElementById("stage-viewport");
+  const shaderBtns = Array.from(document.querySelectorAll("#shader-choices .choice-btn"));
+  const substrateBtns = Array.from(document.querySelectorAll("#substrate-choices .choice-btn"));
+  const allChoiceBtns = [...shaderBtns, ...substrateBtns];
   const resetBtn = document.getElementById("btn-stage-reset");
-
-  const DEFAULT_IMG = "./site/media/seam-studio-pbr.jpg";
-  const DEFAULT_CAP =
-    "Studio PBR — Physically shaded FR4 solder mask, brushed ENIG gold pads, and optical LED bloom.";
 
   function selectChoice(btn) {
     if (!btn || !previewImg || !previewCap) return;
-    for (const b of allChoiceBtns) b.classList.toggle("active", b === btn);
+    for (const b of allChoiceBtns) {
+      const on = b === btn;
+      b.classList.toggle("active", on);
+      b.setAttribute("aria-selected", String(on));
+    }
     const nextSrc = btn.dataset.img;
     const nextCap = btn.dataset.cap;
-    if (nextSrc) previewImg.src = nextSrc;
+    if (nextSrc && previewImg.getAttribute("src") !== nextSrc) {
+      if (viewport && !reducedMotion()) {
+        viewport.classList.add("is-swapping");
+        previewImg.addEventListener(
+          "load",
+          () => viewport.classList.remove("is-swapping"),
+          { once: true }
+        );
+      }
+      previewImg.src = nextSrc;
+      if (previewImg.complete) viewport?.classList.remove("is-swapping");
+    }
     if (nextCap) previewCap.textContent = nextCap;
   }
 
@@ -25,16 +191,55 @@
   }
 
   resetBtn?.addEventListener("click", () => {
-    const first = document.querySelector("#shader-choices .choice-btn");
-    if (first) {
-      selectChoice(first);
-    } else if (previewImg && previewCap) {
-      previewImg.src = DEFAULT_IMG;
-      previewCap.textContent = DEFAULT_CAP;
-    }
+    if (shaderBtns[0]) selectChoice(shaderBtns[0]);
   });
 
-  // 2. Real Verified Polyglot SDK & 20-Tool MCP Workbench (Section 7)
+  // 5. Explicit Play/Pause Control + Intersection Playback on WebGPU Demo Video
+  const clipButtons = Array.from(document.querySelectorAll("[data-video-toggle]"));
+  for (const btn of clipButtons) {
+    const vid = document.getElementById(btn.dataset.videoToggle || "");
+    if (!vid) continue;
+    let userPaused = false;
+
+    const syncBtn = () => {
+      const playing = !vid.paused && !vid.ended;
+      btn.setAttribute("aria-pressed", String(playing));
+      btn.textContent = playing ? "Pause clip" : "Play clip";
+      btn.setAttribute("aria-label", playing ? "Pause oscilloscope demo video" : "Play oscilloscope demo video");
+    };
+
+    btn.addEventListener("click", () => {
+      if (vid.paused) {
+        userPaused = false;
+        vid.play().then(syncBtn).catch(syncBtn);
+      } else {
+        userPaused = true;
+        vid.pause();
+        syncBtn();
+      }
+    });
+
+    vid.addEventListener("play", syncBtn);
+    vid.addEventListener("pause", syncBtn);
+
+    if (!reducedMotion() && "IntersectionObserver" in window && !/HeadlessChrome/.test(navigator.userAgent)) {
+      const io = new IntersectionObserver(
+        (entries) => {
+          for (const entry of entries) {
+            if (entry.isIntersecting && !userPaused) {
+              vid.play().catch(() => {});
+            } else if (!entry.isIntersecting && !vid.paused) {
+              vid.pause();
+            }
+          }
+        },
+        { threshold: 0.35 }
+      );
+      io.observe(vid);
+    }
+  }
+
+  // 6. Real Verified Polyglot SDK & 20-Tool MCP Workbench (Zero timed text mutations)
   const SNIPPETS = {
     yaml: {
       file: "mosfet_driver.oc.yaml",
@@ -155,6 +360,7 @@ func main() {
 
   const codeTabs = Array.from(document.querySelectorAll("#sdk-tabs .code-tab"));
   const codeFile = document.getElementById("code-filename");
+  const codePre = document.getElementById("code-display");
   const codeDisplay = document.querySelector("#code-display code");
   const copyBtn = document.getElementById("btn-copy-code");
   let activeLang = "yaml";
@@ -167,6 +373,7 @@ func main() {
       tab.classList.toggle("active", on);
       tab.setAttribute("aria-selected", String(on));
     }
+    if (copyBtn) copyBtn.textContent = "Copy snippet";
     if (codeFile) codeFile.textContent = entry.file;
     if (codeDisplay) codeDisplay.textContent = entry.code;
   }
@@ -179,22 +386,14 @@ func main() {
     const text = SNIPPETS[activeLang]?.code || "";
     try {
       await navigator.clipboard.writeText(text);
-      copyBtn.textContent = "Copied";
-      setTimeout(() => {
-        copyBtn.textContent = "Copy snippet";
-      }, 1500);
+      copyBtn.textContent = "Copied to clipboard";
     } catch {
-      copyBtn.textContent = "Select to copy";
+      copyBtn.textContent = "Select code to copy";
     }
+  });
+  copyBtn?.addEventListener("blur", () => {
+    if (copyBtn.textContent !== "Copy snippet") copyBtn.textContent = "Copy snippet";
   });
 
   renderCode("yaml");
-
-  // Respect prefers-reduced-motion on looping WebGPU demo videos
-  if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
-    for (const v of document.querySelectorAll("video.live-clip")) {
-      v.pause();
-      v.removeAttribute("autoplay");
-    }
-  }
 })();

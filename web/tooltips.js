@@ -109,16 +109,16 @@ const TOOLTIP_CATALOG = [
     kbd: "⌘.",
   },
   {
-    sel: "#btn-home",
-    tag: "LIBRARY",
-    title: "Circuit Index & Projects",
-    body: "Browse 10 built-in hardware topologies, create a blank PCB or breadboard, open .oc.yaml files, or load saved projects.",
+    sel: "#btn-project-switcher",
+    tag: "PROJECTS",
+    title: "Project & Circuit Workspace",
+    body: "Switch active hardware projects, browse circuits inside the current project, or initialize a new blank or library-seeded project.",
   },
   {
     sel: "#btn-mcp-modal",
     tag: "MCP · API",
-    title: "OpenCircuit MCP Server & REST API",
-    body: "Connect AI agents via stdio MCP (15 Rust EDA tools), Connect-Go HTTP MCP (POST /mcp), REST /api/v1/*, or test live JSON tool outputs.",
+    title: "OpenCircuit MCP Server & Live Sync",
+    body: "Connect AI agents via stdio MCP (20 Rust EDA tools), Connect-Go HTTP MCP (POST /mcp), live bidirectional SSE Studio Sync, or REST /api/v1/*.",
   },
   {
     sel: "#btn-scope-bench",

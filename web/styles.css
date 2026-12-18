@@ -84,6 +84,48 @@ html, body {
   gap: 5px;
 }
 
+.brand-project-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 28px;
+  padding: 2px 8px 2px 4px;
+  border-radius: 7px;
+  border: 1px solid var(--sh-border);
+  background: var(--paper-soft);
+  color: var(--ink);
+  font-family: var(--sans);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  flex-shrink: 0;
+  max-width: 175px;
+  transition: background 0.12s, border-color 0.12s;
+}
+.brand-project-btn:hover {
+  background: #ffffff;
+  border-color: var(--ink-3);
+}
+.brand-project-btn .brand-logo {
+  margin-right: 1px;
+}
+.brand-project-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.brand-chevron {
+  color: var(--ink-3);
+  flex-shrink: 0;
+}
+.crumb-sep {
+  color: var(--ink-3);
+  font-size: 13px;
+  font-weight: 300;
+  flex-shrink: 0;
+  user-select: none;
+}
+
 .brand-mark {
   display: inline-flex;
   align-items: center;
@@ -924,7 +966,7 @@ html, body {
   bottom: 14px;
   display: flex;
   align-items: center;
-  justify-content: space-between;
+  justify-content: center;
   gap: 10px;
   pointer-events: none;
   z-index: 9;
@@ -5170,6 +5212,268 @@ body[data-canvas-tone="dark"] .hh-mval.hot { color: #f87171; }
 .mech-del-btn:hover {
   color: var(--vermilion);
   background: rgba(220, 56, 38, 0.08);
+}
+
+/* --- Project-Centric Core View & Bootstrap Dialogs --- */
+.proj-select-row {
+  margin-top: 2px;
+}
+.proj-select {
+  width: 100%;
+  font-weight: 600;
+}
+.proj-meta-line {
+  font-size: 10px;
+  color: var(--ink-3);
+  margin-top: 5px;
+}
+.proj-quick-actions {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 5px;
+  margin-top: 8px;
+}
+.proj-quick-actions .mini-btn {
+  text-align: center;
+}
+.danger-mini:hover {
+  color: var(--vermilion);
+  border-color: rgba(220, 56, 38, 0.45);
+  background: rgba(220, 56, 38, 0.06);
+}
+.proj-circuit-list {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.proj-circuit-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 6px 8px;
+  border-radius: 7px;
+  border: 1px solid transparent;
+  background: transparent;
+  cursor: pointer;
+  transition: background 0.1s, border-color 0.1s;
+}
+.proj-circuit-item:hover {
+  background: var(--paper-soft);
+  border-color: var(--sh-border);
+}
+.proj-circuit-item.active {
+  background: #ffffff;
+  border-color: var(--ink);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.04);
+}
+.proj-circuit-main {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  flex: 1;
+}
+.proj-circuit-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 99px;
+  border: 1px solid rgba(0, 0, 0, 0.18);
+  flex-shrink: 0;
+}
+.proj-circuit-copy {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.proj-circuit-name {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--ink);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.proj-circuit-sub {
+  font-size: 9.5px;
+  color: var(--ink-3);
+}
+.proj-circuit-acts {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  opacity: 0;
+  transition: opacity 0.12s;
+  flex-shrink: 0;
+}
+.proj-circuit-item:hover .proj-circuit-acts,
+.proj-circuit-item.active .proj-circuit-acts {
+  opacity: 1;
+}
+.proj-act-btn {
+  border: none;
+  background: transparent;
+  color: var(--ink-3);
+  cursor: pointer;
+  font-size: 11px;
+  padding: 2px 4px;
+  border-radius: 4px;
+  line-height: 1;
+}
+.proj-act-btn:hover {
+  color: var(--ink);
+  background: rgba(0, 0, 0, 0.06);
+}
+.proj-act-btn.del:hover {
+  color: var(--vermilion);
+  background: rgba(220, 56, 38, 0.08);
+}
+.proj-bootstrap-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+}
+
+.proj-dialog {
+  width: min(560px, 94vw);
+  max-height: 86vh;
+  background: #ffffff;
+  border: 1px solid var(--sh-border);
+  border-radius: 12px;
+  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.18);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+.proj-dialog-body {
+  padding: 16px 18px 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 13px;
+  overflow-y: auto;
+}
+.proj-field {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+.proj-label {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--ink-2);
+}
+.proj-init-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+.proj-init-card {
+  text-align: left;
+  padding: 11px 12px;
+  border-radius: 9px;
+  border: 1px solid var(--sh-border);
+  background: var(--paper-soft);
+  cursor: pointer;
+  transition: border-color 0.12s, background 0.12s, box-shadow 0.12s;
+}
+.proj-init-card:hover {
+  border-color: var(--ink-3);
+  background: #ffffff;
+}
+.proj-init-card.active {
+  border-color: var(--ink);
+  background: #ffffff;
+  box-shadow: 0 0 0 1px var(--ink);
+}
+.proj-init-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  margin-bottom: 5px;
+}
+.proj-init-title {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--ink);
+}
+.proj-init-tag {
+  font-size: 9px;
+  font-weight: 700;
+  padding: 1.5px 5px;
+  border-radius: 4px;
+  border: 1px solid var(--sh-border);
+  background: #ffffff;
+  color: var(--ink-2);
+}
+.proj-init-card.active .proj-init-tag {
+  border-color: var(--ink);
+  background: var(--ink);
+  color: #ffffff;
+}
+.proj-init-desc {
+  margin: 0;
+  font-size: 11px;
+  line-height: 1.42;
+  color: var(--ink-2);
+}
+.proj-sub-box {
+  padding: 11px 12px;
+  border-radius: 8px;
+  border: 1px solid var(--sh-border);
+  background: var(--paper-soft);
+}
+.proj-row-2 {
+  display: grid;
+  grid-template-columns: 1.3fr 1fr;
+  gap: 10px;
+}
+.proj-row-3 {
+  display: grid;
+  grid-template-columns: 1.3fr 1fr 1fr;
+  gap: 8px;
+}
+.proj-tpl-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  max-height: 210px;
+  overflow-y: auto;
+}
+.proj-tpl-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 7px 9px;
+  border-radius: 7px;
+  border: 1px solid var(--sh-border);
+  background: #ffffff;
+  cursor: pointer;
+  text-align: left;
+  transition: border-color 0.1s;
+}
+.proj-tpl-row:hover {
+  border-color: var(--ink-3);
+}
+.proj-tpl-row.active {
+  border-color: var(--ink);
+  box-shadow: 0 0 0 1px var(--ink);
+}
+.proj-tpl-title {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--ink);
+}
+.proj-tpl-meta {
+  font-size: 9.5px;
+  color: var(--ink-3);
+}
+.proj-dialog-foot {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  padding-top: 4px;
 }
 
 /* --- Floating Altium Cross-Probe Net Inspector HUD --- */

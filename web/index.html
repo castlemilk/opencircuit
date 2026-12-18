@@ -19,12 +19,15 @@
           </svg>
         </button>
 
-        <button id="btn-home" class="brand-mark" title="OpenCircuit — Open Circuit Library Index (01—10)">
+        <button id="btn-project-switcher" class="brand-project-btn" title="Switch Project or Manage Project Circuits">
           <img src="./assets/brand/opencircuit-mark.svg" class="brand-logo" alt="OpenCircuit" />
-          <span id="active-index-num" class="brand-num">01</span>
-          <span class="brand-slash">/</span>
-          <span id="total-index-num" class="brand-total">10</span>
+          <span id="active-project-name" class="brand-project-name">Starter Workspace</span>
+          <svg class="brand-chevron" width="11" height="11" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6">
+            <polyline points="4.5,6.2 8,9.8 11.5,6.2"/>
+          </svg>
         </button>
+
+        <span class="crumb-sep" aria-hidden="true">/</span>
 
         <div class="title-block">
           <span id="circuit-title" class="circuit-title">MOSFET PWM LED Driver</span>
@@ -148,14 +151,6 @@
 
         <button id="btn-cmdk" class="pill-btn mono" title="Quick Command Palette (Cmd+K)">
           <span>⌘K</span>
-        </button>
-
-        <button id="btn-library" class="icon-btn" title="Circuit Library Index (01—08)" aria-label="Open Circuit Library">
-          <svg width="14.5" height="14.5" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.35">
-            <rect x="2" y="2" width="3.2" height="3.2" rx="0.5"/><rect x="6.4" y="2" width="3.2" height="3.2" rx="0.5"/><rect x="10.8" y="2" width="3.2" height="3.2" rx="0.5"/>
-            <rect x="2" y="6.4" width="3.2" height="3.2" rx="0.5"/><rect x="6.4" y="6.4" width="3.2" height="3.2" rx="0.5"/><rect x="10.8" y="6.4" width="3.2" height="3.2" rx="0.5"/>
-            <rect x="2" y="10.8" width="3.2" height="3.2" rx="0.5"/><rect x="6.4" y="10.8" width="3.2" height="3.2" rx="0.5"/><rect x="10.8" y="10.8" width="3.2" height="3.2" rx="0.5"/>
-          </svg>
         </button>
 
         <button id="btn-toggle-right" class="icon-btn active" title="Toggle Inspector Panel (Cmd+.)" aria-label="Toggle Right Inspector">
@@ -338,9 +333,10 @@
 
     <!-- 3-ZONE FIGMA × SWISS RPDC SPATIAL STUDIO -->
     <main class="studio" id="stage" data-left-open="true" data-right-open="true" data-inspecting="false">
-      <!-- ZONE 1: LEFT SIDEBAR (FIGMA LAYERS + COMPONENT SEARCH / INSERT ASSETS) -->
-      <aside class="left-panel" id="left-panel" aria-label="Layers and Component Assets">
+      <!-- ZONE 1: LEFT SIDEBAR (PROJECT EXPLORER + FIGMA LAYERS + COMPONENT ASSETS) -->
+      <aside class="left-panel" id="left-panel" aria-label="Project, Layers and Component Assets">
         <div class="panel-tabs" id="left-tabs">
+          <button data-left-tab="project" class="panel-tab">Project</button>
           <button data-left-tab="layers" class="panel-tab active">Layers</button>
           <button data-left-tab="insert" class="panel-tab">Components</button>
         </div>
@@ -349,7 +345,46 @@
           <svg class="search-icon" width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5">
             <circle cx="7" cy="7" r="4.8"/><line x1="10.6" y1="10.6" x2="14" y2="14"/>
           </svg>
-          <input id="sidebar-search" class="sidebar-search" type="search" placeholder="Search layers, parts, nets… (/)" />
+          <input id="sidebar-search" class="sidebar-search" type="search" placeholder="Search project, layers, parts… (/)" />
+        </div>
+
+        <!-- TAB 0: PROJECT EXPLORER (Multi-Project Switcher + Circuits in Project + Bootstrapping) -->
+        <div id="left-pane-project" class="left-scroll">
+          <section class="tree-group proj-card-group">
+            <div class="tree-group-head">
+              <span class="tree-group-title">Active Project</span>
+              <button id="btn-open-new-project" class="mini-ghost mono" title="Create a New Hardware Project">+ New Project</button>
+            </div>
+            <div class="proj-select-row">
+              <select id="project-select" class="swiss-select proj-select" aria-label="Switch Active Project"></select>
+            </div>
+            <div id="project-meta-line" class="proj-meta-line mono">10 circuits · Local Workspace</div>
+            <div class="proj-quick-actions">
+              <button id="btn-proj-save" class="mini-btn mono" title="Save active circuit changes to project (Cmd+S)">Save</button>
+              <button id="btn-proj-seed-lib" class="mini-btn mono" title="Import all 10 default reference circuits into this project">+ Default Lib</button>
+              <button id="btn-proj-export-json" class="mini-btn mono" title="Export entire project bundle as JSON">Export JSON</button>
+              <button id="btn-proj-delete" class="mini-btn mono danger-mini" title="Delete current project">Delete</button>
+            </div>
+          </section>
+
+          <section class="tree-group">
+            <div class="tree-group-head">
+              <span class="tree-group-title">Circuits <span id="proj-circuits-count" class="count-pill mono">0</span></span>
+              <button id="btn-open-new-circuit" class="mini-ghost mono" title="Bootstrap a New Circuit inside this Project">+ New Circuit</button>
+            </div>
+            <div id="project-circuits-list" class="proj-circuit-list"></div>
+          </section>
+
+          <section class="tree-group">
+            <div class="tree-group-head">
+              <span class="tree-group-title">Quick Bootstrap</span>
+            </div>
+            <div class="proj-bootstrap-grid">
+              <button id="btn-quick-new-pcb" class="btn-hairline mono">+ Blank PCB</button>
+              <button id="btn-quick-new-bb" class="btn-hairline mono">+ Breadboard</button>
+              <button id="btn-quick-open-file" class="btn-hairline mono" style="grid-column:1/-1">Import YAML / KiCad / Altium…</button>
+            </div>
+          </section>
         </div>
 
         <!-- TAB A: LAYERS (PCB Stackup Visibility + Components Tree + Nets Tree) -->
@@ -657,14 +692,8 @@
           <div id="perf-anomalies" class="perf-anomalies mono"></div>
         </aside>
 
-        <!-- Bottom Floating Figma Tool Dock + RPDC Circuit Index Rail -->
+        <!-- Bottom Floating Centered Figma Tool Dock -->
         <div class="canvas-bottom-bar">
-          <!-- RPDC Circuit Index Pill & Hollow Outline Numerals 01..08 -->
-          <div class="rail-left">
-            <button id="btn-index-pill" class="index-pill" title="Open Full Circuit Index">01—10</button>
-            <div id="circuit-num-rail" class="num-rail" aria-label="Circuit Index"></div>
-          </div>
-
           <!-- Center Figma Tool Dock (Probe/Pan / Orbit / Move / Route / Noise / Measure / Wire 2D + Camera & Optimize) -->
           <div class="figma-dock" role="toolbar" aria-label="Editor tools">
             <button id="btn-tool-select" class="dock-btn active" title="Probe, Pan Board &amp; Drag Parts (V)">
@@ -1337,44 +1366,154 @@
     </div>
   </div>
 
-  <!-- Full-Viewport Swiss Grid Circuit Library (RPDC Index View) -->
-  <div id="library-modal" class="library-overlay hidden">
-    <div class="library-inner">
-      <div class="library-head">
-        <div class="library-brand-row">
-          <img src="./assets/brand/studio_emblem.png" class="library-emblem" alt="OpenCircuit Studio Emblem" />
+  <!-- New Hardware Project Dialog (Blank Project OR Initialize with Default Circuit Library) -->
+  <div id="new-project-modal" class="catalog-backdrop hidden" aria-label="Create New Hardware Project">
+    <div class="proj-dialog">
+      <div class="catalog-head">
+        <div class="catalog-head-left">
+          <div class="catalog-head-badge mono">PROJECT</div>
           <div>
-            <h1 class="library-h1">Circuit Index</h1>
-            <p class="library-sub">Ten real-world hardware topologies compiled and simulated locally in Rust/WASM.</p>
+            <h2 class="catalog-h2">Create New Hardware Project</h2>
+            <p class="catalog-sub">Organize multiple PCBs, breadboards, and reference circuits inside one workspace project.</p>
           </div>
         </div>
-        <div class="library-head-actions">
-          <button id="btn-new-pcb" class="btn-solid">+ New PCB</button>
-          <button id="btn-new-breadboard" class="btn-hairline">+ New Breadboard</button>
-          <button id="btn-open-file-lib" class="btn-hairline">Open File…</button>
-          <button id="btn-save-project-lib" class="btn-hairline" title="Save active circuit to browser Studio Projects">Save Current</button>
-          <button id="btn-library-close" class="icon-btn" aria-label="Close Library">
-            <svg width="18" height="18" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5">
+        <div class="catalog-head-right">
+          <button id="btn-new-proj-close" class="icon-btn" aria-label="Close New Project Dialog">
+            <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5">
               <line x1="3" y1="3" x2="13" y2="13"/><line x1="13" y1="3" x2="3" y2="13"/>
             </svg>
           </button>
         </div>
       </div>
 
-      <div id="library-saved-wrap" class="saved-projects-wrap hidden">
-        <div class="saved-projects-head">
-          <span class="saved-projects-title">Saved Studio Projects</span>
-          <span id="saved-projects-count" class="muted-xs mono">0 saved</span>
+      <div class="proj-dialog-body">
+        <div class="proj-field">
+          <label class="proj-label" for="new-proj-name">Project Name</label>
+          <input id="new-proj-name" class="swiss-input" type="text" placeholder="e.g. ESP32 Motor Controller Rev A" />
         </div>
-        <div id="library-saved-grid" class="saved-projects-grid"></div>
+        <div class="proj-field">
+          <label class="proj-label" for="new-proj-desc">Description <span class="muted-xs">(optional)</span></label>
+          <input id="new-proj-desc" class="swiss-input" type="text" placeholder="Short engineering scope or target hardware platform" />
+        </div>
+
+        <div class="proj-field">
+          <span class="proj-label">Initialization Mode</span>
+          <div class="proj-init-grid" id="new-proj-init-group">
+            <button type="button" class="proj-init-card active" data-proj-init="blank">
+              <div class="proj-init-head">
+                <span class="proj-init-title">Blank Project</span>
+                <span class="proj-init-tag mono">1 CIRCUIT</span>
+              </div>
+              <p class="proj-init-desc">Start clean with a single newly bootstrapped board ready for custom schematic &amp; PCB design.</p>
+            </button>
+            <button type="button" class="proj-init-card" data-proj-init="default_library">
+              <div class="proj-init-head">
+                <span class="proj-init-title">Default Circuit Library</span>
+                <span class="proj-init-tag mono">10 CIRCUITS</span>
+              </div>
+              <p class="proj-init-desc">Pre-initialize with all 10 OpenCircuit reference hardware topologies (PWM, Buck, Op-Amp, CMOS, Breadboard).</p>
+            </button>
+          </div>
+        </div>
+
+        <div id="new-proj-blank-opts" class="proj-sub-box">
+          <div class="proj-row-2">
+            <div class="proj-field">
+              <label class="proj-label" for="new-proj-first-circuit">Initial Circuit Name</label>
+              <input id="new-proj-first-circuit" class="swiss-input" type="text" value="Main Controller Board" />
+            </div>
+            <div class="proj-field">
+              <label class="proj-label" for="new-proj-style">Hardware Platform</label>
+              <select id="new-proj-style" class="swiss-select">
+                <option value="pcb">4-Layer FR4 PCB</option>
+                <option value="breadboard">830-Tie Breadboard</option>
+                <option value="perfboard">2.54mm Perfboard</option>
+                <option value="flex_fpc">Kapton Flex FPC</option>
+              </select>
+            </div>
+          </div>
+        </div>
+
+        <div class="proj-dialog-foot">
+          <button id="btn-new-proj-cancel" class="btn-hairline" type="button">Cancel</button>
+          <button id="btn-new-proj-submit" class="btn-solid" type="button">Create Project</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Bootstrap New Circuit Dialog (Inside Active Project) -->
+  <div id="new-circuit-modal" class="catalog-backdrop hidden" aria-label="Bootstrap New Circuit in Project">
+    <div class="proj-dialog">
+      <div class="catalog-head">
+        <div class="catalog-head-left">
+          <div class="catalog-head-badge mono">CIRCUIT</div>
+          <div>
+            <h2 class="catalog-h2">Bootstrap New Circuit</h2>
+            <p id="new-circuit-proj-sub" class="catalog-sub">Add a new board to the active project.</p>
+          </div>
+        </div>
+        <div class="catalog-head-right">
+          <button id="btn-new-circuit-close" class="icon-btn" aria-label="Close Bootstrap Circuit Dialog">
+            <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5">
+              <line x1="3" y1="3" x2="13" y2="13"/><line x1="13" y1="3" x2="3" y2="13"/>
+            </svg>
+          </button>
+        </div>
       </div>
 
-      <div class="library-toolbar">
-        <input id="library-search" class="swiss-input library-search" placeholder="Filter by topology, device, or category (MOSFET, Buck, Op-Amp, CMOS)…" />
-        <div id="library-cats" class="cat-row"></div>
-      </div>
+      <div class="proj-dialog-body">
+        <div class="proj-field">
+          <label class="proj-label" for="new-circuit-name">Circuit Name</label>
+          <input id="new-circuit-name" class="swiss-input" type="text" placeholder="e.g. 24V Buck Regulator Stage" />
+        </div>
 
-      <div id="library-grid" class="library-grid"></div>
+        <div class="proj-field">
+          <span class="proj-label">Bootstrap Source</span>
+          <div class="mini-seg" id="new-circuit-source-group" style="width:100%">
+            <button type="button" data-csrc="blank" class="active" style="flex:1">Blank Canvas</button>
+            <button type="button" data-csrc="template" style="flex:1">Reference Starter</button>
+            <button type="button" data-csrc="import" style="flex:1">Import File</button>
+          </div>
+        </div>
+
+        <div id="new-circuit-blank-opts" class="proj-sub-box">
+          <div class="proj-row-3">
+            <div class="proj-field">
+              <label class="proj-label" for="new-circuit-style">Platform</label>
+              <select id="new-circuit-style" class="swiss-select">
+                <option value="pcb">4L FR4 PCB</option>
+                <option value="breadboard">Breadboard</option>
+                <option value="perfboard">Perfboard</option>
+                <option value="flex_fpc">Flex FPC</option>
+              </select>
+            </div>
+            <div class="proj-field">
+              <label class="proj-label" for="new-circuit-w">Width (mm)</label>
+              <input id="new-circuit-w" class="swiss-input mono" type="number" min="40" max="240" step="2" value="96" />
+            </div>
+            <div class="proj-field">
+              <label class="proj-label" for="new-circuit-h">Height (mm)</label>
+              <input id="new-circuit-h" class="swiss-input mono" type="number" min="30" max="180" step="2" value="64" />
+            </div>
+          </div>
+        </div>
+
+        <div id="new-circuit-template-opts" class="proj-sub-box hidden">
+          <input id="new-circuit-tpl-search" class="swiss-input" type="search" placeholder="Filter starter topologies (MOSFET, Buck, Op-Amp, CMOS, Breadboard)…" style="margin-bottom:8px" />
+          <div id="new-circuit-tpl-list" class="proj-tpl-list"></div>
+        </div>
+
+        <div id="new-circuit-import-opts" class="proj-sub-box hidden">
+          <p class="proj-init-desc" style="margin-bottom:8px">Import an OpenCircuit <code>.oc.yaml</code>, KiCad 8 <code>.kicad_pcb</code>, or Altium ASCII <code>.PcbDoc</code> directly as a new circuit inside this project.</p>
+          <button id="btn-new-circuit-browse-file" class="btn-hairline mono" type="button">Choose Local Hardware File…</button>
+        </div>
+
+        <div class="proj-dialog-foot">
+          <button id="btn-new-circuit-cancel" class="btn-hairline" type="button">Cancel</button>
+          <button id="btn-new-circuit-submit" class="btn-solid" type="button">Bootstrap Circuit</button>
+        </div>
+      </div>
     </div>
   </div>
 

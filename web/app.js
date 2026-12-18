@@ -270,6 +270,14 @@ const state = {
   lastUv: { u: 0.5, v: 0.5 },
   animTime: 0,
   showAllLabels: false,
+  // Multi-Project Workspace State (persisted to localStorage)
+  projects: [],
+  activeProjectId: null,
+  activeCircuitEntryId: null,
+  newProjInitMode: "blank",          // blank | default_library
+  newCircuitSource: "blank",         // blank | template | import
+  newCircuitTemplateId: "mosfet_led_driver",
+
   leftTab: "layers",
   sidebarQuery: "",
   layers: { top: true, pour: false, bot: true, comp: true, flow: true, enc: false, labels: false, ratsnest: false, courtyards: false, hm_thermal: false, hm_pdn: false },
@@ -321,15 +329,12 @@ async function boot() {
     state.presets = JSON.parse(engine.list_presets_json());
     state.sampleDatasheets = JSON.parse(engine.list_sample_datasheets_json());
     refreshCatalogFromEngine();
-    el("total-index-num").textContent = String(state.presets.length).padStart(2, "0");
 
     // Set crisp gallery exposure defaults & balanced framing for 3-zone spatial canvas
     engine.set_render_settings_json(JSON.stringify({ exposure: 1.05, bloom_intensity: 0.75 }));
     engine.fit_to_board();
     el("boot-overlay").classList.add("hidden");
 
-    renderCircuitRail();
-    populateLibraryModal();
     populatePalette();
     populateMaskSwatches();
     populateHierarchicalBlocks();
@@ -342,7 +347,7 @@ async function boot() {
     loadStudioPrefs();
     bindEvents(canvas);
     initShadcnUi();
-    refreshCircuitState(true);
+    initWorkspaceProjects();
     installBrowserLifecycleGuards();
     state.rafId = requestAnimationFrame(loop);
   } catch (err) {
@@ -363,186 +368,643 @@ function syncCanvasSize(canvas) {
   }
 }
 
-function renderCircuitRail() {
-  const rail = el("circuit-num-rail");
-  rail.innerHTML = "";
-  state.presets.forEach((p, idx) => {
-    const num = String(idx + 1).padStart(2, "0");
-    const btn = document.createElement("button");
-    btn.className = `num-item ${p.id === state.activePresetId ? "active" : ""}`;
-    btn.textContent = num;
-    btn.title = `${num} · ${p.name}`;
-    btn.onclick = () => loadPresetById(p.id);
-    rail.appendChild(btn);
-  });
+// ============================================================================
+// MULTI-PROJECT & CIRCUIT WORKSPACE CORE (localStorage-backed)
+// ============================================================================
 
-  const activeIdx = Math.max(0, state.presets.findIndex((p) => p.id === state.activePresetId));
-  el("active-index-num").textContent = String(activeIdx + 1).padStart(2, "0");
+const WORKSPACE_PROJECTS_KEY = "opencircuit_projects_v2";
+const LEGACY_SAVED_PROJECTS_KEY = "opencircuit_saved_projects_v1";
+
+function uid(prefix = "id") {
+  return `${prefix}_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
 }
 
-function populateLibraryModal() {
-  const cats = ["All", ...new Set(state.presets.map((p) => p.category))];
-  const catBox = el("library-cats");
-  catBox.innerHTML = "";
-  for (const cat of cats) {
-    const btn = document.createElement("button");
-    btn.className = `cat-pill ${state.libraryCategory === cat ? "active" : ""}`;
-    btn.textContent = cat;
-    btn.onclick = () => {
-      state.libraryCategory = cat;
-      populateLibraryModal();
+function makeDefaultLibraryCircuitEntries() {
+  const now = Date.now();
+  return state.presets.map((p) => ({
+    id: uid(`cir_${p.id.slice(0, 6)}`),
+    name: p.name,
+    presetId: p.id,
+    style: p.id === "breadboard_logic_lab" ? "breadboard" : "pcb",
+    mask: p.solder_mask || "matte_obsidian",
+    partsCount: p.component_count || 0,
+    netsCount: p.net_count || 0,
+    widthMm: p.width_mm || 96,
+    heightMm: p.height_mm || 64,
+    layers: p.layer_count || 4,
+    yaml: null,
+    updatedAt: now,
+  }));
+}
+
+function getActiveProject() {
+  return state.projects.find((p) => p.id === state.activeProjectId) || state.projects[0] || null;
+}
+
+function getActiveCircuitEntry() {
+  const proj = getActiveProject();
+  if (!proj) return null;
+  return proj.circuits.find((c) => c.id === state.activeCircuitEntryId) || proj.circuits[0] || null;
+}
+
+function persistWorkspaceProjects() {
+  try {
+    const payload = {
+      version: 2,
+      activeProjectId: state.activeProjectId,
+      projects: state.projects.slice(0, 24),
     };
-    catBox.appendChild(btn);
+    localStorage.setItem(WORKSPACE_PROJECTS_KEY, JSON.stringify(payload));
+  } catch (err) {
+    setWhisper(`Workspace storage notice: ${err}`);
+  }
+}
+
+function syncActiveCircuitIntoProject(silent = true) {
+  if (!state.engine || !state.circuit) return;
+  const proj = getActiveProject();
+  const entry = getActiveCircuitEntry();
+  if (!proj || !entry) return;
+  try {
+    entry.yaml = state.engine.export_yaml();
+    entry.name = state.circuit.name || entry.name;
+    entry.style = state.circuit.board?.style || entry.style || "pcb";
+    entry.mask = state.circuit.board?.solder_mask || entry.mask || "matte_obsidian";
+    entry.partsCount = state.circuit.components?.length || 0;
+    entry.netsCount = state.circuit.nets?.length || 0;
+    entry.widthMm = Math.round(state.circuit.board?.width_mm || 96);
+    entry.heightMm = Math.round(state.circuit.board?.height_mm || 64);
+    entry.layers = state.circuit.board?.layer_count || 4;
+    entry.updatedAt = Date.now();
+    proj.activeCircuitId = entry.id;
+    proj.updatedAt = Date.now();
+    persistWorkspaceProjects();
+    renderProjectWorkspaceUi();
+    if (!silent) {
+      setWhisper(`Saved "${entry.name}" into project "${proj.name}"`);
+    }
+  } catch (err) {
+    if (!silent) setWhisper(`Save notice: ${err}`);
+  }
+}
+
+function initWorkspaceProjects() {
+  let loaded = null;
+  try {
+    const raw = localStorage.getItem(WORKSPACE_PROJECTS_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (parsed && Array.isArray(parsed.projects) && parsed.projects.length > 0) {
+        loaded = parsed;
+      }
+    }
+  } catch {}
+
+  if (loaded) {
+    state.projects = loaded.projects;
+    state.activeProjectId = loaded.activeProjectId || loaded.projects[0].id;
+  } else {
+    const now = Date.now();
+    const defaultCircuits = makeDefaultLibraryCircuitEntries();
+    // Migrate any legacy saved boards cleanly into the initial workspace project
+    try {
+      const legacyRaw = localStorage.getItem(LEGACY_SAVED_PROJECTS_KEY);
+      const legacyList = legacyRaw ? JSON.parse(legacyRaw) : [];
+      if (Array.isArray(legacyList)) {
+        for (const old of legacyList) {
+          if (old?.yaml) {
+            defaultCircuits.unshift({
+              id: uid("cir_sav"),
+              name: old.name || "Saved Board",
+              presetId: null,
+              style: old.style || "pcb",
+              mask: "matte_obsidian",
+              partsCount: old.parts || 0,
+              netsCount: old.nets || 0,
+              widthMm: 96,
+              heightMm: 64,
+              layers: 4,
+              yaml: old.yaml,
+              updatedAt: old.savedAt || now,
+            });
+          }
+        }
+      }
+    } catch {}
+
+    const starterProj = {
+      id: "proj_starter",
+      name: "Starter Workspace",
+      description: "Initialized with the default library of 10 reference circuits",
+      createdAt: now,
+      updatedAt: now,
+      activeCircuitId: defaultCircuits[0]?.id || null,
+      circuits: defaultCircuits,
+    };
+    state.projects = [starterProj];
+    state.activeProjectId = starterProj.id;
+    persistWorkspaceProjects();
   }
 
-  populateSavedProjectsStrip();
-  const query = (el("library-search").value || "").trim().toLowerCase();
-  const grid = el("library-grid");
-  grid.innerHTML = "";
+  const proj = getActiveProject();
+  if (proj) {
+    state.activeProjectId = proj.id;
+    const target = proj.circuits.find((c) => c.id === proj.activeCircuitId) || proj.circuits[0];
+    if (target) {
+      loadCircuitEntryIntoEngine(target, false);
+    } else {
+      refreshCircuitState(true);
+    }
+  } else {
+    refreshCircuitState(true);
+  }
+  renderProjectWorkspaceUi();
+}
 
-  state.presets.forEach((p, idx) => {
-    if (state.libraryCategory !== "All" && p.category !== state.libraryCategory) return;
-    if (query && !`${p.name} ${p.description} ${p.category}`.toLowerCase().includes(query)) return;
+function loadCircuitEntryIntoEngine(entry, announce = true) {
+  if (!state.engine || !entry) return;
+  state.activeCircuitEntryId = entry.id;
+  const proj = getActiveProject();
+  if (proj) {
+    proj.activeCircuitId = entry.id;
+    persistWorkspaceProjects();
+  }
 
-    const num = String(idx + 1).padStart(2, "0");
-    const card = document.createElement("div");
-    card.className = `lib-card ${p.id === state.activePresetId ? "current" : ""}`;
-    card.dataset.loadPreset = p.id;
-    const maskCss = MASK_CSS[p.solder_mask] || "#1b2029";
-    const sigParts = (PRESET_SIGNATURE_PARTS[p.id] || ["resistor", "capacitor", "mosfet_n", "led"])
-      .map(
-        (k) =>
-          `<span class="lib-part-chip" title="${k.replace("_", " ")}"><img src="${componentThumbSrc(k)}" alt="${k}" /></span>`,
-      )
+  if (entry.yaml) {
+    try {
+      state.engine.compile_yaml(entry.yaml);
+      state.activePresetId = entry.presetId || null;
+    } catch {
+      if (entry.presetId) {
+        state.engine.load_preset(entry.presetId);
+        state.activePresetId = entry.presetId;
+      } else {
+        state.engine.new_blank_board_json(entry.name || "Untitled Board", entry.style || "pcb", entry.widthMm || 96, entry.heightMm || 64);
+        state.activePresetId = null;
+      }
+    }
+  } else if (entry.presetId) {
+    state.engine.load_preset(entry.presetId);
+    state.activePresetId = entry.presetId;
+  } else {
+    state.engine.new_blank_board_json(entry.name || "Untitled Board", entry.style || "pcb", entry.widthMm || 96, entry.heightMm || 64);
+    state.activePresetId = null;
+  }
+
+  closeComponentDso(false);
+  refreshCircuitState(true);
+  // Sync exact metadata from compiled engine back onto entry
+  entry.partsCount = state.circuit?.components?.length || entry.partsCount;
+  entry.netsCount = state.circuit?.nets?.length || entry.netsCount;
+  entry.style = state.circuit?.board?.style || entry.style;
+  entry.mask = state.circuit?.board?.solder_mask || entry.mask;
+  renderProjectWorkspaceUi();
+  if (announce) setWhisper(`Opened "${entry.name}" in ${proj?.name || "Project"}`);
+}
+
+function openProjectCircuit(circuitEntryId) {
+  const proj = getActiveProject();
+  if (!proj) return;
+  const entry = proj.circuits.find((c) => c.id === circuitEntryId);
+  if (!entry || entry.id === state.activeCircuitEntryId) return;
+  syncActiveCircuitIntoProject(true);
+  loadCircuitEntryIntoEngine(entry, true);
+}
+
+function switchToProject(projectId) {
+  const target = state.projects.find((p) => p.id === projectId);
+  if (!target || target.id === state.activeProjectId) return;
+  syncActiveCircuitIntoProject(true);
+  state.activeProjectId = target.id;
+  const entry = target.circuits.find((c) => c.id === target.activeCircuitId) || target.circuits[0];
+  persistWorkspaceProjects();
+  if (entry) {
+    loadCircuitEntryIntoEngine(entry, false);
+  } else {
+    bootstrapCircuitInActiveProject({
+      name: "Main Board",
+      source: "blank",
+      style: "pcb",
+      widthMm: 96,
+      heightMm: 64,
+    });
+  }
+  setWhisper(`Switched to project "${target.name}" (${target.circuits.length} circuits)`);
+}
+
+function createProject({ name, description = "", initMode = "blank", firstCircuitName = "Main Controller Board", style = "pcb" }) {
+  if (!state.engine) return null;
+  syncActiveCircuitIntoProject(true);
+  const cleanName = (name || "").trim() || `Hardware Project ${state.projects.length + 1}`;
+  const now = Date.now();
+  let circuits = [];
+
+  if (initMode === "default_library") {
+    circuits = makeDefaultLibraryCircuitEntries();
+  } else {
+    const isBb = style === "breadboard";
+    const w = isBb ? 116 : 96;
+    const h = isBb ? 72 : 64;
+    const cName = (firstCircuitName || "").trim() || (isBb ? "Main Breadboard" : "Main PCB");
+    state.engine.new_blank_board_json(cName, style, w, h);
+    const yaml = state.engine.export_yaml();
+    const cur = JSON.parse(state.engine.get_circuit_json());
+    circuits = [
+      {
+        id: uid("cir"),
+        name: cur.name || cName,
+        presetId: null,
+        style: cur.board?.style || style,
+        mask: cur.board?.solder_mask || "matte_obsidian",
+        partsCount: cur.components?.length || 0,
+        netsCount: cur.nets?.length || 0,
+        widthMm: Math.round(cur.board?.width_mm || w),
+        heightMm: Math.round(cur.board?.height_mm || h),
+        layers: cur.board?.layer_count || (style === "pcb" ? 4 : 2),
+        yaml,
+        updatedAt: now,
+      },
+    ];
+  }
+
+  const proj = {
+    id: uid("proj"),
+    name: cleanName,
+    description:
+      (description || "").trim() ||
+      (initMode === "default_library"
+        ? "Initialized with the default library of 10 reference circuits"
+        : "Custom hardware engineering project"),
+    createdAt: now,
+    updatedAt: now,
+    activeCircuitId: circuits[0]?.id || null,
+    circuits,
+  };
+
+  state.projects.unshift(proj);
+  state.activeProjectId = proj.id;
+  persistWorkspaceProjects();
+  loadCircuitEntryIntoEngine(circuits[0], false);
+  setLeftOpen(true);
+  switchLeftTab("project");
+  setWhisper(
+    initMode === "default_library"
+      ? `Created project "${proj.name}" initialized with ${circuits.length} default library circuits`
+      : `Created blank project "${proj.name}" → bootstrapped "${circuits[0].name}"`,
+  );
+  return proj;
+}
+
+function bootstrapCircuitInActiveProject({ name, source = "blank", style = "pcb", widthMm = 96, heightMm = 64, templateId = "mosfet_led_driver" }) {
+  if (!state.engine) return null;
+  const proj = getActiveProject();
+  if (!proj) return null;
+  syncActiveCircuitIntoProject(true);
+
+  const now = Date.now();
+  let entry;
+  if (source === "template") {
+    const tpl = state.presets.find((p) => p.id === templateId) || state.presets[0];
+    state.engine.load_preset(tpl.id);
+    let yaml = state.engine.export_yaml();
+    const customName = (name || "").trim();
+    if (customName && customName !== tpl.name) {
+      yaml = yaml.replace(/^name:.*$/m, `name: ${JSON.stringify(customName)}`);
+      try {
+        state.engine.compile_yaml(yaml);
+      } catch {}
+    }
+    const cur = JSON.parse(state.engine.get_circuit_json());
+    entry = {
+      id: uid("cir"),
+      name: customName || tpl.name,
+      presetId: tpl.id,
+      style: cur.board?.style || "pcb",
+      mask: cur.board?.solder_mask || tpl.solder_mask || "matte_obsidian",
+      partsCount: cur.components?.length || tpl.component_count || 0,
+      netsCount: cur.nets?.length || tpl.net_count || 0,
+      widthMm: Math.round(cur.board?.width_mm || tpl.width_mm || 96),
+      heightMm: Math.round(cur.board?.height_mm || tpl.height_mm || 64),
+      layers: cur.board?.layer_count || tpl.layer_count || 4,
+      yaml,
+      updatedAt: now,
+    };
+  } else {
+    const isBb = style === "breadboard";
+    const w = Math.max(40, Math.min(240, Number(widthMm) || (isBb ? 116 : 96)));
+    const h = Math.max(30, Math.min(180, Number(heightMm) || (isBb ? 72 : 64)));
+    const cName = (name || "").trim() || (isBb ? `Breadboard ${proj.circuits.length + 1}` : `Board Rev ${proj.circuits.length + 1}`);
+    state.engine.new_blank_board_json(cName, style, w, h);
+    const yaml = state.engine.export_yaml();
+    const cur = JSON.parse(state.engine.get_circuit_json());
+    entry = {
+      id: uid("cir"),
+      name: cur.name || cName,
+      presetId: null,
+      style: cur.board?.style || style,
+      mask: cur.board?.solder_mask || "matte_obsidian",
+      partsCount: cur.components?.length || 0,
+      netsCount: cur.nets?.length || 0,
+      widthMm: Math.round(cur.board?.width_mm || w),
+      heightMm: Math.round(cur.board?.height_mm || h),
+      layers: cur.board?.layer_count || (style === "pcb" ? 4 : 2),
+      yaml,
+      updatedAt: now,
+    };
+  }
+
+  proj.circuits.unshift(entry);
+  proj.activeCircuitId = entry.id;
+  proj.updatedAt = now;
+  persistWorkspaceProjects();
+  loadCircuitEntryIntoEngine(entry, false);
+  setWhisper(`Bootstrapped "${entry.name}" inside "${proj.name}"`);
+  return entry;
+}
+
+function registerCurrentEngineCircuitInActiveProject(customName = null) {
+  const proj = getActiveProject();
+  if (!proj || !state.engine || !state.circuit) return;
+  const yaml = state.engine.export_yaml();
+  const entry = {
+    id: uid("cir_imp"),
+    name: customName || state.circuit.name || "Imported Circuit",
+    presetId: null,
+    style: state.circuit.board?.style || "pcb",
+    mask: state.circuit.board?.solder_mask || "matte_obsidian",
+    partsCount: state.circuit.components?.length || 0,
+    netsCount: state.circuit.nets?.length || 0,
+    widthMm: Math.round(state.circuit.board?.width_mm || 96),
+    heightMm: Math.round(state.circuit.board?.height_mm || 64),
+    layers: state.circuit.board?.layer_count || 4,
+    yaml,
+    updatedAt: Date.now(),
+  };
+  proj.circuits.unshift(entry);
+  proj.activeCircuitId = entry.id;
+  proj.updatedAt = Date.now();
+  state.activeCircuitEntryId = entry.id;
+  persistWorkspaceProjects();
+  renderProjectWorkspaceUi();
+}
+
+function seedDefaultLibraryIntoActiveProject() {
+  const proj = getActiveProject();
+  if (!proj) return;
+  syncActiveCircuitIntoProject(true);
+  const existingPresets = new Set(proj.circuits.map((c) => c.presetId).filter(Boolean));
+  const defaults = makeDefaultLibraryCircuitEntries().filter((c) => !existingPresets.has(c.presetId));
+  if (defaults.length === 0) {
+    setWhisper(`"${proj.name}" already contains all ${state.presets.length} default library circuits`);
+    return;
+  }
+  proj.circuits.push(...defaults);
+  proj.updatedAt = Date.now();
+  persistWorkspaceProjects();
+  renderProjectWorkspaceUi();
+  setWhisper(`Added ${defaults.length} default library circuits to "${proj.name}"`);
+}
+
+function duplicateCircuitInProject(entryId) {
+  const proj = getActiveProject();
+  if (!proj) return;
+  if (entryId === state.activeCircuitEntryId) syncActiveCircuitIntoProject(true);
+  const src = proj.circuits.find((c) => c.id === entryId);
+  if (!src) return;
+  const copy = {
+    ...src,
+    id: uid("cir_dup"),
+    name: `${src.name} (Copy)`,
+    updatedAt: Date.now(),
+  };
+  const idx = proj.circuits.indexOf(src);
+  proj.circuits.splice(idx + 1, 0, copy);
+  proj.updatedAt = Date.now();
+  persistWorkspaceProjects();
+  loadCircuitEntryIntoEngine(copy, false);
+  setWhisper(`Duplicated "${src.name}" in "${proj.name}"`);
+}
+
+function deleteCircuitFromProject(entryId) {
+  const proj = getActiveProject();
+  if (!proj) return;
+  if (proj.circuits.length <= 1) {
+    setWhisper("A project must contain at least 1 circuit — create another circuit first");
+    return;
+  }
+  const victim = proj.circuits.find((c) => c.id === entryId);
+  if (!victim) return;
+  proj.circuits = proj.circuits.filter((c) => c.id !== entryId);
+  proj.updatedAt = Date.now();
+  persistWorkspaceProjects();
+  if (state.activeCircuitEntryId === entryId) {
+    loadCircuitEntryIntoEngine(proj.circuits[0], false);
+  } else {
+    renderProjectWorkspaceUi();
+  }
+  setWhisper(`Removed "${victim.name}" from "${proj.name}"`);
+}
+
+function deleteActiveProject() {
+  const proj = getActiveProject();
+  if (!proj) return;
+  if (state.projects.length <= 1) {
+    setWhisper("Cannot delete the only workspace project — create a new project first");
+    return;
+  }
+  const removedName = proj.name;
+  state.projects = state.projects.filter((p) => p.id !== proj.id);
+  state.activeProjectId = state.projects[0].id;
+  persistWorkspaceProjects();
+  const nextProj = state.projects[0];
+  const nextCir = nextProj.circuits.find((c) => c.id === nextProj.activeCircuitId) || nextProj.circuits[0];
+  if (nextCir) loadCircuitEntryIntoEngine(nextCir, false);
+  setWhisper(`Deleted project "${removedName}" — switched to "${nextProj.name}"`);
+}
+
+function exportActiveProjectJson() {
+  syncActiveCircuitIntoProject(true);
+  const proj = getActiveProject();
+  if (!proj) return;
+  const slug = proj.name.toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_|_$/g, "") || "opencircuit_project";
+  downloadText(`${slug}.ocproj.json`, JSON.stringify(proj, null, 2), "application/json");
+  setWhisper(`Exported project "${proj.name}" (${proj.circuits.length} circuits)`);
+}
+
+function renderProjectWorkspaceUi() {
+  const proj = getActiveProject();
+  if (!proj) return;
+
+  const projNameEl = el("active-project-name");
+  if (projNameEl) setTextFast(projNameEl, proj.name);
+
+  const sel = el("project-select");
+  if (sel) {
+    sel.innerHTML = state.projects
+      .map((p) => `<option value="${escAttr(p.id)}" ${p.id === proj.id ? "selected" : ""}>${escAttr(p.name)} (${p.circuits.length})</option>`)
       .join("");
-    card.innerHTML = `
-      <div class="lib-card-top">
-        <span class="lib-num">${num}</span>
-        <span class="lib-mask-dot" style="background:${maskCss}" title="${p.solder_mask}"></span>
+    sel.value = proj.id;
+  }
+
+  const meta = el("project-meta-line");
+  if (meta) {
+    const n = proj.circuits.length;
+    setTextFast(meta, `${n} ${n === 1 ? "circuit" : "circuits"} · ${state.projects.length} project${state.projects.length === 1 ? "" : "s"}`);
+  }
+  const cnt = el("proj-circuits-count");
+  if (cnt) setTextFast(cnt, String(proj.circuits.length));
+
+  const delProjBtn = el("btn-proj-delete");
+  if (delProjBtn) delProjBtn.disabled = state.projects.length <= 1;
+
+  const list = el("project-circuits-list");
+  if (!list) return;
+  const q = (state.sidebarQuery || "").trim().toLowerCase();
+  const filtered = proj.circuits.filter((c) => !q || `${c.name} ${c.style} ${c.presetId || ""}`.toLowerCase().includes(q));
+  list.innerHTML = "";
+  if (filtered.length === 0) {
+    list.innerHTML = `<div class="tree-empty">No matching circuits in project</div>`;
+    return;
+  }
+
+  const styleTag = (s) => (s === "breadboard" ? "BB" : s === "perfboard" ? "PERF" : s === "flex_fpc" ? "FPC" : "PCB");
+  for (const cir of filtered) {
+    const isAct = cir.id === state.activeCircuitEntryId;
+    const row = document.createElement("div");
+    row.className = `proj-circuit-item ${isAct ? "active" : ""}`;
+    row.dataset.cirId = cir.id;
+    const dotCol = MASK_CSS[cir.mask] || "#1b2029";
+    row.innerHTML = `
+      <div class="proj-circuit-main">
+        <span class="proj-circuit-dot" style="background:${dotCol}"></span>
+        <div class="proj-circuit-copy">
+          <span class="proj-circuit-name">${escAttr(cir.name)}</span>
+          <span class="proj-circuit-sub mono">${styleTag(cir.style)} · ${cir.partsCount || 0} parts · ${cir.widthMm || 96}×${cir.heightMm || 64}mm</span>
+        </div>
       </div>
-      <div class="lib-cat">${p.category}</div>
-      <div class="lib-title">${p.name}</div>
-      <div class="lib-desc">${p.description}</div>
-      <div class="lib-parts-strip">${sigParts}</div>
-      <div class="lib-meta">
-        <span>${p.component_count} parts · ${p.net_count} nets</span>
-        <span>${p.width_mm}×${p.height_mm}mm · ${p.layer_count}L</span>
+      <div class="proj-circuit-acts">
+        <button type="button" class="proj-act-btn dup" title="Duplicate circuit">⧉</button>
+        <button type="button" class="proj-act-btn del" title="Remove circuit">×</button>
       </div>
     `;
-    card.onclick = () => {
-      loadPresetById(p.id);
-      el("library-modal").classList.add("hidden");
+    row.onclick = (e) => {
+      if (e.target.closest(".proj-act-btn")) return;
+      openProjectCircuit(cir.id);
     };
-    grid.appendChild(card);
-  });
+    row.querySelector(".proj-act-btn.dup").onclick = (e) => {
+      e.stopPropagation();
+      duplicateCircuitInProject(cir.id);
+    };
+    row.querySelector(".proj-act-btn.del").onclick = (e) => {
+      e.stopPropagation();
+      deleteCircuitFromProject(cir.id);
+    };
+    list.appendChild(row);
+  }
+}
+
+function openNewProjectModal(defaultInitMode = "blank") {
+  state.newProjInitMode = defaultInitMode;
+  el("new-project-modal")?.classList.remove("hidden");
+  if (el("new-proj-name")) {
+    el("new-proj-name").value = "";
+    setTimeout(() => el("new-proj-name")?.focus(), 20);
+  }
+  if (el("new-proj-desc")) el("new-proj-desc").value = "";
+  syncNewProjectModalUi();
+}
+
+function closeNewProjectModal() {
+  el("new-project-modal")?.classList.add("hidden");
+}
+
+function syncNewProjectModalUi() {
+  for (const btn of document.querySelectorAll("#new-proj-init-group [data-proj-init]")) {
+    btn.classList.toggle("active", btn.dataset.projInit === state.newProjInitMode);
+  }
+  el("new-proj-blank-opts")?.classList.toggle("hidden", state.newProjInitMode !== "blank");
+}
+
+function openNewCircuitModal(defaultSource = "blank") {
+  const proj = getActiveProject();
+  state.newCircuitSource = defaultSource;
+  if (el("new-circuit-proj-sub")) {
+    el("new-circuit-proj-sub").textContent = `Add a new circuit inside "${proj?.name || "Active Project"}".`;
+  }
+  if (el("new-circuit-name")) {
+    el("new-circuit-name").value = "";
+    setTimeout(() => el("new-circuit-name")?.focus(), 20);
+  }
+  if (el("new-circuit-tpl-search")) el("new-circuit-tpl-search").value = "";
+  renderBootstrapTemplateList();
+  syncNewCircuitModalUi();
+  el("new-circuit-modal")?.classList.remove("hidden");
+}
+
+function closeNewCircuitModal() {
+  el("new-circuit-modal")?.classList.add("hidden");
+}
+
+function syncNewCircuitModalUi() {
+  for (const btn of document.querySelectorAll("#new-circuit-source-group [data-csrc]")) {
+    btn.classList.toggle("active", btn.dataset.csrc === state.newCircuitSource);
+  }
+  el("new-circuit-blank-opts")?.classList.toggle("hidden", state.newCircuitSource !== "blank");
+  el("new-circuit-template-opts")?.classList.toggle("hidden", state.newCircuitSource !== "template");
+  el("new-circuit-import-opts")?.classList.toggle("hidden", state.newCircuitSource !== "import");
+  const subBtn = el("btn-new-circuit-submit");
+  if (subBtn) subBtn.classList.toggle("hidden", state.newCircuitSource === "import");
+}
+
+function renderBootstrapTemplateList() {
+  const list = el("new-circuit-tpl-list");
+  if (!list) return;
+  const q = (el("new-circuit-tpl-search")?.value || "").trim().toLowerCase();
+  const matches = state.presets.filter(
+    (p) => !q || `${p.name} ${p.category} ${p.description}`.toLowerCase().includes(q),
+  );
+  list.innerHTML = "";
+  for (const p of matches) {
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = `proj-tpl-row ${p.id === state.newCircuitTemplateId ? "active" : ""}`;
+    btn.innerHTML = `
+      <div>
+        <div class="proj-tpl-title">${escAttr(p.name)}</div>
+        <div class="proj-tpl-meta mono">${escAttr(p.category)} · ${p.component_count} parts · ${p.width_mm}×${p.height_mm}mm</div>
+      </div>
+      <span class="proj-circuit-dot" style="background:${MASK_CSS[p.solder_mask] || "#1b2029"}"></span>
+    `;
+    btn.onclick = () => {
+      state.newCircuitTemplateId = p.id;
+      const nameIn = el("new-circuit-name");
+      if (nameIn && !nameIn.value.trim()) nameIn.value = p.name;
+      renderBootstrapTemplateList();
+    };
+    list.appendChild(btn);
+  }
 }
 
 function loadPresetById(id) {
   state.activePresetId = id;
   state.engine.load_preset(id);
   closeComponentDso(false);
-  renderCircuitRail();
   refreshCircuitState(true);
   setWhisper(`Loaded ${state.circuit.name}`);
 }
 
-const SAVED_PROJECTS_KEY = "opencircuit_saved_projects_v1";
-
-function loadSavedProjects() {
-  try {
-    const raw = localStorage.getItem(SAVED_PROJECTS_KEY);
-    const parsed = raw ? JSON.parse(raw) : [];
-    return Array.isArray(parsed) ? parsed : [];
-  } catch {
-    return [];
-  }
-}
-
-function writeSavedProjects(list) {
-  try {
-    localStorage.setItem(SAVED_PROJECTS_KEY, JSON.stringify(list.slice(0, 24)));
-  } catch (err) {
-    setWhisper(`Storage warning: ${err}`);
-  }
-}
-
 function saveCurrentProject() {
-  if (!state.engine || !state.circuit) return;
-  const yaml = state.engine.export_yaml();
-  const list = loadSavedProjects();
-  const id = state.circuit.id || `board_${Date.now()}`;
-  const entry = {
-    id,
-    name: state.circuit.name || "Untitled Board",
-    style: state.circuit.board?.style || "pcb",
-    parts: state.circuit.components?.length || 0,
-    nets: state.circuit.nets?.length || 0,
-    savedAt: Date.now(),
-    yaml,
-  };
-  const next = [entry, ...list.filter((p) => p.id !== id)];
-  writeSavedProjects(next);
-  populateSavedProjectsStrip();
-  setWhisper(`Saved "${entry.name}" (${entry.parts} parts) to Studio Projects`);
+  syncActiveCircuitIntoProject(false);
 }
 
 function createNewBoard(style = "pcb") {
-  if (!state.engine) return;
-  const isBb = style === "breadboard";
-  const name = isBb ? "Untitled Breadboard" : "Untitled Hardware Board";
-  state.activePresetId = null;
-  state.engine.new_blank_board_json(name, style, isBb ? 116 : 100, isBb ? 72 : 68);
-  closeComponentDso(false);
-  el("library-modal")?.classList.add("hidden");
-  renderCircuitRail();
-  refreshCircuitState(true);
-  setWhisper(`Created new ${isBb ? "830-tie Breadboard" : "4-Layer PCB"} with 5V power pilot`);
-}
-
-function populateSavedProjectsStrip() {
-  const wrap = el("library-saved-wrap");
-  const grid = el("library-saved-grid");
-  const count = el("saved-projects-count");
-  if (!wrap || !grid) return;
-  const list = loadSavedProjects();
-  wrap.classList.toggle("hidden", list.length === 0);
-  if (count) count.textContent = `${list.length} saved`;
-  grid.innerHTML = "";
-  for (const proj of list) {
-    const card = document.createElement("div");
-    card.className = "saved-card";
-    const ageMin = Math.max(0, Math.round((Date.now() - (proj.savedAt || Date.now())) / 60000));
-    const ageTxt = ageMin < 1 ? "just now" : ageMin < 60 ? `${ageMin}m ago` : `${Math.round(ageMin / 60)}h ago`;
-    const styleTxt = (proj.style || "pcb").replace("_", " ").toUpperCase();
-    card.innerHTML = `
-      <div class="saved-card-meta">
-        <div class="saved-card-name"></div>
-        <div class="saved-card-sub mono">${styleTxt} · ${proj.parts} parts · ${ageTxt}</div>
-      </div>
-      <button class="saved-card-del" title="Delete saved project" aria-label="Delete saved project">×</button>
-    `;
-    card.querySelector(".saved-card-name").textContent = proj.name;
-    card.onclick = (e) => {
-      if (e.target.closest(".saved-card-del")) return;
-      try {
-        state.engine.compile_yaml(proj.yaml);
-        state.activePresetId = null;
-        closeComponentDso(false);
-        el("library-modal")?.classList.add("hidden");
-        renderCircuitRail();
-        refreshCircuitState(true);
-        setWhisper(`Opened saved project "${proj.name}"`);
-      } catch (err) {
-        setWhisper(`Failed to open saved project: ${err}`);
-      }
-    };
-    card.querySelector(".saved-card-del").onclick = (e) => {
-      e.stopPropagation();
-      writeSavedProjects(loadSavedProjects().filter((p) => p.id !== proj.id));
-      populateSavedProjectsStrip();
-    };
-    grid.appendChild(card);
-  }
+  bootstrapCircuitInActiveProject({
+    name: style === "breadboard" ? "Untitled Breadboard" : "Untitled PCB",
+    source: "blank",
+    style,
+    widthMm: style === "breadboard" ? 116 : 100,
+    heightMm: style === "breadboard" ? 72 : 68,
+  });
 }
 
 function hideHoverHud() {
@@ -1243,8 +1705,10 @@ function setRightOpen(open) {
 function switchLeftTab(tab) {
   state.leftTab = tab;
   document.querySelectorAll("#left-tabs .panel-tab").forEach((t) => t.classList.toggle("active", t.dataset.leftTab === tab));
-  el("left-pane-layers").classList.toggle("active", tab === "layers");
-  el("left-pane-insert").classList.toggle("active", tab === "insert");
+  el("left-pane-project")?.classList.toggle("active", tab === "project");
+  el("left-pane-layers")?.classList.toggle("active", tab === "layers");
+  el("left-pane-insert")?.classList.toggle("active", tab === "insert");
+  if (tab === "project") renderProjectWorkspaceUi();
 }
 
 function syncLayerEye(key) {
@@ -2415,8 +2879,10 @@ function bindEvents(canvas) {
         el("btn-flow-pop").classList.remove("active");
       } else if (!el("catalog-modal").classList.contains("hidden")) {
         closeCatalogModal();
-      } else if (!el("library-modal").classList.contains("hidden")) {
-        el("library-modal").classList.add("hidden");
+      } else if (el("new-project-modal") && !el("new-project-modal").classList.contains("hidden")) {
+        closeNewProjectModal();
+      } else if (el("new-circuit-modal") && !el("new-circuit-modal").classList.contains("hidden")) {
+        closeNewCircuitModal();
       } else if (el("stage").dataset.inspecting === "true") {
         closeComponentDso(true);
       } else if (state.activeTool !== "select") {
@@ -2474,6 +2940,7 @@ function bindEvents(canvas) {
   };
   el("sidebar-search").addEventListener("input", (e) => {
     state.sidebarQuery = e.target.value;
+    renderProjectWorkspaceUi();
     renderOutliner();
     renderNetTree();
     populatePalette();
@@ -3043,7 +3510,8 @@ function bindEvents(canvas) {
       else state.engine.import_kicad_pcb_str(src);
       closeComponentDso(false);
       refreshCircuitState(true);
-      setWhisper(`Imported ${isAltium ? "Altium ASCII" : "KiCad PCB"}: ${state.circuit.name} (${state.circuit.components.length} parts)`);
+      registerCurrentEngineCircuitInActiveProject();
+      setWhisper(`Imported ${isAltium ? "Altium ASCII" : "KiCad PCB"} into project: ${state.circuit.name} (${state.circuit.components.length} parts)`);
     } catch (err) {
       setWhisper(`CAD import error: ${err}`);
     }
@@ -3055,21 +3523,20 @@ function bindEvents(canvas) {
     if (!file) return;
     const text = await file.text();
     const low = file.name.toLowerCase();
+    closeNewCircuitModal();
     if (low.endsWith(".yaml") || low.endsWith(".yml")) {
       try {
         const res = JSON.parse(state.engine.compile_yaml(text));
         state.activePresetId = null;
         closeComponentDso(false);
-        el("library-modal")?.classList.add("hidden");
-        renderCircuitRail();
         refreshCircuitState(true);
-        setWhisper(`Opened ${file.name}: ${state.circuit.name} (${res.diagnostics.length} notice)`);
+        registerCurrentEngineCircuitInActiveProject(state.circuit?.name || file.name.replace(/\.(oc\.)?ya?ml$/i, ""));
+        setWhisper(`Imported ${file.name} into project (${res.diagnostics.length} notice)`);
       } catch (err) {
         setWhisper(`YAML load error: ${err}`);
       }
     } else {
       loadImportedCad(text, low.endsWith(".pcbdoc"));
-      el("library-modal")?.classList.add("hidden");
     }
     e.target.value = "";
   };
@@ -3100,20 +3567,77 @@ function bindEvents(canvas) {
     renderStackupAndNetsPanel();
   };
 
-  // Library triggers
-  const openLib = () => {
-    populateLibraryModal();
-    el("library-modal").classList.remove("hidden");
-  };
-  el("btn-library").onclick = openLib;
-  el("btn-home").onclick = openLib;
-  el("btn-index-pill").onclick = openLib;
-  el("btn-library-close").onclick = () => el("library-modal").classList.add("hidden");
-  el("btn-new-pcb").onclick = () => createNewBoard("pcb");
-  el("btn-new-breadboard").onclick = () => createNewBoard("breadboard");
-  el("btn-open-file-lib").onclick = () => el("input-kicad-file")?.click();
-  el("btn-save-project-lib").onclick = () => saveCurrentProject();
-  el("library-search").addEventListener("input", populateLibraryModal);
+  // Project-Centric Core Workspace Controls & Bootstrap Dialogs
+  el("btn-project-switcher")?.addEventListener("click", () => {
+    const stage = el("stage");
+    if (stage.dataset.leftOpen !== "true") {
+      setLeftOpen(true);
+      switchLeftTab("project");
+    } else if (state.leftTab !== "project") {
+      switchLeftTab("project");
+    } else {
+      switchLeftTab("layers");
+    }
+  });
+  el("project-select")?.addEventListener("change", (e) => switchToProject(e.target.value));
+  el("btn-open-new-project")?.addEventListener("click", () => openNewProjectModal("blank"));
+  el("btn-open-new-circuit")?.addEventListener("click", () => openNewCircuitModal("blank"));
+  el("btn-proj-save")?.addEventListener("click", () => saveCurrentProject());
+  el("btn-proj-seed-lib")?.addEventListener("click", () => seedDefaultLibraryIntoActiveProject());
+  el("btn-proj-export-json")?.addEventListener("click", () => exportActiveProjectJson());
+  el("btn-proj-delete")?.addEventListener("click", () => deleteActiveProject());
+  el("btn-quick-new-pcb")?.addEventListener("click", () => createNewBoard("pcb"));
+  el("btn-quick-new-bb")?.addEventListener("click", () => createNewBoard("breadboard"));
+  el("btn-quick-open-file")?.addEventListener("click", () => el("input-kicad-file")?.click());
+
+  // New Project Dialog bindings
+  for (const btn of document.querySelectorAll("#new-proj-init-group [data-proj-init]")) {
+    btn.onclick = () => {
+      state.newProjInitMode = btn.dataset.projInit;
+      syncNewProjectModalUi();
+    };
+  }
+  el("btn-new-proj-close")?.addEventListener("click", closeNewProjectModal);
+  el("btn-new-proj-cancel")?.addEventListener("click", closeNewProjectModal);
+  el("new-project-modal")?.addEventListener("click", (e) => {
+    if (e.target === el("new-project-modal")) closeNewProjectModal();
+  });
+  el("btn-new-proj-submit")?.addEventListener("click", () => {
+    createProject({
+      name: el("new-proj-name")?.value,
+      description: el("new-proj-desc")?.value,
+      initMode: state.newProjInitMode,
+      firstCircuitName: el("new-proj-first-circuit")?.value,
+      style: el("new-proj-style")?.value || "pcb",
+    });
+    closeNewProjectModal();
+  });
+
+  // Bootstrap New Circuit Dialog bindings
+  for (const btn of document.querySelectorAll("#new-circuit-source-group [data-csrc]")) {
+    btn.onclick = () => {
+      state.newCircuitSource = btn.dataset.csrc;
+      syncNewCircuitModalUi();
+    };
+  }
+  el("new-circuit-tpl-search")?.addEventListener("input", renderBootstrapTemplateList);
+  el("btn-new-circuit-browse-file")?.addEventListener("click", () => el("input-kicad-file")?.click());
+  el("btn-new-circuit-close")?.addEventListener("click", closeNewCircuitModal);
+  el("btn-new-circuit-cancel")?.addEventListener("click", closeNewCircuitModal);
+  el("new-circuit-modal")?.addEventListener("click", (e) => {
+    if (e.target === el("new-circuit-modal")) closeNewCircuitModal();
+  });
+  el("btn-new-circuit-submit")?.addEventListener("click", () => {
+    bootstrapCircuitInActiveProject({
+      name: el("new-circuit-name")?.value,
+      source: state.newCircuitSource,
+      style: el("new-circuit-style")?.value || "pcb",
+      widthMm: el("new-circuit-w")?.value,
+      heightMm: el("new-circuit-h")?.value,
+      templateId: state.newCircuitTemplateId,
+    });
+    closeNewCircuitModal();
+  });
 
   // Unified Right Board Inspector Tabs & Quick DRC jump
   el("btn-quick-drc").onclick = () => openBoardInspectorTab("drc");
@@ -6050,6 +6574,80 @@ const CMDK_ICONS = {
 
 function buildCmdKCatalog() {
   const items = [];
+  // 0. Projects & Project Circuits (Core Project-First Workflow)
+  const actProj = getActiveProject();
+  items.push(
+    {
+      group: "Projects & Circuits",
+      tag: "NEW PROJECT",
+      icon: "plus",
+      title: "Create New Project…",
+      sub: "Start a blank project or initialize with the default 10-circuit hardware library",
+      desc: "Opens the New Hardware Project dialog where you can bootstrap a clean blank project or initialize one pre-seeded with the 10 reference circuits.",
+      keywords: "new project create workspace blank default library initialize",
+      badge: "+ PROJ",
+      run: () => openNewProjectModal("blank"),
+    },
+    {
+      group: "Projects & Circuits",
+      tag: "NEW PROJECT",
+      icon: "plus",
+      title: "Initialize New Project with Default Circuit Library (10 Circuits)",
+      sub: "Create a fresh project pre-populated with all 10 OpenCircuit reference hardware topologies",
+      desc: "Bootstraps a brand-new project pre-loaded with MOSFET Driver, RLC Op-Amp, Buck Converter, CMOS Logic, Breadboard, and 5 more circuits.",
+      keywords: "new project default library 10 circuits initialize template seed",
+      badge: "10×",
+      run: () => openNewProjectModal("default_library"),
+    },
+    {
+      group: "Projects & Circuits",
+      tag: "NEW CIRCUIT",
+      icon: "plus",
+      title: `Bootstrap New Circuit in "${actProj?.name || "Project"}"…`,
+      sub: "Add a blank PCB, breadboard, perfboard, flex FPC, reference starter, or imported file",
+      desc: "Creates and registers a new circuit inside the active project without leaving the core view.",
+      keywords: "bootstrap new circuit add board pcb breadboard template under project",
+      badge: "+ CIR",
+      run: () => openNewCircuitModal("blank"),
+    },
+    {
+      group: "Projects & Circuits",
+      tag: "PROJECT",
+      icon: "file",
+      title: `Seed Default Library (10 Circuits) into "${actProj?.name || "Project"}"`,
+      sub: "Append any missing reference topologies into the current project",
+      desc: "Adds the 10 built-in OpenCircuit reference circuits into your currently active project.",
+      keywords: "seed default library import circuits append project",
+      badge: "SEED",
+      run: () => seedDefaultLibraryIntoActiveProject(),
+    },
+  );
+  for (const cir of actProj?.circuits || []) {
+    items.push({
+      group: `Project · ${actProj.name}`,
+      tag: (cir.style || "pcb").toUpperCase(),
+      title: cir.name,
+      sub: `${cir.partsCount || 0} parts · ${cir.widthMm || 96}×${cir.heightMm || 64}mm`,
+      desc: `Switch to circuit "${cir.name}" inside project "${actProj.name}" (auto-saving any edits to the current circuit first).`,
+      keywords: `circuit switch project ${cir.name} ${cir.style} ${actProj.name}`,
+      badge: cir.id === state.activeCircuitEntryId ? "ACTIVE" : "OPEN",
+      run: () => openProjectCircuit(cir.id),
+    });
+  }
+  for (const p of state.projects) {
+    if (p.id === actProj?.id) continue;
+    items.push({
+      group: "Switch Project",
+      tag: "PROJECT",
+      title: `Switch Project → ${p.name}`,
+      sub: `${p.circuits.length} circuits · ${p.description || "Local Workspace"}`,
+      desc: `Saves your current circuit and opens project "${p.name}".`,
+      keywords: `switch project open workspace ${p.name}`,
+      badge: `${p.circuits.length}`,
+      run: () => switchToProject(p.id),
+    });
+  }
+
   // 1. Live Switch Toggles (if active circuit has switches)
   for (const sw of (state.circuit?.components || []).filter((c) => c.kind === "switch")) {
     const on = Boolean(sw.params.state_active);
@@ -6531,10 +7129,10 @@ function buildCmdKCatalog() {
       group: "Studio Actions",
       tag: "PROJECT",
       icon: "save",
-      title: "Save Project to Studio",
-      sub: "Persist active circuit YAML to browser Studio Projects",
-      desc: "Saves the current board layout and schematic YAML locally so you can reopen it anytime from the Circuit Index.",
-      keywords: "save store persist local project slot",
+      title: "Save Active Circuit to Project",
+      sub: "Persist live circuit YAML and board edits inside the active project",
+      desc: "Snapshots your active circuit YAML and component layout into the current OpenCircuit project.",
+      keywords: "save store persist local project circuit",
       kbd: "⌘S",
       badge: "SAVE",
       run: () => saveCurrentProject(),

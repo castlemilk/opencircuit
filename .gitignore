@@ -38,3 +38,6 @@ benchmarks/baseline_before.json
 .taste-skill/
 .deslop-reviews/
 skills-lock.json
+
+# Local persisted Studio workspace projects
+.opencircuit/

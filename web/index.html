@@ -19,7 +19,7 @@
           </svg>
         </button>
 
-        <button id="btn-project-switcher" class="brand-project-btn" title="Switch Project or Manage Project Circuits">
+        <button id="btn-project-switcher" class="brand-project-btn" title="Open Studio Project Hub &amp; Switch Projects">
           <img src="./assets/brand/opencircuit-mark.svg" class="brand-logo" alt="OpenCircuit" />
           <span id="active-project-name" class="brand-project-name">Starter Workspace</span>
           <svg class="brand-chevron" width="11" height="11" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6">
@@ -30,7 +30,13 @@
         <span class="crumb-sep" aria-hidden="true">/</span>
 
         <div class="title-block">
-          <span id="circuit-title" class="circuit-title">MOSFET PWM LED Driver</span>
+          <div class="title-top-row">
+            <span id="circuit-title" class="circuit-title" title="Double-click to rename active circuit">MOSFET PWM LED Driver</span>
+            <button id="btn-save-status" type="button" class="save-status-pill mono" title="Click to save immediately (Cmd+S) — auto-syncs to disk &amp; local storage">
+              <span class="save-dot" id="save-status-dot"></span>
+              <span id="save-status-text">Saved</span>
+            </button>
+          </div>
           <button id="btn-perf-toggle" type="button" class="circuit-meta-btn mono" title="Toggle Live Engine Profiler &amp; Perfetto Trace (P)">
             <span id="circuit-meta">0.24W · 96.8°C · WebGPU</span>
           </button>
@@ -348,23 +354,29 @@
           <input id="sidebar-search" class="sidebar-search" type="search" placeholder="Search project, layers, parts… (/)" />
         </div>
 
-        <!-- TAB 0: PROJECT EXPLORER (Multi-Project Switcher + Circuits in Project + Bootstrapping) -->
+        <!-- TAB 0: PROJECT EXPLORER (Multi-Project Switcher + Circuits + Revision Snapshots + Builder Stories) -->
         <div id="left-pane-project" class="left-scroll">
           <section class="tree-group proj-card-group">
             <div class="tree-group-head">
               <span class="tree-group-title">Active Project</span>
-              <button id="btn-open-new-project" class="mini-ghost mono" title="Create a New Hardware Project">+ New Project</button>
+              <div class="proj-head-btns">
+                <button id="btn-open-hub" class="mini-ghost mono" title="Open Studio Project Hub &amp; Builder Stories">Hub</button>
+                <button id="btn-open-new-project" class="mini-ghost mono" title="Create a New Hardware Project">+ New</button>
+              </div>
             </div>
             <div class="proj-select-row">
               <select id="project-select" class="swiss-select proj-select" aria-label="Switch Active Project"></select>
             </div>
-            <div id="project-meta-line" class="proj-meta-line mono">10 circuits · Local Workspace</div>
+            <div id="project-meta-line" class="proj-meta-line mono">10 circuits · Syncing…</div>
             <div class="proj-quick-actions">
-              <button id="btn-proj-save" class="mini-btn mono" title="Save active circuit changes to project (Cmd+S)">Save</button>
-              <button id="btn-proj-seed-lib" class="mini-btn mono" title="Import all 10 default reference circuits into this project">+ Default Lib</button>
-              <button id="btn-proj-export-json" class="mini-btn mono" title="Export entire project bundle as JSON">Export JSON</button>
+              <button id="btn-proj-save" class="mini-btn mono" title="Save active circuit &amp; sync to disk (Cmd+S)">Save</button>
+              <button id="btn-proj-rename" class="mini-btn mono" title="Rename active project">Rename</button>
+              <button id="btn-proj-seed-lib" class="mini-btn mono" title="Import all 10 default reference circuits into this project">+ Lib (10)</button>
+              <button id="btn-proj-export-json" class="mini-btn mono" title="Export entire project bundle as .ocproj.json">Export</button>
+              <button id="btn-proj-import-json" class="mini-btn mono" title="Import an .ocproj.json project bundle">Import</button>
               <button id="btn-proj-delete" class="mini-btn mono danger-mini" title="Delete current project">Delete</button>
             </div>
+            <input id="input-import-project" type="file" accept=".json,.ocproj.json" class="hidden" />
           </section>
 
           <section class="tree-group">
@@ -373,6 +385,22 @@
               <button id="btn-open-new-circuit" class="mini-ghost mono" title="Bootstrap a New Circuit inside this Project">+ New Circuit</button>
             </div>
             <div id="project-circuits-list" class="proj-circuit-list"></div>
+          </section>
+
+          <section class="tree-group">
+            <div class="tree-group-head">
+              <span class="tree-group-title">Revisions <span id="proj-snapshots-count" class="count-pill mono">0</span></span>
+              <button id="btn-save-snapshot" class="mini-ghost mono" title="Save a named restorable revision snapshot of this board">+ Snapshot</button>
+            </div>
+            <div id="project-snapshots-list" class="proj-snapshot-list"></div>
+          </section>
+
+          <section class="tree-group">
+            <div class="tree-group-head">
+              <span class="tree-group-title">Builder Stories</span>
+              <button id="btn-open-story-hub" class="mini-ghost mono" title="Choose a guided hardware builder story">All Stories</button>
+            </div>
+            <div id="project-story-mini" class="proj-story-mini"></div>
           </section>
 
           <section class="tree-group">
@@ -422,36 +450,41 @@
                 <span class="layer-name">Current Streamlines</span>
                 <button class="eye-btn active" id="eye-flow" title="Toggle Animated Current Flow" aria-label="Toggle Current Flow"></button>
               </div>
-              <div class="layer-row" data-layer-toggle="enc">
-                <span class="layer-type-icon" data-layer-icon="enc"></span>
-                <span class="layer-name">3D Enclosure Cage</span>
-                <button class="eye-btn" id="eye-enclosure" title="Toggle 3D Mechanical Enclosure Cage" aria-label="Toggle Enclosure Cage"></button>
-              </div>
-              <div class="layer-row" data-layer-toggle="labels">
-                <span class="layer-type-icon" data-layer-icon="labels"></span>
-                <span class="layer-name">3D Ref Designators</span>
-                <button class="eye-btn" id="eye-labels" title="Toggle All 3D Reference Labels" aria-label="Toggle 3D Labels"></button>
-              </div>
-              <div class="layer-row" data-layer-toggle="ratsnest">
-                <span class="layer-type-icon" data-layer-icon="ratsnest"></span>
-                <span class="layer-name">Ratsnest Airwires</span>
-                <button class="eye-btn" id="eye-ratsnest" title="Toggle Altium 3D Ratsnest Pin-to-Pin Airwires" aria-label="Toggle Ratsnest Airwires"></button>
-              </div>
-              <div class="layer-row" data-layer-toggle="courtyards">
-                <span class="layer-type-icon" data-layer-icon="courtyards"></span>
-                <span class="layer-name">Courtyard Outlines</span>
-                <button class="eye-btn" id="eye-courtyards" title="Toggle 3D Component Courtyard Collision Outlines" aria-label="Toggle Courtyards"></button>
-              </div>
-              <div class="layer-row" data-layer-toggle="hm_thermal">
-                <span class="layer-type-icon" data-layer-icon="hm_thermal"></span>
-                <span class="layer-name">3D Thermal Field</span>
-                <button class="eye-btn" id="eye-hm-thermal" title="Project Smooth 3D Surface Thermal Plume Field onto PCB" aria-label="Toggle 3D Thermal Field"></button>
-              </div>
-              <div class="layer-row" data-layer-toggle="hm_pdn">
-                <span class="layer-type-icon" data-layer-icon="hm_pdn"></span>
-                <span class="layer-name">3D PDN IR-Drop</span>
-                <button class="eye-btn" id="eye-hm-pdn" title="Project Smooth 3D PDN Current / IR-Drop Field onto PCB" aria-label="Toggle 3D PDN Field"></button>
-              </div>
+              <details class="layer-overlays-disclosure">
+                <summary class="layer-overlays-summary">Engineering Overlays <span class="muted-xs mono">(6)</span></summary>
+                <div class="layer-overlays-body">
+                  <div class="layer-row" data-layer-toggle="enc">
+                    <span class="layer-type-icon" data-layer-icon="enc"></span>
+                    <span class="layer-name">3D Enclosure Cage</span>
+                    <button class="eye-btn" id="eye-enclosure" title="Toggle 3D Mechanical Enclosure Cage" aria-label="Toggle Enclosure Cage"></button>
+                  </div>
+                  <div class="layer-row" data-layer-toggle="labels">
+                    <span class="layer-type-icon" data-layer-icon="labels"></span>
+                    <span class="layer-name">3D Ref Designators</span>
+                    <button class="eye-btn" id="eye-labels" title="Toggle All 3D Reference Labels" aria-label="Toggle 3D Labels"></button>
+                  </div>
+                  <div class="layer-row" data-layer-toggle="ratsnest">
+                    <span class="layer-type-icon" data-layer-icon="ratsnest"></span>
+                    <span class="layer-name">Ratsnest Airwires</span>
+                    <button class="eye-btn" id="eye-ratsnest" title="Toggle Altium 3D Ratsnest Pin-to-Pin Airwires" aria-label="Toggle Ratsnest Airwires"></button>
+                  </div>
+                  <div class="layer-row" data-layer-toggle="courtyards">
+                    <span class="layer-type-icon" data-layer-icon="courtyards"></span>
+                    <span class="layer-name">Courtyard Outlines</span>
+                    <button class="eye-btn" id="eye-courtyards" title="Toggle 3D Component Courtyard Collision Outlines" aria-label="Toggle Courtyards"></button>
+                  </div>
+                  <div class="layer-row" data-layer-toggle="hm_thermal">
+                    <span class="layer-type-icon" data-layer-icon="hm_thermal"></span>
+                    <span class="layer-name">3D Thermal Field</span>
+                    <button class="eye-btn" id="eye-hm-thermal" title="Project Smooth 3D Surface Thermal Plume Field onto PCB" aria-label="Toggle 3D Thermal Field"></button>
+                  </div>
+                  <div class="layer-row" data-layer-toggle="hm_pdn">
+                    <span class="layer-type-icon" data-layer-icon="hm_pdn"></span>
+                    <span class="layer-name">3D PDN IR-Drop</span>
+                    <button class="eye-btn" id="eye-hm-pdn" title="Project Smooth 3D PDN Current / IR-Drop Field onto PCB" aria-label="Toggle 3D PDN Field"></button>
+                  </div>
+                </div>
+              </details>
             </div>
 
             <div class="compact-slider-row">
@@ -641,6 +674,27 @@
           <button type="button" id="btn-net-to-bench" class="mini-btn mono" title="Add net to Multi-Channel Scope Bench">+ Bench</button>
           <button type="button" id="btn-net-clear" class="net-probe-close" title="Clear Net Cross-Probe">×</button>
         </div>
+
+        <!-- Floating Collapsible Builder Story Rail (Top-Left of Canvas) -->
+        <aside id="story-hud" class="story-hud" aria-label="Guided Hardware Builder Story">
+          <div class="story-hud-bar">
+            <button id="btn-story-expand" type="button" class="story-pill-btn" title="Expand or collapse active Builder Story checklist">
+              <span class="story-pill-dot" id="story-pill-dot"></span>
+              <span id="story-pill-title" class="story-pill-title">Builder Guide</span>
+              <span id="story-pill-prog" class="story-pill-prog mono">0/6</span>
+            </button>
+            <button id="btn-story-switch" type="button" class="story-icon-btn mono" title="Switch Builder Story or Open Project Hub">Stories</button>
+          </div>
+          <div id="story-hud-body" class="story-hud-body hidden">
+            <div class="story-hud-desc" id="story-hud-desc"></div>
+            <div class="story-progress-track"><div id="story-progress-fill" class="story-progress-fill"></div></div>
+            <ol id="story-steps-list" class="story-steps-list"></ol>
+            <div class="story-hud-foot">
+              <button id="btn-story-snapshot" type="button" class="mini-btn mono">+ Save Revision</button>
+              <button id="btn-story-dismiss" type="button" class="mini-ghost mono">Collapse</button>
+            </div>
+          </div>
+        </aside>
 
         <!-- Floating Shadcn Zoom & Fit HUD (Works seamlessly across 3D WebGPU & 2D Schematic!) -->
         <div id="zoom-hud" class="zoom-hud" role="group" aria-label="Viewport Zoom Controls">
@@ -1438,6 +1492,61 @@
           <button id="btn-new-proj-cancel" class="btn-hairline" type="button">Cancel</button>
           <button id="btn-new-proj-submit" class="btn-solid" type="button">Create Project</button>
         </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Studio Project Hub & Builder Stories Launcher Modal -->
+  <div id="project-hub-modal" class="catalog-backdrop hidden" aria-label="OpenCircuit Studio Project Hub">
+    <div class="hub-dialog">
+      <div class="catalog-head">
+        <div class="catalog-head-left">
+          <div class="catalog-head-badge mono">STUDIO HUB</div>
+          <div>
+            <h2 class="catalog-h2">Projects &amp; Hardware Builder Stories</h2>
+            <p id="hub-storage-sub" class="catalog-sub">Auto-persisted locally and synced to disk when the Connect-Go gateway (:8080) is running.</p>
+          </div>
+        </div>
+        <div class="catalog-head-right">
+          <span id="hub-storage-pill" class="hub-storage-pill mono">Storage: Checking…</span>
+          <button id="btn-hub-import" class="mini-btn mono" type="button">Import .ocproj</button>
+          <button id="btn-hub-new-project" class="btn-solid" style="padding:5px 12px;font-size:11.5px" type="button">+ New Project</button>
+          <button id="btn-hub-close" class="icon-btn" aria-label="Close Studio Project Hub">
+            <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5">
+              <line x1="3" y1="3" x2="13" y2="13"/><line x1="13" y1="3" x2="3" y2="13"/>
+            </svg>
+          </button>
+        </div>
+      </div>
+
+      <div class="hub-body">
+        <section class="hub-section">
+          <div class="hub-sec-head">
+            <h3>Your Hardware Projects <span id="hub-proj-count" class="count-pill mono">0</span></h3>
+            <input id="hub-proj-search" class="swiss-input hub-search" type="search" placeholder="Filter projects &amp; circuits…" />
+          </div>
+          <div id="hub-projects-grid" class="hub-projects-grid"></div>
+        </section>
+
+        <section class="hub-section">
+          <div class="hub-sec-head">
+            <h3>Guided Builder Stories</h3>
+            <span class="muted-xs">Launch a structured end-to-end build workflow with live auto-checked milestones</span>
+          </div>
+          <div id="hub-stories-grid" class="hub-stories-grid"></div>
+        </section>
+      </div>
+
+      <div class="hub-foot">
+        <span class="muted-xs mono">OpenCircuit Suite</span>
+        <nav class="hub-suite-links" aria-label="OpenCircuit product views">
+          <a href="./landing.html" target="_blank" rel="noopener">Overview</a>
+          <a href="./studio.html" target="_blank" rel="noopener">Downloads &amp; Platforms</a>
+          <a href="./components.html" target="_blank" rel="noopener">Component Library (100)</a>
+          <a href="./spec.html" target="_blank" rel="noopener">OpenCircuit Spec</a>
+          <a href="./mcp.html" target="_blank" rel="noopener">Circuit MCP</a>
+          <a href="./docs.html" target="_blank" rel="noopener">Docs</a>
+        </nav>
       </div>
     </div>
   </div>

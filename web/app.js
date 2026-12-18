@@ -270,10 +270,17 @@ const state = {
   lastUv: { u: 0.5, v: 0.5 },
   animTime: 0,
   showAllLabels: false,
-  // Multi-Project Workspace State (persisted to localStorage)
+  // Multi-Project Workspace State (Dual-Layer: localStorage + Connect-Go Disk Persistence)
   projects: [],
   activeProjectId: null,
   activeCircuitEntryId: null,
+  storageMode: "local",              // "disk" | "local"
+  storageDir: "",
+  dirty: false,
+  autosaveTimer: null,
+  loadingCircuitEntry: false,
+  storyHudExpanded: false,
+  hubOpen: false,
   newProjInitMode: "blank",          // blank | default_library
   newCircuitSource: "blank",         // blank | template | import
   newCircuitTemplateId: "mosfet_led_driver",
@@ -369,14 +376,385 @@ function syncCanvasSize(canvas) {
 }
 
 // ============================================================================
-// MULTI-PROJECT & CIRCUIT WORKSPACE CORE (localStorage-backed)
+// MULTI-PROJECT WORKSPACE, DUAL-LAYER PERSISTENCE, REVISION SNAPSHOTS,
+// STUDIO PROJECT HUB & STATE-DRIVEN GUIDED BUILDER STORIES
 // ============================================================================
 
 const WORKSPACE_PROJECTS_KEY = "opencircuit_projects_v2";
 const LEGACY_SAVED_PROJECTS_KEY = "opencircuit_saved_projects_v1";
+const WORKSPACE_API_BASE = "http://127.0.0.1:8080";
+
+const BUILDER_STORIES = [
+  {
+    id: "blank_to_fab",
+    title: "Blank-to-Fab PCB Build",
+    badge: "6 steps · 4L PCB",
+    summary: "Go end-to-end from a blank 4-layer FR4 board through parts, wiring, live DSO probing, spatial EMI noise testing, and 6-gate fabrication sign-off.",
+    initMode: "blank",
+    style: "pcb",
+    firstCircuitName: "Custom Controller Rev A",
+    steps: [
+      {
+        id: "board",
+        title: "Bootstrap 4-layer FR4 board",
+        hint: "Start clean on a PCB substrate inside a persisted project.",
+        check: (c) => (c?.board?.style || "pcb") === "pcb",
+        actionLabel: "Design",
+        run: () => openBoardInspectorTab("layout"),
+      },
+      {
+        id: "parts",
+        title: "Add parts from Vault or Primitives (5+ total)",
+        hint: "Press B for the 100-part Hardware Vault (ESP32, MOSFETs, LDOs) or click Quick Primitives.",
+        check: (c, entry) => (c?.components?.length || 0) >= 5 || Boolean(entry?.storyDone?.includes("vault_part")),
+        actionLabel: "Vault (B)",
+        run: () => openCatalogModal(),
+      },
+      {
+        id: "wire",
+        title: "Wire 4+ electrical nets in 2D/3D",
+        hint: "Switch to 2D Schematic (W) and click pin-to-pin to connect your new parts.",
+        check: (c) => (c?.nets?.length || 0) >= 4,
+        actionLabel: "Wire (W)",
+        run: () => {
+          setViewMode("2d");
+          el("btn-wire-2d")?.click();
+        },
+      },
+      {
+        id: "dso",
+        title: "Probe a component in live DSO",
+        hint: "Click any component on the board to open the dual-channel oscilloscope & FFT.",
+        check: (_c, entry) => Boolean(entry?.storyDone?.includes("dso")),
+        actionLabel: "Probe",
+        run: () => {
+          const first = state.circuit?.components?.[0];
+          if (first) openComponentDso(first.id);
+          else openCatalogModal();
+        },
+      },
+      {
+        id: "noise",
+        title: "Inject a movable spatial EMC noise spot",
+        hint: "Press N or open EMC to drop an EMI, thermal, or ESD emitter onto the board.",
+        check: (c) => (c?.spatial_noise_probes?.length || 0) > 0,
+        actionLabel: "Noise (N)",
+        run: () => el("btn-noise-mode")?.click(),
+      },
+      {
+        id: "signoff",
+        title: "Save Revision Snapshot & run Sign-Off",
+        hint: "Checkpoint your board revision and inspect the 6-gate release checklist.",
+        check: (_c, entry) => Boolean(entry?.storyDone?.includes("signoff")) && (entry?.snapshots?.length || 0) > 0,
+        actionLabel: "Sign-Off",
+        run: () => {
+          if ((getActiveCircuitEntry()?.snapshots?.length || 0) === 0) {
+            saveCircuitSnapshot("Rev 1.0 Checkpoint");
+          }
+          openDesignReviewModal();
+        },
+      },
+    ],
+  },
+  {
+    id: "breadboard_proto",
+    title: "Breadboard Toggle Prototype",
+    badge: "4 steps · Breadboard",
+    summary: "Prototype an interactive toggle-switch circuit on an 830-tie solderless breadboard, verify live current flow, and promote it cleanly to a 4-layer PCB.",
+    initMode: "template",
+    templateId: "breadboard_logic_lab",
+    style: "breadboard",
+    firstCircuitName: "Bench Switch Prototype",
+    steps: [
+      {
+        id: "bb",
+        title: "Work on 830-tie solderless breadboard",
+        hint: "Use the ivory 2.54mm protoboard substrate with 3D arched jumpers.",
+        check: (c, entry) => (c?.board?.style === "breadboard") || Boolean(entry?.storyDone?.includes("bb")),
+        actionLabel: "Breadboard",
+        run: () => document.querySelector('#board-style-group [data-style="breadboard"]')?.click(),
+      },
+      {
+        id: "sw",
+        title: "Toggle a live hardware switch",
+        hint: "Click a switch pill in the floating bottom Switch Bench to flip current flow live.",
+        check: (c, entry) => Boolean(entry?.storyDone?.includes("sw_toggle")) && (c?.components?.some((x) => x.kind === "switch")),
+        actionLabel: "Components",
+        run: () => {
+          const sw = document.querySelector("[data-live-sw]");
+          if (sw) sw.click();
+          else {
+            setLeftOpen(true);
+            switchLeftTab("insert");
+          }
+        },
+      },
+      {
+        id: "dso",
+        title: "Inspect transient switching in DSO",
+        hint: "Click any LED, switch, or resistor to watch the waveform settle live.",
+        check: (_c, entry) => Boolean(entry?.storyDone?.includes("dso")),
+        actionLabel: "Probe",
+        run: () => {
+          const target = state.circuit?.components?.find((x) => x.kind === "led" || x.kind === "switch") || state.circuit?.components?.[0];
+          if (target) openComponentDso(target.id);
+        },
+      },
+      {
+        id: "promote",
+        title: "Promote prototype to 4-layer FR4 PCB",
+        hint: "Switch platform from Breadboard to PCB and autoroute copper traces.",
+        check: (c, entry) => Boolean(entry?.storyDone?.includes("bb")) && (c?.board?.style === "pcb"),
+        actionLabel: "Promote PCB",
+        run: () => {
+          document.querySelector('#board-style-group [data-style="pcb"]')?.click();
+          el("btn-autoroute")?.click();
+        },
+      },
+    ],
+  },
+  {
+    id: "rf_keepout",
+    title: "RF Keepout & DRC Hardening",
+    badge: "5 steps · DRC-301",
+    summary: "Harden a wireless PCB with an RF antenna keepout zone, 4× M3 corner mounting holes, keepout-aware octilinear detour autorouting, and 6-gate release review.",
+    initMode: "template",
+    templateId: "mosfet_led_driver",
+    style: "pcb",
+    firstCircuitName: "RF Driver Hardening Rev A",
+    steps: [
+      {
+        id: "rf_part",
+        title: "Place an ESP32 / RF module or inspect board",
+        hint: "Insert an ESP32-C3 or wireless MCU from the 100-part Hardware Vault.",
+        check: (c, entry) => Boolean(entry?.storyDone?.includes("vault_part")) || (c?.components?.some((x) => /esp32|stm32|nrf|rp2040/i.test(`${x.part_number || ""} ${x.label || ""}`))),
+        actionLabel: "ESP32 Vault",
+        run: () => openCatalogModal("", "ESP32"),
+      },
+      {
+        id: "keepout",
+        title: "Add an RF Antenna keepout zone",
+        hint: "Define a copper exclusion box enforced by DRC-301.",
+        check: (c) => (c?.board?.keepouts?.length || 0) > 0,
+        actionLabel: "+ RF Keepout",
+        run: () => {
+          openBoardInspectorTab("layout");
+          el("btn-add-rf-keepout")?.click();
+        },
+      },
+      {
+        id: "holes",
+        title: "Add 4× M3 corner mounting holes",
+        hint: "Insert plated M3 mechanical mounting holes checked by DFM-302.",
+        check: (c) => (c?.board?.mounting_holes?.length || 0) >= 4,
+        actionLabel: "+ 4× M3",
+        run: () => {
+          openBoardInspectorTab("layout");
+          el("btn-add-m3-holes")?.click();
+        },
+      },
+      {
+        id: "drc_zero",
+        title: "Detour route to 0 DRC errors",
+        hint: "Run Smart Auto-Fix DRC so traces detour cleanly around the RF keepout.",
+        check: () => (state.lastDrc?.error_count ?? 1) === 0,
+        actionLabel: "DRC Tab",
+        run: () => openBoardInspectorTab("drc"),
+      },
+      {
+        id: "signoff",
+        title: "Complete 6-Gate Fabrication Sign-Off",
+        hint: "Review the release readiness score, BOM rollup, and Markdown dossier.",
+        check: (_c, entry) => Boolean(entry?.storyDone?.includes("signoff")),
+        actionLabel: "Sign-Off",
+        run: () => openDesignReviewModal(),
+      },
+    ],
+  },
+  {
+    id: "datasheet_forge",
+    title: "Datasheet-to-3D Spec Forge",
+    badge: "4 steps · ocspec/v1",
+    summary: "Convert a raw vendor datasheet into a 100%-validated ocspec/v1 YAML specification, render its parametric 3D package onto your PCB, and checkpoint the revision.",
+    initMode: "blank",
+    style: "pcb",
+    firstCircuitName: "Custom Spec Carrier Board",
+    steps: [
+      {
+        id: "open_forge",
+        title: "Open Spec Forge & Datasheet Ingest",
+        hint: "Launch the declarative ocspec/v1 auto-processor.",
+        check: (_c, entry) => Boolean(entry?.storyDone?.includes("open_forge")),
+        actionLabel: "Spec Forge",
+        run: () => {
+          openCatalogModal();
+          switchVaultTab("forge");
+          markBuilderEvent("open_forge");
+        },
+      },
+      {
+        id: "forge_ingest",
+        title: "Auto-process a datasheet into ocspec/v1",
+        hint: "Pick any vendor sample (ESP32-C6, INA219, TPS62130) and click Auto-Process.",
+        check: (_c, entry) => Boolean(entry?.storyDone?.includes("forge_ingest")),
+        actionLabel: "Ingest",
+        run: () => {
+          openCatalogModal();
+          switchVaultTab("forge");
+          markBuilderEvent("open_forge");
+        },
+      },
+      {
+        id: "forge_render",
+        title: "Register & render custom part in 3D",
+        hint: "Click 'Register & Render on 3D Board' to spawn its parametric 3D body.",
+        check: (_c, entry) => Boolean(entry?.storyDone?.includes("forge_render")),
+        actionLabel: "Render 3D",
+        run: () => {
+          openCatalogModal();
+          switchVaultTab("forge");
+        },
+      },
+      {
+        id: "snapshot",
+        title: "Save a persisted Revision Snapshot",
+        hint: "Lock this custom-part board state into disk-backed revision history.",
+        check: (_c, entry) => (entry?.snapshots?.length || 0) > 0,
+        actionLabel: "+ Snapshot",
+        run: () => saveCircuitSnapshot("Custom ocspec/v1 Rev 1"),
+      },
+    ],
+  },
+];
+
+function getBuilderStory(storyId) {
+  return BUILDER_STORIES.find((s) => s.id === storyId) || null;
+}
 
 function uid(prefix = "id") {
   return `${prefix}_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
+}
+
+function formatRelativeTime(ts) {
+  if (!ts) return "Just now";
+  const diffSec = Math.max(0, Math.round((Date.now() - ts) / 1000));
+  if (diffSec < 15) return "Just now";
+  if (diffSec < 60) return `${diffSec}s ago`;
+  const m = Math.round(diffSec / 60);
+  if (m < 60) return `${m}m ago`;
+  const h = Math.round(m / 60);
+  if (h < 24) return `${h}h ago`;
+  return `${Math.round(h / 24)}d ago`;
+}
+
+function updateSaveStatusUi() {
+  const pill = el("btn-save-status");
+  const txt = el("save-status-text");
+  if (pill && txt) {
+    pill.classList.toggle("is-dirty", Boolean(state.dirty));
+    pill.classList.toggle("is-disk", !state.dirty && state.storageMode === "disk");
+    if (state.dirty) {
+      setTextFast(txt, "Saving…");
+    } else if (state.storageMode === "disk") {
+      setTextFast(txt, "Saved · Disk");
+    } else {
+      setTextFast(txt, "Saved · Local");
+    }
+  }
+  const hubPill = el("hub-storage-pill");
+  if (hubPill) {
+    hubPill.classList.toggle("is-disk", state.storageMode === "disk");
+    setTextFast(
+      hubPill,
+      state.storageMode === "disk"
+        ? `Disk Sync Active (${state.storageDir || ".opencircuit/workspace"})`
+        : "Browser Local Storage (Offline)",
+    );
+  }
+}
+
+async function syncProjectToDisk(proj, makeActive = true) {
+  if (!proj || !proj.id) return false;
+  try {
+    const res = await fetch(
+      `${WORKSPACE_API_BASE}/api/v1/projects/${encodeURIComponent(proj.id)}?active=${makeActive ? "1" : "0"}`,
+      {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(proj),
+      },
+    );
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    state.storageMode = "disk";
+    state.dirty = false;
+    updateSaveStatusUi();
+    return true;
+  } catch {
+    state.storageMode = "local";
+    state.dirty = false;
+    updateSaveStatusUi();
+    return false;
+  }
+}
+
+async function deleteProjectOnDisk(projectId) {
+  if (!projectId) return;
+  try {
+    await fetch(`${WORKSPACE_API_BASE}/api/v1/projects/${encodeURIComponent(projectId)}`, {
+      method: "DELETE",
+    });
+  } catch {}
+}
+
+async function syncWorkspaceWithGatewayOnBoot() {
+  try {
+    const res = await fetch(`${WORKSPACE_API_BASE}/api/v1/workspace/sync`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        version: 3,
+        activeProjectId: state.activeProjectId,
+        projects: state.projects.slice(0, 24),
+        updatedAt: Date.now(),
+      }),
+    });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const data = await res.json();
+    state.storageMode = "disk";
+    state.storageDir = data.storageDir || ".opencircuit/workspace";
+
+    if (Array.isArray(data.projects) && data.projects.length > 0) {
+      const prevActive = getActiveCircuitEntry();
+      const prevUpdated = prevActive?.updatedAt || 0;
+      state.projects = data.projects;
+      if (data.activeProjectId && state.projects.some((p) => p.id === data.activeProjectId)) {
+        state.activeProjectId = data.activeProjectId;
+      }
+      persistWorkspaceProjects(false);
+      const nextProj = getActiveProject();
+      const nextEntry = nextProj?.circuits?.find((c) => c.id === nextProj.activeCircuitId) || nextProj?.circuits?.[0];
+      if (nextEntry && (nextEntry.id !== state.activeCircuitEntryId || (nextEntry.updatedAt || 0) > prevUpdated)) {
+        loadCircuitEntryIntoEngine(nextEntry, false);
+      } else {
+        renderProjectWorkspaceUi();
+      }
+    }
+    updateSaveStatusUi();
+  } catch {
+    state.storageMode = "local";
+    updateSaveStatusUi();
+  }
+}
+
+function scheduleProjectAutosave() {
+  if (state.loadingCircuitEntry || !state.engine || !state.circuit) return;
+  state.dirty = true;
+  updateSaveStatusUi();
+  if (state.autosaveTimer) clearTimeout(state.autosaveTimer);
+  state.autosaveTimer = setTimeout(() => {
+    state.autosaveTimer = null;
+    syncActiveCircuitIntoProject(true);
+  }, 650);
 }
 
 function makeDefaultLibraryCircuitEntries() {
@@ -393,6 +771,9 @@ function makeDefaultLibraryCircuitEntries() {
     heightMm: p.height_mm || 64,
     layers: p.layer_count || 4,
     yaml: null,
+    storyId: "",
+    storyDone: [],
+    snapshots: [],
     updatedAt: now,
   }));
 }
@@ -407,16 +788,25 @@ function getActiveCircuitEntry() {
   return proj.circuits.find((c) => c.id === state.activeCircuitEntryId) || proj.circuits[0] || null;
 }
 
-function persistWorkspaceProjects() {
+function persistWorkspaceProjects(pushToDisk = true) {
   try {
     const payload = {
-      version: 2,
+      version: 3,
       activeProjectId: state.activeProjectId,
       projects: state.projects.slice(0, 24),
     };
     localStorage.setItem(WORKSPACE_PROJECTS_KEY, JSON.stringify(payload));
   } catch (err) {
     setWhisper(`Workspace storage notice: ${err}`);
+  }
+  if (pushToDisk) {
+    const active = getActiveProject();
+    if (active) {
+      syncProjectToDisk(active, true);
+    }
+  } else {
+    state.dirty = false;
+    updateSaveStatusUi();
   }
 }
 
@@ -425,6 +815,10 @@ function syncActiveCircuitIntoProject(silent = true) {
   const proj = getActiveProject();
   const entry = getActiveCircuitEntry();
   if (!proj || !entry) return;
+  if (state.autosaveTimer) {
+    clearTimeout(state.autosaveTimer);
+    state.autosaveTimer = null;
+  }
   try {
     entry.yaml = state.engine.export_yaml();
     entry.name = state.circuit.name || entry.name;
@@ -435,10 +829,13 @@ function syncActiveCircuitIntoProject(silent = true) {
     entry.widthMm = Math.round(state.circuit.board?.width_mm || 96);
     entry.heightMm = Math.round(state.circuit.board?.height_mm || 64);
     entry.layers = state.circuit.board?.layer_count || 4;
+    if (!Array.isArray(entry.snapshots)) entry.snapshots = [];
+    if (!Array.isArray(entry.storyDone)) entry.storyDone = [];
     entry.updatedAt = Date.now();
     proj.activeCircuitId = entry.id;
     proj.updatedAt = Date.now();
-    persistWorkspaceProjects();
+    state.dirty = false;
+    persistWorkspaceProjects(true);
     renderProjectWorkspaceUi();
     if (!silent) {
       setWhisper(`Saved "${entry.name}" into project "${proj.name}"`);
@@ -461,12 +858,22 @@ function initWorkspaceProjects() {
   } catch {}
 
   if (loaded) {
-    state.projects = loaded.projects;
-    state.activeProjectId = loaded.activeProjectId || loaded.projects[0].id;
+    state.projects = loaded.projects.map((p) => ({
+      ...p,
+      circuits: (p.circuits || []).map((c) => ({
+        storyId: "",
+        storyDone: [],
+        snapshots: [],
+        ...c,
+      })),
+    }));
+    state.activeProjectId = loaded.activeProjectId || state.projects[0].id;
+    try {
+      localStorage.removeItem(LEGACY_SAVED_PROJECTS_KEY);
+    } catch {}
   } else {
     const now = Date.now();
     const defaultCircuits = makeDefaultLibraryCircuitEntries();
-    // Migrate any legacy saved boards cleanly into the initial workspace project
     try {
       const legacyRaw = localStorage.getItem(LEGACY_SAVED_PROJECTS_KEY);
       const legacyList = legacyRaw ? JSON.parse(legacyRaw) : [];
@@ -485,25 +892,31 @@ function initWorkspaceProjects() {
               heightMm: 64,
               layers: 4,
               yaml: old.yaml,
+              storyId: "",
+              storyDone: [],
+              snapshots: [],
               updatedAt: old.savedAt || now,
             });
           }
         }
       }
+      localStorage.removeItem(LEGACY_SAVED_PROJECTS_KEY);
     } catch {}
 
     const starterProj = {
       id: "proj_starter",
       name: "Starter Workspace",
       description: "Initialized with the default library of 10 reference circuits",
+      storyId: "rf_keepout",
       createdAt: now,
       updatedAt: now,
       activeCircuitId: defaultCircuits[0]?.id || null,
       circuits: defaultCircuits,
     };
+    if (defaultCircuits[0]) defaultCircuits[0].storyId = "rf_keepout";
     state.projects = [starterProj];
     state.activeProjectId = starterProj.id;
-    persistWorkspaceProjects();
+    persistWorkspaceProjects(false);
   }
 
   const proj = getActiveProject();
@@ -519,47 +932,56 @@ function initWorkspaceProjects() {
     refreshCircuitState(true);
   }
   renderProjectWorkspaceUi();
+  renderBuilderStoryUi();
+  syncWorkspaceWithGatewayOnBoot();
 }
 
 function loadCircuitEntryIntoEngine(entry, announce = true) {
   if (!state.engine || !entry) return;
-  state.activeCircuitEntryId = entry.id;
-  const proj = getActiveProject();
-  if (proj) {
-    proj.activeCircuitId = entry.id;
-    persistWorkspaceProjects();
-  }
-
-  if (entry.yaml) {
-    try {
-      state.engine.compile_yaml(entry.yaml);
-      state.activePresetId = entry.presetId || null;
-    } catch {
-      if (entry.presetId) {
-        state.engine.load_preset(entry.presetId);
-        state.activePresetId = entry.presetId;
-      } else {
-        state.engine.new_blank_board_json(entry.name || "Untitled Board", entry.style || "pcb", entry.widthMm || 96, entry.heightMm || 64);
-        state.activePresetId = null;
-      }
+  state.loadingCircuitEntry = true;
+  try {
+    state.activeCircuitEntryId = entry.id;
+    const proj = getActiveProject();
+    if (proj) {
+      proj.activeCircuitId = entry.id;
+      persistWorkspaceProjects(false);
     }
-  } else if (entry.presetId) {
-    state.engine.load_preset(entry.presetId);
-    state.activePresetId = entry.presetId;
-  } else {
-    state.engine.new_blank_board_json(entry.name || "Untitled Board", entry.style || "pcb", entry.widthMm || 96, entry.heightMm || 64);
-    state.activePresetId = null;
-  }
 
-  closeComponentDso(false);
-  refreshCircuitState(true);
-  // Sync exact metadata from compiled engine back onto entry
-  entry.partsCount = state.circuit?.components?.length || entry.partsCount;
-  entry.netsCount = state.circuit?.nets?.length || entry.netsCount;
-  entry.style = state.circuit?.board?.style || entry.style;
-  entry.mask = state.circuit?.board?.solder_mask || entry.mask;
-  renderProjectWorkspaceUi();
-  if (announce) setWhisper(`Opened "${entry.name}" in ${proj?.name || "Project"}`);
+    if (entry.yaml) {
+      try {
+        state.engine.compile_yaml(entry.yaml);
+        state.activePresetId = entry.presetId || null;
+      } catch {
+        if (entry.presetId) {
+          state.engine.load_preset(entry.presetId);
+          state.activePresetId = entry.presetId;
+        } else {
+          state.engine.new_blank_board_json(entry.name || "Untitled Board", entry.style || "pcb", entry.widthMm || 96, entry.heightMm || 64);
+          state.activePresetId = null;
+        }
+      }
+    } else if (entry.presetId) {
+      state.engine.load_preset(entry.presetId);
+      state.activePresetId = entry.presetId;
+    } else {
+      state.engine.new_blank_board_json(entry.name || "Untitled Board", entry.style || "pcb", entry.widthMm || 96, entry.heightMm || 64);
+      state.activePresetId = null;
+    }
+
+    closeComponentDso(false);
+    refreshCircuitState(true);
+    entry.partsCount = state.circuit?.components?.length || entry.partsCount;
+    entry.netsCount = state.circuit?.nets?.length || entry.netsCount;
+    entry.style = state.circuit?.board?.style || entry.style;
+    entry.mask = state.circuit?.board?.solder_mask || entry.mask;
+    if (!Array.isArray(entry.snapshots)) entry.snapshots = [];
+    if (!Array.isArray(entry.storyDone)) entry.storyDone = [];
+    renderProjectWorkspaceUi();
+    evaluateBuilderStoryProgress(false);
+    if (announce) setWhisper(`Opened "${entry.name}" in ${proj?.name || "Project"}`);
+  } finally {
+    state.loadingCircuitEntry = false;
+  }
 }
 
 function openProjectCircuit(circuitEntryId) {
@@ -577,7 +999,7 @@ function switchToProject(projectId) {
   syncActiveCircuitIntoProject(true);
   state.activeProjectId = target.id;
   const entry = target.circuits.find((c) => c.id === target.activeCircuitId) || target.circuits[0];
-  persistWorkspaceProjects();
+  persistWorkspaceProjects(true);
   if (entry) {
     loadCircuitEntryIntoEngine(entry, false);
   } else {
@@ -592,7 +1014,7 @@ function switchToProject(projectId) {
   setWhisper(`Switched to project "${target.name}" (${target.circuits.length} circuits)`);
 }
 
-function createProject({ name, description = "", initMode = "blank", firstCircuitName = "Main Controller Board", style = "pcb" }) {
+function createProject({ name, description = "", initMode = "blank", firstCircuitName = "Main Controller Board", style = "pcb", storyId = "", templateId = "mosfet_led_driver" }) {
   if (!state.engine) return null;
   syncActiveCircuitIntoProject(true);
   const cleanName = (name || "").trim() || `Hardware Project ${state.projects.length + 1}`;
@@ -601,6 +1023,35 @@ function createProject({ name, description = "", initMode = "blank", firstCircui
 
   if (initMode === "default_library") {
     circuits = makeDefaultLibraryCircuitEntries();
+  } else if (initMode === "template") {
+    const tpl = state.presets.find((p) => p.id === templateId) || state.presets[0];
+    state.engine.load_preset(tpl.id);
+    let yaml = state.engine.export_yaml();
+    const cName = (firstCircuitName || "").trim() || tpl.name;
+    yaml = yaml.replace(/^name:.*$/m, `name: ${JSON.stringify(cName)}`);
+    try {
+      state.engine.compile_yaml(yaml);
+    } catch {}
+    const cur = JSON.parse(state.engine.get_circuit_json());
+    circuits = [
+      {
+        id: uid("cir"),
+        name: cName,
+        presetId: tpl.id,
+        style: cur.board?.style || style,
+        mask: cur.board?.solder_mask || tpl.solder_mask || "matte_obsidian",
+        partsCount: cur.components?.length || 0,
+        netsCount: cur.nets?.length || 0,
+        widthMm: Math.round(cur.board?.width_mm || 96),
+        heightMm: Math.round(cur.board?.height_mm || 64),
+        layers: cur.board?.layer_count || 4,
+        yaml,
+        storyId: storyId || "",
+        storyDone: [],
+        snapshots: [],
+        updatedAt: now,
+      },
+    ];
   } else {
     const isBb = style === "breadboard";
     const w = isBb ? 116 : 96;
@@ -622,6 +1073,9 @@ function createProject({ name, description = "", initMode = "blank", firstCircui
         heightMm: Math.round(cur.board?.height_mm || h),
         layers: cur.board?.layer_count || (style === "pcb" ? 4 : 2),
         yaml,
+        storyId: storyId || "",
+        storyDone: [],
+        snapshots: [],
         updatedAt: now,
       },
     ];
@@ -634,7 +1088,10 @@ function createProject({ name, description = "", initMode = "blank", firstCircui
       (description || "").trim() ||
       (initMode === "default_library"
         ? "Initialized with the default library of 10 reference circuits"
-        : "Custom hardware engineering project"),
+        : storyId
+          ? `Guided Builder Story: ${getBuilderStory(storyId)?.title || storyId}`
+          : "Custom hardware engineering project"),
+    storyId: storyId || "",
     createdAt: now,
     updatedAt: now,
     activeCircuitId: circuits[0]?.id || null,
@@ -643,16 +1100,422 @@ function createProject({ name, description = "", initMode = "blank", firstCircui
 
   state.projects.unshift(proj);
   state.activeProjectId = proj.id;
-  persistWorkspaceProjects();
+  persistWorkspaceProjects(true);
   loadCircuitEntryIntoEngine(circuits[0], false);
   setLeftOpen(true);
   switchLeftTab("project");
   setWhisper(
     initMode === "default_library"
       ? `Created project "${proj.name}" initialized with ${circuits.length} default library circuits`
-      : `Created blank project "${proj.name}" → bootstrapped "${circuits[0].name}"`,
+      : `Created project "${proj.name}" → bootstrapped "${circuits[0].name}"`,
   );
   return proj;
+}
+
+function launchBuilderStory(storyId) {
+  const story = getBuilderStory(storyId);
+  if (!story) return;
+  closeProjectHubModal();
+  const proj = createProject({
+    name: `${story.title}`,
+    description: story.summary,
+    initMode: story.initMode,
+    templateId: story.templateId || "mosfet_led_driver",
+    firstCircuitName: story.firstCircuitName,
+    style: story.style,
+    storyId: story.id,
+  });
+  if (proj) {
+    state.storyHudExpanded = true;
+    evaluateBuilderStoryProgress(true);
+    setWhisper(`Started Builder Story: "${story.title}"`);
+  }
+}
+
+function saveCircuitSnapshot(customLabel = null) {
+  if (!state.engine || !state.circuit) return null;
+  syncActiveCircuitIntoProject(true);
+  const proj = getActiveProject();
+  const entry = getActiveCircuitEntry();
+  if (!proj || !entry) return null;
+  if (!Array.isArray(entry.snapshots)) entry.snapshots = [];
+  const nextNum = entry.snapshots.length + 1;
+  const label = (customLabel || "").trim() || `Rev ${nextNum}.0`;
+  const snap = {
+    id: uid("snap"),
+    label,
+    partsCount: state.circuit.components?.length || 0,
+    netsCount: state.circuit.nets?.length || 0,
+    drcErrors: state.lastDrc?.error_count || 0,
+    yaml: state.engine.export_yaml(),
+    createdAt: Date.now(),
+  };
+  entry.snapshots.unshift(snap);
+  if (entry.snapshots.length > 25) entry.snapshots = entry.snapshots.slice(0, 25);
+  entry.updatedAt = Date.now();
+  proj.updatedAt = Date.now();
+  markBuilderEvent("snapshot", false);
+  persistWorkspaceProjects(true);
+  renderProjectWorkspaceUi();
+  evaluateBuilderStoryProgress(false);
+  setWhisper(`Saved revision snapshot "${snap.label}" (${snap.partsCount} parts · ${snap.drcErrors} DRC err)`);
+  return snap;
+}
+
+function restoreCircuitSnapshot(snapId) {
+  const entry = getActiveCircuitEntry();
+  if (!entry || !Array.isArray(entry.snapshots) || !state.engine) return;
+  const snap = entry.snapshots.find((s) => s.id === snapId);
+  if (!snap || !snap.yaml) return;
+  try {
+    state.engine.compile_yaml(snap.yaml);
+    closeComponentDso(false);
+    refreshCircuitState(true);
+    syncActiveCircuitIntoProject(true);
+    setWhisper(`Restored revision "${snap.label}"`);
+  } catch (err) {
+    setWhisper(`Could not restore snapshot: ${err}`);
+  }
+}
+
+function deleteCircuitSnapshot(snapId) {
+  const proj = getActiveProject();
+  const entry = getActiveCircuitEntry();
+  if (!proj || !entry || !Array.isArray(entry.snapshots)) return;
+  entry.snapshots = entry.snapshots.filter((s) => s.id !== snapId);
+  entry.updatedAt = Date.now();
+  proj.updatedAt = Date.now();
+  persistWorkspaceProjects(true);
+  renderProjectWorkspaceUi();
+}
+
+function renameActiveProject() {
+  const proj = getActiveProject();
+  if (!proj) return;
+  const next = window.prompt("Rename project:", proj.name);
+  if (!next || !next.trim() || next.trim() === proj.name) return;
+  proj.name = next.trim();
+  proj.updatedAt = Date.now();
+  persistWorkspaceProjects(true);
+  renderProjectWorkspaceUi();
+  if (state.hubOpen) renderProjectHubModal();
+  setWhisper(`Renamed project to "${proj.name}"`);
+}
+
+function renameActiveCircuitInline() {
+  const entry = getActiveCircuitEntry();
+  if (!entry || !state.engine) return;
+  const next = window.prompt("Rename circuit:", entry.name);
+  if (!next || !next.trim() || next.trim() === entry.name) return;
+  const clean = next.trim();
+  entry.name = clean;
+  try {
+    const yaml = state.engine.export_yaml().replace(/^name:.*$/m, `name: ${JSON.stringify(clean)}`);
+    state.engine.compile_yaml(yaml);
+    refreshCircuitState(false);
+  } catch {}
+  if (el("circuit-title")) setTextFast(el("circuit-title"), clean);
+  syncActiveCircuitIntoProject(true);
+  setWhisper(`Renamed circuit to "${clean}"`);
+}
+
+function importProjectJsonFile(file) {
+  if (!file) return;
+  const reader = new FileReader();
+  reader.onload = () => {
+    try {
+      const parsed = JSON.parse(String(reader.result || ""));
+      if (!parsed || !Array.isArray(parsed.circuits) || parsed.circuits.length === 0) {
+        setWhisper("Invalid .ocproj.json bundle: missing circuits array");
+        return;
+      }
+      const now = Date.now();
+      const imported = {
+        id: uid("proj_imp"),
+        name: String(parsed.name || file.name.replace(/\.ocproj\.json$|\.json$/i, "") || "Imported Project"),
+        description: String(parsed.description || "Imported OpenCircuit project bundle"),
+        storyId: String(parsed.storyId || ""),
+        createdAt: parsed.createdAt || now,
+        updatedAt: now,
+        activeCircuitId: null,
+        circuits: parsed.circuits.map((c) => ({
+          id: uid("cir"),
+          name: String(c.name || "Circuit"),
+          presetId: c.presetId || null,
+          style: c.style || "pcb",
+          mask: c.mask || "matte_obsidian",
+          partsCount: Number(c.partsCount || 0),
+          netsCount: Number(c.netsCount || 0),
+          widthMm: Number(c.widthMm || 96),
+          heightMm: Number(c.heightMm || 64),
+          layers: Number(c.layers || 4),
+          yaml: c.yaml || null,
+          storyId: String(c.storyId || ""),
+          storyDone: Array.isArray(c.storyDone) ? c.storyDone : [],
+          snapshots: Array.isArray(c.snapshots) ? c.snapshots : [],
+          updatedAt: c.updatedAt || now,
+        })),
+      };
+      imported.activeCircuitId = imported.circuits[0].id;
+      syncActiveCircuitIntoProject(true);
+      state.projects.unshift(imported);
+      state.activeProjectId = imported.id;
+      persistWorkspaceProjects(true);
+      loadCircuitEntryIntoEngine(imported.circuits[0], false);
+      closeProjectHubModal();
+      setLeftOpen(true);
+      switchLeftTab("project");
+      setWhisper(`Imported project "${imported.name}" (${imported.circuits.length} circuits)`);
+    } catch (err) {
+      setWhisper(`Project import failed: ${err.message || err}`);
+    }
+  };
+  reader.readAsText(file);
+}
+
+function markBuilderEvent(eventKey, persist = true) {
+  const entry = getActiveCircuitEntry();
+  if (!entry) return;
+  if (!Array.isArray(entry.storyDone)) entry.storyDone = [];
+  if (!entry.storyDone.includes(eventKey)) {
+    entry.storyDone.push(eventKey);
+    if (persist) scheduleProjectAutosave();
+  }
+  evaluateBuilderStoryProgress(false);
+}
+
+function evaluateBuilderStoryProgress(persistIfChanged = false) {
+  const entry = getActiveCircuitEntry();
+  const proj = getActiveProject();
+  if (!entry) {
+    renderBuilderStoryUi();
+    return;
+  }
+  if (!Array.isArray(entry.storyDone)) entry.storyDone = [];
+  const storyId = entry.storyId || proj?.storyId || "blank_to_fab";
+  const story = getBuilderStory(storyId);
+  if (!story) {
+    renderBuilderStoryUi();
+    return;
+  }
+
+  let changed = false;
+  if (state.circuit?.board?.style === "breadboard" && !entry.storyDone.includes("bb")) {
+    entry.storyDone.push("bb");
+    changed = true;
+  }
+  for (const step of story.steps) {
+    if (step.check(state.circuit, entry) && !entry.storyDone.includes(step.id)) {
+      entry.storyDone.push(step.id);
+      changed = true;
+    }
+  }
+  if (changed && persistIfChanged) {
+    scheduleProjectAutosave();
+  }
+  renderBuilderStoryUi();
+}
+
+function renderBuilderStoryUi() {
+  const entry = getActiveCircuitEntry();
+  const proj = getActiveProject();
+  const storyId = entry?.storyId || proj?.storyId || "blank_to_fab";
+  const story = getBuilderStory(storyId) || BUILDER_STORIES[0];
+  if (!story) return;
+
+  const doneSet = new Set(entry?.storyDone || []);
+  let doneCount = 0;
+  const states = story.steps.map((s) => {
+    const done = doneSet.has(s.id) || Boolean(s.check(state.circuit, entry));
+    if (done) doneCount++;
+    return { step: s, done };
+  });
+  const total = story.steps.length;
+  const complete = doneCount >= total;
+  const firstPendingIdx = states.findIndex((x) => !x.done);
+
+  const pillTitle = el("story-pill-title");
+  const pillProg = el("story-pill-prog");
+  const pillDot = el("story-pill-dot");
+  const body = el("story-hud-body");
+  const desc = el("story-hud-desc");
+  const fill = el("story-progress-fill");
+  const list = el("story-steps-list");
+
+  if (pillTitle) setTextFast(pillTitle, story.title);
+  if (pillProg) setTextFast(pillProg, `${doneCount}/${total}`);
+  if (pillDot) pillDot.classList.toggle("is-complete", complete);
+  if (body) body.classList.toggle("hidden", !state.storyHudExpanded);
+  if (desc) setTextFast(desc, story.summary);
+  if (fill) {
+    fill.style.width = `${Math.round((doneCount / Math.max(1, total)) * 100)}%`;
+    fill.classList.toggle("is-complete", complete);
+  }
+
+  if (list) {
+    list.innerHTML = "";
+    states.forEach(({ step, done }, idx) => {
+      const li = document.createElement("li");
+      li.className = `story-step-row ${done ? "is-done" : idx === firstPendingIdx ? "is-next" : ""}`;
+      li.innerHTML = `
+        <span class="story-step-check" aria-hidden="true">${done ? "✓" : ""}</span>
+        <div class="story-step-copy">
+          <div class="story-step-title">${escAttr(step.title)}</div>
+          <div class="story-step-hint">${escAttr(step.hint)}</div>
+        </div>
+        ${done ? "" : `<button type="button" class="story-step-go mono">${escAttr(step.actionLabel)}</button>`}
+      `;
+      const goBtn = li.querySelector(".story-step-go");
+      if (goBtn) {
+        goBtn.onclick = (e) => {
+          e.stopPropagation();
+          step.run();
+        };
+      }
+      list.appendChild(li);
+    });
+  }
+
+  const mini = el("project-story-mini");
+  if (mini) {
+    const nextStep = firstPendingIdx >= 0 ? states[firstPendingIdx].step : null;
+    mini.innerHTML = `
+      <div class="story-mini-card">
+        <div class="story-mini-head">
+          <span>${escAttr(story.title)}</span>
+          <span class="mono" style="color:${complete ? "#047857" : "#a85224"}">${doneCount}/${total}</span>
+        </div>
+        <div class="story-mini-sub">${nextStep ? `Next: ${escAttr(nextStep.title)}` : "All milestones verified and ready for fab."}</div>
+        <div style="display:flex;gap:5px;margin-top:2px">
+          <button type="button" class="mini-btn mono" id="btn-mini-story-open">${state.storyHudExpanded ? "Hide Guide" : "Open Guide"}</button>
+          ${nextStep ? `<button type="button" class="mini-btn mono" id="btn-mini-story-next">${escAttr(nextStep.actionLabel)} →</button>` : ""}
+        </div>
+      </div>
+    `;
+    el("btn-mini-story-open")?.addEventListener("click", () => {
+      state.storyHudExpanded = !state.storyHudExpanded;
+      renderBuilderStoryUi();
+    });
+    if (nextStep) {
+      el("btn-mini-story-next")?.addEventListener("click", () => {
+        state.storyHudExpanded = true;
+        renderBuilderStoryUi();
+        nextStep.run();
+      });
+    }
+  }
+}
+
+function openProjectHubModal() {
+  state.hubOpen = true;
+  el("project-hub-modal")?.classList.remove("hidden");
+  updateSaveStatusUi();
+  renderProjectHubModal();
+  setTimeout(() => el("hub-proj-search")?.focus(), 20);
+}
+
+function closeProjectHubModal() {
+  state.hubOpen = false;
+  el("project-hub-modal")?.classList.add("hidden");
+}
+
+function renderProjectHubModal() {
+  const grid = el("hub-projects-grid");
+  const storiesGrid = el("hub-stories-grid");
+  const countEl = el("hub-proj-count");
+  if (countEl) setTextFast(countEl, String(state.projects.length));
+
+  if (grid) {
+    const q = (el("hub-proj-search")?.value || "").trim().toLowerCase();
+    const matches = state.projects.filter((p) => {
+      if (!q) return true;
+      const hay = `${p.name} ${p.description || ""} ${(p.circuits || []).map((c) => c.name).join(" ")}`.toLowerCase();
+      return hay.includes(q);
+    });
+    grid.innerHTML = "";
+    for (const p of matches) {
+      const isAct = p.id === state.activeProjectId;
+      const snapTotal = (p.circuits || []).reduce((acc, c) => acc + (c.snapshots?.length || 0), 0);
+      const card = document.createElement("div");
+      card.className = `hub-proj-card ${isAct ? "is-active" : ""}`;
+      card.innerHTML = `
+        <div>
+          <div class="hub-proj-top">
+            <span class="hub-proj-name">${escAttr(p.name)}</span>
+            ${isAct ? `<span class="hub-proj-active-tag mono">ACTIVE</span>` : ""}
+          </div>
+          <p class="hub-proj-desc">${escAttr(p.description || "Hardware workspace project")}</p>
+        </div>
+        <div class="hub-proj-meta mono">
+          <span>${(p.circuits || []).length} circuit${(p.circuits || []).length === 1 ? "" : "s"}</span>
+          <span>${snapTotal} rev${snapTotal === 1 ? "" : "s"}</span>
+          <span>Updated ${formatRelativeTime(p.updatedAt)}</span>
+        </div>
+        <div class="hub-proj-acts">
+          <button type="button" class="mini-btn mono hub-open-btn">${isAct ? "Resume" : "Open"}</button>
+          <button type="button" class="mini-btn mono hub-rename-btn">Rename</button>
+          <button type="button" class="mini-btn mono hub-export-btn">Export</button>
+          ${state.projects.length > 1 ? `<button type="button" class="mini-btn mono danger-mini hub-del-btn">Delete</button>` : ""}
+        </div>
+      `;
+      card.querySelector(".hub-open-btn").onclick = () => {
+        if (!isAct) switchToProject(p.id);
+        closeProjectHubModal();
+      };
+      card.querySelector(".hub-rename-btn").onclick = () => {
+        const next = window.prompt("Rename project:", p.name);
+        if (!next || !next.trim()) return;
+        p.name = next.trim();
+        p.updatedAt = Date.now();
+        persistWorkspaceProjects(true);
+        renderProjectWorkspaceUi();
+        renderProjectHubModal();
+      };
+      card.querySelector(".hub-export-btn").onclick = () => {
+        const slug = p.name.toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_|_$/g, "") || "opencircuit_project";
+        downloadText(`${slug}.ocproj.json`, JSON.stringify(p, null, 2), "application/json");
+      };
+      card.querySelector(".hub-del-btn")?.addEventListener("click", () => {
+        if (state.projects.length <= 1) return;
+        const wasActive = p.id === state.activeProjectId;
+        state.projects = state.projects.filter((x) => x.id !== p.id);
+        deleteProjectOnDisk(p.id);
+        if (wasActive) {
+          state.activeProjectId = state.projects[0].id;
+          const nextC = state.projects[0].circuits[0];
+          if (nextC) loadCircuitEntryIntoEngine(nextC, false);
+        }
+        persistWorkspaceProjects(true);
+        renderProjectWorkspaceUi();
+        renderProjectHubModal();
+      });
+      grid.appendChild(card);
+    }
+  }
+
+  if (storiesGrid) {
+    storiesGrid.innerHTML = "";
+    for (const story of BUILDER_STORIES) {
+      const card = document.createElement("div");
+      card.className = "hub-story-card";
+      card.innerHTML = `
+        <div>
+          <div class="hub-story-top">
+            <span class="hub-story-title">${escAttr(story.title)}</span>
+            <span class="hub-story-tag mono">${escAttr(story.badge)}</span>
+          </div>
+          <p class="hub-story-desc">${escAttr(story.summary)}</p>
+        </div>
+        <div class="hub-story-steps mono">${story.steps.map((s, i) => `${i + 1}. ${escAttr(s.title)}`).join(" · ")}</div>
+        <div class="hub-story-foot">
+          <span class="muted-xs mono">Creates tracked project &amp; live checklist</span>
+          <button type="button" class="btn-solid mono" style="padding:4px 10px;font-size:10.5px">Start Story →</button>
+        </div>
+      `;
+      card.querySelector("button").onclick = () => launchBuilderStory(story.id);
+      storiesGrid.appendChild(card);
+    }
+  }
 }
 
 function bootstrapCircuitInActiveProject({ name, source = "blank", style = "pcb", widthMm = 96, heightMm = 64, templateId = "mosfet_led_driver" }) {
@@ -813,9 +1676,11 @@ function deleteActiveProject() {
     return;
   }
   const removedName = proj.name;
-  state.projects = state.projects.filter((p) => p.id !== proj.id);
+  const removedId = proj.id;
+  state.projects = state.projects.filter((p) => p.id !== removedId);
+  deleteProjectOnDisk(removedId);
   state.activeProjectId = state.projects[0].id;
-  persistWorkspaceProjects();
+  persistWorkspaceProjects(true);
   const nextProj = state.projects[0];
   const nextCir = nextProj.circuits.find((c) => c.id === nextProj.activeCircuitId) || nextProj.circuits[0];
   if (nextCir) loadCircuitEntryIntoEngine(nextCir, false);
@@ -849,10 +1714,43 @@ function renderProjectWorkspaceUi() {
   const meta = el("project-meta-line");
   if (meta) {
     const n = proj.circuits.length;
-    setTextFast(meta, `${n} ${n === 1 ? "circuit" : "circuits"} · ${state.projects.length} project${state.projects.length === 1 ? "" : "s"}`);
+    const syncLbl = state.storageMode === "disk" ? "Disk synced" : "Local storage";
+    setTextFast(meta, `${n} ${n === 1 ? "circuit" : "circuits"} · ${state.projects.length} proj · ${syncLbl}`);
   }
   const cnt = el("proj-circuits-count");
   if (cnt) setTextFast(cnt, String(proj.circuits.length));
+
+  // Render persisted Revision Snapshots for active circuit
+  const activeEntry = getActiveCircuitEntry();
+  const snaps = Array.isArray(activeEntry?.snapshots) ? activeEntry.snapshots : [];
+  const snapCnt = el("proj-snapshots-count");
+  if (snapCnt) setTextFast(snapCnt, String(snaps.length));
+  const snapList = el("project-snapshots-list");
+  if (snapList) {
+    snapList.innerHTML = "";
+    if (snaps.length === 0) {
+      snapList.innerHTML = `<div class="tree-empty">No snapshots yet — click + Snapshot to checkpoint Rev 1.0</div>`;
+    } else {
+      for (const s of snaps) {
+        const row = document.createElement("div");
+        row.className = "proj-snap-row";
+        row.innerHTML = `
+          <div class="proj-snap-copy">
+            <span class="proj-snap-title">${escAttr(s.label)}</span>
+            <span class="proj-snap-meta mono">${s.partsCount} parts · ${s.drcErrors || 0} DRC · ${formatRelativeTime(s.createdAt)}</span>
+          </div>
+          <div class="proj-snap-acts">
+            <button type="button" class="mini-btn mono snap-restore-btn" title="Restore this revision">Restore</button>
+            <button type="button" class="proj-act-btn del snap-del-btn" title="Delete snapshot">×</button>
+          </div>
+        `;
+        row.querySelector(".snap-restore-btn").onclick = () => restoreCircuitSnapshot(s.id);
+        row.querySelector(".snap-del-btn").onclick = () => deleteCircuitSnapshot(s.id);
+        snapList.appendChild(row);
+      }
+    }
+  }
+  updateSaveStatusUi();
 
   const delProjBtn = el("btn-proj-delete");
   if (delProjBtn) delProjBtn.disabled = state.projects.length <= 1;
@@ -1637,6 +2535,10 @@ function refreshCircuitState(warmup = false) {
   initBenchChannelsForCircuit();
   if (state.activeToolTab === "perf") refreshPerformanceLab();
   if (state.activeToolTab === "nets") refreshImpedanceCalc();
+  evaluateBuilderStoryProgress(false);
+  if (!state.loadingCircuitEntry) {
+    scheduleProjectAutosave();
+  }
 }
 
 function renderSwitchBench() {
@@ -1683,6 +2585,8 @@ function toggleLiveSwitch(compId) {
   if (el("stage").dataset.inspecting === "true" && state.engine.selected_component() === compId) {
     renderDsoPanel(true);
   }
+  markBuilderEvent("sw_toggle", false);
+  scheduleProjectAutosave();
   setWhisper(`${compId}${comp ? ` · ${comp.label}` : ""} → ${res.state_active ? "CLOSED (ON)" : "OPEN (OFF)"}`);
 }
 
@@ -1801,6 +2705,7 @@ function openComponentDso(compId) {
   renderDsoPanel(true);
   renderOutliner();
   renderSchematicSvg();
+  markBuilderEvent("dso", true);
   requestAnimationFrame(() => syncCanvasSize(el("viewport-canvas")));
   setTimeout(() => syncCanvasSize(el("viewport-canvas")), 320);
 }
@@ -2856,7 +3761,9 @@ function bindEvents(canvas) {
     }
 
     if (e.key === "Escape") {
-      if (state.activeRoute) {
+      if (state.hubOpen) {
+        closeProjectHubModal();
+      } else if (state.activeRoute) {
         state.activeRoute = null;
         renderRouteOverlay();
         setWhisper("Route cancelled");
@@ -3111,7 +4018,10 @@ function bindEvents(canvas) {
 
   // 100-Component Normalized Hardware Vault & Spec Forge (`ocspec/v1`)
   el("btn-open-vault").onclick = () => openCatalogModal(null, null, "vault");
-  el("btn-open-forge").onclick = () => openCatalogModal(null, null, "forge");
+  el("btn-open-forge").onclick = () => {
+    openCatalogModal(null, null, "forge");
+    markBuilderEvent("open_forge", true);
+  };
   el("btn-catalog-close").onclick = () => closeCatalogModal();
   el("catalog-modal").onclick = (e) => {
     if (e.target === el("catalog-modal")) closeCatalogModal();
@@ -3128,7 +4038,10 @@ function bindEvents(canvas) {
   for (const btn of document.querySelectorAll("#forge-input-tabs button")) {
     btn.onclick = () => switchForgeMode(btn.dataset.forgeMode);
   }
-  el("btn-forge-autoprocess").onclick = () => runDatasheetAutoIngest();
+  el("btn-forge-autoprocess").onclick = () => {
+    runDatasheetAutoIngest();
+    markBuilderEvent("forge_ingest", true);
+  };
   el("forge-spec-editor").addEventListener("input", () => validateForgeEditorLive());
   el("btn-forge-to-yaml").onclick = () => {
     if (state.forgeResult?.yaml) {
@@ -3567,28 +4480,59 @@ function bindEvents(canvas) {
     renderStackupAndNetsPanel();
   };
 
-  // Project-Centric Core Workspace Controls & Bootstrap Dialogs
-  el("btn-project-switcher")?.addEventListener("click", () => {
-    const stage = el("stage");
-    if (stage.dataset.leftOpen !== "true") {
-      setLeftOpen(true);
-      switchLeftTab("project");
-    } else if (state.leftTab !== "project") {
-      switchLeftTab("project");
-    } else {
-      switchLeftTab("layers");
-    }
-  });
+  // Project-Centric Core Workspace Controls, Studio Hub, Snapshots & Builder Story Rail
+  el("btn-project-switcher")?.addEventListener("click", () => openProjectHubModal());
+  el("btn-open-hub")?.addEventListener("click", () => openProjectHubModal());
+  el("btn-open-story-hub")?.addEventListener("click", () => openProjectHubModal());
+  el("btn-save-status")?.addEventListener("click", () => saveCurrentProject());
+  el("circuit-title")?.addEventListener("dblclick", () => renameActiveCircuitInline());
   el("project-select")?.addEventListener("change", (e) => switchToProject(e.target.value));
   el("btn-open-new-project")?.addEventListener("click", () => openNewProjectModal("blank"));
   el("btn-open-new-circuit")?.addEventListener("click", () => openNewCircuitModal("blank"));
   el("btn-proj-save")?.addEventListener("click", () => saveCurrentProject());
+  el("btn-proj-rename")?.addEventListener("click", () => renameActiveProject());
   el("btn-proj-seed-lib")?.addEventListener("click", () => seedDefaultLibraryIntoActiveProject());
   el("btn-proj-export-json")?.addEventListener("click", () => exportActiveProjectJson());
+  el("btn-proj-import-json")?.addEventListener("click", () => el("input-import-project")?.click());
+  el("input-import-project")?.addEventListener("change", (e) => {
+    const f = e.target.files?.[0];
+    if (f) importProjectJsonFile(f);
+    e.target.value = "";
+  });
+  el("btn-save-snapshot")?.addEventListener("click", () => {
+    const entry = getActiveCircuitEntry();
+    const defLbl = `Rev ${(entry?.snapshots?.length || 0) + 1}.0`;
+    const lbl = window.prompt("Revision snapshot label:", defLbl);
+    if (lbl !== null) saveCircuitSnapshot(lbl || defLbl);
+  });
   el("btn-proj-delete")?.addEventListener("click", () => deleteActiveProject());
   el("btn-quick-new-pcb")?.addEventListener("click", () => createNewBoard("pcb"));
   el("btn-quick-new-bb")?.addEventListener("click", () => createNewBoard("breadboard"));
   el("btn-quick-open-file")?.addEventListener("click", () => el("input-kicad-file")?.click());
+
+  // Studio Project Hub Modal bindings
+  el("btn-hub-close")?.addEventListener("click", closeProjectHubModal);
+  el("btn-hub-new-project")?.addEventListener("click", () => {
+    closeProjectHubModal();
+    openNewProjectModal("blank");
+  });
+  el("btn-hub-import")?.addEventListener("click", () => el("input-import-project")?.click());
+  el("hub-proj-search")?.addEventListener("input", renderProjectHubModal);
+  el("project-hub-modal")?.addEventListener("click", (e) => {
+    if (e.target === el("project-hub-modal")) closeProjectHubModal();
+  });
+
+  // Floating Collapsible Builder Story Rail bindings
+  el("btn-story-expand")?.addEventListener("click", () => {
+    state.storyHudExpanded = !state.storyHudExpanded;
+    renderBuilderStoryUi();
+  });
+  el("btn-story-dismiss")?.addEventListener("click", () => {
+    state.storyHudExpanded = false;
+    renderBuilderStoryUi();
+  });
+  el("btn-story-switch")?.addEventListener("click", () => openProjectHubModal());
+  el("btn-story-snapshot")?.addEventListener("click", () => saveCircuitSnapshot());
 
   // New Project Dialog bindings
   for (const btn of document.querySelectorAll("#new-proj-init-group [data-proj-init]")) {
@@ -7139,6 +8083,28 @@ function buildCmdKCatalog() {
     },
     {
       group: "Studio Actions",
+      tag: "HUB",
+      icon: "spark",
+      title: "Open Studio Project Hub & Builder Stories",
+      sub: "Switch projects, import/export .ocproj.json, or start a guided hardware build story",
+      desc: "Opens the Studio Project Hub with disk-persisted project cards, revision counts, and 4 guided end-to-end hardware Builder Stories.",
+      keywords: "hub projects workspace switch stories builder guide import export",
+      badge: "HUB",
+      run: () => openProjectHubModal(),
+    },
+    {
+      group: "Studio Actions",
+      tag: "SNAPSHOT",
+      icon: "save",
+      title: "Save Revision Snapshot (Checkpoint)",
+      sub: "Persist a restorable named revision (Rev 1.0, Rev 2.0) to disk & project history",
+      desc: "Captures the active circuit YAML, parts count, and DRC summary into restorable Revision History.",
+      keywords: "snapshot revision checkpoint version restore history backup",
+      badge: "REV",
+      run: () => saveCircuitSnapshot(),
+    },
+    {
+      group: "Studio Actions",
       tag: "IMPORT",
       icon: "file",
       title: "Open .oc.yaml / KiCad / Altium File…",
@@ -7971,10 +8937,13 @@ function commitForgeSpec(placeOnBoard) {
       closeCatalogModal();
       refreshCircuitState(false);
       openComponentDso(out.id);
+      markBuilderEvent("forge_ingest", false);
+      markBuilderEvent("forge_render", true);
       setWhisper(`Validated & rendered ${out.id} (${out.mpn}) from ocspec/v1 spec onto 3D board!`);
     } else {
       state.catalogSelectedId = out.part_id;
       switchVaultTab("vault");
+      markBuilderEvent("forge_ingest", true);
       setWhisper(`Saved validated spec ${out.mpn} to Hardware Vault (${state.catalog.length} parts)`);
     }
   } catch (err) {
@@ -8009,6 +8978,7 @@ function placeCatalogPart(partId) {
     closeCatalogModal();
     refreshCircuitState(false);
     openComponentDso(res.id);
+    markBuilderEvent("vault_part", true);
     setWhisper(`Placed ${res.id} (${res.mpn}) — drag on board to reposition or press W to wire`);
   } catch (err) {
     setWhisper(`Could not place part: ${err}`);
@@ -9060,6 +10030,7 @@ function openDesignReviewModal() {
   const modal = el("review-modal");
   if (!modal) return;
   modal.classList.remove("hidden");
+  markBuilderEvent("signoff", true);
   try {
     const d = JSON.parse(state.engine.generate_design_review_json());
     if (el("review-board-sub")) el("review-board-sub").textContent = d.board_summary;

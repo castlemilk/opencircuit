@@ -17,6 +17,7 @@ import (
 func main() {
 	listenAddr := flag.String("addr", envOr("OPENCIRCUIT_ADDR", "127.0.0.1:8080"), "Connect-Go HTTP/2 listen address")
 	engineURL := flag.String("engine", envOr("OPENCIRCUIT_ENGINE_URL", "http://127.0.0.1:50051"), "Rust opencircuit-engine gRPC address")
+	dataDir := flag.String("data-dir", envOr("OPENCIRCUIT_DATA_DIR", ".opencircuit/workspace"), "Directory for persisted Studio workspace projects")
 	flag.Parse()
 
 	bridge := api.NewEngineBridge(*engineURL)
@@ -33,6 +34,14 @@ func main() {
 	collabHub := api.NewCollabHub()
 	collabHub.RegisterRoutes(mux)
 
+	projectStore, err := api.NewProjectStore(*dataDir)
+	if err != nil {
+		log.Printf("warning: failed to initialize disk project store (%v); project persistence API disabled", err)
+	} else {
+		projectStore.RegisterRoutes(mux)
+		log.Printf("OpenCircuit Studio workspace persistence mounted at %s (/api/v1/projects)", projectStore.Dir())
+	}
+
 	gatewayAPI := api.NewGatewayAPI(bridge)
 	gatewayAPI.AttachCollabHub(collabHub)
 	gatewayAPI.RegisterRoutes(mux)
@@ -43,6 +52,7 @@ func main() {
 			"status":     "ok",
 			"service":    "opencircuit-connect-gateway",
 			"engine_url": *engineURL,
+			"projects":   "/api/v1/projects",
 			"mcp":        "/mcp",
 			"openapi":    "/openapi.json",
 			"docs":       "/docs",

@@ -1,6 +1,7 @@
 import {
   BENCH_CHANNEL_COLORS,
   computeDsoStats,
+  disconnectScopeObservers,
   drawBodePlot,
   drawCharacteristicGraph,
   drawComponentDso,
@@ -53,6 +54,80 @@ const MASK_CSS = Object.fromEntries(MASKS.map((m) => [m.id, m.css]));
 const DARK_MODES = new Set(["thermal_vision", "xray_copper", "technical_blueprint"]);
 const MAX_COMP_SAMPLES = 280;
 
+// Fixed-capacity O(1) circular ring buffer: eliminates Array.shift() and per-frame
+// object/pinVoltages GC churn during 60Hz live simulation.
+class RingHistory {
+  constructor(capacity, slotFactory) {
+    this.cap = capacity;
+    this.slots = new Array(capacity);
+    for (let i = 0; i < capacity; i++) this.slots[i] = slotFactory();
+    this.head = 0;
+    this.len = 0;
+    this.ver = 0;
+    this._view = [];
+    this._viewVer = -1;
+  }
+  get length() {
+    return this.len;
+  }
+  pushWrite(writer) {
+    writer(this.slots[this.head]);
+    this.head = (this.head + 1) % this.cap;
+    if (this.len < this.cap) this.len++;
+    this.ver++;
+  }
+  clear() {
+    this.head = 0;
+    this.len = 0;
+    this.ver++;
+    this._view.length = 0;
+    this._viewVer = -1;
+  }
+  view() {
+    if (this._viewVer === this.ver) return this._view;
+    const n = this.len;
+    this._view.length = n;
+    const start = n < this.cap ? 0 : this.head;
+    for (let i = 0; i < n; i++) {
+      this._view[i] = this.slots[(start + i) % this.cap];
+    }
+    this._viewVer = this.ver;
+    return this._view;
+  }
+  cloneRecent(limit = this.cap) {
+    const arr = this.view();
+    const start = Math.max(0, arr.length - limit);
+    const out = new Array(arr.length - start);
+    for (let i = start; i < arr.length; i++) {
+      const s = arr[i];
+      out[i - start] = s.pinVoltages ? { ...s, pinVoltages: { ...s.pinVoltages } } : { ...s };
+    }
+    return out;
+  }
+}
+
+const EMPTY_SAMPLES = Object.freeze([]);
+function setTextFast(node, txt) {
+  if (!node) return;
+  const fc = node.firstChild;
+  if (fc && fc.nodeType === 3 && !fc.nextSibling) {
+    if (fc.nodeValue !== txt) fc.nodeValue = txt;
+  } else if (node.textContent !== txt) {
+    node.textContent = txt;
+  }
+}
+function getNetHistoryView() {
+  return state.netHistory ? state.netHistory.view() : EMPTY_SAMPLES;
+}
+function getCompSamplesView(compId) {
+  const ring = state.compHistory.get(compId);
+  return ring ? ring.view() : EMPTY_SAMPLES;
+}
+function cloneCompSamples(compId, limit = MAX_COMP_SAMPLES) {
+  const ring = state.compHistory.get(compId);
+  return ring ? ring.cloneRecent(limit) : [];
+}
+
 const state = {
   engine: null,
   presets: [],
@@ -75,9 +150,34 @@ const state = {
   sweepResult: null,
   mcResult: null,
 
-  // Per-component ring buffer for DSO & Signal Sampler + global net history for CH3 comparison
+  // Per-component O(1) circular ring buffers for DSO & Signal Sampler + global net history
   compHistory: new Map(),
-  netHistory: [],
+  netHistory: new RingHistory(MAX_COMP_SAMPLES, () => ({ t: 0, volts: null })),
+  backendInfo: "WebGPU",
+  rafId: 0,
+  pageHidden: false,
+  viewportRO: null,
+  lastMetaText: "",
+  probeLeaderNodes: null,
+  probeLeaderKey: "",
+  labelPool: new Map(),
+  labelCacheKey: "",
+  sidebarCompSpans: [],
+  sidebarNetSpans: [],
+  schTraceEls: [],
+  schLedEls: [],
+  schCurEls: [],
+  schDelegated: false,
+  jsFrameRing: new Float64Array(120),
+  jsFrameIdx: 0,
+  jsFrameCount: 0,
+  rafDeltaRing: new Float64Array(120),
+  rafDeltaIdx: 0,
+  rafDeltaCount: 0,
+  lastRafTs: 0,
+  perfGridBuilt: false,
+  perfLeakSummary: "",
+  perfCanvasDims: null,
   dsoRefNet: "",
   dsoAcqMode: "auto",      // auto | normal | single
   dsoTrigSlope: "rising",  // rising | falling | either
@@ -217,6 +317,7 @@ async function boot() {
 
     const engine = await OpenCircuitBrowserEngine.create(canvas);
     state.engine = engine;
+    state.backendInfo = engine.backend_info();
     state.presets = JSON.parse(engine.list_presets_json());
     state.sampleDatasheets = JSON.parse(engine.list_sample_datasheets_json());
     refreshCatalogFromEngine();
@@ -242,7 +343,8 @@ async function boot() {
     bindEvents(canvas);
     initShadcnUi();
     refreshCircuitState(true);
-    requestAnimationFrame(loop);
+    installBrowserLifecycleGuards();
+    state.rafId = requestAnimationFrame(loop);
   } catch (err) {
     console.error(err);
     bootMsg.textContent = `GPU Error: ${err}`;
@@ -641,7 +743,7 @@ function renderHoverHudContents(targetChanged = false) {
       el("hh-m2-val").className = victims.length > 0 && noiseProbe.enabled ? "hh-mval on" : "hh-mval";
 
       const primaryNet = victims[0]?.net || null;
-      const nh = state.netHistory;
+      const nh = getNetHistoryView();
       const winN = Math.min(nh.length, 76);
       const vSeries = primaryNet && winN >= 2 ? nh.slice(nh.length - winN).map((s) => s.volts?.[primaryNet] ?? 0) : [];
       el("hh-ch1-tag").textContent = primaryNet ? `VICTIM ${primaryNet}` : `${noiseProbe.frequency_hz.toFixed(0)}Hz`;
@@ -664,7 +766,7 @@ function renderHoverHudContents(targetChanged = false) {
       return;
     }
     const st = state.lastFrame?.component_states?.[comp.id];
-    const hist = state.compHistory.get(comp.id) || [];
+    const hist = getCompSamplesView(comp.id);
     const windowN = Math.min(hist.length, 76);
     const slice = windowN > 0 ? hist.slice(hist.length - windowN) : [];
 
@@ -823,7 +925,7 @@ function renderHoverHudContents(targetChanged = false) {
     el("hh-m2-val").textContent = Math.abs(vNow) > 2.2 ? "HIGH" : Math.abs(vNow) < 0.4 ? "LOW" : "MID";
     el("hh-m2-val").className = Math.abs(vNow) > 2.2 ? "hh-mval on" : "hh-mval";
 
-    const nh = state.netHistory;
+    const nh = getNetHistoryView();
     const winN = Math.min(nh.length, 76);
     const vSeries = winN > 0 ? nh.slice(nh.length - winN).map((s) => s.volts?.[netName] ?? 0) : [];
     el("hh-ch1-tag").textContent = netName;
@@ -1020,7 +1122,9 @@ function updateActiveMaskSwatch() {
 function refreshCircuitState(warmup = false) {
   state.circuit = JSON.parse(state.engine.get_circuit_json());
   state.compHistory.clear();
-  state.netHistory = [];
+  state.netHistory.clear();
+  state.labelCacheKey = "";
+  state.probeLeaderKey = "";
   state.dsoRefNet = "";
   state.highlightedNet = null;
   state.dsoHeld = false;
@@ -1240,7 +1344,7 @@ function openComponentDso(compId) {
 function closeComponentDso(resetCam = true) {
   if (resetCam && state.engine) state.engine.select_component(null);
   el("stage").dataset.inspecting = "false";
-  el("probe-leader-svg").innerHTML = "";
+  hideProbeLeader();
   state.dsoFormCompId = null;
   renderOutliner();
   renderSchematicSvg();
@@ -1253,7 +1357,7 @@ function openBoardInspectorTab(tabName) {
   if (stage.dataset.inspecting === "true") {
     if (state.engine) state.engine.select_component(null);
     stage.dataset.inspecting = "false";
-    el("probe-leader-svg").innerHTML = "";
+    hideProbeLeader();
     state.dsoFormCompId = null;
     renderOutliner();
     renderSchematicSvg();
@@ -2065,6 +2169,7 @@ function bindEvents(canvas) {
   window.addEventListener("resize", () => syncCanvasSize(canvas));
   const ro = new ResizeObserver(() => syncCanvasSize(canvas));
   ro.observe(canvas.parentElement);
+  state.viewportRO = ro;
 
   window.addEventListener("keydown", (e) => {
     const mod = e.metaKey || e.ctrlKey;
@@ -2706,9 +2811,15 @@ function bindEvents(canvas) {
   el("btn-perf-close").onclick = () => togglePerfHud(false);
   el("btn-perf-reset").onclick = () => {
     state.engine?.reset_perf_profiler();
+    state.jsFrameCount = 0;
+    state.jsFrameIdx = 0;
+    state.rafDeltaCount = 0;
+    state.rafDeltaIdx = 0;
+    state.perfLeakSummary = "";
     renderPerfHud();
     setWhisper("Reset profiler counters");
   };
+  el("btn-perf-leak")?.addEventListener("click", () => runBrowserLeakAndPerfAudit());
   el("btn-perf-trace").onclick = () => {
     if (!state.engine) return;
     const json = state.engine.export_chrome_trace_json();
@@ -3027,6 +3138,7 @@ function bindEvents(canvas) {
   el("btn-reset").onclick = () => {
     state.engine.reset_simulation();
     state.compHistory.clear();
+    state.netHistory.clear();
     const warm = JSON.parse(state.engine.warmup_history_json(60, 0.004));
     for (const f of warm) ingestFrame(f);
     refreshEngineeringReports();
@@ -3109,7 +3221,7 @@ function bindEvents(canvas) {
 
   el("btn-dso-trig-50").onclick = () => {
     const sel = state.engine.selected_component();
-    const samples = sel ? (state.compHistory.get(sel) || []).slice(-state.dsoWindowLen) : [];
+    const samples = sel ? getCompSamplesView(sel).slice(-state.dsoWindowLen) : [];
     const st = computeDsoStats(samples);
     state.dsoTrigLevel = Number(st.trigLevel.toFixed(2));
     const sl = el("dso-trig-level");
@@ -3132,9 +3244,9 @@ function bindEvents(canvas) {
 
   el("btn-dso-force").onclick = () => {
     const sel = state.engine.selected_component();
-    const samples = sel ? (state.compHistory.get(sel) || []).slice(-state.dsoWindowLen) : [];
+    const samples = sel ? cloneCompSamples(sel, state.dsoWindowLen) : [];
     if (samples.length >= 2) {
-      state.dsoCapturedWindow = [...samples];
+      state.dsoCapturedWindow = samples;
       state.dsoSingleArmed = false;
       el("btn-dso-arm")?.classList.remove("armed");
       setWhisper(`Forced DSO capture (${samples.length} samples locked)`);
@@ -3156,7 +3268,7 @@ function bindEvents(canvas) {
   el("btn-dso-hold").onclick = () => {
     state.dsoHeld = !state.dsoHeld;
     const sel = state.engine.selected_component();
-    state.dsoHeldSamples = state.dsoHeld && sel ? [...(state.compHistory.get(sel) || [])] : null;
+    state.dsoHeldSamples = state.dsoHeld && sel ? cloneCompSamples(sel, MAX_COMP_SAMPLES) : null;
     if (!state.dsoHeld) state.dsoCapturedWindow = null;
     el("btn-dso-hold").classList.toggle("held", state.dsoHeld);
     el("btn-dso-hold").textContent = state.dsoHeld ? "Held" : "Hold";
@@ -3938,39 +4050,80 @@ function ingestFrame(frame) {
   const volts = frame.node_voltages_v || {};
   const compStates = frame.component_states || {};
 
-  state.netHistory.push({ t, volts });
-  if (state.netHistory.length > MAX_COMP_SAMPLES) state.netHistory.shift();
+  state.netHistory.pushWrite((slot) => {
+    slot.t = t;
+    slot.volts = volts;
+  });
 
-  for (const comp of state.circuit.components) {
+  const comps = state.circuit.components;
+  for (let i = 0; i < comps.length; i++) {
+    const comp = comps[i];
     const st = compStates[comp.id];
     if (!st) continue;
-    let buf = state.compHistory.get(comp.id);
-    if (!buf) {
-      buf = [];
-      state.compHistory.set(comp.id, buf);
+    let ring = state.compHistory.get(comp.id);
+    if (!ring) {
+      ring = new RingHistory(MAX_COMP_SAMPLES, () => ({
+        t: 0,
+        v: 0,
+        iMa: 0,
+        pMw: 0,
+        tempC: 25,
+        lum: 0,
+        pinVoltages: {},
+      }));
+      state.compHistory.set(comp.id, ring);
     }
-    const pinVoltages = {};
-    for (const pin of comp.pins) {
-      pinVoltages[pin.name] = volts[pin.net_name] ?? 0;
-    }
-    buf.push({
-      t,
-      v: st.voltage_drop_v,
-      iMa: st.current_a * 1000,
-      pMw: st.power_w * 1000,
-      tempC: st.temperature_c,
-      lum: st.luminance,
-      pinVoltages,
+    const pins = comp.pins;
+    ring.pushWrite((slot) => {
+      slot.t = t;
+      slot.v = st.voltage_drop_v;
+      slot.iMa = st.current_a * 1000;
+      slot.pMw = st.power_w * 1000;
+      slot.tempC = st.temperature_c;
+      slot.lum = st.luminance;
+      const pv = slot.pinVoltages;
+      for (let p = 0; p < pins.length; p++) {
+        const pin = pins[p];
+        pv[pin.name] = volts[pin.net_name] ?? 0;
+      }
     });
-    if (buf.length > MAX_COMP_SAMPLES) buf.shift();
   }
 }
 
 let frameCounter = 0;
 
-function loop() {
-  requestAnimationFrame(loop);
+function recordFloatRing(ring, idxKey, countKey, val) {
+  ring[state[idxKey]] = val;
+  state[idxKey] = (state[idxKey] + 1) % ring.length;
+  if (state[countKey] < ring.length) state[countKey]++;
+}
+
+function ringPercentile(ring, count, pct) {
+  if (count <= 0) return 0;
+  const copy = new Float64Array(count);
+  for (let i = 0; i < count; i++) copy[i] = ring[i];
+  copy.sort();
+  const idx = Math.min(count - 1, Math.max(0, Math.floor(count * pct)));
+  return copy[idx];
+}
+
+function loop(nowTs) {
+  if (state.pageHidden) {
+    state.rafId = 0;
+    state.lastRafTs = 0;
+    return;
+  }
+  state.rafId = requestAnimationFrame(loop);
   if (!state.engine) return;
+
+  const tLoopStart = performance.now();
+  if (state.lastRafTs > 0) {
+    const dtMs = nowTs - state.lastRafTs;
+    if (dtMs > 0.5 && dtMs < 250) {
+      recordFloatRing(state.rafDeltaRing, "rafDeltaIdx", "rafDeltaCount", dtMs);
+    }
+  }
+  state.lastRafTs = nowTs;
 
   // Silky inertial zoom momentum decay (anchored at cursor / pinch focus)
   if (Math.abs(state.zoomVel) > 0.008) {
@@ -4019,19 +4172,21 @@ function loop() {
     }
   }
 
-  const frame = JSON.parse(raw);
-  if (state.running || !state.lastFrame) ingestFrame(frame);
+  // Skip JSON.parse entirely when paused and engine returned empty frame string (zero GC churn)
+  let frame = state.lastFrame;
+  if (raw && raw.length > 2) {
+    frame = JSON.parse(raw);
+    if (state.running || !state.lastFrame) ingestFrame(frame);
+  }
 
-  // Quiet top telemetry line & live Zoom % HUD
-  const peakT = frame.peak_temperature_c ?? 25;
-  el("circuit-meta").textContent = `${(frame.total_power_w ?? 0).toFixed(2)}W · ${peakT.toFixed(1)}°C · ${state.engine.backend_info()}`;
   updateZoomHud();
 
   // Update 3D probe leader line & live DSO sampler when inspecting a component!
-  const inspecting = el("stage").dataset.inspecting === "true" && el("stage").dataset.rightOpen === "true";
+  const stageEl = el("stage");
+  const inspecting = stageEl.dataset.inspecting === "true" && stageEl.dataset.rightOpen === "true";
   if (inspecting) {
     drawProbeLeader();
-    updateLiveDsoCanvases();
+    if (state.running || frameCounter % 6 === 0) updateLiveDsoCanvases();
   }
   if ((state.routeMode && state.activeRoute) || state.measureSpan) {
     renderRouteOverlay();
@@ -4042,22 +4197,32 @@ function loop() {
   }
 
   frameCounter++;
-  if (state.benchOpen && frameCounter % 2 === 0) {
-    drawMultiNetScopeBench(el("bench-scope-canvas"), state.benchChannels, state.netHistory);
+  if (state.benchOpen && frameCounter % 2 === 0 && (state.running || frameCounter % 12 === 0)) {
+    drawMultiNetScopeBench(el("bench-scope-canvas"), state.benchChannels, getNetHistoryView());
   }
   if (frameCounter % 3 === 0 && state.hoverTarget) {
     renderHoverHudContents(false);
   }
   if (frameCounter % 6 === 0) {
+    if (frame) {
+      const peakT = frame.peak_temperature_c ?? 25;
+      const nextMeta = `${(frame.total_power_w ?? 0).toFixed(2)}W · ${peakT.toFixed(1)}°C · ${state.backendInfo}`;
+      if (nextMeta !== state.lastMetaText) {
+        state.lastMetaText = nextMeta;
+        setTextFast(el("circuit-meta"), nextMeta);
+      }
+    }
     if (inspecting) renderDsoPanel(false);
-    if (state.activeView !== "3d") renderSchematicSvg();
-    if (el("stage").dataset.leftOpen === "true" && state.leftTab === "layers") {
+    if (state.activeView !== "3d" && state.running) patchSchematicTelemetryInPlace();
+    if (stageEl.dataset.leftOpen === "true" && state.leftTab === "layers" && state.running) {
       updateSidebarTelemetryInPlace();
     }
     if (state.perfOpen) {
       renderPerfHud();
     }
   }
+
+  recordFloatRing(state.jsFrameRing, "jsFrameIdx", "jsFrameCount", performance.now() - tLoopStart);
 }
 
 function togglePerfHud(force = null) {
@@ -4065,6 +4230,7 @@ function togglePerfHud(force = null) {
   el("perf-hud")?.classList.toggle("hidden", !state.perfOpen);
   el("btn-perf-toggle")?.classList.toggle("active", state.perfOpen);
   if (state.perfOpen) {
+    state.perfCanvasDims = null;
     renderPerfHud();
   }
 }
@@ -4072,47 +4238,91 @@ function togglePerfHud(force = null) {
 function renderPerfHud() {
   if (!state.engine || !state.perfOpen) return;
   const snap = JSON.parse(state.engine.get_perf_telemetry_json());
+  const mem = state.engine.get_browser_memory_stats_json
+    ? JSON.parse(state.engine.get_browser_memory_stats_json())
+    : null;
   state.perfSnap = snap;
 
   const fps = Math.round(snap.fps || 60);
-  el("perf-fps-pill").textContent = `${fps} FPS · ${snap.p50_ms.toFixed(2)}ms`;
+  setTextFast(el("perf-fps-pill"), `${fps} FPS · ${snap.p50_ms.toFixed(2)}ms`);
 
   const hasCrit = snap.anomalies?.some((a) => a.severity === "critical");
   const hasWarn = snap.anomalies?.some((a) => a.severity === "warn");
   const dot = el("perf-health-dot");
-  dot.className = `perf-hud-dot ${hasCrit ? "crit" : hasWarn ? "warn" : ""}`;
+  const nextDotCls = `perf-hud-dot ${hasCrit ? "crit" : hasWarn ? "warn" : ""}`;
+  if (dot.className !== nextDotCls) dot.className = nextDotCls;
 
   const kVerts = (snap.vertex_count / 1000).toFixed(1);
   const kTris = (snap.triangle_count / 1000).toFixed(1);
-  el("perf-metrics-grid").innerHTML = `
-    <div class="perf-cell"><span class="perf-cell-lbl">P50 / P95</span><span class="perf-cell-val">${snap.p50_ms.toFixed(2)} / ${snap.p95_ms.toFixed(2)}ms</span></div>
-    <div class="perf-cell"><span class="perf-cell-lbl">60Hz Budget</span><span class="perf-cell-val">${snap.budget_pct.toFixed(1)}%</span></div>
-    <div class="perf-cell"><span class="perf-cell-lbl">Sim/Patch/GPU</span><span class="perf-cell-val">${snap.avg_sim_ms.toFixed(2)}/${snap.avg_mesh_ms.toFixed(2)}/${snap.avg_gpu_ms.toFixed(2)}</span></div>
-    <div class="perf-cell"><span class="perf-cell-lbl">Geometry</span><span class="perf-cell-val">${kVerts}k v / ${kTris}k△</span></div>
-    <div class="perf-cell"><span class="perf-cell-lbl">Fast Patch Hit</span><span class="perf-cell-val">${snap.patch_hit_rate_pct.toFixed(0)}% · ${snap.gpu_buffer_allocs} buf</span></div>
-    <div class="perf-cell"><span class="perf-cell-lbl">Newton Iters</span><span class="perf-cell-val">avg ${snap.avg_newton_iters.toFixed(1)} · max ${snap.max_newton_iters}</span></div>
-  `;
+  const jsP50 = ringPercentile(state.jsFrameRing, state.jsFrameCount, 0.5);
+  const jsP95 = ringPercentile(state.jsFrameRing, state.jsFrameCount, 0.95);
+  const rafP50 = ringPercentile(state.rafDeltaRing, state.rafDeltaCount, 0.5);
+  const rafP95 = ringPercentile(state.rafDeltaRing, state.rafDeltaCount, 0.95);
+  const wasmMb = mem ? (mem.wasm_linear_memory_bytes / (1024 * 1024)).toFixed(1) : "—";
+  const gpuKb = mem ? Math.round((mem.vertex_buffer_cap_bytes + mem.index_buffer_cap_bytes) / 1024) : 0;
+  const pm = performance.memory;
+  const jsHeapTxt = pm
+    ? `${(pm.usedJSHeapSize / (1024 * 1024)).toFixed(1)} / ${(pm.totalJSHeapSize / (1024 * 1024)).toFixed(0)} MB`
+    : "N/A";
+  const domCount = document.getElementsByTagName("*").length;
+
+  const grid = el("perf-metrics-grid");
+  if (!state.perfGridBuilt && grid) {
+    state.perfGridBuilt = true;
+    grid.innerHTML = `
+      <div class="perf-cell"><span class="perf-cell-lbl">WASM+GPU P50/95</span><span id="pf-m0" class="perf-cell-val"></span></div>
+      <div class="perf-cell"><span class="perf-cell-lbl">JS Loop P50/95</span><span id="pf-m1" class="perf-cell-val"></span></div>
+      <div class="perf-cell"><span class="perf-cell-lbl">Frame Pacing</span><span id="pf-m8" class="perf-cell-val"></span></div>
+      <div class="perf-cell"><span class="perf-cell-lbl">Sim/Patch/GPU</span><span id="pf-m2" class="perf-cell-val"></span></div>
+      <div class="perf-cell"><span class="perf-cell-lbl">Geometry</span><span id="pf-m3" class="perf-cell-val"></span></div>
+      <div class="perf-cell"><span class="perf-cell-lbl">Fast Patch Hit</span><span id="pf-m4" class="perf-cell-val"></span></div>
+      <div class="perf-cell"><span class="perf-cell-lbl">WASM / GPU Buf</span><span id="pf-m5" class="perf-cell-val"></span></div>
+      <div class="perf-cell"><span class="perf-cell-lbl">JS Heap</span><span id="pf-m6" class="perf-cell-val"></span></div>
+      <div class="perf-cell"><span class="perf-cell-lbl">DOM / Budget</span><span id="pf-m7" class="perf-cell-val"></span></div>
+    `;
+  }
+  setTextFast(el("pf-m0"), `${snap.p50_ms.toFixed(2)} / ${snap.p95_ms.toFixed(2)}ms`);
+  setTextFast(el("pf-m1"), `${jsP50.toFixed(2)} / ${jsP95.toFixed(2)}ms`);
+  setTextFast(el("pf-m8"), `${rafP50.toFixed(1)} / ${rafP95.toFixed(1)}ms`);
+  setTextFast(el("pf-m2"), `${snap.avg_sim_ms.toFixed(2)}/${snap.avg_mesh_ms.toFixed(2)}/${snap.avg_gpu_ms.toFixed(2)}`);
+  setTextFast(el("pf-m3"), `${kVerts}k v / ${kTris}k△`);
+  setTextFast(el("pf-m4"), `${snap.patch_hit_rate_pct.toFixed(0)}% · ${snap.gpu_buffer_allocs} buf`);
+  setTextFast(el("pf-m5"), `${wasmMb} MB · ${gpuKb} KB`);
+  setTextFast(el("pf-m6"), jsHeapTxt);
+  setTextFast(el("pf-m7"), `${domCount} · ${snap.budget_pct.toFixed(1)}%`);
 
   const anomBox = el("perf-anomalies");
-  if (!snap.anomalies || snap.anomalies.length === 0) {
-    anomBox.className = "perf-anomalies ok mono";
-    anomBox.textContent = `✓ Healthy · 0 anomalies (${snap.fast_telemetry_patches} fast patches / ${snap.full_mesh_rebuilds} full builds)`;
+  if (state.perfLeakSummary) {
+    const nextCls = `perf-anomalies ${state.perfLeakSummary.startsWith("PASS") ? "ok" : "warn"} mono`;
+    if (anomBox.className !== nextCls) anomBox.className = nextCls;
+    setTextFast(anomBox, state.perfLeakSummary);
+  } else if (!snap.anomalies || snap.anomalies.length === 0) {
+    if (anomBox.className !== "perf-anomalies ok mono") anomBox.className = "perf-anomalies ok mono";
+    setTextFast(anomBox, `✓ Healthy · 0 anomalies (${snap.fast_telemetry_patches} fast patches / ${snap.full_mesh_rebuilds} full builds)`);
   } else {
-    anomBox.className = `perf-anomalies ${hasCrit ? "crit" : "warn"} mono`;
+    const nextCls = `perf-anomalies ${hasCrit ? "crit" : "warn"} mono`;
+    if (anomBox.className !== nextCls) anomBox.className = nextCls;
     anomBox.innerHTML = snap.anomalies
       .slice(0, 2)
       .map((a) => `<div><strong>${a.code}</strong>: ${a.message}</div>`)
       .join("");
   }
 
-  // Draw 120-frame stacked Flame Graph (MNA Sim = Cobalt, Mesh/Patch = Emerald, GPU = Vermilion)
+  // Draw 120-frame stacked Flame Graph — cache parent dimensions to avoid 20Hz getBoundingClientRect() layout thrash!
   const c = el("perf-flame-canvas");
   if (!c) return;
-  const rect = c.parentElement.getBoundingClientRect();
-  if (rect.width < 20) return;
+  if (!state.perfCanvasDims) {
+    const rect = c.parentElement.getBoundingClientRect();
+    if (rect.width < 20) return;
+    state.perfCanvasDims = { width: rect.width, height: rect.height };
+  }
   const dpr = Math.min(window.devicePixelRatio || 1, 2);
-  c.width = Math.round(rect.width * dpr);
-  c.height = Math.round(rect.height * dpr);
+  const nw = Math.round(state.perfCanvasDims.width * dpr);
+  const nh = Math.round(state.perfCanvasDims.height * dpr);
+  if (c.width !== nw || c.height !== nh) {
+    c.width = nw;
+    c.height = nh;
+  }
   const ctx = c.getContext("2d");
   const w = c.width, h = c.height;
   const isDark = document.body.dataset.canvasTone === "dark";
@@ -4174,27 +4384,72 @@ function renderPerfHud() {
   ctx.fillText(`scale ${scaleMax.toFixed(1)}ms`, w - 5 * dpr, 11 * dpr);
 }
 
+function hideProbeLeader() {
+  const svg = el("probe-leader-svg");
+  if (svg) svg.style.visibility = "hidden";
+  state.probeLeaderKey = "";
+}
+
 function drawProbeLeader() {
   const svg = el("probe-leader-svg");
+  if (!svg) return;
   const anchor = JSON.parse(state.engine.selected_anchor_uv_json());
   if (!anchor || state.activeView === "2d") {
-    svg.innerHTML = "";
+    hideProbeLeader();
     return;
   }
-  const rect = svg.getBoundingClientRect();
-  const x0 = anchor.u * rect.width;
-  const y0 = anchor.v * rect.height;
-  const xEnd = rect.width;
-  const yEnd = Math.min(Math.max(y0 - 24, 52), rect.height - 90);
+  const w = svg.clientWidth || svg.parentElement?.clientWidth || 0;
+  const h = svg.clientHeight || svg.parentElement?.clientHeight || 0;
+  if (w < 10 || h < 10) return;
+
+  const x0 = anchor.u * w;
+  const y0 = anchor.v * h;
+  const xEnd = w;
+  const yEnd = Math.min(Math.max(y0 - 24, 52), h - 90);
   const xMid = Math.min(xEnd - 28, x0 + (xEnd - x0) * 0.55);
 
-  svg.innerHTML = `
-    <circle cx="${x0.toFixed(1)}" cy="${y0.toFixed(1)}" r="10" fill="none" stroke="#dc3826" stroke-width="1.2" opacity="0.45"/>
-    <circle cx="${x0.toFixed(1)}" cy="${y0.toFixed(1)}" r="3.5" fill="#dc3826"/>
-    <polyline points="${x0.toFixed(1)},${y0.toFixed(1)} ${xMid.toFixed(1)},${yEnd.toFixed(1)} ${xEnd.toFixed(1)},${yEnd.toFixed(1)}"
-      fill="none" stroke="#dc3826" stroke-width="1.25" stroke-dasharray="3,2"/>
-    <circle cx="${(xEnd - 1).toFixed(1)}" cy="${yEnd.toFixed(1)}" r="3" fill="#dc3826"/>
-  `;
+  const key = `${Math.round(x0 * 2)},${Math.round(y0 * 2)},${Math.round(xEnd)},${Math.round(yEnd * 2)}`;
+  if (key === state.probeLeaderKey && svg.style.visibility !== "hidden") return;
+  state.probeLeaderKey = key;
+
+  if (!state.probeLeaderNodes) {
+    const NS = "http://www.w3.org/2000/svg";
+    const ring = document.createElementNS(NS, "circle");
+    ring.setAttribute("r", "10");
+    ring.setAttribute("fill", "none");
+    ring.setAttribute("stroke", "#dc3826");
+    ring.setAttribute("stroke-width", "1.2");
+    ring.setAttribute("opacity", "0.45");
+
+    const dot0 = document.createElementNS(NS, "circle");
+    dot0.setAttribute("r", "3.5");
+    dot0.setAttribute("fill", "#dc3826");
+
+    const line = document.createElementNS(NS, "polyline");
+    line.setAttribute("fill", "none");
+    line.setAttribute("stroke", "#dc3826");
+    line.setAttribute("stroke-width", "1.25");
+    line.setAttribute("stroke-dasharray", "3,2");
+
+    const dot1 = document.createElementNS(NS, "circle");
+    dot1.setAttribute("r", "3");
+    dot1.setAttribute("fill", "#dc3826");
+
+    svg.innerHTML = "";
+    svg.append(ring, dot0, line, dot1);
+    state.probeLeaderNodes = { ring, dot0, line, dot1 };
+  }
+
+  svg.style.visibility = "visible";
+  const { ring, dot0, line, dot1 } = state.probeLeaderNodes;
+  const sx0 = x0.toFixed(1), sy0 = y0.toFixed(1), sxE = xEnd.toFixed(1), syE = yEnd.toFixed(1);
+  ring.setAttribute("cx", sx0);
+  ring.setAttribute("cy", sy0);
+  dot0.setAttribute("cx", sx0);
+  dot0.setAttribute("cy", sy0);
+  line.setAttribute("points", `${sx0},${sy0} ${xMid.toFixed(1)},${syE} ${sxE},${syE}`);
+  dot1.setAttribute("cx", (xEnd - 1).toFixed(1));
+  dot1.setAttribute("cy", syE);
 }
 
 function updateLiveDsoCanvases() {
@@ -4205,7 +4460,7 @@ function updateLiveDsoCanvases() {
   if (noiseProbe) {
     const victims = computeCoupledVictimNets(noiseProbe);
     const primaryNet = victims[0]?.net || null;
-    const nh = state.netHistory;
+    const nh = getNetHistoryView();
     let samples = [];
     if (primaryNet && nh.length >= 2) {
       samples = nh.slice(-MAX_COMP_SAMPLES).map((s) => ({
@@ -4249,7 +4504,7 @@ function updateLiveDsoCanvases() {
       cursorU: state.dsoCursorU,
       dragStartU: state.dsoDragStartU,
       refNetName: state.dsoRefNet,
-      netHistory: state.netHistory,
+      netHistory: getNetHistoryView(),
       darkScope: state.prefs.darkCharts,
       persistTrails: [],
       frozenWindow: state.dsoHeld ? state.dsoHeldSamples : null,
@@ -4278,7 +4533,7 @@ function updateLiveDsoCanvases() {
   const comp = state.circuit.components.find((c) => c.id === selId);
   if (!comp) return;
 
-  const liveSamples = state.compHistory.get(selId) || [];
+  const liveSamples = getCompSamplesView(selId);
   const samples = state.dsoHeld && state.dsoHeldSamples ? state.dsoHeldSamples : liveSamples;
 
   const frozenWindow = state.dsoCapturedWindow;
@@ -4290,7 +4545,7 @@ function updateLiveDsoCanvases() {
     cursorU: state.dsoCursorU,
     dragStartU: state.dsoDragStartU,
     refNetName: state.dsoRefNet,
-    netHistory: state.netHistory,
+    netHistory: getNetHistoryView(),
     darkScope: state.prefs.darkCharts,
     persistTrails: state.prefs.dsoPersist ? state.dsoPersistTrails : [],
     frozenWindow,
@@ -4313,7 +4568,7 @@ function updateLiveDsoCanvases() {
     trigRes.trigTimeS > state.dsoArmedAtS + 0.0005 &&
     windowSamples?.length >= 8
   ) {
-    state.dsoCapturedWindow = [...windowSamples];
+    state.dsoCapturedWindow = windowSamples.map((s) => (s.pinVoltages ? { ...s, pinVoltages: { ...s.pinVoltages } } : { ...s }));
     state.dsoSingleArmed = false;
     el("btn-dso-arm")?.classList.remove("armed");
     setWhisper(`Single-Shot CAPTURED on ${comp.id} (T=${trigRes.trigLevelV.toFixed(2)}V ${state.dsoTrigSlope})`);
@@ -4530,7 +4785,7 @@ function renderDsoPanel(forceRebuild) {
     ? state.dsoCapturedWindow
     : state.dsoHeld && state.dsoHeldSamples
       ? state.dsoHeldSamples.slice(-state.dsoWindowLen)
-      : (state.compHistory.get(selId) || []).slice(-state.dsoWindowLen);
+      : getCompSamplesView(selId).slice(-state.dsoWindowLen);
   const stats = computeDsoStats(samples);
 
   // Dynamic physical state label
@@ -4556,24 +4811,36 @@ function renderDsoPanel(forceRebuild) {
 
   const maxT = comp.params.thermal?.max_temp_c || 125;
   const curT = st ? st.temperature_c : 25;
-  el("dso-metrics").innerHTML = `
-    <div class="dso-metric-cell"><span class="dso-metric-label">Vpp / Vrms</span><span class="dso-metric-val">${stats.vpp.toFixed(2)} / ${stats.vrms.toFixed(2)}V</span></div>
-    <div class="dso-metric-cell"><span class="dso-metric-label">I Peak</span><span class="dso-metric-val">${stats.iPeakMa.toFixed(1)} mA</span></div>
-    <div class="dso-metric-cell"><span class="dso-metric-label">Freq / Pwr</span><span class="dso-metric-val">${stats.freqHz > 0.2 ? `${stats.freqHz.toFixed(1)}Hz` : `${(st?.power_w * 1000 || 0).toFixed(0)}mW`}</span></div>
-    <div class="dso-metric-cell"><span class="dso-metric-label">Junction</span><span class="dso-metric-val ${st?.thermal_warning ? "hot" : ""}">${curT.toFixed(1)} / ${maxT.toFixed(0)}°C</span></div>
-  `;
+  const m0Txt = `${stats.vpp.toFixed(2)} / ${stats.vrms.toFixed(2)}V`;
+  const m1Txt = `${stats.iPeakMa.toFixed(1)} mA`;
+  const m2Txt = stats.freqHz > 0.2 ? `${stats.freqHz.toFixed(1)}Hz` : `${(st?.power_w * 1000 || 0).toFixed(0)}mW`;
+  const m3Txt = `${curT.toFixed(1)} / ${maxT.toFixed(0)}°C`;
 
-  // Update live pin voltages without clobbering focused inputs
-  if (!forceRebuild && state.dsoFormCompId === selId) {
+  // Update live DSO metrics & pin voltages in-place without rebuilding DOM nodes 10x/sec
+  if (!forceRebuild && state.dsoFormCompId === selId && el("dso-m0-v")) {
+    if (el("dso-m0-v").textContent !== m0Txt) el("dso-m0-v").textContent = m0Txt;
+    if (el("dso-m1-v").textContent !== m1Txt) el("dso-m1-v").textContent = m1Txt;
+    if (el("dso-m2-v").textContent !== m2Txt) el("dso-m2-v").textContent = m2Txt;
+    const m3El = el("dso-m3-v");
+    if (m3El.textContent !== m3Txt) m3El.textContent = m3Txt;
+    m3El.classList.toggle("hot", Boolean(st?.thermal_warning));
     for (const pin of comp.pins) {
       const pv = el(`dso-pv-${pin.name}`);
       if (pv) {
         const nv = volts[pin.net_name] ?? 0;
-        pv.textContent = `${nv >= 0 ? "+" : ""}${nv.toFixed(2)}V`;
+        const pTxt = `${nv >= 0 ? "+" : ""}${nv.toFixed(2)}V`;
+        if (pv.textContent !== pTxt) pv.textContent = pTxt;
       }
     }
     return;
   }
+
+  el("dso-metrics").innerHTML = `
+    <div class="dso-metric-cell"><span class="dso-metric-label">Vpp / Vrms</span><span id="dso-m0-v" class="dso-metric-val">${m0Txt}</span></div>
+    <div class="dso-metric-cell"><span class="dso-metric-label">I Peak</span><span id="dso-m1-v" class="dso-metric-val">${m1Txt}</span></div>
+    <div class="dso-metric-cell"><span class="dso-metric-label">Freq / Pwr</span><span id="dso-m2-v" class="dso-metric-val">${m2Txt}</span></div>
+    <div class="dso-metric-cell"><span class="dso-metric-label">Junction</span><span id="dso-m3-v" class="dso-metric-val ${st?.thermal_warning ? "hot" : ""}">${m3Txt}</span></div>
+  `;
 
   state.dsoFormCompId = selId;
   el("dso-pins-row").innerHTML = comp.pins
@@ -4695,13 +4962,37 @@ function renderDsoPanel(forceRebuild) {
 
 function render3DLabels() {
   const overlay = el("labels-overlay");
-  const labels = JSON.parse(state.engine.project_labels_json());
-  overlay.innerHTML = labels
-    .map(
-      (l) =>
-        `<div class="tag-3d ${l.selected ? "selected" : ""}" style="left:${(l.u * 100).toFixed(2)}%;top:${(l.v * 100).toFixed(2)}%">${l.id}</div>`,
-    )
-    .join("");
+  if (!overlay) return;
+  const raw = state.engine.project_labels_json();
+  if (raw === state.labelCacheKey) return;
+  state.labelCacheKey = raw;
+  const labels = JSON.parse(raw);
+  const ow = overlay.clientWidth || 1;
+  const oh = overlay.clientHeight || 1;
+  const seen = new Set();
+
+  for (let i = 0; i < labels.length; i++) {
+    const l = labels[i];
+    seen.add(l.id);
+    let node = state.labelPool.get(l.id);
+    if (!node) {
+      node = document.createElement("div");
+      node.className = "tag-3d";
+      node.style.left = "0";
+      node.style.top = "0";
+      node.textContent = l.id;
+      overlay.appendChild(node);
+      state.labelPool.set(l.id, node);
+    }
+    node.classList.toggle("selected", Boolean(l.selected));
+    node.style.transform = `translate3d(${(l.u * ow).toFixed(1)}px, ${(l.v * oh).toFixed(1)}px, 0) translate(-50%, -100%)`;
+  }
+  for (const [id, node] of state.labelPool) {
+    if (!seen.has(id)) {
+      node.remove();
+      state.labelPool.delete(id);
+    }
+  }
 }
 
 function renderOutliner() {
@@ -4797,6 +5088,7 @@ function renderOutliner() {
     };
     list.appendChild(row);
   }
+  state.sidebarCompSpans = Array.from(list.querySelectorAll("[data-comp-val]"));
 }
 
 function renderNetTree() {
@@ -4808,6 +5100,7 @@ function renderNetTree() {
   if (el("net-tree-count")) el("net-tree-count").textContent = String(nets.length);
   list.innerHTML = "";
   if (nets.length === 0) {
+    state.sidebarNetSpans = [];
     list.innerHTML = `<div class="tree-empty">No matching nets</div>`;
     return;
   }
@@ -4830,18 +5123,21 @@ function renderNetTree() {
     };
     list.appendChild(row);
   }
+  state.sidebarNetSpans = Array.from(list.querySelectorAll("[data-net-val]"));
 }
 
 function updateSidebarTelemetryInPlace() {
   const states = state.lastFrame?.component_states || {};
   const volts = state.lastFrame?.node_voltages_v || {};
-  for (const span of document.querySelectorAll("[data-comp-val]")) {
+  for (let i = 0; i < state.sidebarCompSpans.length; i++) {
+    const span = state.sidebarCompSpans[i];
     const st = states[span.dataset.compVal];
-    if (st) span.textContent = `${(Math.abs(st.current_a) * 1000).toFixed(0)}mA`;
+    if (st) setTextFast(span, `${(Math.abs(st.current_a) * 1000).toFixed(0)}mA`);
   }
-  for (const span of document.querySelectorAll("[data-net-val]")) {
+  for (let i = 0; i < state.sidebarNetSpans.length; i++) {
+    const span = state.sidebarNetSpans[i];
     const v = volts[span.dataset.netVal];
-    if (v !== undefined) span.textContent = `${v.toFixed(2)}V`;
+    if (v !== undefined) setTextFast(span, `${v.toFixed(2)}V`);
   }
   if (state.highlightedNet) updateNetProbeHudStats();
 }
@@ -5505,10 +5801,10 @@ function renderSchematicSvg() {
       const p1 = tr.points_mm[tr.points_mm.length - 1];
       const mx = (p0.x + p1.x) * 0.5;
       const my = (p0.y + p1.y) * 0.5 - Math.min(8, Math.hypot(p1.x - p0.x, p1.y - p0.y) * 0.16);
-      out += `<path d="M ${p0.x.toFixed(2)} ${p0.y.toFixed(2)} Q ${mx.toFixed(2)} ${my.toFixed(2)} ${p1.x.toFixed(2)} ${p1.y.toFixed(2)}" fill="none" stroke="${wireColor(tr.net_name)}" stroke-width="0.85" stroke-linecap="round" opacity="0.88"/>`;
+      out += `<path class="sch-trace" data-net="${escAttr(tr.net_name)}" d="M ${p0.x.toFixed(2)} ${p0.y.toFixed(2)} Q ${mx.toFixed(2)} ${my.toFixed(2)} ${p1.x.toFixed(2)} ${p1.y.toFixed(2)}" fill="none" stroke="${wireColor(tr.net_name)}" stroke-width="0.85" stroke-linecap="round" opacity="0.88"/>`;
     } else {
       const pts = tr.points_mm.map((p) => `${p.x.toFixed(2)},${p.y.toFixed(2)}`).join(" ");
-      out += `<polyline points="${pts}" fill="none" stroke="${wireColor(tr.net_name)}" stroke-width="${tr.layer === "bottom" ? 0.45 : 0.75}" stroke-dasharray="${tr.layer === "bottom" ? "1.2,0.8" : "none"}" stroke-linecap="round" stroke-linejoin="round" />`;
+      out += `<polyline class="sch-trace" data-net="${escAttr(tr.net_name)}" points="${pts}" fill="none" stroke="${wireColor(tr.net_name)}" stroke-width="${tr.layer === "bottom" ? 0.45 : 0.75}" stroke-dasharray="${tr.layer === "bottom" ? "1.2,0.8" : "none"}" stroke-linecap="round" stroke-linejoin="round" />`;
     }
   }
 
@@ -5557,7 +5853,7 @@ function renderSchematicSvg() {
       const fill = c.kind === "led" && lum > 0.08
         ? `rgba(${Math.round(col.r * 255)},${Math.round(col.g * 255)},${Math.round(col.b * 255)},0.75)`
         : "#ffffff";
-      sym = `<polygon points="${cx - 1.8},${cy - 1.7} ${cx - 1.8},${cy + 1.7} ${cx + 1.8},${cy}" fill="${fill}" stroke="${stroke}" stroke-width="${sw}"/><line x1="${cx + 1.8}" y1="${cy - 1.7}" x2="${cx + 1.8}" y2="${cy + 1.7}" stroke="${stroke}" stroke-width="${sw * 1.3}"/>`;
+      sym = `<polygon class="sch-led-tri" data-led-id="${c.id}" points="${cx - 1.8},${cy - 1.7} ${cx - 1.8},${cy + 1.7} ${cx + 1.8},${cy}" fill="${fill}" stroke="${stroke}" stroke-width="${sw}"/><line x1="${cx + 1.8}" y1="${cy - 1.7}" x2="${cx + 1.8}" y2="${cy + 1.7}" stroke="${stroke}" stroke-width="${sw * 1.3}"/>`;
     } else if (c.kind === "op_amp") {
       sym = `<polygon points="${cx - 3.2},${cy - 3} ${cx - 3.2},${cy + 3} ${cx + 3.4},${cy}" fill="#ffffff" stroke="${stroke}" stroke-width="${sw}"/>`;
     } else if (c.kind === "switch") {
@@ -5583,39 +5879,88 @@ function renderSchematicSvg() {
         return `<circle class="sch-pin" data-pin-comp="${c.id}" data-pin-name="${p.name}" cx="${px.toFixed(2)}" cy="${py.toFixed(2)}" r="${isWiringSrc ? 1.25 : 0.85}" fill="${isWiringSrc ? "#dc3826" : "#ffffff"}" stroke="${isWiringSrc ? "#dc3826" : "#1a1a1a"}" stroke-width="0.38" style="cursor:crosshair"><title>Wire ${c.id}.${p.name} (${p.net_name || "unconnected"})</title></circle>`;
       })
       .join("");
-    out += `<g data-comp="${c.id}" style="cursor:pointer">${selRing}${sym}<text x="${cx}" y="${cy - 4.0}" text-anchor="middle" fill="${isSel ? "#dc3826" : "#1a1a1a"}" font-size="2.05" font-family="monospace">${c.id}</text><text x="${cx}" y="${cy + 5.2}" text-anchor="middle" fill="#787873" font-size="1.7" font-family="monospace">${currTxt}</text></g>${pinDots}`;
+    out += `<g data-comp="${c.id}" style="cursor:pointer">${selRing}${sym}<text x="${cx}" y="${cy - 4.0}" text-anchor="middle" fill="${isSel ? "#dc3826" : "#1a1a1a"}" font-size="2.05" font-family="monospace">${c.id}</text><text class="sch-cur-lbl" data-cur-id="${c.id}" x="${cx}" y="${cy + 5.2}" text-anchor="middle" fill="#787873" font-size="1.7" font-family="monospace">${currTxt}</text></g>${pinDots}`;
   }
 
   svg.innerHTML = out;
-  for (const g of svg.querySelectorAll("g[data-comp]")) {
-    g.onclick = () => {
-      if (state.schDidDrag) return;
-      openComponentDso(g.dataset.comp);
-    };
-  }
-  for (const dot of svg.querySelectorAll("circle[data-pin-comp]")) {
-    dot.onclick = (e) => {
-      e.stopPropagation();
-      const cid = dot.dataset.pinComp;
-      const pname = dot.dataset.pinName;
-      if (!state.wiringPin) {
-        state.wiringPin = { compId: cid, pinName: pname };
-        renderSchematicSvg();
-        setWhisper(`Wiring from ${cid}.${pname} — click destination pin to connect`);
-      } else {
-        const src = state.wiringPin;
-        state.wiringPin = null;
-        if (src.compId !== cid || src.pinName !== pname) {
-          state.circuit = JSON.parse(state.engine.connect_pins_json(src.compId, src.pinName, cid, pname));
-          el("yaml-editor").value = state.engine.export_yaml();
-          refreshEngineeringReports();
+  state.schTraceEls = Array.from(svg.querySelectorAll(".sch-trace"));
+  state.schLedEls = Array.from(svg.querySelectorAll(".sch-led-tri"));
+  state.schCurEls = Array.from(svg.querySelectorAll(".sch-cur-lbl"));
+
+  // Single delegated click listener on #schematic-svg: zero closure allocations per render!
+  if (!state.schDelegated) {
+    state.schDelegated = true;
+    svg.addEventListener("click", (e) => {
+      const dot = e.target.closest("circle[data-pin-comp]");
+      if (dot) {
+        e.stopPropagation();
+        const cid = dot.dataset.pinComp;
+        const pname = dot.dataset.pinName;
+        if (!state.wiringPin) {
+          state.wiringPin = { compId: cid, pinName: pname };
           renderSchematicSvg();
-          setWhisper(`Wired ${src.compId}.${src.pinName} ↔ ${cid}.${pname} & autorouted`);
+          setWhisper(`Wiring from ${cid}.${pname} — click destination pin to connect`);
         } else {
-          renderSchematicSvg();
+          const src = state.wiringPin;
+          state.wiringPin = null;
+          if (src.compId !== cid || src.pinName !== pname) {
+            state.circuit = JSON.parse(state.engine.connect_pins_json(src.compId, src.pinName, cid, pname));
+            el("yaml-editor").value = state.engine.export_yaml();
+            refreshEngineeringReports();
+            renderSchematicSvg();
+            setWhisper(`Wired ${src.compId}.${src.pinName} ↔ ${cid}.${pname} & autorouted`);
+          } else {
+            renderSchematicSvg();
+          }
         }
+        return;
       }
-    };
+      const g = e.target.closest("g[data-comp]");
+      if (g && !state.schDidDrag) {
+        openComponentDso(g.dataset.comp);
+      }
+    });
+  }
+}
+
+// Fast 10Hz in-place SVG telemetry patcher for Split/2D view: updates trace voltage colors,
+// LED glow fills, and component current labels with ZERO DOM node tear-down or innerHTML churn.
+function patchSchematicTelemetryInPlace() {
+  if (!state.circuit || !state.lastFrame) return;
+  if (state.schTraceEls.length === 0 && state.schCurEls.length === 0) {
+    renderSchematicSvg();
+    return;
+  }
+  const volts = state.lastFrame.node_voltages_v || {};
+  const states = state.lastFrame.component_states || {};
+  for (let i = 0; i < state.schTraceEls.length; i++) {
+    const trEl = state.schTraceEls[i];
+    const net = trEl.dataset.net;
+    let col = "#52524e";
+    if (!net || net.toUpperCase() === "GND") col = "#a3a39e";
+    else {
+      const v = volts[net] ?? 0;
+      if (v > 4.0) col = "#dc3826";
+      else if (v > 0.2) col = "#1d4ed8";
+    }
+    if (trEl.getAttribute("stroke") !== col) trEl.setAttribute("stroke", col);
+  }
+  for (let i = 0; i < state.schLedEls.length; i++) {
+    const ledEl = state.schLedEls[i];
+    const id = ledEl.dataset.ledId;
+    const comp = state.circuit.components.find((c) => c.id === id);
+    if (!comp || comp.kind !== "led") continue;
+    const st = states[id];
+    const ec = comp.params?.emission_color || { r: 1, g: 0.4, b: 0.1 };
+    const fill = (st?.luminance ?? 0) > 0.08
+      ? `rgba(${Math.round(ec.r * 255)},${Math.round(ec.g * 255)},${Math.round(ec.b * 255)},0.75)`
+      : "#ffffff";
+    if (ledEl.getAttribute("fill") !== fill) ledEl.setAttribute("fill", fill);
+  }
+  for (let i = 0; i < state.schCurEls.length; i++) {
+    const txtEl = state.schCurEls[i];
+    const st = states[txtEl.dataset.curId];
+    if (st) setTextFast(txtEl, `${(Math.abs(st.current_a) * 1000).toFixed(0)}mA`);
   }
 }
 
@@ -7539,7 +7884,7 @@ function toggleScopeBench(force = null) {
   if (state.benchOpen) {
     if (state.benchChannels.length === 0) initBenchChannelsForCircuit();
     renderBenchChannelPills();
-    requestAnimationFrame(() => drawMultiNetScopeBench(el("bench-scope-canvas"), state.benchChannels, state.netHistory));
+    requestAnimationFrame(() => drawMultiNetScopeBench(el("bench-scope-canvas"), state.benchChannels, getNetHistoryView()));
     setWhisper(`Scope Bench open (${state.benchChannels.length} live net channels)`);
   }
 }
@@ -8326,5 +8671,193 @@ async function pushStudioBoardToMcp(reason = "studio_sync") {
     appendMcpSyncLog(`Gateway :8080 unreachable for push (${err.message || err})`);
   }
 }
+
+function installBrowserLifecycleGuards() {
+  // Automatically suspend the 60Hz WebGPU/WASM loop when the browser tab is hidden
+  document.addEventListener("visibilitychange", () => {
+    state.pageHidden = document.hidden;
+    if (document.hidden) {
+      if (state.rafId) {
+        cancelAnimationFrame(state.rafId);
+        state.rafId = 0;
+      }
+      state.lastRafTs = 0;
+    } else if (!state.rafId && state.engine) {
+      state.rafId = requestAnimationFrame(loop);
+    }
+  });
+
+  // Deterministic teardown on navigation / reload so WebGPU surfaces, SSE sockets,
+  // ResizeObservers, timers, and WASM linear memory never leak across page transitions.
+  const disposeAll = () => {
+    if (state.rafId) {
+      cancelAnimationFrame(state.rafId);
+      state.rafId = 0;
+    }
+    clearTimeout(state.mcpPushTimer);
+    if (state.mcpEventSource) {
+      state.mcpEventSource.close();
+      state.mcpEventSource = null;
+    }
+    if (state.collabSource) {
+      state.collabSource.close();
+      state.collabSource = null;
+    }
+    if (state.viewportRO) {
+      state.viewportRO.disconnect();
+      state.viewportRO = null;
+    }
+    disconnectScopeObservers();
+    state.compHistory.clear();
+    state.netHistory.clear();
+    state.labelPool.clear();
+    if (state.engine && typeof state.engine.free === "function") {
+      try {
+        state.engine.free();
+      } catch {}
+      state.engine = null;
+    }
+  };
+  window.addEventListener("pagehide", disposeAll, { once: true });
+}
+
+// Automated Browser Memory-Leak, DOM Churn & Frame-Budget Soak Profiler
+// Runnable from #btn-perf-leak OR programmatically via window.__opencircuitProfile()
+async function runBrowserLeakAndPerfAudit(soakFrames = 75) {
+  if (!state.engine) return null;
+  const origPreset = state.activePresetId || "mosfet_led_driver";
+  const origView = state.activeView || "3d";
+  const btn = el("btn-perf-leak");
+  if (btn) {
+    btn.disabled = true;
+    btn.textContent = "Auditing…";
+  }
+
+  const snapMem = () => {
+    const bm = state.engine?.get_browser_memory_stats_json
+      ? JSON.parse(state.engine.get_browser_memory_stats_json())
+      : {};
+    const pm = performance.memory;
+    return {
+      domNodes: document.getElementsByTagName("*").length,
+      jsHeapBytes: pm ? pm.usedJSHeapSize : null,
+      wasmBytes: bm.wasm_linear_memory_bytes || 0,
+      gpuAllocs: bm.gpu_buffer_allocs || 0,
+      vbCapBytes: bm.vertex_buffer_cap_bytes || 0,
+      ibCapBytes: bm.index_buffer_cap_bytes || 0,
+      fastPatches: bm.fast_telemetry_patches || 0,
+      fullRebuilds: bm.full_mesh_rebuilds || 0,
+    };
+  };
+
+  const waitFrames = (n) =>
+    new Promise((resolve) => {
+      let count = 0;
+      const step = () => {
+        if (++count >= n) resolve();
+        else requestAnimationFrame(step);
+      };
+      requestAnimationFrame(step);
+    });
+
+  try {
+    const clickView = (v) => document.querySelector(`#view-tab-group .view-btn[data-view="${v}"]`)?.click();
+    const runOneStressCycle = async () => {
+      const cyclePresets = ["rlc_opamp_filter", "breadboard_logic_lab", origPreset];
+      for (const pid of cyclePresets) {
+        if (state.presets.some((p) => p.id === pid)) {
+          loadPresetById(pid);
+          await waitFrames(6);
+        }
+      }
+      clickView("split");
+      await waitFrames(10);
+      const firstComp = state.circuit?.components?.[0]?.id;
+      if (firstComp) {
+        openComponentDso(firstComp);
+        await waitFrames(8);
+        closeComponentDso(true);
+      }
+      clickView(origView);
+      await waitFrames(8);
+    };
+
+    // 1. Prime lazy panels once (first-open DSO hydration), then snapshot baseline
+    await runOneStressCycle();
+    const before = snapMem();
+
+    // 2. Run a full repeat stress cycle — true leak check requires delta == 0 across repeated cycles!
+    await runOneStressCycle();
+    state.engine?.fit_to_board();
+
+    // 3. Measure steady-state soak window (ZERO mesh rebuilds, ZERO GPU allocs, ZERO DOM leak!)
+    const steadyStart = snapMem();
+    state.jsFrameCount = 0;
+    state.jsFrameIdx = 0;
+    state.rafDeltaCount = 0;
+    state.rafDeltaIdx = 0;
+    await waitFrames(soakFrames);
+    const after = snapMem();
+
+    const perfSnap = JSON.parse(state.engine.get_perf_telemetry_json());
+    const domDeltaCycle = after.domNodes - before.domNodes;
+    const domDeltaSteady = after.domNodes - steadyStart.domNodes;
+    const gpuAllocsSteady = after.gpuAllocs - steadyStart.gpuAllocs;
+    const fullRebuildsSteady = after.fullRebuilds - steadyStart.fullRebuilds;
+    const fastPatchesSteady = after.fastPatches - steadyStart.fastPatches;
+    const wasmDeltaKb = Math.round((after.wasmBytes - steadyStart.wasmBytes) / 1024);
+    const jsHeapDeltaKb =
+      after.jsHeapBytes !== null && steadyStart.jsHeapBytes !== null
+        ? Math.round((after.jsHeapBytes - steadyStart.jsHeapBytes) / 1024)
+        : null;
+    const jsP50 = Number(ringPercentile(state.jsFrameRing, state.jsFrameCount, 0.5).toFixed(2));
+    const jsP95 = Number(ringPercentile(state.jsFrameRing, state.jsFrameCount, 0.95).toFixed(2));
+    const rafP50 = Number(ringPercentile(state.rafDeltaRing, state.rafDeltaCount, 0.5).toFixed(2));
+    const rafP95 = Number(ringPercentile(state.rafDeltaRing, state.rafDeltaCount, 0.95).toFixed(2));
+
+    const healthy =
+      Math.abs(domDeltaSteady) <= 2 &&
+      Math.abs(domDeltaCycle) <= 12 &&
+      gpuAllocsSteady === 0 &&
+      fullRebuildsSteady === 0 &&
+      wasmDeltaKb === 0 &&
+      jsP95 < 8.0;
+
+    const report = {
+      verdict: healthy ? "PASS" : "WARN",
+      fps: Math.round(perfSnap.fps || 60),
+      rafP50Ms: rafP50,
+      rafP95Ms: rafP95,
+      jsP50Ms: jsP50,
+      jsP95Ms: jsP95,
+      wasmGpuP50Ms: Number(perfSnap.p50_ms.toFixed(2)),
+      wasmGpuP95Ms: Number(perfSnap.p95_ms.toFixed(2)),
+      domNodesAfter: after.domNodes,
+      domDeltaCycle,
+      domDeltaSteady,
+      wasmLinearMb: Number((after.wasmBytes / (1024 * 1024)).toFixed(2)),
+      wasmDeltaSteadyKb: wasmDeltaKb,
+      jsHeapMb: after.jsHeapBytes !== null ? Number((after.jsHeapBytes / (1024 * 1024)).toFixed(2)) : null,
+      jsHeapDeltaSteadyKb: jsHeapDeltaKb,
+      gpuAllocsSteady,
+      fullRebuildsSteady,
+      fastPatchesSteady,
+      gpuBufferCapKb: Math.round((after.vbCapBytes + after.ibCapBytes) / 1024),
+    };
+
+    state.perfLeakSummary =
+      `${report.verdict} · DOM Δ${domDeltaSteady >= 0 ? "+" : ""}${domDeltaSteady} (cycle ${domDeltaCycle >= 0 ? "+" : ""}${domDeltaCycle}) · GPU alloc Δ${gpuAllocsSteady} · WASM Δ${wasmDeltaKb}KB · JS P95 ${jsP95}ms`;
+    if (state.perfOpen) renderPerfHud();
+    setWhisper(`Browser Leak & Perf Audit: ${report.verdict} (JS P95 ${jsP95}ms · DOM Δ${domDeltaSteady} · GPU Δ${gpuAllocsSteady})`);
+    return report;
+  } finally {
+    if (btn) {
+      btn.disabled = false;
+      btn.textContent = "Leak Check";
+    }
+  }
+}
+
+window.__opencircuitProfile = runBrowserLeakAndPerfAudit;
 
 boot();

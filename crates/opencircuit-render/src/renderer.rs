@@ -437,6 +437,11 @@ impl HardwareRenderer {
         let (ht, hv) = create_hdr_target(device, width, height, self.hdr_format);
         let (dt, dv) = create_depth_target(device, width, height);
         let (ot, ov) = create_output_target(device, width, height, self.output_format);
+        // Explicitly destroy previous GPU textures immediately so browser WebGPU VRAM
+        // is reclaimed deterministically on viewport resizes without waiting on JS GC.
+        self.hdr_texture.destroy();
+        self.depth_texture.destroy();
+        self.output_texture.destroy();
         self.hdr_texture = ht;
         self.hdr_view = hv;
         self.depth_texture = dt;
@@ -495,9 +500,13 @@ impl HardwareRenderer {
         self.pick_boxes = built.pick_boxes.clone();
 
         if built.vertices.is_empty() || built.indices.is_empty() {
-            self.vertex_buffer = None;
+            if let Some(old_vb) = self.vertex_buffer.take() {
+                old_vb.destroy();
+            }
             self.vertex_buffer_cap = 0;
-            self.index_buffer = None;
+            if let Some(old_ib) = self.index_buffer.take() {
+                old_ib.destroy();
+            }
             self.index_buffer_cap = 0;
             self.index_count = 0;
             self.vertex_count = 0;
@@ -521,16 +530,21 @@ impl HardwareRenderer {
                     mapped_at_creation: false,
                 });
                 q.write_buffer(&buf, 0, vb_bytes);
-                self.vertex_buffer = Some(buf);
+                if let Some(old_vb) = self.vertex_buffer.replace(buf) {
+                    old_vb.destroy();
+                }
                 self.vertex_buffer_cap = cap_aligned;
                 self.gpu_buffer_allocs += 1;
             }
         } else {
-            self.vertex_buffer = Some(device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+            let vb = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
                 label: Some("opencircuit_scene_vb"),
                 contents: vb_bytes,
                 usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
-            }));
+            });
+            if let Some(old_vb) = self.vertex_buffer.replace(vb) {
+                old_vb.destroy();
+            }
             self.vertex_buffer_cap = vb_bytes.len();
             self.gpu_buffer_allocs += 1;
         }
@@ -548,16 +562,21 @@ impl HardwareRenderer {
                     mapped_at_creation: false,
                 });
                 q.write_buffer(&buf, 0, ib_bytes);
-                self.index_buffer = Some(buf);
+                if let Some(old_ib) = self.index_buffer.replace(buf) {
+                    old_ib.destroy();
+                }
                 self.index_buffer_cap = cap_aligned;
                 self.gpu_buffer_allocs += 1;
             }
         } else {
-            self.index_buffer = Some(device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+            let ib = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
                 label: Some("opencircuit_scene_ib"),
                 contents: ib_bytes,
                 usage: wgpu::BufferUsages::INDEX | wgpu::BufferUsages::COPY_DST,
-            }));
+            });
+            if let Some(old_ib) = self.index_buffer.replace(ib) {
+                old_ib.destroy();
+            }
             self.index_buffer_cap = ib_bytes.len();
             self.gpu_buffer_allocs += 1;
         }
@@ -611,6 +630,15 @@ impl HardwareRenderer {
             self.full_rebuilds,
             self.fast_patches,
             self.gpu_buffer_allocs,
+        )
+    }
+
+    /// Returns `(vertex_buffer_cap_bytes, index_buffer_cap_bytes, pick_box_count)` for browser memory telemetry.
+    pub fn memory_caps(&self) -> (usize, usize, usize) {
+        (
+            self.vertex_buffer_cap,
+            self.index_buffer_cap,
+            self.pick_boxes.len(),
         )
     }
 

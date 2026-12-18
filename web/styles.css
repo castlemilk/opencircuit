@@ -466,6 +466,7 @@ html, body {
   display: flex;
   flex-direction: column;
   gap: 1px;
+  contain: layout style;
 }
 
 .layer-row {
@@ -537,6 +538,7 @@ html, body {
   display: flex;
   flex-direction: column;
   gap: 1px;
+  contain: layout style;
 }
 
 .tree-item {
@@ -2286,6 +2288,7 @@ body[data-scope-theme="light"] .tool-chart-wrap {
   display: flex;
   flex-direction: column;
   gap: 1px;
+  contain: layout style;
 }
 
 .sh-select-item {
@@ -2633,7 +2636,7 @@ body[data-canvas-tone="dark"] .zoom-hud-sep { background: rgba(255, 255, 255, 0.
   position: absolute;
   right: 14px;
   bottom: 58px;
-  width: 382px;
+  width: 422px;
   max-width: calc(100% - 28px);
   background: rgba(255, 255, 255, 0.96);
   backdrop-filter: blur(12px);
@@ -2646,6 +2649,7 @@ body[data-canvas-tone="dark"] .zoom-hud-sep { background: rgba(255, 255, 255, 0.
   gap: 8px;
   z-index: 12;
   pointer-events: auto;
+  contain: layout style;
 }
 .perf-hud-head {
   display: flex;
@@ -2738,6 +2742,7 @@ body[data-canvas-tone="dark"] .zoom-hud-sep { background: rgba(255, 255, 255, 0.
   display: flex;
   flex-direction: column;
   gap: 1px;
+  contain: layout style;
 }
 .perf-cell-lbl {
   font-size: 8.5px;

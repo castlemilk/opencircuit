@@ -1938,6 +1938,30 @@ mod browser {
             serde_json::to_string(&self.profiler.snapshot()).unwrap_or_else(|_| "{}".into())
         }
 
+        /// Returns exact WASM linear memory, GPU buffer capacities, and undo/scene footprint for browser leak auditing.
+        pub fn get_browser_memory_stats_json(&self) -> String {
+            let wasm_pages = core::arch::wasm32::memory_size(0);
+            let wasm_linear_memory_bytes = wasm_pages * 65_536;
+            let (verts, tris, vb_used, full_r, fast_p, gpu_allocs) = self.renderer.perf_stats();
+            let (vb_cap, ib_cap, pick_boxes) = self.renderer.memory_caps();
+            serde_json::json!({
+                "wasm_pages": wasm_pages,
+                "wasm_linear_memory_bytes": wasm_linear_memory_bytes,
+                "vertex_count": verts,
+                "triangle_count": tris,
+                "vertex_buffer_used_bytes": vb_used,
+                "vertex_buffer_cap_bytes": vb_cap,
+                "index_buffer_cap_bytes": ib_cap,
+                "pick_box_count": pick_boxes,
+                "undo_stack_len": self.undo_stack.len(),
+                "redo_stack_len": self.redo_stack.len(),
+                "gpu_buffer_allocs": gpu_allocs,
+                "full_mesh_rebuilds": full_r,
+                "fast_telemetry_patches": fast_p,
+            })
+            .to_string()
+        }
+
         /// Exports captured engine spans in Perfetto / Chrome Trace Event Format (`ui.perfetto.dev`).
         pub fn export_chrome_trace_json(&self) -> String {
             self.profiler.export_chrome_trace_json()
@@ -2054,6 +2078,12 @@ mod browser {
                 fast_patched,
                 full_rebuilt,
             );
+
+            // When simulation is paused and no circuit/telemetry change occurred, return an empty string
+            // to avoid allocating + parsing JSON across the WASM-JS boundary 60 times/sec.
+            if !running && !full_rebuilt && !fast_patched {
+                return String::new();
+            }
 
             serde_json::to_string(lf).unwrap_or_else(|_| "{}".into())
         }
@@ -2642,7 +2672,7 @@ mod browser {
 
         fn push_undo_internal(&mut self) {
             self.undo_stack.push(self.circuit.clone());
-            if self.undo_stack.len() > 40 {
+            if self.undo_stack.len() > 25 {
                 self.undo_stack.remove(0);
             }
             self.redo_stack.clear();
@@ -2652,7 +2682,9 @@ mod browser {
             self.selected_id = None;
             self.render_settings.highlighted_net = None;
             self.undo_stack.clear();
+            self.undo_stack.shrink_to_fit();
             self.redo_stack.clear();
+            self.redo_stack.shrink_to_fit();
             let (w, h) = self.renderer.size();
             let aspect = w as f32 / h.max(1) as f32;
             self.camera_goal = Some(OrbitCamera::fit_board(

@@ -4,75 +4,129 @@
  * Hann-Windowed FFT Spectrum Analyzer & Adaptive Device Characteristic Curves.
  */
 
+const PALETTE_DARK = Object.freeze({
+  dark: true,
+  bg: "#0a0f18",
+  bgGlow: "rgba(30, 58, 138, 0.14)",
+  grid: "rgba(148, 163, 184, 0.11)",
+  gridMajor: "rgba(148, 163, 184, 0.24)",
+  ink: "#f1f5f9",
+  inkMuted: "#94a3b8",
+  ch1: "#fb7185",
+  ch1Glow: "rgba(251, 113, 133, 0.22)",
+  ch1FillTop: "rgba(251, 113, 133, 0.18)",
+  ch1FillBot: "rgba(251, 113, 133, 0.0)",
+  ch2: "#38bdf8",
+  ch2Glow: "rgba(56, 189, 248, 0.20)",
+  ch3: "#34d399",
+  trig: "#fbbf24",
+  trigSoft: "rgba(251, 191, 36, 0.45)",
+  cursorBg: "rgba(248, 250, 252, 0.08)",
+  barFill: "rgba(56, 189, 248, 0.30)",
+  barPeak: "#fb7185",
+  envelope: "rgba(226, 232, 240, 0.85)",
+});
+
+const PALETTE_LIGHT = Object.freeze({
+  dark: false,
+  bg: "#fbfbf9",
+  bgGlow: "rgba(0, 0, 0, 0.0)",
+  grid: "#ecece7",
+  gridMajor: "#d4d4cc",
+  ink: "#18181b",
+  inkMuted: "#71717a",
+  ch1: "#dc3826",
+  ch1Glow: "rgba(220, 56, 38, 0.16)",
+  ch1FillTop: "rgba(220, 56, 38, 0.14)",
+  ch1FillBot: "rgba(220, 56, 38, 0.0)",
+  ch2: "#1d4ed8",
+  ch2Glow: "rgba(29, 78, 216, 0.14)",
+  ch3: "#15803d",
+  trig: "#d97706",
+  trigSoft: "rgba(217, 119, 6, 0.45)",
+  cursorBg: "rgba(24, 24, 27, 0.06)",
+  barFill: "rgba(29, 78, 216, 0.24)",
+  barPeak: "#dc3826",
+  envelope: "#18181b",
+});
+
 function scopePalette(dark = true) {
-  if (dark) {
-    return {
-      dark: true,
-      bg: "#0a0f18",
-      bgGlow: "rgba(30, 58, 138, 0.14)",
-      grid: "rgba(148, 163, 184, 0.11)",
-      gridMajor: "rgba(148, 163, 184, 0.24)",
-      ink: "#f1f5f9",
-      inkMuted: "#94a3b8",
-      ch1: "#fb7185",
-      ch1Glow: "rgba(251, 113, 133, 0.22)",
-      ch1FillTop: "rgba(251, 113, 133, 0.18)",
-      ch1FillBot: "rgba(251, 113, 133, 0.0)",
-      ch2: "#38bdf8",
-      ch2Glow: "rgba(56, 189, 248, 0.20)",
-      ch3: "#34d399",
-      trig: "#fbbf24",
-      trigSoft: "rgba(251, 191, 36, 0.45)",
-      cursorBg: "rgba(248, 250, 252, 0.08)",
-      barFill: "rgba(56, 189, 248, 0.30)",
-      barPeak: "#fb7185",
-      envelope: "rgba(226, 232, 240, 0.85)",
-    };
+  return dark ? PALETTE_DARK : PALETTE_LIGHT;
+}
+
+// WeakMap-backed canvas dimension, 2D context, and radial-gradient caches:
+// eliminates 180+ forced getBoundingClientRect() layout reads/sec & per-frame gradient allocations,
+// and releases all cached state automatically if a canvas is ever detached from the DOM.
+const canvasSizeCache = new WeakMap();
+const canvasCtxCache = new WeakMap();
+const backdropGradCache = new WeakMap();
+let sharedCanvasRO = null;
+const observedParents = new WeakSet();
+
+function ensureParentObserved(parent) {
+  if (!parent || observedParents.has(parent) || typeof ResizeObserver === "undefined") return;
+  if (!sharedCanvasRO) {
+    sharedCanvasRO = new ResizeObserver((entries) => {
+      for (const entry of entries) {
+        const cr = entry.contentRect;
+        if (cr.width > 0 && cr.height > 0) {
+          canvasSizeCache.set(entry.target, { width: cr.width, height: cr.height });
+        }
+      }
+    });
   }
-  return {
-    dark: false,
-    bg: "#fbfbf9",
-    bgGlow: "rgba(0, 0, 0, 0.0)",
-    grid: "#ecece7",
-    gridMajor: "#d4d4cc",
-    ink: "#18181b",
-    inkMuted: "#71717a",
-    ch1: "#dc3826",
-    ch1Glow: "rgba(220, 56, 38, 0.16)",
-    ch1FillTop: "rgba(220, 56, 38, 0.14)",
-    ch1FillBot: "rgba(220, 56, 38, 0.0)",
-    ch2: "#1d4ed8",
-    ch2Glow: "rgba(29, 78, 216, 0.14)",
-    ch3: "#15803d",
-    trig: "#d97706",
-    trigSoft: "rgba(217, 119, 6, 0.45)",
-    cursorBg: "rgba(24, 24, 27, 0.06)",
-    barFill: "rgba(29, 78, 216, 0.24)",
-    barPeak: "#dc3826",
-    envelope: "#18181b",
-  };
+  observedParents.add(parent);
+  sharedCanvasRO.observe(parent);
+}
+
+export function disconnectScopeObservers() {
+  if (sharedCanvasRO) {
+    sharedCanvasRO.disconnect();
+    sharedCanvasRO = null;
+  }
 }
 
 function prepCanvas(canvas) {
-  const rect = canvas.parentElement.getBoundingClientRect();
+  const parent = canvas.parentElement;
+  ensureParentObserved(parent);
+  let dims = parent ? canvasSizeCache.get(parent) : null;
+  if (!dims || dims.width < 20 || dims.height < 20) {
+    const rect = parent ? parent.getBoundingClientRect() : { width: 300, height: 140 };
+    dims = { width: rect.width, height: rect.height };
+    if (parent && rect.width >= 20 && rect.height >= 20) {
+      canvasSizeCache.set(parent, dims);
+    }
+  }
   const dpr = Math.min(window.devicePixelRatio || 1, 2);
-  const w = Math.max(120, Math.round(rect.width * dpr));
-  const h = Math.max(80, Math.round(rect.height * dpr));
+  const w = Math.max(120, Math.round(dims.width * dpr));
+  const h = Math.max(80, Math.round(dims.height * dpr));
   if (canvas.width !== w || canvas.height !== h) {
     canvas.width = w;
     canvas.height = h;
+    backdropGradCache.delete(canvas);
   }
-  return { ctx: canvas.getContext("2d"), w, h, dpr };
+  let ctx = canvasCtxCache.get(canvas);
+  if (!ctx) {
+    ctx = canvas.getContext("2d");
+    if (ctx) canvasCtxCache.set(canvas, ctx);
+  }
+  return { ctx, w, h, dpr };
 }
 
 function paintScopeBackdrop(ctx, w, h, pal) {
   ctx.fillStyle = pal.bg;
   ctx.fillRect(0, 0, w, h);
   if (pal.dark) {
-    const rad = ctx.createRadialGradient(w * 0.5, h * 0.42, 10, w * 0.5, h * 0.5, Math.max(w, h) * 0.72);
-    rad.addColorStop(0, pal.bgGlow);
-    rad.addColorStop(1, "rgba(0,0,0,0)");
-    ctx.fillStyle = rad;
+    const canvas = ctx.canvas;
+    let cached = backdropGradCache.get(canvas);
+    if (!cached || cached.w !== w || cached.h !== h) {
+      const rad = ctx.createRadialGradient(w * 0.5, h * 0.42, 10, w * 0.5, h * 0.5, Math.max(w, h) * 0.72);
+      rad.addColorStop(0, pal.bgGlow);
+      rad.addColorStop(1, "rgba(0,0,0,0)");
+      cached = { w, h, rad };
+      backdropGradCache.set(canvas, cached);
+    }
+    ctx.fillStyle = cached.rad;
     ctx.fillRect(0, 0, w, h);
   }
 }

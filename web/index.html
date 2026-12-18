@@ -1508,7 +1508,7 @@
           </div>
         </div>
         <div class="catalog-head-right">
-          <span id="hub-storage-pill" class="hub-storage-pill mono">Storage: Checking…</span>
+          <button id="hub-storage-pill" class="hub-storage-pill mono" type="button" title="Configure Disk vs Cloud Storage Backend &amp; Hooks">Storage: Checking… ⌄</button>
           <button id="btn-hub-import" class="mini-btn mono" type="button">Import .ocproj</button>
           <button id="btn-hub-new-project" class="btn-solid" style="padding:5px 12px;font-size:11.5px" type="button">+ New Project</button>
           <button id="btn-hub-close" class="icon-btn" aria-label="Close Studio Project Hub">
@@ -1516,6 +1516,45 @@
               <line x1="3" y1="3" x2="13" y2="13"/><line x1="13" y1="3" x2="3" y2="13"/>
             </svg>
           </button>
+        </div>
+      </div>
+
+      <!-- Pluggable Storage Backend Drawer (Disk vs Cloud vs Browser Local + Hooks) -->
+      <div id="hub-storage-drawer" class="hub-storage-drawer hidden" aria-label="Storage Provider Configuration">
+        <div class="hub-storage-top">
+          <div class="mini-seg" id="hub-storage-mode-group" role="radiogroup" aria-label="Storage Backend Mode">
+            <button type="button" data-storage-mode="disk" class="active">Local Disk (:8080)</button>
+            <button type="button" data-storage-mode="cloud">Cloud Sync API</button>
+            <button type="button" data-storage-mode="local">Browser Local Only</button>
+          </div>
+          <div class="hub-storage-btns">
+            <button type="button" id="btn-storage-sync" class="mini-btn mono">Sync Now</button>
+            <button type="button" id="btn-storage-apply" class="btn-solid mono" style="padding:4px 10px;font-size:10.5px">Apply Provider</button>
+          </div>
+        </div>
+
+        <div id="hub-cloud-fields" class="hub-cloud-fields hidden">
+          <div class="proj-field">
+            <label class="proj-label" for="cloud-url-input">Cloud API Base URL</label>
+            <input id="cloud-url-input" class="swiss-input mono" type="url" placeholder="https://api.example.com/opencircuit" />
+          </div>
+          <div class="proj-field">
+            <label class="proj-label" for="cloud-ns-input">Workspace / Team Namespace</label>
+            <input id="cloud-ns-input" class="swiss-input mono" type="text" placeholder="default" />
+          </div>
+          <div class="proj-field">
+            <label class="proj-label" for="cloud-token-input">Bearer Token <span class="muted-xs">(optional)</span></label>
+            <input id="cloud-token-input" class="swiss-input mono" type="password" placeholder="oc_live_…" autocomplete="off" />
+          </div>
+          <label class="hub-cloud-chk">
+            <input id="cloud-via-gw-chk" type="checkbox" checked />
+            <span>Route through local gateway (<code>:8080</code>) with hybrid disk cache</span>
+          </label>
+        </div>
+
+        <div class="hub-storage-meta mono">
+          <span id="hub-storage-status-msg">Active adapter: Local Disk (.opencircuit/workspace)</span>
+          <span id="hub-storage-hooks-lbl">Hooks API: window.OpenCircuitStorage</span>
         </div>
       </div>
 

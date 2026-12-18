@@ -5755,6 +5755,16 @@ body[data-canvas-tone="dark"] .hh-mval.hot { color: #f87171; }
   background: #10b981;
 }
 
+.save-status-pill.is-cloud .save-dot {
+  background: #2563eb;
+}
+
+.save-status-pill.is-cloud {
+  border-color: rgba(37, 99, 235, 0.34);
+  color: #1d4ed8;
+  background: rgba(219, 234, 254, 0.45);
+}
+
 .save-status-pill.is-dirty .save-dot {
   background: #d97706;
 }
@@ -6144,17 +6154,104 @@ body[data-canvas-tone="dark"] .hh-mval.hot { color: #f87171; }
 .hub-storage-pill {
   font-size: 10px;
   font-weight: 600;
-  padding: 3px 8px;
+  padding: 3.5px 9px;
   border-radius: 999px;
   border: 1px solid var(--line);
   background: #ffffff;
   color: var(--ink-2);
+  cursor: pointer;
+  transition: border-color 140ms ease, background-color 140ms ease, color 140ms ease;
+}
+
+.hub-storage-pill:hover {
+  border-color: var(--ink);
+  color: var(--ink);
 }
 
 .hub-storage-pill.is-disk {
   border-color: rgba(16, 185, 129, 0.4);
   background: rgba(16, 185, 129, 0.1);
   color: #047857;
+}
+
+.hub-storage-pill.is-cloud {
+  border-color: rgba(37, 99, 235, 0.4);
+  background: rgba(37, 99, 235, 0.1);
+  color: #1d4ed8;
+}
+
+.hub-storage-drawer {
+  padding: 12px 20px;
+  border-bottom: 1px solid var(--line);
+  background: #f2f1ec;
+  display: grid;
+  gap: 10px;
+}
+
+.hub-storage-drawer.hidden {
+  display: none;
+}
+
+.hub-storage-top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.hub-storage-btns {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.hub-cloud-fields {
+  display: grid;
+  grid-template-columns: minmax(0, 1.4fr) minmax(0, 0.8fr) minmax(0, 0.9fr);
+  gap: 8px 10px;
+  padding: 10px 12px;
+  border-radius: 8px;
+  border: 1px solid var(--line);
+  background: #ffffff;
+}
+
+.hub-cloud-fields.hidden {
+  display: none;
+}
+
+.hub-cloud-chk {
+  grid-column: 1 / -1;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11px;
+  color: var(--ink-2);
+  cursor: pointer;
+}
+
+.hub-cloud-chk code {
+  font-family: var(--mono);
+  font-size: 0.92em;
+  background: var(--paper-soft);
+  padding: 1px 4px;
+  border-radius: 3px;
+}
+
+.hub-storage-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 12px;
+  font-size: 10px;
+  color: var(--ink-2);
+}
+
+@media (max-width: 780px) {
+  .hub-cloud-fields {
+    grid-template-columns: 1fr;
+  }
 }
 
 .hub-body {

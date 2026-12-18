@@ -647,14 +647,283 @@ function formatRelativeTime(ts) {
   return `${Math.round(h / 24)}d ago`;
 }
 
+// ============================================================================
+// PLUGGABLE STORAGE PROVIDER HOOKS (DISK vs CLOUD vs BROWSER LOCAL)
+// Exposed publicly as `window.OpenCircuitStorage` for custom adapters & hooks.
+// ============================================================================
+
+const STORAGE_CONFIG_KEY = "opencircuit_storage_config_v1";
+
+function loadStorageConfig() {
+  try {
+    const raw = localStorage.getItem(STORAGE_CONFIG_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (parsed && typeof parsed === "object") {
+        return {
+          mode: parsed.mode || "disk", // "disk" | "cloud" | "local" | custom adapter id
+          cloudUrl: String(parsed.cloudUrl || ""),
+          cloudNamespace: String(parsed.cloudNamespace || "default"),
+          cloudToken: String(parsed.cloudToken || ""),
+          cloudViaGateway: parsed.cloudViaGateway !== false,
+        };
+      }
+    }
+  } catch {}
+  return {
+    mode: "disk",
+    cloudUrl: "",
+    cloudNamespace: "default",
+    cloudToken: "",
+    cloudViaGateway: true,
+  };
+}
+
+function saveStorageConfigToLocal(cfg) {
+  try {
+    localStorage.setItem(STORAGE_CONFIG_KEY, JSON.stringify(cfg));
+  } catch {}
+}
+
+function buildCloudHeaders(cfg) {
+  const h = { "Content-Type": "application/json", Accept: "application/json" };
+  if (cfg.cloudToken) h.Authorization = `Bearer ${cfg.cloudToken}`;
+  if (cfg.cloudNamespace) h["X-OpenCircuit-Namespace"] = cfg.cloudNamespace;
+  return h;
+}
+
+const StorageManager = (() => {
+  const adapters = new Map();
+  const listeners = new Map(); // event -> Set<fn>
+  let config = loadStorageConfig();
+
+  function emit(event, payload) {
+    const set = listeners.get(event);
+    if (!set) return;
+    for (const fn of set) {
+      try {
+        fn(payload);
+      } catch (err) {
+        console.warn(`[OpenCircuitStorage] hook ${event} error:`, err);
+      }
+    }
+  }
+
+  async function emitAsync(event, payload) {
+    const set = listeners.get(event);
+    if (!set) return payload;
+    let cur = payload;
+    for (const fn of set) {
+      const res = await fn(cur);
+      if (res !== undefined) cur = res;
+    }
+    return cur;
+  }
+
+  function registerAdapter(id, adapter) {
+    if (!id || !adapter) return;
+    adapters.set(String(id), { id: String(id), ...adapter });
+  }
+
+  function getActiveAdapter() {
+    return adapters.get(config.mode) || adapters.get("disk") || adapters.get("local");
+  }
+
+  // 1. Built-in Local Disk Adapter (Connect-Go Gateway :8080 -> .opencircuit/workspace)
+  registerAdapter("disk", {
+    mode: "disk",
+    label: "Local Disk (:8080)",
+    async saveProject(proj, makeActive) {
+      const res = await fetch(
+        `${WORKSPACE_API_BASE}/api/v1/projects/${encodeURIComponent(proj.id)}?active=${makeActive ? "1" : "0"}`,
+        { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(proj) },
+      );
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const data = await res.json();
+      return { ok: true, mode: data.storage || "disk", location: data.storageDir || state.storageDir || ".opencircuit/workspace" };
+    },
+    async deleteProject(projectId) {
+      await fetch(`${WORKSPACE_API_BASE}/api/v1/projects/${encodeURIComponent(projectId)}`, { method: "DELETE" });
+    },
+    async syncWorkspace(ws) {
+      const res = await fetch(`${WORKSPACE_API_BASE}/api/v1/workspace/sync`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(ws),
+      });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      return res.json();
+    },
+    async checkStatus() {
+      const res = await fetch(`${WORKSPACE_API_BASE}/api/v1/storage/status`);
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      return res.json();
+    },
+  });
+
+  // 2. Built-in Cloud Sync Adapter (Direct Cloud HTTPS API or Gateway Hybrid Disk+Cloud)
+  registerAdapter("cloud", {
+    mode: "cloud",
+    label: "Cloud Sync API",
+    endpoint() {
+      if (config.cloudViaGateway) return WORKSPACE_API_BASE;
+      return String(config.cloudUrl || "").replace(/\/+$/, "");
+    },
+    async configureRemoteIfNeeded() {
+      if (!config.cloudUrl) throw new Error("Cloud API Base URL is required");
+      if (config.cloudViaGateway) {
+        const res = await fetch(`${WORKSPACE_API_BASE}/api/v1/storage/config`, {
+          method: "PUT",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            driver: "cloud",
+            cloudUrl: config.cloudUrl,
+            cloudToken: config.cloudToken,
+            cloudNamespace: config.cloudNamespace,
+          }),
+        });
+        if (!res.ok) {
+          const err = await res.json().catch(() => ({}));
+          throw new Error(err.error || `Gateway config HTTP ${res.status}`);
+        }
+      }
+    },
+    async saveProject(proj, makeActive) {
+      const base = this.endpoint();
+      if (!base) throw new Error("Cloud API Base URL not configured");
+      const res = await fetch(
+        `${base}/api/v1/projects/${encodeURIComponent(proj.id)}?active=${makeActive ? "1" : "0"}`,
+        { method: "PUT", headers: buildCloudHeaders(config), body: JSON.stringify(proj) },
+      );
+      if (!res.ok) throw new Error(`Cloud save HTTP ${res.status}`);
+      return { ok: true, mode: "cloud", location: config.cloudUrl || base };
+    },
+    async deleteProject(projectId) {
+      const base = this.endpoint();
+      if (!base) return;
+      await fetch(`${base}/api/v1/projects/${encodeURIComponent(projectId)}`, {
+        method: "DELETE",
+        headers: buildCloudHeaders(config),
+      });
+    },
+    async syncWorkspace(ws) {
+      const base = this.endpoint();
+      if (!base) throw new Error("Cloud API Base URL not configured");
+      const res = await fetch(`${base}/api/v1/workspace/sync`, {
+        method: "PUT",
+        headers: buildCloudHeaders(config),
+        body: JSON.stringify(ws),
+      });
+      if (!res.ok) throw new Error(`Cloud sync HTTP ${res.status}`);
+      const data = await res.json();
+      return { ...data, storage: "cloud", storageDir: config.cloudUrl || data.storageDir || "cloud" };
+    },
+  });
+
+  // 3. Built-in Air-Gapped Browser Local Storage Adapter
+  registerAdapter("local", {
+    mode: "local",
+    label: "Browser Local Only",
+    async saveProject() {
+      return { ok: true, mode: "local", location: "localStorage" };
+    },
+    async deleteProject() {},
+    async syncWorkspace(ws) {
+      return { ok: true, storage: "local", storageDir: "localStorage", projects: ws.projects, activeProjectId: ws.activeProjectId };
+    },
+  });
+
+  return {
+    registerAdapter,
+    listAdapters() {
+      return Array.from(adapters.values()).map((a) => ({ id: a.id, mode: a.mode, label: a.label || a.id }));
+    },
+    getConfig() {
+      return { ...config };
+    },
+    getHookCount() {
+      let n = 0;
+      for (const s of listeners.values()) n += s.size;
+      return n;
+    },
+    on(event, fn) {
+      if (!event || typeof fn !== "function") return () => {};
+      if (!listeners.has(event)) listeners.set(event, new Set());
+      listeners.get(event).add(fn);
+      updateSaveStatusUi();
+      return () => {
+        listeners.get(event)?.delete(fn);
+        updateSaveStatusUi();
+      };
+    },
+    off(event, fn) {
+      listeners.get(event)?.delete(fn);
+      updateSaveStatusUi();
+    },
+    async setConfig(next) {
+      const prev = { ...config };
+      config = { ...config, ...next };
+      saveStorageConfigToLocal(config);
+      if (config.mode === "disk") {
+        // Ensure local gateway switches back to disk driver if it was previously pointed at cloud
+        try {
+          await fetch(`${WORKSPACE_API_BASE}/api/v1/storage/config`, {
+            method: "PUT",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ driver: "disk" }),
+          });
+        } catch {}
+      } else if (config.mode === "cloud") {
+        const cloudAdapter = adapters.get("cloud");
+        if (cloudAdapter?.configureRemoteIfNeeded) {
+          await cloudAdapter.configureRemoteIfNeeded();
+        }
+      }
+      emit("onProviderChange", { previous: prev, current: { ...config } });
+      await syncWorkspaceWithGatewayOnBoot();
+      return { ...config };
+    },
+    async saveProject(proj, makeActive = true) {
+      const adapter = getActiveAdapter();
+      const prepared = await emitAsync("beforeSave", proj);
+      const res = await adapter.saveProject(prepared, makeActive);
+      emit("afterSave", { project: prepared, result: res, mode: adapter.mode });
+      return res;
+    },
+    async deleteProject(projectId) {
+      const adapter = getActiveAdapter();
+      await emitAsync("beforeDelete", projectId);
+      await adapter.deleteProject(projectId);
+      emit("afterDelete", { id: projectId, mode: adapter.mode });
+    },
+    async syncWorkspace(ws) {
+      const adapter = getActiveAdapter();
+      const merged = await adapter.syncWorkspace(ws);
+      emit("afterSync", { result: merged, mode: adapter.mode });
+      return merged;
+    },
+    async syncNow() {
+      return syncWorkspaceWithGatewayOnBoot();
+    },
+  };
+})();
+
+if (typeof window !== "undefined") {
+  window.OpenCircuitStorage = StorageManager;
+}
+
 function updateSaveStatusUi() {
+  const cfg = StorageManager.getConfig();
   const pill = el("btn-save-status");
   const txt = el("save-status-text");
   if (pill && txt) {
     pill.classList.toggle("is-dirty", Boolean(state.dirty));
     pill.classList.toggle("is-disk", !state.dirty && state.storageMode === "disk");
+    pill.classList.toggle("is-cloud", !state.dirty && state.storageMode === "cloud");
     if (state.dirty) {
       setTextFast(txt, "Saving…");
+    } else if (state.storageMode === "cloud") {
+      setTextFast(txt, "Saved · Cloud");
     } else if (state.storageMode === "disk") {
       setTextFast(txt, "Saved · Disk");
     } else {
@@ -664,28 +933,54 @@ function updateSaveStatusUi() {
   const hubPill = el("hub-storage-pill");
   if (hubPill) {
     hubPill.classList.toggle("is-disk", state.storageMode === "disk");
-    setTextFast(
-      hubPill,
-      state.storageMode === "disk"
-        ? `Disk Sync Active (${state.storageDir || ".opencircuit/workspace"})`
-        : "Browser Local Storage (Offline)",
-    );
+    hubPill.classList.toggle("is-cloud", state.storageMode === "cloud");
+    if (state.storageMode === "cloud") {
+      setTextFast(hubPill, `Storage: Cloud (${cfg.cloudNamespace || "default"}) ⌄`);
+    } else if (state.storageMode === "disk") {
+      setTextFast(hubPill, `Storage: Disk ⌄`);
+    } else {
+      setTextFast(hubPill, `Storage: Local ⌄`);
+    }
+  }
+  const msgEl = el("hub-storage-status-msg");
+  if (msgEl) {
+    if (state.storageMode === "cloud") {
+      setTextFast(msgEl, `Active: Cloud (${cfg.cloudUrl || "custom"} · ns=${cfg.cloudNamespace || "default"}${cfg.cloudViaGateway ? " · hybrid disk cache" : ""})`);
+    } else if (state.storageMode === "disk") {
+      setTextFast(msgEl, `Active: Local Disk (${state.storageDir || ".opencircuit/workspace"}) via :8080`);
+    } else {
+      setTextFast(msgEl, `Active: Browser localStorage (${cfg.mode === "local" ? "offline mode" : "gateway offline fallback"})`);
+    }
+  }
+  const hookLbl = el("hub-storage-hooks-lbl");
+  if (hookLbl) {
+    const hc = StorageManager.getHookCount();
+    const ac = StorageManager.listAdapters().length;
+    setTextFast(hookLbl, `${ac} adapters · ${hc} hook${hc === 1 ? "" : "s"} · window.OpenCircuitStorage`);
+  }
+}
+
+function syncStorageDrawerInputs(selectedMode = null) {
+  const cfg = StorageManager.getConfig();
+  const mode = selectedMode || cfg.mode || "disk";
+  for (const btn of document.querySelectorAll("#hub-storage-mode-group [data-storage-mode]")) {
+    btn.classList.toggle("active", btn.dataset.storageMode === mode);
+  }
+  el("hub-cloud-fields")?.classList.toggle("hidden", mode !== "cloud");
+  if (selectedMode === null) {
+    if (el("cloud-url-input")) el("cloud-url-input").value = cfg.cloudUrl || "";
+    if (el("cloud-ns-input")) el("cloud-ns-input").value = cfg.cloudNamespace || "default";
+    if (el("cloud-token-input")) el("cloud-token-input").value = cfg.cloudToken || "";
+    if (el("cloud-via-gw-chk")) el("cloud-via-gw-chk").checked = cfg.cloudViaGateway !== false;
   }
 }
 
 async function syncProjectToDisk(proj, makeActive = true) {
   if (!proj || !proj.id) return false;
   try {
-    const res = await fetch(
-      `${WORKSPACE_API_BASE}/api/v1/projects/${encodeURIComponent(proj.id)}?active=${makeActive ? "1" : "0"}`,
-      {
-        method: "PUT",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(proj),
-      },
-    );
-    if (!res.ok) throw new Error(`HTTP ${res.status}`);
-    state.storageMode = "disk";
+    const res = await StorageManager.saveProject(proj, makeActive);
+    state.storageMode = res?.mode || StorageManager.getConfig().mode || "disk";
+    if (res?.location) state.storageDir = res.location;
     state.dirty = false;
     updateSaveStatusUi();
     return true;
@@ -700,28 +995,28 @@ async function syncProjectToDisk(proj, makeActive = true) {
 async function deleteProjectOnDisk(projectId) {
   if (!projectId) return;
   try {
-    await fetch(`${WORKSPACE_API_BASE}/api/v1/projects/${encodeURIComponent(projectId)}`, {
-      method: "DELETE",
-    });
+    await StorageManager.deleteProject(projectId);
   } catch {}
 }
 
 async function syncWorkspaceWithGatewayOnBoot() {
+  const cfg = StorageManager.getConfig();
+  if (cfg.mode === "local") {
+    state.storageMode = "local";
+    state.storageDir = "localStorage";
+    updateSaveStatusUi();
+    renderProjectWorkspaceUi();
+    return;
+  }
   try {
-    const res = await fetch(`${WORKSPACE_API_BASE}/api/v1/workspace/sync`, {
-      method: "PUT",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        version: 3,
-        activeProjectId: state.activeProjectId,
-        projects: state.projects.slice(0, 24),
-        updatedAt: Date.now(),
-      }),
+    const data = await StorageManager.syncWorkspace({
+      version: 3,
+      activeProjectId: state.activeProjectId,
+      projects: state.projects.slice(0, 24),
+      updatedAt: Date.now(),
     });
-    if (!res.ok) throw new Error(`HTTP ${res.status}`);
-    const data = await res.json();
-    state.storageMode = "disk";
-    state.storageDir = data.storageDir || ".opencircuit/workspace";
+    state.storageMode = data.storage || cfg.mode || "disk";
+    state.storageDir = data.storageDir || (state.storageMode === "cloud" ? cfg.cloudUrl : ".opencircuit/workspace");
 
     if (Array.isArray(data.projects) && data.projects.length > 0) {
       const prevActive = getActiveCircuitEntry();
@@ -743,6 +1038,7 @@ async function syncWorkspaceWithGatewayOnBoot() {
   } catch {
     state.storageMode = "local";
     updateSaveStatusUi();
+    renderProjectWorkspaceUi();
   }
 }
 
@@ -1714,7 +2010,7 @@ function renderProjectWorkspaceUi() {
   const meta = el("project-meta-line");
   if (meta) {
     const n = proj.circuits.length;
-    const syncLbl = state.storageMode === "disk" ? "Disk synced" : "Local storage";
+    const syncLbl = state.storageMode === "cloud" ? "Cloud synced" : state.storageMode === "disk" ? "Disk synced" : "Local storage";
     setTextFast(meta, `${n} ${n === 1 ? "circuit" : "circuits"} · ${state.projects.length} proj · ${syncLbl}`);
   }
   const cnt = el("proj-circuits-count");
@@ -4510,7 +4806,7 @@ function bindEvents(canvas) {
   el("btn-quick-new-bb")?.addEventListener("click", () => createNewBoard("breadboard"));
   el("btn-quick-open-file")?.addEventListener("click", () => el("input-kicad-file")?.click());
 
-  // Studio Project Hub Modal bindings
+  // Studio Project Hub Modal & Disk vs Cloud Storage Drawer bindings
   el("btn-hub-close")?.addEventListener("click", closeProjectHubModal);
   el("btn-hub-new-project")?.addEventListener("click", () => {
     closeProjectHubModal();
@@ -4520,6 +4816,52 @@ function bindEvents(canvas) {
   el("hub-proj-search")?.addEventListener("input", renderProjectHubModal);
   el("project-hub-modal")?.addEventListener("click", (e) => {
     if (e.target === el("project-hub-modal")) closeProjectHubModal();
+  });
+  el("hub-storage-pill")?.addEventListener("click", () => {
+    const drawer = el("hub-storage-drawer");
+    if (!drawer) return;
+    const opening = drawer.classList.contains("hidden");
+    drawer.classList.toggle("hidden", !opening);
+    if (opening) {
+      syncStorageDrawerInputs(null);
+      updateSaveStatusUi();
+    }
+  });
+  for (const btn of document.querySelectorAll("#hub-storage-mode-group [data-storage-mode]")) {
+    btn.addEventListener("click", () => syncStorageDrawerInputs(btn.dataset.storageMode));
+  }
+  el("btn-storage-apply")?.addEventListener("click", async () => {
+    const activeBtn = document.querySelector("#hub-storage-mode-group [data-storage-mode].active");
+    const mode = activeBtn?.dataset.storageMode || "disk";
+    const nextCfg = {
+      mode,
+      cloudUrl: (el("cloud-url-input")?.value || "").trim(),
+      cloudNamespace: (el("cloud-ns-input")?.value || "default").trim() || "default",
+      cloudToken: (el("cloud-token-input")?.value || "").trim(),
+      cloudViaGateway: Boolean(el("cloud-via-gw-chk")?.checked),
+    };
+    const msgEl = el("hub-storage-status-msg");
+    if (mode === "cloud" && !nextCfg.cloudUrl) {
+      if (msgEl) setTextFast(msgEl, "Enter a Cloud API Base URL before connecting.");
+      el("cloud-url-input")?.focus();
+      return;
+    }
+    if (msgEl) setTextFast(msgEl, `Switching storage provider to ${mode}…`);
+    try {
+      await StorageManager.setConfig(nextCfg);
+      renderProjectHubModal();
+      setWhisper(`Storage backend switched to ${mode.toUpperCase()}`);
+    } catch (err) {
+      if (msgEl) setTextFast(msgEl, `Provider switch failed: ${err.message || err}`);
+    }
+  });
+  el("btn-storage-sync")?.addEventListener("click", async () => {
+    const msgEl = el("hub-storage-status-msg");
+    if (msgEl) setTextFast(msgEl, "Syncing workspace…");
+    syncActiveCircuitIntoProject(true);
+    await StorageManager.syncNow();
+    renderProjectHubModal();
+    setWhisper(`Workspace synced (${state.storageMode})`);
   });
 
   // Floating Collapsible Builder Story Rail bindings

@@ -99,6 +99,7 @@
       <div class="nav-group">
         <div class="nav-group-title">Authoring</div>
         <a href="#projects-yaml" class="nav-link">Projects &amp; YAML DSL (v1)</a>
+        <a href="#storage-hooks" class="nav-link">Storage Hooks (Disk vs Cloud)</a>
         <a href="#component-specs" class="nav-link">Component Specs (ocspec/v1)</a>
       </div>
       <div class="nav-group">
@@ -243,6 +244,47 @@ spatial_noise_probes:
     amplitude_v: 1.8
     frequency_hz: 120
     enabled: true</code></pre>
+      </section>
+
+      <!-- 3B. STORAGE HOOKS: DISK VS CLOUD -->
+      <section id="storage-hooks" class="doc-section" data-search="storage hooks disk cloud s3 r2 persistence backend adapter projectstoragebackend opencircuitstorage sync">
+        <h2>Storage Hooks: Disk vs Cloud Persistence</h2>
+        <p>
+          OpenCircuit Studio persists projects, circuits, revision snapshots, and Builder Story progress through pluggable storage hooks on both the Connect-Go gateway and the Browser Studio client. Switch seamlessly between local atomic JSON files on disk, a team Cloud Sync API (with optional hybrid local cache), air-gapped browser storage, or custom providers.
+        </p>
+
+        <h3>Go Gateway CLI &amp; Backend Hooks (<code>server/internal/api/storage.go</code>)</h3>
+        <pre><code># Local Disk persistence (default — atomic .ocproj.json files)
+opencircuit-server -storage-driver disk -data-dir .opencircuit/workspace
+
+# Cloud Sync persistence with hybrid local disk cache
+opencircuit-server \
+  -storage-driver cloud \
+  -cloud-url https://api.example.com/opencircuit \
+  -cloud-token "$OPENCIRCUIT_CLOUD_TOKEN" \
+  -cloud-namespace team-hardware \
+  -data-dir .opencircuit/workspace
+
+# Inspect active storage capabilities or switch providers live
+curl http://127.0.0.1:8080/api/v1/storage/status</code></pre>
+        <p>
+          Custom Go backends (S3, Cloudflare R2/D1, Postgres, Git) implement <code>ProjectStorageBackend</code> and register via <code>api.RegisterStorageDriver("r2", factory)</code>. Intercept mutations with <code>store.AddHook(api.StorageHookFuncs{ OnBeforeSave, OnAfterSave, OnBeforeDelete, OnAfterDelete })</code>.
+        </p>
+
+        <h3>Browser Studio Adapter &amp; Lifecycle Hooks (<code>window.OpenCircuitStorage</code>)</h3>
+        <pre><code>// Subscribe to Studio persistence lifecycle hooks
+window.OpenCircuitStorage.on("afterSave", ({ project, mode }) =&gt; {
+  console.log(`Persisted ${project.name} via ${mode}`);
+});
+
+// Register a custom cloud adapter (e.g. Cloudflare Workers / R2 / Supabase)
+window.OpenCircuitStorage.registerAdapter("r2", {
+  mode: "cloud",
+  label: "Cloudflare R2",
+  async saveProject(project, makeActive) { /* PUT to your worker */ },
+  async deleteProject(projectId) { /* DELETE */ },
+  async syncWorkspace(ws) { /* Merge &amp; return workspace */ },
+});</code></pre>
       </section>
 
       <!-- 4. COMPONENT SPECS & VAULT -->

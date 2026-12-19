@@ -823,6 +823,164 @@ impl McpServer {
                     "violations": dfm_302
                 }))
             }
+            "get_opencircuit_spec" => Ok(opencircuit_spec_payload()),
+            "build_and_verify_circuit" => {
+                let yaml_source = args
+                    .get("yaml_source")
+                    .and_then(Value::as_str)
+                    .ok_or("Missing required argument 'yaml_source'")?;
+                let auto_fix = args
+                    .get("auto_fix_drc")
+                    .and_then(Value::as_bool)
+                    .unwrap_or(false);
+                let run_sim = args
+                    .get("run_simulation")
+                    .and_then(Value::as_bool)
+                    .unwrap_or(true);
+                let sim_steps = args
+                    .get("sim_steps")
+                    .and_then(Value::as_u64)
+                    .unwrap_or(40)
+                    .clamp(5, 200) as usize;
+
+                let (mut circuit, diagnostics) = core::compile_yaml(yaml_source).map_err(|e| {
+                    format!(
+                        "OpenCircuit YAML compile error: {e}. Call `get_opencircuit_spec` for exact schema, valid component types, pin names, sources, layers, and routing rules."
+                    )
+                })?;
+
+                let drc_before = core::run_drc_erc(&circuit, None);
+                let mut autofix_report = None;
+                let drc_final = if auto_fix && drc_before.error_count > 0 {
+                    let rep = core::auto_fix_drc_with_rules(&mut circuit, None, &core::DesignRules::default());
+                    autofix_report = Some(rep);
+                    core::run_drc_erc(&circuit, None)
+                } else {
+                    drc_before.clone()
+                };
+
+                // Summarize routed copper by layer
+                let mut traces_by_layer: BTreeMap<String, usize> = BTreeMap::new();
+                let mut total_trace_mm = 0.0f64;
+                for tr in &circuit.traces {
+                    let lname = format!("{:?}", tr.layer).to_ascii_lowercase();
+                    *traces_by_layer.entry(lname).or_insert(0) += 1;
+                    for seg in tr.points_mm.windows(2) {
+                        total_trace_mm += seg[0].dist(seg[1]);
+                    }
+                }
+
+                // Run transient MNA verification
+                let sim_summary = if run_sim {
+                    let mut live = sim::LiveSimulator::new(circuit.clone(), self.sim_config.clone());
+                    let dt = self.sim_config.time_step_s;
+                    let mut last_frame = Some(live.solve_dc_operating_point());
+                    for _ in 0..sim_steps {
+                        last_frame = Some(live.step(dt));
+                    }
+                    if let Some(frame) = last_frame {
+                        let hottest = frame
+                            .component_states
+                            .values()
+                            .max_by(|a, b| {
+                                a.temperature_c
+                                    .partial_cmp(&b.temperature_c)
+                                    .unwrap_or(std::cmp::Ordering::Equal)
+                            })
+                            .map(|cs| {
+                                json!({
+                                    "id": cs.component_id,
+                                    "temp_c": (cs.temperature_c * 10.0).round() / 10.0,
+                                    "power_w": (cs.power_w * 10000.0).round() / 10000.0,
+                                    "current_a": (cs.current_a * 10000.0).round() / 10000.0,
+                                })
+                            });
+                        let voltages: BTreeMap<String, f64> = frame
+                            .node_voltages_v
+                            .into_iter()
+                            .map(|(k, v)| (k, (v * 1000.0).round() / 1000.0))
+                            .collect();
+                        json!({
+                            "converged": frame.converged,
+                            "steps": sim_steps,
+                            "total_power_w": (frame.total_power_w * 10000.0).round() / 10000.0,
+                            "node_voltages_v": voltages,
+                            "hottest_component": hottest,
+                            "active_leds": frame.component_states.values().filter(|c| c.luminance > 0.05).count()
+                        })
+                    } else {
+                        json!({ "converged": false })
+                    }
+                } else {
+                    json!({ "skipped": true })
+                };
+
+                // Detect floating / single-pin nets as helpful LLM warnings
+                let mut warnings: Vec<String> = Vec::new();
+                if !circuit.nets.iter().any(|n| n.is_ground) {
+                    warnings.push("No GND / 0 reference net detected — add a GND net connected to source negative return.".into());
+                }
+                for n in &circuit.nets {
+                    if n.connections.len() < 2 {
+                        warnings.push(format!("Net '{}' has only {} pin connection (floating stub).", n.name, n.connections.len()));
+                    }
+                }
+
+                let mut next_steps: Vec<String> = Vec::new();
+                if drc_final.error_count > 0 {
+                    next_steps.push("Call `auto_fix_drc` (or pass `auto_fix_drc: true`) to automatically detour traces around keepouts and resolve clearances.".into());
+                }
+                if circuit.board.mounting_holes.is_empty() {
+                    next_steps.push("Optionally call `add_mounting_holes(preset=\"corners_m3\")` before fabrication sign-off.".into());
+                }
+                next_steps.push("Call `generate_design_review` for the 6-gate sign-off dossier or `export_fabrication` for Gerbers/STEP/BOM.".into());
+
+                let cid = circuit.id.clone();
+                let exported_yaml = core::export_yaml(&circuit).unwrap_or_default();
+                let summary = json!({
+                    "ok": true,
+                    "circuit_id": cid,
+                    "name": circuit.name,
+                    "board": {
+                        "style": circuit.board.style,
+                        "width_mm": circuit.board.width_mm,
+                        "height_mm": circuit.board.height_mm,
+                        "layers": circuit.board.layer_count,
+                        "layer_stackup_count": circuit.board.layer_stackup.len(),
+                        "keepouts": circuit.board.keepouts.len(),
+                        "mounting_holes": circuit.board.mounting_holes.len(),
+                    },
+                    "counts": {
+                        "components": circuit.components.len(),
+                        "nets": circuit.nets.len(),
+                        "traces": circuit.traces.len(),
+                        "vias": circuit.vias.len(),
+                        "net_rules": circuit.routing.net_rules.len(),
+                        "diff_pairs": circuit.routing.diff_pairs.len(),
+                        "explicit_traces": circuit.routing.explicit_traces.len(),
+                        "spatial_noise_probes": circuit.spatial_noise_probes.len(),
+                    },
+                    "routing": {
+                        "strategy": circuit.routing.strategy,
+                        "traces_by_layer": traces_by_layer,
+                        "total_copper_length_mm": (total_trace_mm * 10.0).round() / 10.0,
+                    },
+                    "diagnostics": diagnostics,
+                    "warnings": warnings,
+                    "drc_before_errors": drc_before.error_count,
+                    "drc_errors": drc_final.error_count,
+                    "drc_warnings": drc_final.warning_count,
+                    "drc_violations": drc_final.violations,
+                    "autofix": autofix_report,
+                    "simulation": sim_summary,
+                    "next_steps": next_steps,
+                    "yaml": exported_yaml,
+                });
+
+                self.circuits.insert(cid.clone(), circuit);
+                self.active_circuit_id = cid;
+                Ok(summary)
+            }
             other => Err(format!("Unknown OpenCircuit MCP tool '{other}'")),
         }
     }
@@ -845,6 +1003,12 @@ impl McpServer {
                 "uri": "opencircuit://spec/samples",
                 "name": "Datasheet Auto-Ingest Samples (ocspec/v1)",
                 "description": "Sample vendor datasheets & dataspecs (ESP32-C6, INA219, TPS62130, Si2302, BME280).",
+                "mimeType": "application/json"
+            }),
+            json!({
+                "uri": "opencircuit://spec/v1",
+                "name": "OpenCircuit Declarative Circuit Spec (opencircuit: v1)",
+                "description": "Complete LLM authoring schema covering board, layers, sources, catalog part_ids, pin names, nets, routing rules, diff pairs, explicit traces, keepouts & noise probes.",
                 "mimeType": "application/json"
             }),
         ];
@@ -886,6 +1050,12 @@ impl McpServer {
         if uri == "opencircuit://spec/samples" {
             let body =
                 serde_json::to_string_pretty(&core::sample_datasheet_presets()).unwrap_or_default();
+            return Ok(json!({
+                "contents": [{ "uri": uri, "mimeType": "application/json", "text": body }]
+            }));
+        }
+        if uri == "opencircuit://spec/v1" {
+            let body = serde_json::to_string_pretty(&opencircuit_spec_payload()).unwrap_or_default();
             return Ok(json!({
                 "contents": [{ "uri": uri, "mimeType": "application/json", "text": body }]
             }));
@@ -1194,7 +1364,95 @@ fn tool_definitions() -> Vec<Value> {
                 }
             }
         }),
+        json!({
+            "name": "get_opencircuit_spec",
+            "description": "Return the complete LLM authoring schema for `opencircuit: v1` (board, layers stackup, sources, components + 100-part catalog part_id lookup, exact pin names for all 20 component kinds, nets, routing net_rules/diff_pairs/explicit_traces/explicit_vias, keepouts, noise probes, and a canonical working YAML example). Call this BEFORE authoring a circuit from scratch.",
+            "inputSchema": { "type": "object", "properties": {} }
+        }),
+        json!({
+            "name": "build_and_verify_circuit",
+            "description": "Single-call intelligent LLM circuit builder: compiles `opencircuit: v1` YAML (supporting `sources`, `layers`, `part_id` catalog resolution, `routing` rules/explicit traces, and smart pin-alias normalization), runs transient MNA simulation + full DRC/ERC, optionally runs Smart Auto-Fix DRC, and returns structured diagnostics, layer trace summary, voltages, and next steps.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "yaml_source": { "type": "string", "description": "Complete opencircuit: v1 YAML document" },
+                    "auto_fix_drc": { "type": "boolean", "default": false, "description": "Automatically detour traces around keepouts and fix DRC violations if any occur" },
+                    "run_simulation": { "type": "boolean", "default": true, "description": "Run transient MNA verification and return node voltages & hottest component" },
+                    "sim_steps": { "type": "integer", "default": 40 }
+                },
+                "required": ["yaml_source"]
+            }
+        }),
     ]
+}
+
+fn opencircuit_spec_payload() -> Value {
+    json!({
+        "spec": "opencircuit: v1",
+        "recommended_llm_workflow": [
+            "1. Read this spec (`get_opencircuit_spec`) to check valid component types, pin names, sources, layers, and routing keys.",
+            "2. Optionally call `search_component_catalog` to pick real `part_id` values (e.g. `esp32_c3_mini_1`, `ao3400a`, `bme280`, `tps54302`).",
+            "3. Author an `opencircuit: v1` YAML document declaring `board`, `layers`, `sources`, `components`, `nets`, `routing`, and optional `spatial_noise_probes`.",
+            "4. Call `build_and_verify_circuit(yaml_source, auto_fix_drc=true)` to compile, route, simulate, verify DRC, and stream live to 3D Studio.",
+            "5. Call `generate_design_review` for the 6-gate fabrication sign-off dossier or `export_fabrication` for Gerbers/STEP/BOM."
+        ],
+        "top_level_sections": {
+            "opencircuit": "v1",
+            "id": "optional_slug",
+            "name": "Required board title",
+            "board": {
+                "width_mm": "number (default 92)",
+                "height_mm": "number (default 64)",
+                "thickness_mm": "number (default 1.6)",
+                "layers": "integer (1, 2, 4, 6)",
+                "style": ["pcb", "breadboard", "perfboard", "flex_fpc"],
+                "solder_mask": ["matte_obsidian", "emerald", "cobalt", "crimson", "arctic_white", "amber_polyimide"],
+                "gnd_copper_pour": "boolean",
+                "keepouts": "[{ id, label, kind: rf_antenna|copper_keepout|courtyard_keepout, center_mm: {x, y}, width_mm, height_mm }]",
+                "mounting_holes": "[{ id, position_mm: {x, y}, drill_mm, pad_mm, plated }]"
+            },
+            "layers": "[{ name: top|inner1|inner2|bottom, role: signal|ground_plane|power_plane|mixed, copper_oz, dielectric_mm, net }]",
+            "sources": "Map<RefDes, { kind: dc|pwm|sine|square|pulse|triangle|clock|current, voltage|amplitude|current, frequency, duty_cycle, offset, position: [x, y], pins }>",
+            "components": "Map<RefDes, { type (optional if part_id set), part_id (from 100-part catalog), value, frequency, duty_cycle, waveform, gain, color, footprint, position: [x, y], rotation, closed, tolerance, pins }>",
+            "nets": "Map<NetName, [\"RefDes.Pin\", ...]>",
+            "routing": {
+                "strategy": ["octilinear", "manhattan"],
+                "auto_route": "boolean (default true)",
+                "avoid_keepouts": "boolean (default true)",
+                "default_signal_width_mm": "number (default 0.45)",
+                "default_power_width_mm": "number (default 0.85)",
+                "net_rules": "Map<NetName, { layer: top|inner1|inner2|bottom, width_mm, clearance_mm, impedance_ohms, max_length_mm, class, via_stitch }>",
+                "diff_pairs": "[{ name, pos, neg, target_zdiff_ohms, spacing_mm, width_mm, layer }]",
+                "explicit_traces": "[{ net, layer, width_mm, points: [[x, y], ...] }]",
+                "explicit_vias": "[{ net_name, position_mm: {x, y}, outer_diameter_mm, drill_diameter_mm }]"
+            },
+            "spatial_noise_probes": "[{ id, label, kind: emi_radiator|thermal_hotspot|ground_bounce|esd_zap, position_mm: {x, y}, radius_mm, amplitude_v, frequency_hz, enabled }]"
+        },
+        "component_pins": {
+            "resistor": ["1", "2"],
+            "capacitor": ["+", "-"],
+            "inductor": ["1", "2"],
+            "voltage_source": ["+", "-"],
+            "current_source": ["+", "-"],
+            "clock": ["+", "-"],
+            "diode": ["A", "K"],
+            "led": ["A", "K"],
+            "mosfet_n": ["G", "D", "S"],
+            "mosfet_p": ["G", "D", "S"],
+            "bjt_npn": ["B", "C", "E"],
+            "op_amp": ["IN+", "IN-", "OUT"],
+            "switch": ["1", "2"],
+            "logic_and": ["A", "B", "Y"],
+            "logic_or": ["A", "B", "Y"],
+            "logic_nand": ["A", "B", "Y"],
+            "logic_xor": ["A", "B", "Y"],
+            "logic_not": ["A", "Y"],
+            "ground": ["GND"],
+            "probe": ["IN"]
+        },
+        "pin_alias_support": "Common aliases (anode->A, cathode->K, gate->G, drain->D, source->S, pos->+, neg->-, base->B, collector->C, emitter->E) are automatically normalized with diagnostics.",
+        "canonical_example_yaml": "opencircuit: v1\nid: esp32_pwm_node\nname: \"ESP32-C3 4L PWM Driver\"\nboard:\n  width_mm: 96\n  height_mm: 64\n  layers: 4\n  style: pcb\n  solder_mask: matte_obsidian\n  gnd_copper_pour: true\n  keepouts:\n    - { id: KO1, label: \"2.4GHz BLE Antenna\", kind: rf_antenna, center_mm: { x: 36, y: -20 }, width_mm: 14, height_mm: 10 }\nlayers:\n  - { name: top, role: signal, copper_oz: 1.0 }\n  - { name: inner1, role: ground_plane, net: GND, copper_oz: 1.0 }\n  - { name: inner2, role: power_plane, net: V12, copper_oz: 1.0 }\n  - { name: bottom, role: signal, copper_oz: 1.0 }\nsources:\n  V1: { kind: dc, voltage: 12V, position: [-34, 14] }\n  PWM1: { kind: pwm, amplitude: 3.3V, frequency: 12kHz, duty_cycle: 0.5, position: [-34, -14] }\ncomponents:\n  R1: { type: resistor, value: 220ohm, position: [-6, -10] }\n  Q1: { part_id: ao3400a, position: [10, 0] }\n  R2: { type: resistor, value: 180ohm, position: [10, 16] }\n  LED1: { type: led, value: 2.1V, color: cyan, position: [24, 16] }\nnets:\n  V12: [V1.+, R2.1]\n  GATE_DRV: [PWM1.+, R1.1]\n  MOS_GATE: [R1.2, Q1.G]\n  LED_A: [R2.2, LED1.A]\n  MOS_DRAIN: [LED1.K, Q1.D]\n  GND: [V1.-, PWM1.-, Q1.S]\nrouting:\n  strategy: octilinear\n  avoid_keepouts: true\n  net_rules:\n    V12: { layer: inner2, width_mm: 1.1, class: power, via_stitch: true }\n    MOS_GATE: { layer: top, width_mm: 0.35, impedance_ohms: 50 }\n"
+    })
 }
 
 fn prompt_definitions() -> Vec<Value> {
@@ -1213,6 +1471,11 @@ fn prompt_definitions() -> Vec<Value> {
             "name": "datasheet-to-pcb-design",
             "description": "Auto-ingest a component datasheet into ocspec/v1, place it onto a board, wire power/signal rails, and verify DRC.",
             "arguments": [{ "name": "mpn", "description": "Manufacturer part number or sample id", "required": true }]
+        }),
+        json!({
+            "name": "design-circuit-from-requirements",
+            "description": "End-to-end LLM hardware synthesis workflow: fetch opencircuit: v1 spec, pick catalog parts, author multi-layer sources/routing YAML, compile+simulate+auto-fix DRC, and produce 6-gate sign-off.",
+            "arguments": [{ "name": "requirements", "description": "Natural-language circuit goal (e.g. 4-layer ESP32-C3 LED driver with 12V rail & RF keepout)", "required": true }]
         }),
     ]
 }
@@ -1236,6 +1499,15 @@ fn get_prompt(name: &str, args: &Value) -> Result<Value, (i32, String)> {
                 .unwrap_or("esp32_c6_wroom_1");
             format!(
                 "Ingest '{mpn}' via ingest_datasheet_to_spec (place_on_circuit=true), verify 100% ocspec/v1 validation, wire decoupling/power pins with add_or_move_component, run optimize_layout_and_drc, and verify analyze_circuit_performance."
+            )
+        }
+        "design-circuit-from-requirements" => {
+            let req = args
+                .get("requirements")
+                .and_then(Value::as_str)
+                .unwrap_or("4-layer ESP32-C3 PWM driver with 12V rail, RF antenna keepout, and M3 mounting holes");
+            format!(
+                "Design and verify a complete OpenCircuit board for: '{req}'. 1) Call `get_opencircuit_spec` to inspect the exact `opencircuit: v1` grammar (layers, sources, components/part_id, nets, routing). 2) Call `search_component_catalog` to select real normalized `part_id`s. 3) Author the complete YAML including `layers:`, `sources:`, `components:`, `nets:`, `routing:` (net_rules & explicit_traces where appropriate), and `board.keepouts`. 4) Call `build_and_verify_circuit(yaml_source, auto_fix_drc=true)` and inspect diagnostics, layer trace distribution, node voltages, and DRC errors. 5) Finish with `generate_design_review`."
             )
         }
         other => return Err((-32602, format!("Unknown prompt '{other}'"))),
@@ -1266,11 +1538,11 @@ mod tests {
             .unwrap();
         assert_eq!(init["result"]["serverInfo"]["name"], "opencircuit-mcp");
 
-        // 2. Tools list exposes all 20 engineering tools
+        // 2. Tools list exposes all 22 engineering tools
         let tools = srv
             .handle_jsonrpc(&json!({ "jsonrpc": "2.0", "id": 2, "method": "tools/list" }))
             .unwrap();
-        assert_eq!(tools["result"]["tools"].as_array().unwrap().len(), 20);
+        assert_eq!(tools["result"]["tools"].as_array().unwrap().len(), 22);
 
         // 3. Drop an EMI noise component & analyze circuit performance
         let add_emi = srv
@@ -1380,5 +1652,32 @@ mod tests {
             .unwrap();
         assert_eq!(mh["result"]["isError"], false);
         assert_eq!(mh["result"]["structuredContent"]["total_holes"], 4);
+
+        // 8. Test intelligent LLM authoring tools (#21 get_opencircuit_spec, #22 build_and_verify_circuit)
+        let spec_resp = srv
+            .handle_jsonrpc(&json!({
+                "jsonrpc": "2.0", "id": 14, "method": "tools/call",
+                "params": { "name": "get_opencircuit_spec", "arguments": {} }
+            }))
+            .unwrap();
+        assert_eq!(spec_resp["result"]["isError"], false);
+        let example_yaml = spec_resp["result"]["structuredContent"]["canonical_example_yaml"]
+            .as_str()
+            .expect("canonical_example_yaml");
+        assert!(example_yaml.contains("layers:") && example_yaml.contains("sources:") && example_yaml.contains("routing:"));
+
+        let built = srv
+            .handle_jsonrpc(&json!({
+                "jsonrpc": "2.0", "id": 15, "method": "tools/call",
+                "params": {
+                    "name": "build_and_verify_circuit",
+                    "arguments": { "yaml_source": example_yaml, "auto_fix_drc": true, "run_simulation": true }
+                }
+            }))
+            .unwrap();
+        assert_eq!(built["result"]["isError"], false);
+        assert_eq!(built["result"]["structuredContent"]["drc_errors"], 0);
+        assert_eq!(built["result"]["structuredContent"]["simulation"]["converged"], true);
+        assert!(built["result"]["structuredContent"]["routing"]["traces_by_layer"]["inner2"].as_u64().unwrap_or(0) >= 1);
     }
 }

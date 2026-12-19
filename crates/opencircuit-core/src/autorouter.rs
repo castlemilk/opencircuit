@@ -1,22 +1,69 @@
 use crate::model::*;
 use std::collections::BTreeMap;
 
-/// Automatically routes crisp 45-degree chamfered Manhattan PCB traces & vias
+/// Automatically routes crisp 45-degree chamfered (or Manhattan) PCB traces & vias
 /// for every net in the circuit using Prim's minimum spanning tree per net,
-/// automatically detouring around RF Antenna & Copper Keepout Zones (`DRC-301`).
+/// honoring declarative `circuit.routing` net rules, differential pairs, explicit
+/// traces/vias, board `layer_stackup` plane assignments, and RF/Copper Keepout Zones (`DRC-301`).
 pub fn autoroute_board(circuit: &mut Circuit) {
     circuit.rebuild_nets_from_pins();
     circuit.traces.clear();
     circuit.vias.clear();
 
+    let routing = circuit.routing.clone();
+
+    // 1. Always preserve explicit user/LLM-authored copper traces and vias first
+    let mut explicitly_routed_nets = std::collections::HashSet::new();
+    for et in &routing.explicit_traces {
+        if et.points.len() >= 2 {
+            explicitly_routed_nets.insert(et.net.clone());
+            circuit.traces.push(TraceSegment {
+                net_name: et.net.clone(),
+                layer: et.layer,
+                width_mm: et.width_mm.clamp(0.12, 6.0),
+                points_mm: et.points.iter().map(|&[x, y]| Vec2::new(x, y)).collect(),
+            });
+        }
+    }
+    for v in &routing.explicit_vias {
+        circuit.vias.push(v.clone());
+    }
+
+    if !routing.auto_route {
+        circuit.revision += 1;
+        return;
+    }
+
     let half_bw = (circuit.board.width_mm * 0.5 - 1.5).max(8.0);
     let half_bh = (circuit.board.height_mm * 0.5 - 1.5).max(8.0);
-    let copper_keepouts: Vec<&KeepoutZone> = circuit
-        .board
-        .keepouts
-        .iter()
-        .filter(|k| matches!(k.kind, KeepoutKind::RfAntenna | KeepoutKind::CopperKeepout))
-        .collect();
+    let copper_keepouts: Vec<&KeepoutZone> = if routing.avoid_keepouts {
+        circuit
+            .board
+            .keepouts
+            .iter()
+            .filter(|k| matches!(k.kind, KeepoutKind::RfAntenna | KeepoutKind::CopperKeepout))
+            .collect()
+    } else {
+        Vec::new()
+    };
+
+    // Map net -> layer from board.layer_stackup plane assignments (e.g. Inner1 = GND, Inner2 = VCC_5V)
+    let mut stackup_net_layer: BTreeMap<String, CopperLayer> = BTreeMap::new();
+    for ls in &circuit.board.layer_stackup {
+        if let Some(net_name) = &ls.net {
+            if !net_name.trim().is_empty() {
+                stackup_net_layer.insert(net_name.to_ascii_uppercase(), ls.name);
+            }
+        }
+    }
+
+    // Map net -> diff pair rule overrides
+    let mut diff_rule_by_net: BTreeMap<String, (CopperLayer, f64)> = BTreeMap::new();
+    for dp in &routing.diff_pairs {
+        let w = dp.width_mm.clamp(0.12, 3.0);
+        diff_rule_by_net.insert(dp.pos.to_ascii_uppercase(), (dp.layer, w));
+        diff_rule_by_net.insert(dp.neg.to_ascii_uppercase(), (dp.layer, w));
+    }
 
     // Collect world coordinates of every pin grouped by net
     let mut net_pins: BTreeMap<String, Vec<Vec2>> = BTreeMap::new();
@@ -35,7 +82,8 @@ pub fn autoroute_board(circuit: &mut Circuit) {
 
     let mut net_idx: usize = 0;
     for (net_name, points) in net_pins {
-        if points.len() < 2 {
+        if points.len() < 2 || explicitly_routed_nets.contains(&net_name) {
+            net_idx += 1;
             continue;
         }
         let upper = net_name.to_ascii_uppercase();
@@ -45,20 +93,39 @@ pub fn autoroute_board(circuit: &mut Circuit) {
             || upper.starts_with("VIN")
             || upper.ends_with('V');
 
-        let trace_width = if is_pwr || is_gnd { 0.85 } else { 0.45 };
-        // Route ground on bottom layer with plated vias so top copper stays clean & readable,
-        // and alternate signal layers slightly on dense nets.
-        let layer = if is_gnd {
+        let rule = routing
+            .net_rules
+            .get(&net_name)
+            .or_else(|| routing.net_rules.iter().find(|(k, _)| k.eq_ignore_ascii_case(&net_name)).map(|(_, v)| v));
+
+        let trace_width = if let Some(w) = rule.and_then(|r| r.width_mm) {
+            w.clamp(0.12, 6.0)
+        } else if let Some(&(_, dw)) = diff_rule_by_net.get(&upper) {
+            dw
+        } else if is_pwr || is_gnd {
+            routing.default_power_width_mm.clamp(0.2, 6.0)
+        } else {
+            routing.default_signal_width_mm.clamp(0.12, 4.0)
+        };
+
+        let layer = if let Some(l) = rule.and_then(|r| r.layer) {
+            l
+        } else if let Some(&(dl, _)) = diff_rule_by_net.get(&upper) {
+            dl
+        } else if let Some(&sl) = stackup_net_layer.get(&upper) {
+            sl
+        } else if is_gnd {
             CopperLayer::Bottom
         } else {
             CopperLayer::Top
         };
 
-        // Precompute inflated AABBs for this trace width if keepouts exist
+        // Precompute inflated AABBs for this trace width + clearance if keepouts exist
+        let clearance_pad = rule.and_then(|r| r.clearance_mm).unwrap_or(0.55).clamp(0.15, 3.0);
         let boxes: Vec<(f64, f64, f64, f64)> = copper_keepouts
             .iter()
             .map(|kz| {
-                let pad = trace_width * 0.5 + 0.55;
+                let pad = trace_width * 0.5 + clearance_pad;
                 (
                     kz.center_mm.x - kz.width_mm * 0.5 - pad,
                     kz.center_mm.x + kz.width_mm * 0.5 + pad,
@@ -98,7 +165,16 @@ pub fn autoroute_board(circuit: &mut Circuit) {
             let a = points[best_u];
             let b = points[best_v];
             let chamfer_offset = ((net_idx % 5) as f64 - 2.0) * 0.65;
-            let poly = route_octilinear_keepout_aware(a, b, chamfer_offset, &boxes, half_bw, half_bh);
+            let poly = if routing.strategy == RouteStrategy::Manhattan {
+                let manh = vec![a, Vec2::new(b.x, a.y), b];
+                if first_hit_box(&manh, &boxes).is_none() {
+                    manh
+                } else {
+                    route_octilinear_keepout_aware(a, b, chamfer_offset, &boxes, half_bw, half_bh)
+                }
+            } else {
+                route_octilinear_keepout_aware(a, b, chamfer_offset, &boxes, half_bw, half_bh)
+            };
 
             circuit.traces.push(TraceSegment {
                 net_name: net_name.clone(),
@@ -108,8 +184,9 @@ pub fn autoroute_board(circuit: &mut Circuit) {
             });
         }
 
-        // Add plated through-hole vias at each ground pin landing (avoiding keepout zones)
-        if is_gnd {
+        // Add plated through-hole vias when routing on non-top layers (GND, inner planes, bottom) or via_stitch enabled
+        let needs_vias = layer != CopperLayer::Top || rule.map_or(false, |r| r.via_stitch);
+        if needs_vias {
             for pt in &points {
                 let offsets = [(1.1, 1.1), (-1.1, 1.1), (1.1, -1.1), (-1.1, -1.1)];
                 let chosen = offsets

@@ -492,6 +492,166 @@ pub struct MountingHole {
     pub plated: bool,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum LayerRole {
+    #[default]
+    Signal,
+    GroundPlane,
+    PowerPlane,
+    Mixed,
+}
+
+/// Declarative copper layer specification inside `board.layer_stackup` / top-level `layers:`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct BoardLayerSpec {
+    pub name: CopperLayer,
+    #[serde(default)]
+    pub role: LayerRole,
+    #[serde(default = "default_copper_oz")]
+    pub copper_oz: f64,
+    #[serde(default = "default_dielectric_mm")]
+    pub dielectric_mm: f64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub net: Option<String>,
+}
+
+fn default_copper_oz() -> f64 {
+    1.0
+}
+
+fn default_dielectric_mm() -> f64 {
+    0.2
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum RouteStrategy {
+    #[default]
+    Octilinear,
+    Manhattan,
+}
+
+/// Declarative per-net routing constraint (preferred layer, trace width, clearance, target Z0).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+pub struct NetRouteRule {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub layer: Option<CopperLayer>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub width_mm: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub clearance_mm: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub impedance_ohms: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_length_mm: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub class: Option<String>,
+    #[serde(default)]
+    pub via_stitch: bool,
+}
+
+/// Controlled-impedance differential pair constraint (e.g. USB 90Ω, Ethernet 100Ω).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct DiffPairRule {
+    pub name: String,
+    pub pos: String,
+    pub neg: String,
+    #[serde(default = "default_zdiff")]
+    pub target_zdiff_ohms: f64,
+    #[serde(default = "default_diff_spacing")]
+    pub spacing_mm: f64,
+    #[serde(default = "default_diff_width")]
+    pub width_mm: f64,
+    #[serde(default)]
+    pub layer: CopperLayer,
+}
+
+fn default_zdiff() -> f64 {
+    90.0
+}
+fn default_diff_spacing() -> f64 {
+    0.2
+}
+fn default_diff_width() -> f64 {
+    0.28
+}
+
+/// Explicit user- or LLM-authored copper trace path preserved during autorouting.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ExplicitTraceSpec {
+    pub net: String,
+    #[serde(default)]
+    pub layer: CopperLayer,
+    #[serde(default = "default_explicit_width")]
+    pub width_mm: f64,
+    pub points: Vec<[f64; 2]>,
+}
+
+fn default_explicit_width() -> f64 {
+    0.45
+}
+
+/// Complete declarative routing logic & rules attached to a `Circuit`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct RoutingSpec {
+    #[serde(default)]
+    pub strategy: RouteStrategy,
+    #[serde(default = "default_true")]
+    pub auto_route: bool,
+    #[serde(default = "default_true")]
+    pub avoid_keepouts: bool,
+    #[serde(default = "default_sig_width")]
+    pub default_signal_width_mm: f64,
+    #[serde(default = "default_pwr_width")]
+    pub default_power_width_mm: f64,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub net_rules: BTreeMap<String, NetRouteRule>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub diff_pairs: Vec<DiffPairRule>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub explicit_traces: Vec<ExplicitTraceSpec>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub explicit_vias: Vec<Via>,
+}
+
+fn default_sig_width() -> f64 {
+    0.45
+}
+fn default_pwr_width() -> f64 {
+    0.85
+}
+
+impl Default for RoutingSpec {
+    fn default() -> Self {
+        Self {
+            strategy: RouteStrategy::Octilinear,
+            auto_route: true,
+            avoid_keepouts: true,
+            default_signal_width_mm: default_sig_width(),
+            default_power_width_mm: default_pwr_width(),
+            net_rules: BTreeMap::new(),
+            diff_pairs: Vec::new(),
+            explicit_traces: Vec::new(),
+            explicit_vias: Vec::new(),
+        }
+    }
+}
+
+impl RoutingSpec {
+    pub fn is_default_empty(&self) -> bool {
+        self.strategy == RouteStrategy::Octilinear
+            && self.auto_route
+            && self.avoid_keepouts
+            && (self.default_signal_width_mm - 0.45).abs() < 1e-6
+            && (self.default_power_width_mm - 0.85).abs() < 1e-6
+            && self.net_rules.is_empty()
+            && self.diff_pairs.is_empty()
+            && self.explicit_traces.is_empty()
+            && self.explicit_vias.is_empty()
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct BoardConfig {
     pub width_mm: f64,
@@ -509,6 +669,8 @@ pub struct BoardConfig {
     pub keepouts: Vec<KeepoutZone>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub mounting_holes: Vec<MountingHole>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub layer_stackup: Vec<BoardLayerSpec>,
 }
 
 impl BoardConfig {
@@ -566,6 +728,7 @@ impl Default for BoardConfig {
             style: BoardStyle::Pcb,
             keepouts: Vec::new(),
             mounting_holes: Vec::new(),
+            layer_stackup: Vec::new(),
         }
     }
 }
@@ -628,6 +791,8 @@ pub struct Circuit {
     pub vias: Vec<Via>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub spatial_noise_probes: Vec<SpatialNoiseSource>,
+    #[serde(default)]
+    pub routing: RoutingSpec,
     pub revision: u64,
 }
 
@@ -643,6 +808,7 @@ impl Circuit {
             traces: Vec::new(),
             vias: Vec::new(),
             spatial_noise_probes: Vec::new(),
+            routing: RoutingSpec::default(),
             revision: 1,
         }
     }

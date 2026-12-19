@@ -1,4 +1,5 @@
 use crate::autorouter::autoroute_board;
+use crate::catalog::find_catalog_part;
 use crate::library::{default_footprint_for, default_pins_for, format_si, make_component, parse_si_value};
 use crate::model::*;
 use serde::{Deserialize, Serialize};
@@ -15,6 +16,40 @@ pub enum YamlCompileError {
     InvalidNet { net: String, message: String },
 }
 
+/// Declarative power rail or signal stimulus entry inside top-level `sources:`.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct YamlSource {
+    /// `dc` | `sine` | `square` | `pwm` | `pulse` | `triangle` | `clock` | `current`
+    #[serde(default = "default_source_kind")]
+    pub kind: String,
+    #[serde(default)]
+    pub voltage: Option<ScalarOrString>,
+    #[serde(default)]
+    pub amplitude: Option<ScalarOrString>,
+    #[serde(default)]
+    pub current: Option<ScalarOrString>,
+    #[serde(default)]
+    pub value: Option<ScalarOrString>,
+    #[serde(default)]
+    pub frequency: Option<ScalarOrString>,
+    #[serde(default)]
+    pub duty_cycle: Option<f64>,
+    #[serde(default)]
+    pub offset: Option<ScalarOrString>,
+    #[serde(default)]
+    pub position: Option<[f64; 2]>,
+    #[serde(default)]
+    pub rotation: Option<f64>,
+    #[serde(default)]
+    pub label: Option<String>,
+    #[serde(default)]
+    pub pins: BTreeMap<String, String>,
+}
+
+fn default_source_kind() -> String {
+    "dc".to_string()
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct YamlDocument {
     #[serde(default = "default_version")]
@@ -26,10 +61,19 @@ pub struct YamlDocument {
     pub description: String,
     #[serde(default)]
     pub board: YamlBoard,
+    /// Optional explicit multi-layer copper stackup (`top`, `inner1`, `inner2`, `bottom`).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub layers: Vec<BoardLayerSpec>,
+    /// Optional first-class power rails & signal sources (DC, PWM, Sine, Clock, Current).
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub sources: BTreeMap<String, YamlSource>,
     #[serde(default)]
     pub components: BTreeMap<String, YamlComponent>,
     #[serde(default)]
     pub nets: BTreeMap<String, Vec<String>>,
+    /// Declarative routing logic: per-net layers/widths/impedances, diff pairs, explicit traces & vias.
+    #[serde(default, skip_serializing_if = "RoutingSpec::is_default_empty")]
+    pub routing: RoutingSpec,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub spatial_noise_probes: Vec<SpatialNoiseSource>,
 }
@@ -62,6 +106,8 @@ pub struct YamlBoard {
     pub keepouts: Vec<KeepoutZone>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub mounting_holes: Vec<MountingHole>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub layer_stackup: Vec<BoardLayerSpec>,
 }
 
 fn default_board_w() -> f64 {
@@ -94,6 +140,7 @@ impl Default for YamlBoard {
             gnd_copper_pour: false,
             keepouts: Vec::new(),
             mounting_holes: Vec::new(),
+            layer_stackup: Vec::new(),
         }
     }
 }
@@ -116,8 +163,11 @@ impl ScalarOrString {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct YamlComponent {
-    #[serde(rename = "type")]
-    pub kind: ComponentKind,
+    #[serde(rename = "type", default)]
+    pub kind: Option<ComponentKind>,
+    /// Optional 100-part catalog identifier (e.g. `esp32_c3_mini`, `ao3400a`, `bme280`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub part_id: Option<String>,
     #[serde(default)]
     pub value: Option<ScalarOrString>,
     #[serde(default)]
@@ -177,6 +227,117 @@ fn parse_color_hex_or_name(s: &str) -> ColorRgba {
     }
 }
 
+/// Resolves exact or LLM-friendly aliased pin names (`anode`->`A`, `gate`->`G`, `pos`->`+`, etc.).
+fn resolve_pin_index(comp: &Component, raw_pin: &str) -> (Option<usize>, Option<String>) {
+    let trimmed = raw_pin.trim();
+    if let Some(idx) = comp
+        .pins
+        .iter()
+        .position(|p| p.name.eq_ignore_ascii_case(trimmed))
+    {
+        return (Some(idx), None);
+    }
+
+    let lower = trimmed.to_ascii_lowercase();
+    let candidates: &[&str] = match lower.as_str() {
+        "anode" | "an" => &["A", "+", "1"],
+        "cathode" | "cat" | "kathode" => &["K", "-", "2"],
+        "gate" => &["G"],
+        "drain" => &["D"],
+        "source" | "src" => &["S"],
+        "base" => &["B"],
+        "collector" | "col" => &["C"],
+        "emitter" | "em" => &["E"],
+        "pos" | "plus" | "v+" | "vcc" | "vdd" | "vout" | "pwm" | "clk" => &["+", "A", "1", "OUT"],
+        "neg" | "minus" | "v-" | "gnd" | "vss" | "ref" | "com" => &["-", "K", "2"],
+        "in+" | "in_pos" | "noninv" | "non_inverting" | "vp" => &["IN+"],
+        "in-" | "in_neg" | "inv" | "inverting" | "vn" => &["IN-"],
+        "out" | "output" => &["OUT", "Y", "+"],
+        "in" | "input" | "in1" | "p1" | "left" => &["1", "A", "IN+", "+"],
+        "in2" | "p2" | "right" => &["2", "B", "IN-", "-"],
+        _ => &[],
+    };
+
+    for cand in candidates {
+        if let Some(idx) = comp
+            .pins
+            .iter()
+            .position(|p| p.name.eq_ignore_ascii_case(cand))
+        {
+            let resolved_name = comp.pins[idx].name.clone();
+            return (
+                Some(idx),
+                Some(format!(
+                    "Normalized pin alias '{}.{}' -> '{}.{}'",
+                    comp.id, trimmed, comp.id, resolved_name
+                )),
+            );
+        }
+    }
+
+    (None, None)
+}
+
+fn compile_source_into_component(
+    src_id: &str,
+    ys: YamlSource,
+    pos: Vec2,
+) -> Result<Component, YamlCompileError> {
+    let lower = ys.kind.trim().to_ascii_lowercase();
+    let (kind, waveform) = match lower.as_str() {
+        "current" | "current_source" | "idc" => (ComponentKind::CurrentSource, WaveformKind::Dc),
+        "clock" | "clk" => (ComponentKind::Clock, WaveformKind::Square),
+        "pwm" => (ComponentKind::Clock, WaveformKind::Pwm),
+        "pulse" => (ComponentKind::Clock, WaveformKind::Pulse),
+        "square" => (ComponentKind::Clock, WaveformKind::Square),
+        "sine" | "ac" => (ComponentKind::VoltageSource, WaveformKind::Sine),
+        "triangle" | "tri" => (ComponentKind::VoltageSource, WaveformKind::Triangle),
+        _ => (ComponentKind::VoltageSource, WaveformKind::Dc),
+    };
+
+    let mut comp = make_component(src_id, kind, pos);
+    comp.params.waveform = waveform;
+
+    let primary = ys
+        .voltage
+        .or(ys.amplitude)
+        .or(ys.current)
+        .or(ys.value);
+    if let Some(val) = primary {
+        let parsed = val.to_f64().map_err(|message| YamlCompileError::InvalidComponent {
+            id: src_id.to_string(),
+            message,
+        })?;
+        comp.params.primary_value = parsed;
+        comp.label = format_si(parsed, kind.primary_unit());
+    }
+    if let Some(freq) = ys.frequency {
+        let parsed = freq.to_f64().map_err(|message| YamlCompileError::InvalidComponent {
+            id: src_id.to_string(),
+            message,
+        })?;
+        comp.params.secondary_value = parsed;
+    }
+    if let Some(duty) = ys.duty_cycle {
+        comp.params.duty_cycle = duty.clamp(0.01, 0.99);
+    }
+    if let Some(off) = ys.offset {
+        let parsed = off.to_f64().map_err(|message| YamlCompileError::InvalidComponent {
+            id: src_id.to_string(),
+            message,
+        })?;
+        comp.params.offset_value = parsed;
+    }
+    if let Some(rot) = ys.rotation {
+        comp.rotation_deg = rot;
+    }
+    if let Some(lbl) = ys.label {
+        comp.label = lbl;
+    }
+    comp.metadata.insert("declared_in".into(), "sources".into());
+    Ok(comp)
+}
+
 /// Compiles an OpenCircuit YAML source document into a routed `Circuit` + diagnostics.
 pub fn compile_yaml(yaml_source: &str) -> Result<(Circuit, Vec<String>), YamlCompileError> {
     let doc: YamlDocument = serde_yaml::from_str(yaml_source)?;
@@ -188,12 +349,25 @@ pub fn compile_yaml(yaml_source: &str) -> Result<(Circuit, Vec<String>), YamlCom
 
     let mut circuit = Circuit::new(circuit_id, doc.name.clone());
     circuit.description = doc.description;
+
+    // Merge top-level `layers:` with `board.layer_stackup:`
+    let stackup = if !doc.layers.is_empty() {
+        doc.layers
+    } else {
+        doc.board.layer_stackup
+    };
+    let effective_layers = if !stackup.is_empty() {
+        (stackup.len() as u32).max(doc.board.layers)
+    } else {
+        doc.board.layers
+    };
+
     circuit.board = BoardConfig {
         width_mm: doc.board.width_mm,
         height_mm: doc.board.height_mm,
         thickness_mm: doc.board.thickness_mm,
         solder_mask: doc.board.solder_mask,
-        layer_count: doc.board.layers,
+        layer_count: effective_layers,
         ambient_temp_c: doc.board.ambient_temp_c,
         silkscreen_title: doc
             .board
@@ -203,33 +377,100 @@ pub fn compile_yaml(yaml_source: &str) -> Result<(Circuit, Vec<String>), YamlCom
         style: doc.board.style,
         keepouts: doc.board.keepouts,
         mounting_holes: doc.board.mounting_holes,
+        layer_stackup: stackup,
     };
+    circuit.routing = doc.routing;
     circuit.spatial_noise_probes = doc.spatial_noise_probes;
 
     // Grid auto-placement fallback when position is omitted
-    let total = doc.components.len().max(1);
+    let total = (doc.sources.len() + doc.components.len()).max(1);
     let cols = ((total as f64).sqrt().ceil() as usize).max(1);
+    let rows = (total + cols - 1) / cols;
 
-    for (idx, (comp_id, yc)) in doc.components.into_iter().enumerate() {
+    let auto_pos = |idx: usize, bw: f64, bh: f64| -> Vec2 {
+        let col = idx % cols;
+        let row = idx / cols;
+        let span_x = (bw - 20.0).max(20.0);
+        let span_y = (bh - 20.0).max(20.0);
+        let x = -span_x * 0.5 + (col as f64 + 0.5) * (span_x / cols as f64);
+        let y = -span_y * 0.5 + (row as f64 + 0.5) * (span_y / rows.max(1) as f64);
+        Vec2::new(x, y)
+    };
+
+    let mut next_idx = 0usize;
+
+    // 1. Compile top-level `sources:` block cleanly
+    for (src_id, ys) in doc.sources {
+        let pos = if let Some([x, y]) = ys.position {
+            Vec2::new(x, y)
+        } else {
+            auto_pos(next_idx, circuit.board.width_mm, circuit.board.height_mm)
+        };
+        next_idx += 1;
+        let inline_pins = ys.pins.clone();
+        let mut comp = compile_source_into_component(&src_id, ys, pos)?;
+        for (pin_name, net_name) in inline_pins {
+            let (idx_opt, alias_note) = resolve_pin_index(&comp, &pin_name);
+            if let Some(note) = alias_note {
+                diagnostics.push(note);
+            }
+            if let Some(idx) = idx_opt {
+                comp.pins[idx].net_name = net_name;
+            } else {
+                let valid: Vec<&str> = comp.pins.iter().map(|p| p.name.as_str()).collect();
+                diagnostics.push(format!(
+                    "Source '{src_id}' has no pin named '{pin_name}' (valid pins: {})",
+                    valid.join(", ")
+                ));
+            }
+        }
+        circuit.components.push(comp);
+    }
+
+    // 2. Compile `components:` (supporting both primitive `type:` and 100-part `part_id:` catalog parts!)
+    for (comp_id, yc) in doc.components {
         let pos = if let Some([x, y]) = yc.position {
             Vec2::new(x, y)
         } else {
-            let col = idx % cols;
-            let row = idx / cols;
-            let span_x = (circuit.board.width_mm - 20.0).max(20.0);
-            let span_y = (circuit.board.height_mm - 20.0).max(20.0);
-            let x = -span_x * 0.5 + (col as f64 + 0.5) * (span_x / cols as f64);
-            let rows = (total + cols - 1) / cols;
-            let y = -span_y * 0.5 + (row as f64 + 0.5) * (span_y / rows.max(1) as f64);
-            Vec2::new(x, y)
+            auto_pos(next_idx, circuit.board.width_mm, circuit.board.height_mm)
+        };
+        next_idx += 1;
+
+        let mut comp = if let Some(ref pid) = yc.part_id {
+            if let Some(cat_part) = find_catalog_part(pid) {
+                let mut c = cat_part.to_opencircuit_component(&comp_id, pos);
+                if let Some(explicit_kind) = yc.kind {
+                    c.kind = explicit_kind;
+                }
+                c
+            } else if let Some(explicit_kind) = yc.kind {
+                diagnostics.push(format!(
+                    "Component '{comp_id}': catalog part_id '{pid}' not found; fell back to type '{explicit_kind:?}'"
+                ));
+                make_component(&comp_id, explicit_kind, pos)
+            } else {
+                return Err(YamlCompileError::InvalidComponent {
+                    id: comp_id,
+                    message: format!(
+                        "unknown catalog part_id '{pid}' and no fallback 'type' provided (use search_component_catalog to inspect valid part_ids)"
+                    ),
+                });
+            }
+        } else if let Some(kind) = yc.kind {
+            make_component(&comp_id, kind, pos)
+        } else {
+            return Err(YamlCompileError::InvalidComponent {
+                id: comp_id,
+                message: "must specify either 'type' (e.g. resistor, mosfet_n, led) or catalog 'part_id' (e.g. esp32_c3_mini, ao3400a)".into(),
+            });
         };
 
-        let mut comp = make_component(&comp_id, yc.kind, pos);
+        let effective_kind = comp.kind;
         if let Some(fp) = yc.footprint {
             comp.footprint = fp;
-            comp.pins = default_pins_for(yc.kind, fp);
-        } else {
-            comp.footprint = default_footprint_for(yc.kind);
+            comp.pins = default_pins_for(effective_kind, fp);
+        } else if yc.part_id.is_none() {
+            comp.footprint = default_footprint_for(effective_kind);
         }
         if let Some(rot) = yc.rotation {
             comp.rotation_deg = rot;
@@ -240,8 +481,8 @@ pub fn compile_yaml(yaml_source: &str) -> Result<(Circuit, Vec<String>), YamlCom
                 message,
             })?;
             comp.params.primary_value = parsed;
-            if yc.label.is_none() {
-                comp.label = format_si(parsed, yc.kind.primary_unit());
+            if yc.label.is_none() && yc.part_id.is_none() {
+                comp.label = format_si(parsed, effective_kind.primary_unit());
             }
         }
         if let Some(freq) = yc.frequency {
@@ -299,17 +540,19 @@ pub fn compile_yaml(yaml_source: &str) -> Result<(Circuit, Vec<String>), YamlCom
             comp.metadata.extend(yc.metadata);
         }
 
-        // Inline component pin-to-net bindings
+        // Inline component pin-to-net bindings (with intelligent alias resolution)
         for (pin_name, net_name) in yc.pins {
-            if let Some(pin) = comp
-                .pins
-                .iter_mut()
-                .find(|p| p.name.eq_ignore_ascii_case(&pin_name))
-            {
-                pin.net_name = net_name;
+            let (idx_opt, alias_note) = resolve_pin_index(&comp, &pin_name);
+            if let Some(note) = alias_note {
+                diagnostics.push(note);
+            }
+            if let Some(idx) = idx_opt {
+                comp.pins[idx].net_name = net_name;
             } else {
+                let valid: Vec<&str> = comp.pins.iter().map(|p| p.name.as_str()).collect();
                 diagnostics.push(format!(
-                    "Component '{comp_id}' has no pin named '{pin_name}' (ignored)"
+                    "Component '{comp_id}' has no pin named '{pin_name}' (valid pins: {})",
+                    valid.join(", ")
                 ));
             }
         }
@@ -317,7 +560,7 @@ pub fn compile_yaml(yaml_source: &str) -> Result<(Circuit, Vec<String>), YamlCom
         circuit.components.push(comp);
     }
 
-    // Apply declarative top-level nets section
+    // 3. Apply declarative top-level `nets:` section (with intelligent alias resolution)
     for (net_name, endpoints) in doc.nets {
         for ep in endpoints {
             let Some((comp_id, pin_name)) = ep.split_once('.') else {
@@ -327,15 +570,17 @@ pub fn compile_yaml(yaml_source: &str) -> Result<(Circuit, Vec<String>), YamlCom
                 });
             };
             if let Some(comp) = circuit.component_mut(comp_id) {
-                if let Some(pin) = comp
-                    .pins
-                    .iter_mut()
-                    .find(|p| p.name.eq_ignore_ascii_case(pin_name))
-                {
-                    pin.net_name = net_name.clone();
+                let (idx_opt, alias_note) = resolve_pin_index(comp, pin_name);
+                if let Some(note) = alias_note {
+                    diagnostics.push(note);
+                }
+                if let Some(idx) = idx_opt {
+                    comp.pins[idx].net_name = net_name.clone();
                 } else {
+                    let valid: Vec<&str> = comp.pins.iter().map(|p| p.name.as_str()).collect();
                     diagnostics.push(format!(
-                        "Net '{net_name}': pin '{pin_name}' not found on component '{comp_id}'"
+                        "Net '{net_name}': pin '{pin_name}' not found on '{comp_id}' (valid pins: {})",
+                        valid.join(", ")
                     ));
                 }
             } else {
@@ -374,7 +619,8 @@ pub fn export_yaml(circuit: &Circuit) -> Result<String, serde_yaml::Error> {
         components.insert(
             c.id.clone(),
             YamlComponent {
-                kind: c.kind,
+                kind: Some(c.kind),
+                part_id: c.metadata.get("catalog_id").cloned(),
                 value: Some(ScalarOrString::Str(format_si(
                     c.params.primary_value,
                     c.kind.primary_unit(),
@@ -473,9 +719,13 @@ pub fn export_yaml(circuit: &Circuit) -> Result<String, serde_yaml::Error> {
             gnd_copper_pour: circuit.board.gnd_copper_pour,
             keepouts: circuit.board.keepouts.clone(),
             mounting_holes: circuit.board.mounting_holes.clone(),
+            layer_stackup: Vec::new(),
         },
+        layers: circuit.board.layer_stackup.clone(),
+        sources: BTreeMap::new(),
         components,
         nets,
+        routing: circuit.routing.clone(),
         spatial_noise_probes: circuit.spatial_noise_probes.clone(),
     };
 
@@ -516,5 +766,116 @@ mod yaml_roundtrip_tests {
         assert_eq!(rebuilt.board.keepouts[0].kind, KeepoutKind::RfAntenna);
         assert_eq!(rebuilt.spatial_noise_probes.len(), 1);
         assert_eq!(rebuilt.spatial_noise_probes[0].id, "EMI1");
+    }
+
+    #[test]
+    fn extended_spec_supports_sources_layers_routing_rules_catalog_parts_and_pin_aliases() {
+        let yaml = r#"
+opencircuit: v1
+id: llm_rf_driver_v1
+name: "LLM Multi-Layer ESP32 PWM Driver"
+board:
+  width_mm: 100
+  height_mm: 68
+  layers: 4
+  style: pcb
+  solder_mask: matte_obsidian
+  gnd_copper_pour: true
+  keepouts:
+    - id: KO1
+      label: "2.4GHz BLE Antenna"
+      kind: rf_antenna
+      center_mm: { x: 38, y: -22 }
+      width_mm: 14
+      height_mm: 10
+layers:
+  - { name: top, role: signal, copper_oz: 1.0, dielectric_mm: 0.2 }
+  - { name: inner1, role: ground_plane, net: GND, copper_oz: 1.0 }
+  - { name: inner2, role: power_plane, net: V12, copper_oz: 1.0 }
+  - { name: bottom, role: signal, copper_oz: 1.0 }
+sources:
+  V1:
+    kind: dc
+    voltage: 12V
+    position: [-36, 14]
+  PWM1:
+    kind: pwm
+    amplitude: 3.3V
+    frequency: 15kHz
+    duty_cycle: 0.5
+    position: [-36, -14]
+components:
+  U1:
+    part_id: esp32_c3_mini
+    position: [-14, -14]
+  R1:
+    type: resistor
+    value: 220ohm
+    position: [-2, -10]
+  Q1:
+    part_id: ao3400a
+    position: [12, 0]
+  R2:
+    type: resistor
+    value: 180ohm
+    position: [12, 16]
+  LED1:
+    type: led
+    value: 2.1V
+    color: cyan
+    position: [26, 16]
+nets:
+  V12: [V1.pos, R2.1]
+  GATE_SIG: [PWM1.+, R1.1]
+  MOS_GATE: [R1.2, Q1.gate]
+  LED_A: [R2.2, LED1.anode]
+  MOS_DRAIN: [LED1.cathode, Q1.drain]
+  GND: [V1.neg, PWM1.-, Q1.source, U1.-]
+routing:
+  strategy: octilinear
+  auto_route: true
+  avoid_keepouts: true
+  default_signal_width_mm: 0.42
+  default_power_width_mm: 0.95
+  net_rules:
+    V12: { layer: inner2, width_mm: 1.15, class: power, via_stitch: true }
+    MOS_GATE: { layer: top, width_mm: 0.35, impedance_ohms: 50, clearance_mm: 0.4 }
+  diff_pairs:
+    - { name: RF_BUS, pos: GATE_SIG, neg: MOS_GATE, target_zdiff_ohms: 90, spacing_mm: 0.2, width_mm: 0.30, layer: top }
+  explicit_traces:
+    - { net: MOS_DRAIN, layer: top, width_mm: 1.05, points: [[26, 16], [18, 16], [12, 0]] }
+  explicit_vias:
+    - { net_name: GND, position_mm: { x: 0, y: 0 }, outer_diameter_mm: 1.1, drill_diameter_mm: 0.5 }
+"#;
+        let (circuit, diag) = compile_yaml(yaml).expect("extended spec should compile cleanly");
+        assert_eq!(circuit.board.layer_stackup.len(), 4);
+        assert_eq!(circuit.components.len(), 7); // 2 sources + 5 components
+        // Pin alias normalization produced helpful diagnostics for pos/neg/gate/anode/cathode/drain/source
+        assert!(diag.iter().any(|d| d.contains("Normalized pin alias")));
+        // Catalog part_id resolved AO3400A and ESP32-C3-MINI
+        let q1 = circuit.component("Q1").unwrap();
+        assert_eq!(q1.part_number, "AO3400A");
+        // V12 routed on Inner2 with exact 1.15mm width from net_rules
+        let v12_trace = circuit.traces.iter().find(|t| t.net_name == "V12").expect("V12 trace");
+        assert_eq!(v12_trace.layer, CopperLayer::Inner2);
+        assert!((v12_trace.width_mm - 1.15).abs() < 1e-6);
+        // GND routed on Inner1 from layer_stackup ground_plane net binding
+        let gnd_trace = circuit.traces.iter().find(|t| t.net_name == "GND").expect("GND trace");
+        assert_eq!(gnd_trace.layer, CopperLayer::Inner1);
+        // Explicit trace MOS_DRAIN preserved verbatim (width 1.05mm, 3 points)
+        let drain_trace = circuit.traces.iter().find(|t| t.net_name == "MOS_DRAIN").expect("MOS_DRAIN explicit trace");
+        assert!((drain_trace.width_mm - 1.05).abs() < 1e-6);
+        assert_eq!(drain_trace.points_mm.len(), 3);
+        // Explicit via preserved
+        assert!(circuit.vias.iter().any(|v| v.net_name == "GND" && v.position_mm.x == 0.0 && v.position_mm.y == 0.0));
+
+        // Round-trip export -> compile preserves layers + routing rules + explicit traces/vias
+        let exported = export_yaml(&circuit).unwrap();
+        let (rebuilt, _) = compile_yaml(&exported).unwrap();
+        assert_eq!(rebuilt.board.layer_stackup.len(), 4);
+        assert_eq!(rebuilt.routing.net_rules.len(), 2);
+        assert_eq!(rebuilt.routing.diff_pairs.len(), 1);
+        assert_eq!(rebuilt.routing.explicit_traces.len(), 1);
+        assert_eq!(rebuilt.routing.explicit_vias.len(), 1);
     }
 }

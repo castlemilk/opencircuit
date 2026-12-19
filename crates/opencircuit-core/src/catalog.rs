@@ -394,10 +394,46 @@ pub fn component_catalog() -> Vec<CatalogPart> {
     seeds.into_iter().map(build_part).collect()
 }
 
+fn normalize_part_key(raw: &str) -> String {
+    raw.chars()
+        .filter(|c| c.is_ascii_alphanumeric())
+        .map(|c| c.to_ascii_lowercase())
+        .collect()
+}
+
 pub fn find_catalog_part(part_id: &str) -> Option<CatalogPart> {
-    component_catalog()
-        .into_iter()
+    let parts = component_catalog();
+    // 1. Exact case-insensitive match on part_id or MPN
+    if let Some(found) = parts
+        .iter()
         .find(|p| p.part_id.eq_ignore_ascii_case(part_id) || p.mpn.eq_ignore_ascii_case(part_id))
+    {
+        return Some(found.clone());
+    }
+    // 2. Normalized alphanumeric match (ignores underscores, hyphens, spaces)
+    let key = normalize_part_key(part_id);
+    if key.is_empty() {
+        return None;
+    }
+    if let Some(found) = parts
+        .iter()
+        .find(|p| normalize_part_key(&p.part_id) == key || normalize_part_key(&p.mpn) == key)
+    {
+        return Some(found.clone());
+    }
+    // 3. Unique prefix match (e.g. `esp32_c3_mini` -> `esp32_c3_mini_1`) without hiding ambiguity
+    if key.len() >= 5 {
+        let mut matches = parts.into_iter().filter(|p| {
+            normalize_part_key(&p.part_id).starts_with(&key)
+                || normalize_part_key(&p.mpn).starts_with(&key)
+        });
+        if let Some(first) = matches.next() {
+            if matches.next().is_none() {
+                return Some(first);
+            }
+        }
+    }
+    None
 }
 
 #[cfg(test)]

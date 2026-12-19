@@ -124,11 +124,12 @@
         <nav>
           <a href="#overview">1. Dual-schema architecture</a>
           <a href="#circuit-ir">2. Circuit IR (opencircuit: v1)</a>
-          <a href="#board">3. Board, substrates &amp; keepouts</a>
-          <a href="#components-nets">4. Components, nets &amp; SI units</a>
-          <a href="#noise-probes">5. Spatial EMC noise probes</a>
-          <a href="#ocspec">6. Component spec (ocspec: v1)</a>
-          <a href="#validator">7. Interactive spec validator</a>
+          <a href="#board">3. Board, stackup layers &amp; keepouts</a>
+          <a href="#sources-routing">4. Sources &amp; routing rules</a>
+          <a href="#components-nets">5. Components, nets &amp; pin aliases</a>
+          <a href="#noise-probes">6. Spatial EMC noise probes</a>
+          <a href="#ocspec">7. Component spec (ocspec: v1)</a>
+          <a href="#validator">8. Interactive spec validator</a>
         </nav>
 
         <div class="spec-toc-box">
@@ -209,16 +210,34 @@
                   <td>Physical dimensions, substrate style, solder mask, keepouts, and mounting holes.</td>
                 </tr>
                 <tr>
+                  <td><code>layers</code></td>
+                  <td><code>BoardLayerSpec[]</code></td>
+                  <td><code>[]</code></td>
+                  <td>Structured copper stackup declaring <code>top</code>, <code>inner1</code>, <code>inner2</code>, <code>bottom</code> roles (<code>signal</code>, <code>ground_plane</code>, <code>power_plane</code>, <code>mixed</code>), copper weight (oz), dielectric height, and bound plane <code>net</code>.</td>
+                </tr>
+                <tr>
+                  <td><code>sources</code></td>
+                  <td><code>Map&lt;RefDes, Source&gt;</code></td>
+                  <td><code>{}</code></td>
+                  <td>First-class excitation sources (<code>dc</code>, <code>pwm</code>, <code>sine</code>, <code>square</code>, <code>pulse</code>, <code>triangle</code>, <code>clock</code>, <code>current</code>) with voltage/amplitude, frequency, duty cycle, and position.</td>
+                </tr>
+                <tr>
                   <td><code>components</code></td>
                   <td><code>Map&lt;RefDes, Comp&gt;</code></td>
                   <td><code>{}</code></td>
-                  <td>Keyed by reference designator (<code>R1</code>, <code>Q1</code>, <code>U1</code>, <code>V1</code>).</td>
+                  <td>Keyed by reference designator (<code>R1</code>, <code>Q1</code>, <code>U1</code>). Supports either native <code>type</code> or catalog <code>part_id</code> lookup across all 100 normalized parts.</td>
                 </tr>
                 <tr>
                   <td><code>nets</code></td>
                   <td><code>Map&lt;Net, PinRef[]&gt;</code></td>
                   <td><code>{}</code></td>
-                  <td>Named electrical nets listing connected <code>DESIGNATOR.PIN</code> terminals.</td>
+                  <td>Named electrical nets listing connected <code>DESIGNATOR.PIN</code> terminals (with automatic pin-alias normalization).</td>
+                </tr>
+                <tr>
+                  <td><code>routing</code></td>
+                  <td><code>RoutingSpec</code></td>
+                  <td>Octilinear auto</td>
+                  <td>Deterministic routing controls: <code>strategy</code>, <code>auto_route</code>, <code>avoid_keepouts</code>, per-net <code>net_rules</code>, <code>diff_pairs</code>, <code>explicit_traces</code>, and <code>explicit_vias</code>.</td>
                 </tr>
                 <tr>
                   <td><code>spatial_noise_probes</code></td>
@@ -233,7 +252,7 @@
 
         <!-- 3. BOARD & KEEPOUTS -->
         <section id="board" class="spec-sec" aria-labelledby="h-board">
-          <h2 id="h-board" class="ts-title">3. Board, substrates, keepouts &amp; mounting holes</h2>
+          <h2 id="h-board" class="ts-title">3. Board, stackup layers, keepouts &amp; mounting holes</h2>
           <p>
             The <code>board</code> object controls substrate physics, copper pour ground planes, manufacturing clearance zones, and mechanical mounting hardware. Coordinates use board-center origin <code>(0, 0)</code> in millimeters.
           </p>
@@ -300,13 +319,76 @@
               </tbody>
             </table>
           </div>
+          <h3>Structured copper stackup (<code>layers[]</code>)</h3>
+          <p>
+            Declare an explicit multi-layer copper stackup to bind planes to specific nets (for example <code>inner1</code> to <code>GND</code> and <code>inner2</code> to <code>V12</code>). The autorouter automatically routes plane-bound nets onto their assigned internal copper layer:
+          </p>
+          <div class="spec-code-wrap">
+            <pre><code>layers:
+  - { name: top,    role: signal,       copper_oz: 1.0, dielectric_mm: 0.2 }
+  - { name: inner1, role: ground_plane, net: GND,       copper_oz: 1.0 }
+  - { name: inner2, role: power_plane,  net: V12,       copper_oz: 1.0 }
+  - { name: bottom, role: signal,       copper_oz: 1.0 }</code></pre>
+          </div>
         </section>
 
-        <!-- 4. COMPONENTS, NETS & SI UNITS -->
-        <section id="components-nets" class="spec-sec" aria-labelledby="h-comp">
-          <h2 id="h-comp" class="ts-title">4. Components, nets &amp; SI unit grammar</h2>
+        <!-- 4. SOURCES & ROUTING RULES -->
+        <section id="sources-routing" class="spec-sec" aria-labelledby="h-sources-routing">
+          <h2 id="h-sources-routing" class="ts-title">4. First-class sources &amp; declarative routing rules</h2>
           <p>
-            Every entry in <code>components</code> maps a reference designator to a <code>YamlComponent</code>. If <code>position</code> is omitted, the compiler computes a deterministic grid placement automatically.
+            Separate power rails and signal excitations cleanly from board parts using <code>sources:</code>, and control deterministic copper layout via <code>routing:</code> without hand-editing coordinates unless you want exact explicit traces.
+          </p>
+
+          <div class="spec-table-wrap">
+            <table class="spec-table m-rows">
+              <thead>
+                <tr>
+                  <th>Section / Key</th>
+                  <th>Values / Shape</th>
+                  <th>Behavior in Rust Compiler &amp; Autorouter</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td><code>sources.&lt;ID&gt;</code></td>
+                  <td><code>kind: dc | pwm | sine | square | pulse | triangle | clock | current</code></td>
+                  <td>Compiles into MNA voltage/clock/current sources with <code>voltage</code>/<code>amplitude</code>, <code>frequency</code>, <code>duty_cycle</code>, <code>offset</code>, and <code>position</code>.</td>
+                </tr>
+                <tr>
+                  <td><code>routing.strategy</code></td>
+                  <td><code>octilinear</code> (default) | <code>manhattan</code></td>
+                  <td>Selects 45° chamfered octilinear vs orthogonal 90° routing with keepout-aware detouring (<code>avoid_keepouts: true</code>).</td>
+                </tr>
+                <tr>
+                  <td><code>routing.net_rules</code></td>
+                  <td><code>{ layer, width_mm, clearance_mm, impedance_ohms, max_length_mm, class, via_stitch }</code></td>
+                  <td>Pins specific nets to exact layers (<code>top</code>, <code>inner1</code>, <code>inner2</code>, <code>bottom</code>), sets exact copper widths, and generates stitching vias.</td>
+                </tr>
+                <tr>
+                  <td><code>routing.diff_pairs</code></td>
+                  <td><code>[{ name, pos, neg, target_zdiff_ohms, spacing_mm, width_mm, layer }]</code></td>
+                  <td>Declares coupled differential pairs (USB, CAN, RS-485, RF control) with matched width and target Zdiff.</td>
+                </tr>
+                <tr>
+                  <td><code>routing.explicit_traces</code></td>
+                  <td><code>[{ net, layer, width_mm, points: [[x, y], ...] }]</code></td>
+                  <td>Preserves hand-authored or LLM-authored polyline copper traces verbatim while auto-routing remaining nets.</td>
+                </tr>
+                <tr>
+                  <td><code>routing.explicit_vias</code></td>
+                  <td><code>[{ net_name, position_mm: {x, y}, outer_diameter_mm, drill_diameter_mm }]</code></td>
+                  <td>Places exact plated through-vias and stitching vias preserved across autoroute passes.</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+
+        <!-- 5. COMPONENTS, NETS & SI UNITS -->
+        <section id="components-nets" class="spec-sec" aria-labelledby="h-comp">
+          <h2 id="h-comp" class="ts-title">5. Components, catalog <code>part_id</code>, nets &amp; pin aliases</h2>
+          <p>
+            Every entry in <code>components</code> maps a reference designator to a <code>YamlComponent</code>. Specify either a native primitive <code>type</code> or a real catalog <code>part_id</code> (such as <code>esp32_c3_mini_1</code>, <code>ao3400a</code>, <code>bme280</code>, or <code>tps54302</code>) — when <code>part_id</code> is provided, <code>type</code>, footprint, ratings, pinout, and 3D package geometry resolve automatically from the 100-part vault.
           </p>
 
           <h3>Supported component <code>type</code> values (20 native primitives)</h3>
@@ -351,15 +433,15 @@ sot23 · to220 · soic8 · dip8 · qfp32 · terminal2_p · inductor_shielded</co
             </table>
           </div>
 
-          <h3>Net pin-reference grammar</h3>
+          <h3>Net pin-reference grammar &amp; intelligent pin aliases</h3>
           <p>
-            Nets connect component terminals using <code>DESIGNATOR.PIN</code> syntax (for example <code>V1.+</code>, <code>R1.1</code>, <code>Q1.G</code>, <code>Q1.D</code>, <code>Q1.S</code>, <code>LED1.A</code>, <code>LED1.K</code>). Any net named <code>GND</code> or <code>0</code> automatically binds to node <code>0</code> in the MNA conductance matrix.
+            Nets connect component and source terminals using <code>DESIGNATOR.PIN</code> syntax (for example <code>V1.+</code>, <code>R1.1</code>, <code>Q1.G</code>, <code>Q1.D</code>, <code>Q1.S</code>, <code>LED1.A</code>, <code>LED1.K</code>). Common LLM/human aliases (<code>anode</code>→<code>A</code>, <code>cathode</code>→<code>K</code>, <code>gate</code>→<code>G</code>, <code>drain</code>→<code>D</code>, <code>source</code>→<code>S</code>, <code>pos</code>→<code>+</code>, <code>neg</code>→<code>-</code>, <code>base</code>→<code>B</code>, <code>collector</code>→<code>C</code>, <code>emitter</code>→<code>E</code>) are normalized automatically with compiler diagnostics; unrecognized pins report the exact valid pin list. Any net named <code>GND</code> or <code>0</code> binds to node <code>0</code> in the MNA conductance matrix.
           </p>
         </section>
 
-        <!-- 5. SPATIAL NOISE PROBES -->
+        <!-- 6. SPATIAL NOISE PROBES -->
         <section id="noise-probes" class="spec-sec" aria-labelledby="h-noise">
-          <h2 id="h-noise" class="ts-title">5. Spatial EMC &amp; thermal noise probes</h2>
+          <h2 id="h-noise" class="ts-title">6. Spatial EMC &amp; thermal noise probes</h2>
           <p>
             OpenCircuit treats electromagnetic and thermal disturbances as first-class movable board objects inside <code>spatial_noise_probes[]</code>. Each emitter couples into nearby traces and pins using inverse-square near-field attenuation within <code>radius_mm</code>:
           </p>
@@ -399,9 +481,9 @@ sot23 · to220 · soic8 · dip8 · qfp32 · terminal2_p · inductor_shielded</co
           </div>
         </section>
 
-        <!-- 6. OCSPEC/V1 -->
+        <!-- 7. OCSPEC/V1 -->
         <section id="ocspec" class="spec-sec" aria-labelledby="h-ocspec">
-          <h2 id="h-ocspec" class="ts-title">6. Component Datasheet Spec (<code>ocspec: v1</code>)</h2>
+          <h2 id="h-ocspec" class="ts-title">7. Component Datasheet Spec (<code>ocspec: v1</code>)</h2>
           <p>
             Every part in OpenCircuit's 100-component library — and any custom component ingested from a PDF or text datasheet — conforms to <code>ocspec: v1</code>. Validated specs compile directly into simulatable MNA primitives and parametric 3D meshes.
           </p>
@@ -465,15 +547,15 @@ custom_box        · Parametric sensor / enclosure block matching dimensions_mm<
           </div>
         </section>
 
-        <!-- 7. INTERACTIVE SPEC VALIDATOR & PLAYGROUND -->
+        <!-- 8. INTERACTIVE SPEC VALIDATOR & PLAYGROUND -->
         <section id="validator" class="spec-sec" aria-labelledby="h-validator">
-          <h2 id="h-validator" class="ts-title">7. Interactive spec playground &amp; validator</h2>
+          <h2 id="h-validator" class="ts-title">8. Interactive spec playground &amp; validator</h2>
           <p>
-            Load any canonical example below, edit the YAML directly, and run schema validation in-browser — or compile an <code>opencircuit: v1</code> board live against your local Connect-Go gateway on <code>:8080</code>.
+            Load any canonical example below, edit the YAML directly, and run schema validation in-browser — or compile, route, simulate, and auto-fix an <code>opencircuit: v1</code> board live via <code>build_and_verify_circuit</code> on <code>:8080/mcp</code>.
           </p>
 
           <div class="spec-preset-bar" id="spec-preset-bar" role="group" aria-label="Specification examples">
-            <button type="button" class="spec-pill active" data-preset="rf_keepout" aria-pressed="true">4-Layer RF Keepout PCB</button>
+            <button type="button" class="spec-pill active" data-preset="rf_keepout" aria-pressed="true">4-Layer LLM Routing + Sources</button>
             <button type="button" class="spec-pill" data-preset="breadboard" aria-pressed="false">Breadboard Switch Lab</button>
             <button type="button" class="spec-pill" data-preset="emc_noise" aria-pressed="false">Spatial EMC Noise Probe</button>
             <button type="button" class="spec-pill" data-preset="ocspec_esp32" aria-pressed="false">ESP32-C3 (ocspec/v1)</button>

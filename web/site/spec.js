@@ -30,14 +30,14 @@
 
   const PRESETS = {
     rf_keepout: {
-      label: "rf-driver.oc.yaml · opencircuit: v1",
+      label: "llm-4layer-driver.oc.yaml · opencircuit: v1",
       yaml: `opencircuit: v1
-id: rf_keepout_driver
-name: "ESP32-C3 PWM Driver with RF Antenna Keepout"
-description: "4-layer FR4 driver demonstrating DRC-301 keepout detour routing & M3 mounting holes."
+id: llm_esp32_4l_driver
+name: "ESP32-C3 4-Layer PWM Driver (Sources + Layers + Routing)"
+description: "4-layer FR4 board declaring stackup planes, first-class sources, catalog part_ids, pin aliases, and explicit routing rules."
 board:
-  width_mm: 92
-  height_mm: 64
+  width_mm: 100
+  height_mm: 68
   thickness_mm: 1.6
   layers: 4
   style: pcb
@@ -47,37 +47,42 @@ board:
     - id: KO1
       label: "2.4GHz BLE Antenna Keepout"
       kind: rf_antenna
-      center_mm: { x: 34, y: -20 }
+      center_mm: { x: 38, y: -22 }
       width_mm: 14
       height_mm: 10
   mounting_holes:
     - id: MH1
-      position_mm: { x: -41.2, y: -27.2 }
+      position_mm: { x: -45, y: -29 }
       drill_mm: 3.2
       pad_mm: 6.2
       plated: true
-components:
+layers:
+  - { name: top, role: signal, copper_oz: 1.0, dielectric_mm: 0.2 }
+  - { name: inner1, role: ground_plane, net: GND, copper_oz: 1.0 }
+  - { name: inner2, role: power_plane, net: V12, copper_oz: 1.0 }
+  - { name: bottom, role: signal, copper_oz: 1.0 }
+sources:
   V1:
-    type: voltage_source
-    value: 12V
-    position: [-30, 0]
-  CLK1:
-    type: clock
-    value: 3.3V
-    frequency: 12kHz
-    duty_cycle: 0.45
-    waveform: pwm
+    kind: dc
+    voltage: 12V
+    position: [-34, 14]
+  PWM1:
+    kind: pwm
+    amplitude: 3.3V
+    frequency: 15kHz
+    duty_cycle: 0.5
+    position: [-34, -14]
+components:
+  U1:
+    part_id: esp32_c3_mini_1
     position: [-14, -14]
   R1:
     type: resistor
     value: 220ohm
     footprint: smd0603
-    position: [0, -14]
+    position: [-2, -10]
   Q1:
-    type: mosfet_n
-    value: 1.8
-    part_number: AO3400A
-    footprint: sot23
+    part_id: ao3400a
     position: [12, 0]
   R2:
     type: resistor
@@ -86,17 +91,30 @@ components:
     position: [12, 16]
   LED1:
     type: led
-    value: 2.1
-    color: amber
+    value: 2.1V
+    color: cyan
     footprint: led_smd
     position: [26, 16]
 nets:
-  V12: [V1.+, R2.1]
-  GATE_DRV: [CLK1.+, R1.1]
-  MOS_GATE: [R1.2, Q1.G]
-  LED_A: [R2.2, LED1.A]
-  MOS_DRAIN: [LED1.K, Q1.D]
-  GND: [V1.-, CLK1.-, Q1.S]`,
+  V12: [V1.pos, R2.1]
+  GATE_SIG: [PWM1.+, R1.1]
+  MOS_GATE: [R1.2, Q1.gate]
+  LED_A: [R2.2, LED1.anode]
+  MOS_DRAIN: [LED1.cathode, Q1.drain]
+  GND: [V1.neg, PWM1.-, Q1.source, U1.-]
+routing:
+  strategy: octilinear
+  auto_route: true
+  avoid_keepouts: true
+  net_rules:
+    V12: { layer: inner2, width_mm: 1.15, class: power, via_stitch: true }
+    MOS_GATE: { layer: top, width_mm: 0.35, impedance_ohms: 50, clearance_mm: 0.4 }
+  diff_pairs:
+    - { name: RF_CTRL, pos: GATE_SIG, neg: MOS_GATE, target_zdiff_ohms: 90, spacing_mm: 0.2, width_mm: 0.30, layer: top }
+  explicit_traces:
+    - { net: MOS_DRAIN, layer: top, width_mm: 1.05, points: [[26, 16], [18, 16], [12, 0]] }
+  explicit_vias:
+    - { net_name: GND, position_mm: { x: 0, y: 0 }, outer_diameter_mm: 1.1, drill_diameter_mm: 0.5 }`,
     },
     breadboard: {
       label: "breadboard-switch.oc.yaml · opencircuit: v1",
@@ -373,11 +391,15 @@ pins:
     if (!Number.isNaN(width) && width <= 0) errors.push("`board.width_mm` must be > 0.");
     if (!Number.isNaN(height) && height <= 0) errors.push("`board.height_mm` must be > 0.");
 
-    // Extract component IDs and check their `type`
+    // Extract component & source IDs and check types / catalog part_ids / layers / routing
     const compIds = new Set();
     let section = "";
     let currentComp = "";
     let netCount = 0;
+    let sourceCount = 0;
+    let layerCount = 0;
+    let catalogPartCount = 0;
+    let hasRouting = false;
     let hasGndNet = false;
     let keepoutCount = 0;
     let noiseCount = 0;
@@ -387,18 +409,29 @@ pins:
       if (/^[a-zA-Z0-9_]+\s*:/.test(line)) {
         section = line.split(":")[0].trim();
         currentComp = "";
+        if (section === "routing") hasRouting = true;
         continue;
       }
       if (section === "board") {
         if (/^\s+-\s+id\s*:\s*KO/i.test(line)) keepoutCount++;
+      } else if (section === "layers") {
+        if (/^\s+-\s*\{?\s*name\s*:/i.test(line)) layerCount++;
       } else if (section === "spatial_noise_probes") {
         if (/^\s+-\s+id\s*:/i.test(line)) noiseCount++;
+      } else if (section === "sources") {
+        const sm = line.match(/^  ([A-Za-z0-9_]+)\s*:/);
+        if (sm) {
+          compIds.add(sm[1]);
+          sourceCount++;
+        }
       } else if (section === "components") {
-        const cm = line.match(/^  ([A-Za-z0-9_]+)\s*:\s*$/);
+        const cm = line.match(/^  ([A-Za-z0-9_]+)\s*:/);
         if (cm) {
           currentComp = cm[1];
           compIds.add(currentComp);
+          if (/part_id\s*:/.test(line)) catalogPartCount++;
         } else if (currentComp) {
+          if (/^    part_id\s*:/.test(line)) catalogPartCount++;
           const tm = line.match(/^    type\s*:\s*([a-z0-9_]+)/);
           if (tm) {
             if (!VALID_COMPONENT_TYPES.has(tm[1])) {
@@ -431,10 +464,19 @@ pins:
       }
     }
 
+    if (layerCount > 0) {
+      checks.push(`Declared ${layerCount}-layer structured copper stackup (\`layers:\`).`);
+    }
+    if (sourceCount > 0) {
+      checks.push(`Declared ${sourceCount} first-class excitation source(s) (\`sources:\`).`);
+    }
     if (compIds.size > 0) {
-      checks.push(`Parsed ${compIds.size} components with valid designators and primitives.`);
+      checks.push(`Parsed ${compIds.size} total component/source designators${catalogPartCount > 0 ? ` (${catalogPartCount} via 100-part catalog \`part_id\`)` : ""}.`);
     } else {
-      warnings.push("No components declared under `components:`.");
+      warnings.push("No components or sources declared.");
+    }
+    if (hasRouting) {
+      checks.push("Declarative `routing:` block present (net_rules / diff_pairs / explicit_traces).");
     }
 
     if (netCount > 0) {
@@ -549,8 +591,8 @@ pins:
           id: Date.now(),
           method: "tools/call",
           params: {
-            name: "compile_yaml_circuit",
-            arguments: { yaml_source: editor.value },
+            name: "build_and_verify_circuit",
+            arguments: { yaml_source: editor.value, auto_fix_drc: true, run_simulation: true },
           },
         }),
       });

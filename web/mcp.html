@@ -3,8 +3,8 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Circuit MCP — Setup, Docs &amp; Usage for OpenCircuit's 20-Tool MCP Server</title>
-  <meta name="description" content="Connect Claude Code, Codex, or Cursor to OpenCircuit's 20 native Rust EDA tools over stdio or Streamable HTTP with live 3D WebGPU Studio sync, usage recipes, resources, and prompts." />
+  <title>Circuit MCP — Setup, Docs &amp; Usage for OpenCircuit's 22-Tool MCP Server</title>
+  <meta name="description" content="Connect Claude Code, Codex, or Cursor to OpenCircuit's 22 native Rust EDA tools over stdio or Streamable HTTP with live 3D WebGPU Studio sync, LLM circuit synthesis, resources, and prompts." />
   <link rel="icon" type="image/svg+xml" href="./assets/brand/opencircuit-mark.svg" />
   <link rel="stylesheet" href="./site/font.css" />
   <link rel="stylesheet" href="./site/motion.css" />
@@ -88,7 +88,7 @@
           <a href="./landing.html#platform" class="mcp-back-link">← OpenCircuit platform</a>
           <h1 id="mcp-hero-h" class="ts-title">An MCP server for your hardware</h1>
           <p class="mcp-lead">
-            Give Claude Code, Codex, or Cursor direct access to OpenCircuit's Rust physics engine, keepout-aware DRC, datasheet ingestion, and CAM exporters through 20 native MCP tools, live resources, and workflow prompts.
+            Give Claude Code, Codex, or Cursor direct access to OpenCircuit's Rust physics engine, declarative multi-layer routing, keepout-aware DRC, datasheet ingestion, and CAM exporters through 22 native MCP tools, live resources, and workflow prompts.
           </p>
           <div class="mcp-hero-actions">
             <a href="#connect" class="mcp-btn-light m-roll">Connect an assistant</a>
@@ -118,7 +118,7 @@
           </svg>
           <div class="mcp-hero-card-bar">
             <span>Circuit MCP · 2025-03-26</span>
-            <span>20 tools · 4 resources · 3 prompts</span>
+            <span>22 tools · 5 resources · 4 prompts</span>
           </div>
         </div>
       </div>
@@ -131,7 +131,7 @@
         <a href="#recipes">Usage recipes</a>
         <a href="#live-demo">Live tester</a>
         <a href="#http-flow">SSE sync</a>
-        <a href="#tools">20 tools</a>
+        <a href="#tools">22 tools</a>
         <a href="#resources">Resources &amp; prompts</a>
         <a href="#troubleshooting">Troubleshooting</a>
       </div>
@@ -198,11 +198,11 @@
         <div class="mcp-recipe-grid">
           <article class="mcp-recipe-card">
             <div class="mcp-recipe-head">
-              <h3>1. RF keepout &amp; DRC auto-fix</h3>
+              <h3>1. LLM multi-layer board synthesis</h3>
               <button type="button" class="mcp-recipe-copy" data-copy-target="recipe-1">Copy prompt</button>
             </div>
-            <p class="mcp-recipe-chain"><code>load_preset</code> → <code>add_keepout_zone</code> → <code>auto_fix_drc</code> → <code>generate_design_review</code></p>
-            <pre class="mcp-recipe-prompt"><code id="recipe-1">Load the mosfet_led_driver preset in OpenCircuit, add a 16×11mm rf_antenna keepout zone at (34, -20), add 4 M3 corner mounting holes, run auto_fix_drc so DRC-301 and DFM-302 both hit 0 errors, and produce the 6-gate design sign-off dossier.</code></pre>
+            <p class="mcp-recipe-chain"><code>get_opencircuit_spec</code> → <code>search_component_catalog</code> → <code>build_and_verify_circuit</code> → <code>generate_design_review</code></p>
+            <pre class="mcp-recipe-prompt"><code id="recipe-1">Call get_opencircuit_spec, select an ESP32-C3 and AO3400A via search_component_catalog, author a 4-layer opencircuit: v1 YAML with inner1 GND + inner2 V12 planes, 12V DC + 15kHz PWM sources, an RF keepout, and net_rules, then run build_and_verify_circuit(auto_fix_drc=true) and generate_design_review.</code></pre>
           </article>
 
           <article class="mcp-recipe-card">
@@ -235,9 +235,10 @@
         </div>
 
         <div class="mcp-tool-picks" id="mcp-demo-picks" role="group" aria-label="Sample MCP tool calls">
-          <button type="button" class="mcp-pill active" data-demo="list_presets" aria-pressed="true">list_presets</button>
+          <button type="button" class="mcp-pill active" data-demo="build_and_verify_circuit" aria-pressed="true">build_and_verify_circuit</button>
+          <button type="button" class="mcp-pill" data-demo="get_opencircuit_spec" aria-pressed="false">get_opencircuit_spec</button>
+          <button type="button" class="mcp-pill" data-demo="list_presets" aria-pressed="false">list_presets</button>
           <button type="button" class="mcp-pill" data-demo="add_keepout_zone" aria-pressed="false">add_keepout_zone</button>
-          <button type="button" class="mcp-pill" data-demo="auto_fix_drc" aria-pressed="false">auto_fix_drc</button>
           <button type="button" class="mcp-pill" data-demo="generate_design_review" aria-pressed="false">generate_design_review</button>
         </div>
 
@@ -299,11 +300,11 @@
       </div>
     </section>
 
-    <!-- 5. COMPLETE 20-TOOL REFERENCE TABLE (VERIFIED 1:1 WITH RUST MCP SERVER) -->
+    <!-- 5. COMPLETE 22-TOOL REFERENCE TABLE (VERIFIED 1:1 WITH RUST MCP SERVER) -->
     <section class="mcp-section" id="tools" aria-labelledby="tools-h">
       <div class="mcp-container">
         <div class="mcp-section-head">
-          <h2 id="tools-h" class="ts-title">All 20 native Rust MCP tools</h2>
+          <h2 id="tools-h" class="ts-title">All 22 native Rust MCP tools</h2>
           <p>Verified 1:1 against <code>crates/opencircuit-engine/src/mcp.rs</code> and exposed identically over stdio (<code>opencircuit-engine mcp</code>) and Streamable HTTP (<code>POST /mcp</code>).</p>
         </div>
 
@@ -336,6 +337,8 @@
             <tr><td><code>generate_design_review</code></td><td>CAM &amp; Review</td><td>Generates the 6-gate Engineering Design Sign-Off Dossier, BOM cost rollup, and Markdown review report.</td></tr>
             <tr><td><code>add_keepout_zone</code></td><td>Layout &amp; DRC</td><td>Adds an <code>rf_antenna</code>, <code>copper_keepout</code>, or <code>courtyard_keepout</code> rectangle and checks <code>DRC-301</code> intrusion rules.</td></tr>
             <tr><td><code>add_mounting_holes</code></td><td>Layout &amp; DRC</td><td>Adds 4 corner M2/M2.5/M3 plated holes or custom PTH/NPTH holes and verifies <code>DFM-302</code> clearance rules.</td></tr>
+            <tr><td><code>get_opencircuit_spec</code></td><td>LLM Authoring</td><td>Returns the machine-readable <code>opencircuit: v1</code> authoring schema (layers, sources, catalog <code>part_id</code>, all 20 pin maps, routing rules, and a canonical working YAML example).</td></tr>
+            <tr><td><code>build_and_verify_circuit</code></td><td>LLM Authoring</td><td>Single-call compile → route → transient MNA sim → DRC/ERC → optional Smart Auto-Fix with pin-alias normalization, layer copper summary, node voltages, and live 3D Studio SSE broadcast.</td></tr>
           </tbody>
         </table>
       </div>
@@ -366,6 +369,10 @@
                 <dd>Sample vendor datasheets (ESP32-C6, INA219, TPS62130, Si2302, BME280) for ingestion tests.</dd>
               </div>
               <div>
+                <dt><code>opencircuit://spec/v1</code></dt>
+                <dd>Complete machine-readable <code>opencircuit: v1</code> authoring grammar, 20 component pin maps, routing rules, and canonical multi-layer YAML example.</dd>
+              </div>
+              <div>
                 <dt><code>opencircuit://workspace/{id}/yaml</code></dt>
                 <dd>Live declarative <code>opencircuit: v1</code> YAML of any active or compiled circuit in the session.</dd>
               </div>
@@ -375,6 +382,10 @@
           <div class="mcp-doc-card">
             <h3>Guided Workflow Prompts (<code>prompts/get</code>)</h3>
             <dl class="mcp-dl">
+              <div>
+                <dt><code>design-circuit-from-requirements</code></dt>
+                <dd>End-to-end LLM synthesis workflow: reads <code>get_opencircuit_spec</code>, picks catalog <code>part_id</code>s, authors multi-layer sources/routing YAML, runs <code>build_and_verify_circuit</code>, and signs off.</dd>
+              </div>
               <div>
                 <dt><code>circuit-performance-audit</code></dt>
                 <dd>Runs MNA performance, 2D Thermal/PDN FEM, and Monte Carlo corners to summarize efficiency, hottest parts, -3dB bandwidth, and worst-case SNR.</dd>

@@ -130,6 +130,7 @@ func (g *GatewayAPI) AttachCollabHub(hub *CollabHub) {
 var mutatingMCPTools = map[string]bool{
 	"load_preset":              true,
 	"compile_yaml_circuit":     true,
+	"build_and_verify_circuit": true,
 	"add_or_move_component":    true,
 	"add_noise_emitter":        true,
 	"ingest_datasheet_to_spec": true,
@@ -173,7 +174,7 @@ func (g *GatewayAPI) broadcastMCPSync(ctx context.Context, toolName string, args
 			}
 		}
 	}
-	if yamlSrc == "" && toolName == "compile_yaml_circuit" {
+	if yamlSrc == "" && (toolName == "compile_yaml_circuit" || toolName == "build_and_verify_circuit") {
 		if ys, ok := args["yaml_source"].(string); ok {
 			yamlSrc = ys
 		}

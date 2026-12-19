@@ -158,7 +158,7 @@ task bench</code></pre>
             <tr><td><code>http://127.0.0.1:5178/mcp</code></td><td>Circuit MCP setup, usage recipes, 20-tool docs, resources &amp; live JSON-RPC runner</td></tr>
             <tr><td><code>http://127.0.0.1:5178/docs</code></td><td>Searchable engineering documentation portal</td></tr>
             <tr><td><code>http://127.0.0.1:8080/docs</code></td><td>Connect-Go Gateway interactive REST &amp; OpenAPI 3.1 reference</td></tr>
-            <tr><td><code>http://127.0.0.1:8080/mcp</code></td><td>Streamable HTTP MCP JSON-RPC 2.0 endpoint (20 tools)</td></tr>
+            <tr><td><code>http://127.0.0.1:8080/mcp</code></td><td>Streamable HTTP MCP JSON-RPC 2.0 endpoint (22 tools)</td></tr>
           </tbody>
         </table>
       </section>
@@ -399,7 +399,7 @@ cargo run --manifest-path crates/Cargo.toml --release -p opencircuit-engine -- r
       </section>
 
       <!-- 8. MCP SERVER (20 TOOLS) -->
-      <section id="mcp-server" class="doc-section" data-search="mcp model context protocol 20 tools claude cursor antigravity stdio sse live sync">
+      <section id="mcp-server" class="doc-section" data-search="mcp model context protocol 22 tools claude cursor antigravity stdio sse live sync">
         <h2>AI Agent MCP Server (20 Tools) &amp; Live 3D Sync</h2>
         <p>
           Connect Claude Desktop, Cursor, or Antigravity directly over stdio with zero network overhead, or connect over Streamable HTTP (<code>POST http://127.0.0.1:8080/mcp</code>). When <strong>Live Sync</strong> is enabled inside the Studio MCP modal, mutating MCP calls stream YAML updates over SSE directly onto the live 3D WebGPU board without resetting camera framing.

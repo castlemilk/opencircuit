@@ -21,7 +21,7 @@
       if (client === "claude") {
         return {
           title: "Claude Code · Local stdio",
-          code: `# Add OpenCircuit's 20 native Rust EDA tools to Claude Code
+          code: `# Add OpenCircuit's 22 native Rust EDA tools to Claude Code
 claude mcp add opencircuit -- ${val} mcp`,
         };
       }
@@ -168,6 +168,93 @@ codex mcp add opencircuit --url ${val}`,
 
   // 2. Live Interactive JSON-RPC Tool Runner against :8080/mcp (with verified offline preview)
   const DEMOS = {
+    build_and_verify_circuit: {
+      req: {
+        jsonrpc: "2.0",
+        id: 1,
+        method: "tools/call",
+        params: {
+          name: "build_and_verify_circuit",
+          arguments: {
+            auto_fix_drc: true,
+            run_simulation: true,
+            yaml_source: `opencircuit: v1
+id: llm_esp32_4l_driver
+name: "LLM 4-Layer ESP32-C3 PWM Driver"
+board:
+  width_mm: 100
+  height_mm: 68
+  layers: 4
+  keepouts:
+    - { id: KO1, label: "2.4GHz BLE Antenna", kind: rf_antenna, center_mm: { x: 38, y: -22 }, width_mm: 14, height_mm: 10 }
+layers:
+  - { name: top, role: signal, copper_oz: 1.0 }
+  - { name: inner1, role: ground_plane, net: GND, copper_oz: 1.0 }
+  - { name: inner2, role: power_plane, net: V12, copper_oz: 1.0 }
+  - { name: bottom, role: signal, copper_oz: 1.0 }
+sources:
+  V1: { kind: dc, voltage: 12V, position: [-34, 14] }
+  PWM1: { kind: pwm, amplitude: 3.3V, frequency: 15kHz, duty_cycle: 0.5, position: [-34, -14] }
+components:
+  U1: { part_id: esp32_c3_mini_1, position: [-14, -14] }
+  R1: { type: resistor, value: 220ohm, position: [-2, -10] }
+  Q1: { part_id: ao3400a, position: [12, 0] }
+  R2: { type: resistor, value: 180ohm, position: [12, 16] }
+  LED1: { type: led, value: 2.1V, color: cyan, position: [26, 16] }
+nets:
+  V12: [V1.pos, R2.1]
+  GATE_SIG: [PWM1.+, R1.1]
+  MOS_GATE: [R1.2, Q1.gate]
+  LED_A: [R2.2, LED1.anode]
+  MOS_DRAIN: [LED1.cathode, Q1.drain]
+  GND: [V1.neg, PWM1.-, Q1.source, U1.-]
+routing:
+  strategy: octilinear
+  avoid_keepouts: true
+  net_rules:
+    V12: { layer: inner2, width_mm: 1.15, class: power, via_stitch: true }
+    MOS_GATE: { layer: top, width_mm: 0.35, impedance_ohms: 50 }`,
+          },
+        },
+      },
+      preview: {
+        ok: true,
+        circuit_id: "llm_esp32_4l_driver",
+        counts: { components: 7, nets: 6, traces: 8, vias: 7, net_rules: 2 },
+        drc_errors: 0,
+        routing: {
+          strategy: "octilinear",
+          total_copper_length_mm: 216.2,
+          traces_by_layer: { inner1: 3, inner2: 1, top: 4 },
+        },
+        simulation: {
+          converged: true,
+          steps: 40,
+          node_voltages_v: { GND: 0, LED_A: 12, MOS_DRAIN: 11.452, V12: 12 },
+        },
+        diagnostics_count: 7,
+      },
+    },
+    get_opencircuit_spec: {
+      req: {
+        jsonrpc: "2.0",
+        id: 2,
+        method: "tools/call",
+        params: { name: "get_opencircuit_spec", arguments: {} },
+      },
+      preview: {
+        spec: "opencircuit: v1",
+        recommended_llm_workflow: [
+          "1. Read this spec (`get_opencircuit_spec`)",
+          "2. Pick real `part_id`s via `search_component_catalog`",
+          "3. Author layers, sources, components, nets, routing",
+          "4. Call `build_and_verify_circuit(auto_fix_drc=true)`",
+          "5. Call `generate_design_review` or `export_fabrication`",
+        ],
+        component_pins_count: 20,
+        pin_alias_support: "anode->A, cathode->K, gate->G, drain->D, source->S, pos->+, neg->-",
+      },
+    },
     list_presets: {
       req: {
         jsonrpc: "2.0",
@@ -253,7 +340,7 @@ codex mcp add opencircuit --url ${val}`,
   const resCode = document.querySelector("#mcp-res-code code");
   const resStatus = document.getElementById("mcp-res-status");
   const runBtn = document.getElementById("btn-mcp-run");
-  let activeDemo = "list_presets";
+  let activeDemo = "build_and_verify_circuit";
 
   function renderDemo(name) {
     activeDemo = name;
@@ -301,7 +388,7 @@ codex mcp add opencircuit --url ${val}`,
     }
   });
 
-  renderDemo("list_presets");
+  renderDemo("build_and_verify_circuit");
 
   // 3. Copy buttons for usage workflow recipes
   for (const btn of document.querySelectorAll(".mcp-recipe-copy")) {

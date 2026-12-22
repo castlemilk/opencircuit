@@ -1,0 +1,100 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://opencircuit.dev/specs/design-ir/v2.0.0/schema.json",
+  "title": "OpenCircuit Canonical Design Snapshot (opencircuit.design/v2)",
+  "type": "object",
+  "required": [
+    "schema",
+    "circuit_id",
+    "name",
+    "source_sha256",
+    "sim_semantic_sha256",
+    "board",
+    "parts",
+    "nets",
+    "traces"
+  ],
+  "properties": {
+    "schema": { "type": "string", "const": "opencircuit.design/v2" },
+    "circuit_id": { "type": "string" },
+    "name": { "type": "string" },
+    "active_variant": { "type": ["string", "null"] },
+    "source_sha256": { "type": "string", "pattern": "^[a-f0-9]{64}$" },
+    "sim_semantic_sha256": { "type": "string", "pattern": "^[a-f0-9]{64}$" },
+    "board": {
+      "type": "object",
+      "required": ["width_nm", "height_nm", "thickness_nm", "layers", "style", "solder_mask", "silkscreen_title"],
+      "properties": {
+        "width_nm": { "type": "integer" },
+        "height_nm": { "type": "integer" },
+        "thickness_nm": { "type": "integer" },
+        "layers": { "type": "integer", "minimum": 1 },
+        "style": { "type": "string" },
+        "solder_mask": { "type": "string" },
+        "silkscreen_title": { "type": "string" },
+        "outline_nm": {
+          "type": "array",
+          "items": { "type": "array", "items": { "type": "integer" }, "minItems": 2, "maxItems": 2 }
+        },
+        "cutout_count": { "type": "integer", "minimum": 0 },
+        "zone_count": { "type": "integer", "minimum": 0 },
+        "keepout_count": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "parts": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["entity_id", "designator", "kind", "footprint", "position_nm", "rotation_mdeg", "pins"],
+        "properties": {
+          "entity_id": { "type": "string", "pattern": "^part_[a-f0-9]{16}$" },
+          "designator": { "type": "string" },
+          "kind": { "type": "string" },
+          "footprint": { "type": "string" },
+          "position_nm": { "type": "array", "items": { "type": "integer" }, "minItems": 2, "maxItems": 2 },
+          "rotation_mdeg": { "type": "integer" },
+          "label": { "type": "string" },
+          "part_number": { "type": "string" },
+          "dnp": { "type": "boolean" },
+          "fault": { "type": ["string", "null"] },
+          "pins": { "type": "object", "additionalProperties": { "type": "string" } }
+        }
+      }
+    },
+    "nets": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["entity_id", "name", "is_ground", "is_power_rail", "connections"],
+        "properties": {
+          "entity_id": { "type": "string", "pattern": "^net_[a-f0-9]{16}$" },
+          "name": { "type": "string" },
+          "is_ground": { "type": "boolean" },
+          "is_power_rail": { "type": "boolean" },
+          "domain": { "type": ["string", "null"] },
+          "connections": { "type": "array", "items": { "type": "string" } }
+        }
+      }
+    },
+    "traces": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["net", "layer", "width_nm", "locked", "points_nm"],
+        "properties": {
+          "net": { "type": "string" },
+          "layer": { "type": "string" },
+          "width_nm": { "type": "integer" },
+          "locked": { "type": "boolean" },
+          "points_nm": {
+            "type": "array",
+            "items": { "type": "array", "items": { "type": "integer" }, "minItems": 2, "maxItems": 2 }
+          }
+        }
+      }
+    },
+    "domains": { "type": "object" },
+    "bridges": { "type": "array" },
+    "locked_nets": { "type": "array", "items": { "type": "string" } }
+  }
+}

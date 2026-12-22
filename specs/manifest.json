@@ -1,0 +1,34 @@
+{
+  "release_version": "1.0.0",
+  "generated_at": "2026-12-22",
+  "policy": "specs/VERSIONING.md",
+  "specs": {
+    "opencircuit": {
+      "identifier": "opencircuit: v1",
+      "version": "1.0.0",
+      "status": "stable",
+      "spec_doc": "specs/opencircuit/v1.0.0/SPEC.md",
+      "schema": "specs/opencircuit/v1.0.0/schema.json",
+      "schema_sha256": "41e15bd313520b25d6cbd6f323e76484b5c12a65fe24adc36900de477e967a0c"
+    },
+    "design-ir": {
+      "identifier": "opencircuit.design/v2",
+      "version": "2.0.0",
+      "status": "stable",
+      "spec_doc": "specs/design-ir/v2.0.0/SPEC.md",
+      "schema": "specs/design-ir/v2.0.0/schema.json",
+      "schema_sha256": "5c45af26abf12507a6ddf378ea3cad71781eaa40a12bf69ae17040f7874078d1"
+    },
+    "ocspec": {
+      "identifier": "ocspec: v2",
+      "version": "2.0.0",
+      "status": "stable",
+      "backwards_compatible_with": [
+        "ocspec: v1"
+      ],
+      "spec_doc": "specs/ocspec/v2.0.0/SPEC.md",
+      "schema": "specs/ocspec/v2.0.0/schema.json",
+      "schema_sha256": "463aadd99012536138402d43f4e460066398b8e61ab8c3430fcbb439165dea13"
+    }
+  }
+}

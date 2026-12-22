@@ -17,6 +17,8 @@ includes:
     taskfile: ./taskfiles/web.yml
   bench:
     taskfile: ./taskfiles/bench.yml
+  release:
+    taskfile: ./taskfiles/release.yml
 
 tasks:
   default:

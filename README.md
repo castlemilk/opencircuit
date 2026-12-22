@@ -55,9 +55,14 @@ OpenCircuit combines a SPICE-grade Modified Nodal Analysis (MNA) physics engine,
 
 ---
 
-## Engineering roadmap
+## Releases & Versioned Specifications (`v1.0.0`)
 
-The [platform backlog](docs/backlog/platform.md) and [design IR decision](docs/architecture/adr-001-design-ir.md) describe proposed work across PCB, simulation, digital logic and FPGA. The connectivity preview is experimental; the roadmap does not certify HDL, FPGA or manufacturing support.
+- **Current Release**: **[`v1.0.0`](docs/releases/v1.0.0.md)** · **[Full Changelog](CHANGELOG.md)** · **[Release Progression & Train](docs/releases/PROGRESSION.md)**
+- **Versioned Spec Registry**: [`specs/manifest.json`](specs/manifest.json) & [`specs/VERSIONING.md`](specs/VERSIONING.md)
+  - `opencircuit: v1` (`1.0.0`) — [Circuit Authoring DSL](specs/opencircuit/v1.0.0/SPEC.md) · [Frozen Schema](specs/opencircuit/v1.0.0/schema.json)
+  - `opencircuit.design/v2` (`2.0.0`) — [RFC-8785 Canonical Design IR](specs/design-ir/v2.0.0/SPEC.md) · [Frozen Schema](specs/design-ir/v2.0.0/schema.json)
+  - `ocspec: v2` (`2.0.0`) — [Multi-Unit Component & Padstack Spec](specs/ocspec/v2.0.0/SPEC.md) · [Frozen Schema](specs/ocspec/v2.0.0/schema.json)
+- **Engineering Roadmap**: The [platform backlog](docs/backlog/platform.md) and [design IR decision](docs/architecture/adr-001-design-ir.md) describe multi-domain expansion across PCB, simulation, digital logic and FPGA.
 
 ## Core Capabilities
 

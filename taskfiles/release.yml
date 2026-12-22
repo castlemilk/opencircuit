@@ -1,0 +1,27 @@
+version: "3"
+
+tasks:
+  check:
+    desc: Run full pre-release verification gate (versions, spec SHA-256, Rust, TS/Py/Go SDKs, Web JS, 16-brief MCP bench)
+    cmds:
+      - chmod +x scripts/release-check.sh
+      - ./scripts/release-check.sh
+
+  bundle:
+    desc: Package versioned specs, schemas, CHANGELOG and release notes into dist/ with SHA256SUMS.txt
+    cmds:
+      - |
+        VER="$(tr -d '[:space:]' < VERSION)"
+        mkdir -p dist
+        tar -czf "dist/opencircuit-specs-v${VER}.tar.gz" VERSION CHANGELOG.md specs/ sdks/yaml/opencircuit.schema.json docs/releases/
+        shasum -a 256 "dist/opencircuit-specs-v${VER}.tar.gz" > dist/SHA256SUMS.txt
+        cat dist/SHA256SUMS.txt
+
+  tag:
+    desc: Create annotated Git tag v<VERSION> after running full release gate
+    deps: [check]
+    cmds:
+      - |
+        VER="$(tr -d '[:space:]' < VERSION)"
+        git tag -a "v${VER}" -m "OpenCircuit v${VER}"
+        echo "Created annotated tag v${VER}. Push with: git push origin main v${VER}"

@@ -254,6 +254,7 @@ const state = {
   flowGlow: 1.0,
   layerExplode: 0.0,
   highlightedNet: null,
+  schColorMode: "voltage",
   activeTool: "select",
   orbitMode: false,
   noiseMode: false,
@@ -4566,6 +4567,7 @@ function bindEvents(canvas) {
     else if (key === "inner1") state.engine.set_render_settings_json(JSON.stringify({ show_inner1_copper: next }));
     else if (key === "inner2") state.engine.set_render_settings_json(JSON.stringify({ show_inner2_copper: next }));
     else if (key === "bot") state.engine.set_render_settings_json(JSON.stringify({ show_bottom_copper: next }));
+    if (key === "top" || key === "inner1" || key === "inner2" || key === "bot") renderSchematicSvg();
     else if (key === "comp") state.engine.set_render_settings_json(JSON.stringify({ show_components: next }));
     else if (key === "flow") state.engine.set_render_settings_json(JSON.stringify({ show_current_flow: next }));
     else if (key === "pour") {
@@ -7547,8 +7549,25 @@ function renderSchematicSvg() {
   const volts = state.lastFrame?.node_voltages_v || {};
   const states = state.lastFrame?.component_states || {};
   const sel = state.engine.selected_component();
+  const hlNet = state.highlightedNet || null;
 
-  const wireColor = (net) => {
+  const layerColor = (layer) => {
+    const l = String(layer || "top").toLowerCase();
+    if (l === "inner1") return "#18a07a";
+    if (l === "inner2") return "#d4831a";
+    if (l === "bottom") return "#3672b5";
+    return "#c96f32";
+  };
+  const layerDash = (layer) => {
+    const l = String(layer || "top").toLowerCase();
+    if (l === "inner1") return "2.2,1.0";
+    if (l === "inner2") return "2.4,0.8,0.6,0.8";
+    if (l === "bottom") return "1.2,0.8";
+    return "none";
+  };
+  const wireColor = (net, layer) => {
+    if (hlNet && net === hlNet) return "#dc3826";
+    if (state.schColorMode === "layer") return layerColor(layer);
     if (!net || net.toUpperCase() === "GND") return "#a3a39e";
     const v = volts[net] ?? 0;
     if (v > 4.0) return "#dc3826";
@@ -7637,16 +7656,73 @@ function renderSchematicSvg() {
     </g>`;
   }
 
+  // Hierarchical Module Sheet Frames (`modules:` / `uses:` instances)
+  const modGroups = new Map();
+  for (const c of state.circuit.components) {
+    const inst = c.metadata?.module_instance;
+    if (!inst) continue;
+    let g = modGroups.get(inst);
+    if (!g) {
+      g = { inst, mod: c.metadata?.module || "module", minX: Infinity, maxX: -Infinity, minY: Infinity, maxY: -Infinity, count: 0 };
+      modGroups.set(inst, g);
+    }
+    g.minX = Math.min(g.minX, c.position_mm.x);
+    g.maxX = Math.max(g.maxX, c.position_mm.x);
+    g.minY = Math.min(g.minY, c.position_mm.y);
+    g.maxY = Math.max(g.maxY, c.position_mm.y);
+    g.count++;
+  }
+  for (const g of modGroups.values()) {
+    const x = g.minX - 6.5;
+    const y = g.minY - 6.5;
+    const w = Math.max(16, g.maxX - g.minX + 13);
+    const h = Math.max(14, g.maxY - g.minY + 13);
+    const labelTxt = `${g.inst} · ${g.mod}`;
+    const pillW = Math.max(14, labelTxt.length * 1.45 + 3.2);
+    out += `<g class="sch-mod-block">
+      <rect x="${x.toFixed(2)}" y="${y.toFixed(2)}" width="${w.toFixed(2)}" height="${h.toFixed(2)}" rx="1.6" fill="rgba(79,70,229,0.035)" stroke="#6366f1" stroke-width="0.45" stroke-dasharray="2.0,1.2"/>
+      <rect x="${(x + 1.2).toFixed(2)}" y="${(y - 2.3).toFixed(2)}" width="${pillW.toFixed(2)}" height="3.2" rx="0.9" fill="#eef2ff" stroke="#6366f1" stroke-width="0.32"/>
+      <text x="${(x + 2.4).toFixed(2)}" y="${(y - 0.1).toFixed(2)}" font-size="1.9" font-family="ui-monospace,monospace" font-weight="700" fill="#4338ca">${escapeHtml(labelTxt)}</text>
+    </g>`;
+  }
+
   for (const tr of state.circuit.traces) {
+    const lyr = String(tr.layer || "top").toLowerCase();
+    const lyrVis =
+      lyr === "inner1" ? state.layers.inner1 :
+      lyr === "inner2" ? state.layers.inner2 :
+      lyr === "bottom" ? state.layers.bot : state.layers.top;
+    if (!lyrVis) continue;
+    const isHl = Boolean(hlNet && tr.net_name === hlNet);
+    const dimOp = hlNet && !isHl ? 0.22 : 0.92;
+    const col = wireColor(tr.net_name, lyr);
+
     if (bStyle === "breadboard" && tr.points_mm.length >= 2) {
       const p0 = tr.points_mm[0];
       const p1 = tr.points_mm[tr.points_mm.length - 1];
       const mx = (p0.x + p1.x) * 0.5;
       const my = (p0.y + p1.y) * 0.5 - Math.min(8, Math.hypot(p1.x - p0.x, p1.y - p0.y) * 0.16);
-      out += `<path class="sch-trace" data-net="${escAttr(tr.net_name)}" d="M ${p0.x.toFixed(2)} ${p0.y.toFixed(2)} Q ${mx.toFixed(2)} ${my.toFixed(2)} ${p1.x.toFixed(2)} ${p1.y.toFixed(2)}" fill="none" stroke="${wireColor(tr.net_name)}" stroke-width="0.85" stroke-linecap="round" opacity="0.88"/>`;
+      const d = `M ${p0.x.toFixed(2)} ${p0.y.toFixed(2)} Q ${mx.toFixed(2)} ${my.toFixed(2)} ${p1.x.toFixed(2)} ${p1.y.toFixed(2)}`;
+      out += `<path class="sch-trace-hit" data-net="${escAttr(tr.net_name)}" d="${d}" fill="none" stroke="transparent" stroke-width="3.0"><title>Click to cross-probe net ${escapeHtml(tr.net_name)}</title></path>`;
+      if (isHl) {
+        out += `<path d="${d}" fill="none" stroke="#dc3826" stroke-width="2.4" stroke-linecap="round" opacity="0.24" style="pointer-events:none"/>`;
+      }
+      out += `<path class="sch-trace" data-net="${escAttr(tr.net_name)}" data-layer="${escAttr(lyr)}" d="${d}" fill="none" stroke="${col}" stroke-width="${isHl ? 1.25 : 0.85}" stroke-linecap="round" opacity="${dimOp}"/>`;
     } else {
       const pts = tr.points_mm.map((p) => `${p.x.toFixed(2)},${p.y.toFixed(2)}`).join(" ");
-      out += `<polyline class="sch-trace" data-net="${escAttr(tr.net_name)}" points="${pts}" fill="none" stroke="${wireColor(tr.net_name)}" stroke-width="${tr.layer === "bottom" ? 0.45 : 0.75}" stroke-dasharray="${tr.layer === "bottom" ? "1.2,0.8" : "none"}" stroke-linecap="round" stroke-linejoin="round" />`;
+      const baseW = lyr === "bottom" ? 0.5 : lyr === "inner1" || lyr === "inner2" ? 0.85 : 0.75;
+      out += `<polyline class="sch-trace-hit" data-net="${escAttr(tr.net_name)}" points="${pts}" fill="none" stroke="transparent" stroke-width="3.0"><title>Click to cross-probe net ${escapeHtml(tr.net_name)} (${escapeHtml(lyr.toUpperCase())})</title></polyline>`;
+      if (isHl) {
+        out += `<polyline points="${pts}" fill="none" stroke="#dc3826" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" opacity="0.25" style="pointer-events:none"/>`;
+      }
+      out += `<polyline class="sch-trace" data-net="${escAttr(tr.net_name)}" data-layer="${escAttr(lyr)}" points="${pts}" fill="none" stroke="${col}" stroke-width="${isHl ? 1.25 : baseW}" stroke-dasharray="${isHl ? "none" : layerDash(lyr)}" stroke-linecap="round" stroke-linejoin="round" opacity="${dimOp}" />`;
+      if (isHl && tr.points_mm.length >= 2) {
+        const mid = tr.points_mm[Math.floor(tr.points_mm.length / 2)];
+        const vVal = volts[tr.net_name] ?? 0;
+        const tag = `${tr.net_name} · ${vVal.toFixed(2)}V`;
+        const tw = Math.max(12, tag.length * 1.35 + 2.6);
+        out += `<g style="pointer-events:none"><rect x="${(mid.x - tw / 2).toFixed(2)}" y="${(mid.y - 3.6).toFixed(2)}" width="${tw.toFixed(2)}" height="3.0" rx="0.9" fill="#dc3826"/><text x="${mid.x.toFixed(2)}" y="${(mid.y - 1.5).toFixed(2)}" text-anchor="middle" font-size="1.8" font-family="ui-monospace,monospace" font-weight="700" fill="#ffffff">${escapeHtml(tag)}</text></g>`;
+      }
     }
   }
 
@@ -7704,6 +7780,29 @@ function renderSchematicSvg() {
       sym = `<line x1="${cx - 3.2}" y1="${cy}" x2="${cx - 1.5}" y2="${cy}" stroke="${stroke}" stroke-width="${sw}"/><line x1="${cx + 1.5}" y1="${cy}" x2="${cx + 3.2}" y2="${cy}" stroke="${stroke}" stroke-width="${sw}"/><circle cx="${cx - 1.5}" cy="${cy}" r="0.55" fill="#ffffff" stroke="${swCol}" stroke-width="${sw}"/><circle cx="${cx + 1.5}" cy="${cy}" r="0.55" fill="#ffffff" stroke="${swCol}" stroke-width="${sw}"/><line x1="${cx - 1.2}" y1="${cy}" x2="${cx + 1.4}" y2="${closed ? cy : cy - 2.2}" stroke="${swCol}" stroke-width="${sw * 1.6}" stroke-linecap="round"/>`;
     } else if (c.kind === "voltage_source" || c.kind === "clock") {
       sym = `<circle cx="${cx}" cy="${cy}" r="3.0" fill="#ffffff" stroke="${stroke}" stroke-width="${sw}"/><text x="${cx}" y="${cy + 0.8}" text-anchor="middle" fill="${stroke}" font-size="1.9" font-family="monospace">${c.kind === "clock" ? "CLK" : "+/-"}</text>`;
+    } else if (c.kind === "mosfet_n" || c.kind === "mosfet_p") {
+      // Standard IEEE MOSFET symbol: circle enclosure, insulated gate bar, segmented channel, drain/source leads
+      sym = `<circle cx="${cx}" cy="${cy}" r="3.2" fill="#ffffff" stroke="${stroke}" stroke-width="${sw * 0.8}"/>` +
+        `<line x1="${cx - 2.6}" y1="${cy + 1.5}" x2="${cx - 1.1}" y2="${cy + 1.5}" stroke="${stroke}" stroke-width="${sw}"/>` +
+        `<line x1="${cx - 1.1}" y1="${cy - 1.8}" x2="${cx - 1.1}" y2="${cy + 1.8}" stroke="${stroke}" stroke-width="${sw * 1.2}"/>` +
+        `<line x1="${cx - 0.3}" y1="${cy - 1.9}" x2="${cx - 0.3}" y2="${cy - 0.8}" stroke="${stroke}" stroke-width="${sw * 1.2}"/>` +
+        `<line x1="${cx - 0.3}" y1="${cy - 0.4}" x2="${cx - 0.3}" y2="${cy + 0.5}" stroke="${stroke}" stroke-width="${sw * 1.2}"/>` +
+        `<line x1="${cx - 0.3}" y1="${cy + 0.9}" x2="${cx - 0.3}" y2="${cy + 1.9}" stroke="${stroke}" stroke-width="${sw * 1.2}"/>` +
+        `<polyline points="${cx - 0.3},${cy - 1.4} ${cx + 1.4},${cy - 1.4} ${cx + 1.4},${cy - 2.6}" fill="none" stroke="${stroke}" stroke-width="${sw}"/>` +
+        `<polyline points="${cx - 0.3},${cy + 1.4} ${cx + 1.4},${cy + 1.4} ${cx + 1.4},${cy + 2.6}" fill="none" stroke="${stroke}" stroke-width="${sw}"/>` +
+        `<line x1="${cx - 0.3}" y1="${cy}" x2="${cx + 1.4}" y2="${cy}" stroke="${stroke}" stroke-width="${sw * 0.9}"/>`;
+    } else if (c.kind === "bjt_npn") {
+      sym = `<circle cx="${cx}" cy="${cy}" r="3.2" fill="#ffffff" stroke="${stroke}" stroke-width="${sw * 0.8}"/>` +
+        `<line x1="${cx - 2.6}" y1="${cy}" x2="${cx - 0.9}" y2="${cy}" stroke="${stroke}" stroke-width="${sw}"/>` +
+        `<line x1="${cx - 0.9}" y1="${cy - 1.8}" x2="${cx - 0.9}" y2="${cy + 1.8}" stroke="${stroke}" stroke-width="${sw * 1.35}"/>` +
+        `<line x1="${cx - 0.9}" y1="${cy - 0.7}" x2="${cx + 1.5}" y2="${cy - 2.3}" stroke="${stroke}" stroke-width="${sw}"/>` +
+        `<line x1="${cx - 0.9}" y1="${cy + 0.7}" x2="${cx + 1.5}" y2="${cy + 2.3}" stroke="${stroke}" stroke-width="${sw}"/>`;
+    } else if (String(c.kind || "").startsWith("logic_")) {
+      const isInv = c.kind === "logic_not" || c.kind === "logic_nand";
+      const lbl = String(c.kind).replace("logic_", "").toUpperCase();
+      sym = `<path d="M ${cx - 2.8} ${cy - 2.2} L ${cx + 0.4} ${cy - 2.2} A 2.2 2.2 0 0 1 ${cx + 0.4} ${cy + 2.2} L ${cx - 2.8} ${cy + 2.2} Z" fill="#ffffff" stroke="${stroke}" stroke-width="${sw}"/>` +
+        (isInv ? `<circle cx="${cx + 3.1}" cy="${cy}" r="0.6" fill="#ffffff" stroke="${stroke}" stroke-width="${sw}"/>` : "") +
+        `<text x="${cx - 0.5}" y="${cy + 0.6}" text-anchor="middle" fill="${stroke}" font-size="1.45" font-family="monospace">${lbl}</text>`;
     } else {
       sym = `<rect x="${cx - 3.4}" y="${cy - 2.4}" width="6.8" height="4.8" rx="0.6" fill="#ffffff" stroke="${stroke}" stroke-width="${sw}"/><text x="${cx}" y="${cy + 0.8}" text-anchor="middle" fill="${stroke}" font-size="1.8" font-family="monospace">${c.id}</text>`;
     }
@@ -7760,8 +7859,35 @@ function renderSchematicSvg() {
       const g = e.target.closest("g[data-comp]");
       if (g && !state.schDidDrag) {
         openComponentDso(g.dataset.comp);
+        return;
+      }
+      const trHit = e.target.closest(".sch-trace-hit[data-net]");
+      if (trHit && !state.schDidDrag) {
+        const net = trHit.dataset.net;
+        setCrossProbedNet(state.highlightedNet === net ? null : net);
+        return;
+      }
+      if (!state.schDidDrag && state.highlightedNet) {
+        setCrossProbedNet(null);
       }
     });
+    // Wire 2D Schematic toolbar buttons once
+    const setSchMode = (mode) => {
+      state.schColorMode = mode;
+      el("btn-sch-color-voltage")?.classList.toggle("active", mode === "voltage");
+      el("btn-sch-color-layer")?.classList.toggle("active", mode === "layer");
+      el("sch-layer-legend")?.classList.toggle("hidden", mode !== "layer");
+      renderSchematicSvg();
+    };
+    if (el("btn-sch-color-voltage")) el("btn-sch-color-voltage").onclick = () => setSchMode("voltage");
+    if (el("btn-sch-color-layer")) el("btn-sch-color-layer").onclick = () => setSchMode("layer");
+    if (el("btn-sch-fit")) {
+      el("btn-sch-fit").onclick = () => {
+        state.schCam = { cx: 0, cy: 0, zoom: 1.0 };
+        applySchematicViewBox();
+        setWhisper("Fit 2D Schematic Sheet");
+      };
+    }
   }
 }
 
@@ -7775,9 +7901,12 @@ function patchSchematicTelemetryInPlace() {
   }
   const volts = state.lastFrame.node_voltages_v || {};
   const states = state.lastFrame.component_states || {};
+  const hlNet = state.highlightedNet || null;
   for (let i = 0; i < state.schTraceEls.length; i++) {
     const trEl = state.schTraceEls[i];
     const net = trEl.dataset.net;
+    if (hlNet && net === hlNet) continue;
+    if (state.schColorMode === "layer") continue;
     let col = "#52524e";
     if (!net || net.toUpperCase() === "GND") col = "#a3a39e";
     else {
@@ -9925,6 +10054,7 @@ function setCrossProbedNet(netName) {
   }
   renderNetTree();
   renderStackupAndNetsPanel();
+  renderSchematicSvg();
   const hud = el("net-probe-hud");
   if (!hud) return;
   if (!state.highlightedNet) {

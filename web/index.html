@@ -671,6 +671,20 @@
         </div>
 
         <div class="viewport-2d-wrap">
+          <div class="sch-toolbar" role="toolbar" aria-label="2D Schematic Controls">
+            <span class="sch-badge mono">2D</span>
+            <div class="sch-seg-group" role="group" aria-label="2D trace coloring">
+              <button type="button" id="btn-sch-color-voltage" class="sch-seg active mono" title="Color 2D wires by live MNA node voltage">Voltage</button>
+              <button type="button" id="btn-sch-color-layer" class="sch-seg mono" title="Color 2D traces by 4-layer PCB copper stackup (L1/L2/L3/L4)">4L Copper</button>
+            </div>
+            <span id="sch-layer-legend" class="sch-layer-legend mono hidden">
+              <i style="--lc:#c96f32">L1</i>
+              <i style="--lc:#18a07a">L2</i>
+              <i style="--lc:#d4831a">L3</i>
+              <i style="--lc:#3672b5">L4</i>
+            </span>
+            <button type="button" id="btn-sch-fit" class="sch-fit-btn mono" title="Reset 2D schematic pan &amp; zoom">Fit 2D</button>
+          </div>
           <svg id="schematic-svg" class="schematic-svg"></svg>
         </div>
 

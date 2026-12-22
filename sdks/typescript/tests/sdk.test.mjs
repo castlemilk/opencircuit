@@ -96,3 +96,22 @@ test("CircuitBuilder emits extended opencircuit: v1 layers, sources, catalog par
   assert.match(yaml, /explicit_traces:/);
   assert.match(yaml, /rf_antenna/);
 });
+
+test("CircuitBuilder emits all 7 Spec v2 pillars (constraints, variants, assertions, domains, bridges, outline, cutouts, zones, locked_nets)", () => {
+  const yaml = new CircuitBuilder("ts-v2-full", "TS 7-Pillar Board")
+    .setBoardOutline([[-45, -28], [45, -28], [45, 20], [35, 28], [-45, 28]])
+    .addCutout({ id: "HV_SLOT", label: "Creepage Slot", center_mm: { x: 0, y: -20 }, width_mm: 12, height_mm: 2.5 })
+    .addZone({ id: "Z_GND", net: "GND", layer: "inner1", outline: [[-40, -14], [40, -14], [40, 20], [-40, 20]], clearance_mm: 0.3 })
+    .addDomain("SENSE_A", { kind: "analog", voltage_nom_v: 3.3 })
+    .addDomain("DIG_OUT", { kind: "digital", voltage_nom_v: 3.3, width_bits: 1 })
+    .addBridge({ id: "BR1", kind: "schmitt_comparator", from_net: "SENSE_A", to_net: "DIG_OUT", v_il_v: 0.9, v_ih_v: 2.1 })
+    .setConstraints({ fab_profile: "jlcpcb_4l_standard", min_trace_width_mm: 0.15 })
+    .addVariant("prod", { description: "Production SKU", dnp: ["LED_DBG"] })
+    .addAssertion({ id: "drc0", kind: "drc_clean", max_errors: 0 })
+    .lockNet("SENSE_A")
+    .toYaml();
+
+  for (const needle of ["outline:", "cutouts:", "zones:", "domains:", "bridges:", "constraints:", "variants:", "assertions:", "locked_nets:"]) {
+    assert.ok(yaml.includes(needle), `expected ${needle} in TS YAML`);
+  }
+});

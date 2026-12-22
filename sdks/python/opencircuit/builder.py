@@ -40,6 +40,15 @@ class CircuitBuilder:
         self._diff_pairs: List[Dict[str, Any]] = []
         self._explicit_traces: List[Dict[str, Any]] = []
         self._explicit_vias: List[Dict[str, Any]] = []
+        self._locked_nets: List[str] = []
+        self._board_outline: List[List[float]] = []
+        self._cutouts: List[Dict[str, Any]] = []
+        self._zones: List[Dict[str, Any]] = []
+        self._domains: Dict[str, Dict[str, Any]] = {}
+        self._bridges: List[Dict[str, Any]] = []
+        self._constraints: Optional[Dict[str, Any]] = None
+        self._variants: Dict[str, Dict[str, Any]] = {}
+        self._assertions: List[Dict[str, Any]] = []
 
     def board(
         self,
@@ -274,6 +283,120 @@ class CircuitBuilder:
         })
         return self
 
+    def lock_net(self, net_name: str) -> "CircuitBuilder":
+        if net_name not in self._locked_nets:
+            self._locked_nets.append(net_name)
+        return self
+
+    def set_board_outline(self, points: List[Tuple[float, float]]) -> "CircuitBuilder":
+        self._board_outline = [[p[0], p[1]] for p in points]
+        return self
+
+    def add_cutout(
+        self,
+        cutout_id: str,
+        center: Tuple[float, float],
+        width_mm: float,
+        height_mm: float,
+        *,
+        label: str = "",
+        plated: bool = False,
+    ) -> "CircuitBuilder":
+        self._cutouts.append({
+            "id": cutout_id,
+            "label": label or cutout_id,
+            "center_mm": {"x": center[0], "y": center[1]},
+            "width_mm": width_mm,
+            "height_mm": height_mm,
+            "plated": plated,
+        })
+        return self
+
+    def add_zone(
+        self,
+        zone_id: str,
+        net: str,
+        outline: List[Tuple[float, float]],
+        *,
+        layer: str = "top",
+        clearance_mm: float = 0.25,
+        thermal_spokes: bool = True,
+        priority: int = 0,
+    ) -> "CircuitBuilder":
+        self._zones.append({
+            "id": zone_id,
+            "net": net,
+            "layer": layer,
+            "outline": [[p[0], p[1]] for p in outline],
+            "clearance_mm": clearance_mm,
+            "thermal_spokes": thermal_spokes,
+            "priority": priority,
+        })
+        return self
+
+    def add_domain(
+        self,
+        net_name: str,
+        kind: str = "analog",
+        *,
+        voltage_nom_v: Optional[float] = None,
+        width_bits: Optional[int] = None,
+        clock_domain: Optional[str] = None,
+        target_z0_ohms: Optional[float] = None,
+    ) -> "CircuitBuilder":
+        entry: Dict[str, Any] = {"kind": kind}
+        if voltage_nom_v is not None:
+            entry["voltage_nom_v"] = voltage_nom_v
+        if width_bits is not None:
+            entry["width_bits"] = width_bits
+        if clock_domain is not None:
+            entry["clock_domain"] = clock_domain
+        if target_z0_ohms is not None:
+            entry["target_z0_ohms"] = target_z0_ohms
+        self._domains[net_name] = entry
+        return self
+
+    def add_bridge(
+        self,
+        bridge_id: str,
+        kind: str,
+        from_net: str,
+        to_net: str,
+        **kwargs: Any,
+    ) -> "CircuitBuilder":
+        entry: Dict[str, Any] = {"id": bridge_id, "kind": kind, "from_net": from_net, "to_net": to_net}
+        entry.update(kwargs)
+        self._bridges.append(entry)
+        return self
+
+    def set_constraints(self, **kwargs: Any) -> "CircuitBuilder":
+        self._constraints = dict(kwargs)
+        return self
+
+    def add_variant(
+        self,
+        name: str,
+        *,
+        description: str = "",
+        dnp: Optional[List[str]] = None,
+        overrides: Optional[Dict[str, Any]] = None,
+    ) -> "CircuitBuilder":
+        entry: Dict[str, Any] = {}
+        if description:
+            entry["description"] = description
+        if dnp:
+            entry["dnp"] = list(dnp)
+        if overrides:
+            entry["overrides"] = dict(overrides)
+        self._variants[name] = entry
+        return self
+
+    def add_assertion(self, assertion_id: str, kind: str, **kwargs: Any) -> "CircuitBuilder":
+        entry: Dict[str, Any] = {"id": assertion_id, "kind": kind}
+        entry.update(kwargs)
+        self._assertions.append(entry)
+        return self
+
     def add_voltage_source(
         self,
         comp_id: str,
@@ -446,8 +569,12 @@ class CircuitBuilder:
             board_doc["style"] = self._board_style
         if self._gnd_copper_pour is not None:
             board_doc["gnd_copper_pour"] = self._gnd_copper_pour
+        if len(self._board_outline) >= 3:
+            board_doc["outline"] = self._board_outline
         if self._keepouts:
             board_doc["keepouts"] = self._keepouts
+        if self._cutouts:
+            board_doc["cutouts"] = self._cutouts
         if self._mounting_holes:
             board_doc["mounting_holes"] = self._mounting_holes
 
@@ -460,6 +587,12 @@ class CircuitBuilder:
         }
         if self._layers:
             doc["layers"] = self._layers
+        if self._zones:
+            doc["zones"] = self._zones
+        if self._domains:
+            doc["domains"] = self._domains
+        if self._bridges:
+            doc["bridges"] = self._bridges
         if self._sources:
             doc["sources"] = self._sources
         doc["components"] = comps
@@ -472,6 +605,7 @@ class CircuitBuilder:
             or self._diff_pairs
             or self._explicit_traces
             or self._explicit_vias
+            or self._locked_nets
         ):
             routing_doc: Dict[str, Any] = {
                 "strategy": self._routing_strategy,
@@ -485,8 +619,16 @@ class CircuitBuilder:
                 routing_doc["explicit_traces"] = self._explicit_traces
             if self._explicit_vias:
                 routing_doc["explicit_vias"] = self._explicit_vias
+            if self._locked_nets:
+                routing_doc["locked_nets"] = self._locked_nets
             doc["routing"] = routing_doc
 
+        if self._constraints:
+            doc["constraints"] = self._constraints
+        if self._variants:
+            doc["variants"] = self._variants
+        if self._assertions:
+            doc["assertions"] = self._assertions
         if self._noise_probes:
             doc["spatial_noise_probes"] = self._noise_probes
 

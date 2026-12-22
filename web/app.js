@@ -7007,6 +7007,7 @@ function renderDrcPanel() {
   const box = el("drc-content");
   if (rep.violations.length === 0) {
     box.innerHTML = `<div class="mono-box">All PCB Design Rules, Electrical Rules, and Thermal limits passed cleanly.</div>`;
+    renderSpecV2Panel();
     return;
   }
   box.innerHTML = rep.violations
@@ -7019,6 +7020,37 @@ function renderDrcPanel() {
       const v = rep.violations[Number(row.dataset.idx)];
       if (v?.component_id) openComponentDso(v.component_id);
     };
+  }
+  renderSpecV2Panel();
+}
+
+function renderSpecV2Panel() {
+  const receiptEl = el("v2-receipt-box");
+  const listEl = el("v2-assertions-list");
+  if (!receiptEl || !listEl || !state.engine?.evaluate_assertions_json) return;
+  try {
+    const data = JSON.parse(state.engine.evaluate_assertions_json());
+    const srcHash = (data.canonical?.source_sha256 || "").slice(0, 14);
+    const simHash = (data.canonical?.sim_semantic_sha256 || "").slice(0, 14);
+    const variantTag = data.active_variant ? ` · SKU: ${data.active_variant}` : "";
+    const lockedCount = (data.locked_nets || []).length;
+    receiptEl.innerHTML =
+      `<div><strong>design/v2</strong>${escapeHtml(variantTag)} · ${data.domains_count} domains · ${data.bridges_count} bridges · ${data.cutouts_count} cutouts · ${data.zones_count} zones · ${lockedCount} locked</div>` +
+      `<div style="opacity:.82;margin-top:3px">src_sha256: <code>${escapeHtml(srcHash)}…</code> · sim_sha256: <code>${escapeHtml(simHash)}…</code></div>`;
+
+    const a = data.assertions;
+    if (!a || !a.outcomes || a.outcomes.length === 0) {
+      listEl.innerHTML = `<div class="mono-box" style="opacity:.78">No declarative <code>assertions:</code> in this circuit. Add Hardware TDD contracts in YAML to auto-verify rails, temps &amp; DRC.</div>`;
+      return;
+    }
+    listEl.innerHTML = a.outcomes
+      .map(
+        (o) =>
+          `<div class="drc-row ${o.passed ? "info" : "error"}"><span class="drc-code">${o.passed ? "PASS" : "FAIL"}</span><span><strong>${escapeHtml(o.id)}</strong> · ${escapeHtml(o.measured)} (exp ${escapeHtml(o.expected)})</span></div>`,
+      )
+      .join("");
+  } catch {
+    receiptEl.textContent = "Canonical v2 receipt ready after WASM build";
   }
 }
 
@@ -7625,7 +7657,42 @@ function renderSchematicSvg() {
       out += `<line x1="${-bw / 2 - 8.2}" y1="${fy.toFixed(2)}" x2="${-bw / 2 - 1.2}" y2="${fy.toFixed(2)}" stroke="#ca8a04" stroke-width="0.75"/>`;
     }
   } else {
-    out += `<rect x="${-bw / 2}" y="${-bh / 2}" width="${bw}" height="${bh}" rx="1.5" fill="rgba(255,255,255,0.8)" stroke="#d6d6d0" stroke-width="0.5" />`;
+    const customOutline = state.circuit.board.outline || [];
+    if (customOutline.length >= 3) {
+      const pts = customOutline.map((p) => `${Number(p[0]).toFixed(2)},${Number(p[1]).toFixed(2)}`).join(" ");
+      out += `<polygon points="${pts}" fill="rgba(255,255,255,0.86)" stroke="#b45309" stroke-width="0.65" />`;
+    } else {
+      out += `<rect x="${-bw / 2}" y="${-bh / 2}" width="${bw}" height="${bh}" rx="1.5" fill="rgba(255,255,255,0.8)" stroke="#d6d6d0" stroke-width="0.5" />`;
+    }
+  }
+
+  // Pillar 6: Net-bound Polygon Copper Pour Zones (`board.zones[]`) on 2D Schematic
+  for (const z of state.circuit.board.zones || []) {
+    if (!z.outline || z.outline.length < 3) continue;
+    const zl = String(z.layer || "top").toLowerCase();
+    if (zl === "top" && !state.layerVis.top) continue;
+    if (zl === "inner1" && !state.layerVis.inner1) continue;
+    if (zl === "inner2" && !state.layerVis.inner2) continue;
+    if (zl === "bottom" && !state.layerVis.bottom) continue;
+    const col = layerColor(zl);
+    const pts = z.outline.map((p) => `${Number(p[0]).toFixed(2)},${Number(p[1]).toFixed(2)}`).join(" ");
+    const cx = z.outline.reduce((a, p) => a + Number(p[0]), 0) / z.outline.length;
+    const cy = z.outline.reduce((a, p) => a + Number(p[1]), 0) / z.outline.length;
+    out += `<g class="sch-zone">
+      <polygon points="${pts}" fill="${col}" fill-opacity="0.14" stroke="${col}" stroke-width="0.45" stroke-dasharray="2,1"/>
+      <text x="${cx.toFixed(2)}" y="${cy.toFixed(2)}" text-anchor="middle" font-size="2.0" font-family="ui-monospace,monospace" font-weight="600" fill="${col}" opacity="0.85">${escapeHtml(z.id)} (${escapeHtml(z.net)} · ${escapeHtml(zl.toUpperCase())})</text>
+    </g>`;
+  }
+
+  // Pillar 6: Internal PCB Milling Cutouts (`board.cutouts[]`) on 2D Schematic
+  for (const cut of state.circuit.board.cutouts || []) {
+    const x = cut.center_mm.x - cut.width_mm * 0.5;
+    const y = cut.center_mm.y - cut.height_mm * 0.5;
+    const stroke = cut.plated ? "#ca8a04" : "#334155";
+    out += `<g class="sch-cutout">
+      <rect x="${x.toFixed(2)}" y="${y.toFixed(2)}" width="${cut.width_mm.toFixed(2)}" height="${cut.height_mm.toFixed(2)}" rx="0.4" fill="#18181b" fill-opacity="0.18" stroke="${stroke}" stroke-width="0.65"/>
+      <text x="${cut.center_mm.x.toFixed(2)}" y="${(cut.center_mm.y + 0.8).toFixed(2)}" text-anchor="middle" font-size="1.9" font-family="ui-monospace,monospace" font-weight="700" fill="${stroke}">${escapeHtml(cut.id)} · SLOT</text>
+    </g>`;
   }
 
   // Altium RF Antenna / Copper / Courtyard Keepout Zones on 2D Schematic
@@ -10473,6 +10540,36 @@ function wireProStudioFeatures() {
     }
   });
   el("btn-drc-autofix")?.addEventListener("click", runDrcAutoFixUi);
+  el("btn-export-canonical-v2")?.addEventListener("click", () => {
+    if (!state.engine?.export_canonical_snapshot_json) return;
+    const snap = JSON.parse(state.engine.export_canonical_snapshot_json());
+    const slug = (state.circuit?.id || "opencircuit").replace(/[^a-zA-Z0-9_-]/g, "_");
+    downloadText(`${slug}.canonical.v2.json`, snap.canonical_json || JSON.stringify(snap, null, 2), "application/json");
+    setWhisper(`Exported RFC-8785 design/v2 snapshot (${snap.bytes}B · sim_sha ${snap.sim_semantic_sha256.slice(0, 10)}…)`);
+  });
+  el("btn-add-cutout")?.addEventListener("click", () => {
+    if (!state.engine?.add_board_cutout_json || !state.circuit) return;
+    const bh = state.circuit.board.height_mm || 64;
+    state.circuit = JSON.parse(state.engine.add_board_cutout_json("HV Isolation Slot", 0, -bh * 0.34, 14, 2.5, false));
+    el("yaml-editor").value = state.engine.export_yaml();
+    refreshEngineeringReports();
+    renderSchematicSvg();
+    scheduleLiveMcpPush("add_board_cutout");
+    setWhisper("Added 14×2.5mm internal milling cutout slot (checked by DRC-303 & plotted to .gko)");
+  });
+  el("btn-add-zone")?.addEventListener("click", () => {
+    if (!state.engine?.add_copper_zone_json || !state.circuit) return;
+    const bw = state.circuit.board.width_mm || 92;
+    const bh = state.circuit.board.height_mm || 64;
+    state.circuit = JSON.parse(
+      state.engine.add_copper_zone_json("GND", "inner1", -bw * 0.42, -bh * 0.36, -4, bh * 0.36, 0.3),
+    );
+    el("yaml-editor").value = state.engine.export_yaml();
+    refreshEngineeringReports();
+    renderSchematicSvg();
+    scheduleLiveMcpPush("add_copper_zone");
+    setWhisper("Added Inner1 GND polygon copper pour zone (checked by DRC-304 & plotted to .g1l)");
+  });
 
   // Global dismiss for Context Menu & MCP Modal
   window.addEventListener("pointerdown", (e) => {

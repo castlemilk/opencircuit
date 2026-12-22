@@ -63,6 +63,53 @@ type ExplicitTraceSpec struct {
 	Points  [][2]float64
 }
 
+type BoardCutoutSpec struct {
+	ID, Label string
+	X, Y      float64
+	WidthMm   float64
+	HeightMm  float64
+	Plated    bool
+}
+
+type CopperZoneSpec struct {
+	ID, Net, Layer string
+	Outline        [][2]float64
+	ClearanceMm    float64
+	ThermalSpokes  bool
+	Priority       int
+}
+
+type NetDomainSpec struct {
+	Kind         string
+	VoltageNomV  float64
+	WidthBits    int
+	ClockDomain  string
+	TargetZ0Ohms float64
+}
+
+type DomainBridgeSpec struct {
+	ID, Kind, FromNet, ToNet string
+	VIhV, VIlV               float64
+	SamplePeriodNs           float64
+}
+
+type BoardConstraintsSpec struct {
+	FabProfile      string
+	MinTraceWidthMm float64
+	MinClearanceMm  float64
+}
+
+type VariantSpec struct {
+	Description string
+	DNP         []string
+}
+
+type AssertionSpec struct {
+	ID, Kind, Net, Component string
+	TargetV, TolerancePct    float64
+	MaxErrors                int
+}
+
 // CircuitBuilder provides a fluent, strongly typed Go DSL for constructing
 // OpenCircuit Protobuf circuits and full `opencircuit: v1` YAML documents.
 type CircuitBuilder struct {
@@ -79,6 +126,17 @@ type CircuitBuilder struct {
 	netRuleOrder   []string
 	diffPairs      []DiffPairSpec
 	explicitTraces []ExplicitTraceSpec
+	lockedNets     []string
+	boardOutline   [][2]float64
+	cutouts        []BoardCutoutSpec
+	zones          []CopperZoneSpec
+	domains        map[string]NetDomainSpec
+	domainOrder    []string
+	bridges        []DomainBridgeSpec
+	constraints    *BoardConstraintsSpec
+	variants       map[string]VariantSpec
+	variantOrder   []string
+	assertions     []AssertionSpec
 }
 
 func NewCircuit(id, name string) *CircuitBuilder {
@@ -100,6 +158,8 @@ func NewCircuit(id, name string) *CircuitBuilder {
 		sources:      make(map[string]SourceSpec),
 		catalogParts: make(map[string]CatalogPartSpec),
 		netRules:     make(map[string]NetRuleSpec),
+		domains:      make(map[string]NetDomainSpec),
+		variants:     make(map[string]VariantSpec),
 	}
 }
 
@@ -350,6 +410,63 @@ func (b *CircuitBuilder) AddExplicitTrace(tr ExplicitTraceSpec) *CircuitBuilder 
 	return b
 }
 
+func (b *CircuitBuilder) LockNet(netName string) *CircuitBuilder {
+	b.lockedNets = append(b.lockedNets, netName)
+	return b
+}
+
+func (b *CircuitBuilder) SetBoardOutline(pts [][2]float64) *CircuitBuilder {
+	b.boardOutline = append([][2]float64(nil), pts...)
+	return b
+}
+
+func (b *CircuitBuilder) AddCutout(c BoardCutoutSpec) *CircuitBuilder {
+	b.cutouts = append(b.cutouts, c)
+	return b
+}
+
+func (b *CircuitBuilder) AddZone(z CopperZoneSpec) *CircuitBuilder {
+	if z.Layer == "" {
+		z.Layer = "top"
+	}
+	if z.ClearanceMm == 0 {
+		z.ClearanceMm = 0.25
+	}
+	b.zones = append(b.zones, z)
+	return b
+}
+
+func (b *CircuitBuilder) AddDomain(netName string, d NetDomainSpec) *CircuitBuilder {
+	if _, exists := b.domains[netName]; !exists {
+		b.domainOrder = append(b.domainOrder, netName)
+	}
+	b.domains[netName] = d
+	return b
+}
+
+func (b *CircuitBuilder) AddBridge(br DomainBridgeSpec) *CircuitBuilder {
+	b.bridges = append(b.bridges, br)
+	return b
+}
+
+func (b *CircuitBuilder) SetConstraints(c BoardConstraintsSpec) *CircuitBuilder {
+	b.constraints = &c
+	return b
+}
+
+func (b *CircuitBuilder) AddVariant(name string, v VariantSpec) *CircuitBuilder {
+	if _, exists := b.variants[name]; !exists {
+		b.variantOrder = append(b.variantOrder, name)
+	}
+	b.variants[name] = v
+	return b
+}
+
+func (b *CircuitBuilder) AddAssertion(a AssertionSpec) *CircuitBuilder {
+	b.assertions = append(b.assertions, a)
+	return b
+}
+
 // ToYAML serializes the circuit into a complete `opencircuit: v1` YAML document.
 func (b *CircuitBuilder) ToYAML() string {
 	var sb strings.Builder
@@ -373,11 +490,25 @@ func (b *CircuitBuilder) ToYAML() string {
 	if b.gndCopperPour {
 		sb.WriteString("  gnd_copper_pour: true\n")
 	}
+	if len(b.boardOutline) >= 3 {
+		pts := make([]string, 0, len(b.boardOutline))
+		for _, pt := range b.boardOutline {
+			pts = append(pts, fmt.Sprintf("[%g, %g]", pt[0], pt[1]))
+		}
+		fmt.Fprintf(&sb, "  outline: [%s]\n", strings.Join(pts, ", "))
+	}
 	if len(b.keepouts) > 0 {
 		sb.WriteString("  keepouts:\n")
 		for _, k := range b.keepouts {
 			fmt.Fprintf(&sb, "    - { id: %s, label: %q, kind: %s, center_mm: { x: %g, y: %g }, width_mm: %g, height_mm: %g }\n",
 				k.ID, k.Label, k.Kind, k.X, k.Y, k.WidthMm, k.HeightMm)
+		}
+	}
+	if len(b.cutouts) > 0 {
+		sb.WriteString("  cutouts:\n")
+		for _, c := range b.cutouts {
+			fmt.Fprintf(&sb, "    - { id: %s, label: %q, center_mm: { x: %g, y: %g }, width_mm: %g, height_mm: %g, plated: %t }\n",
+				c.ID, c.Label, c.X, c.Y, c.WidthMm, c.HeightMm, c.Plated)
 		}
 	}
 	if len(b.layers) > 0 {
@@ -445,8 +576,11 @@ func (b *CircuitBuilder) ToYAML() string {
 	for _, n := range b.circuit.Nets {
 		fmt.Fprintf(&sb, "  %s: [%s]\n", n.Name, strings.Join(n.Connections, ", "))
 	}
-	if len(b.netRuleOrder) > 0 || len(b.diffPairs) > 0 || len(b.explicitTraces) > 0 {
+	if len(b.netRuleOrder) > 0 || len(b.diffPairs) > 0 || len(b.explicitTraces) > 0 || len(b.lockedNets) > 0 {
 		sb.WriteString("routing:\n  strategy: octilinear\n  avoid_keepouts: true\n")
+		if len(b.lockedNets) > 0 {
+			fmt.Fprintf(&sb, "  locked_nets: [%s]\n", strings.Join(b.lockedNets, ", "))
+		}
 		if len(b.netRuleOrder) > 0 {
 			sb.WriteString("  net_rules:\n")
 			for _, name := range b.netRuleOrder {
@@ -493,6 +627,76 @@ func (b *CircuitBuilder) ToYAML() string {
 				fmt.Fprintf(&sb, "    - { net: %s, layer: %s, width_mm: %g, points: [%s] }\n",
 					tr.Net, tr.Layer, tr.WidthMm, strings.Join(pts, ", "))
 			}
+		}
+	}
+	if len(b.zones) > 0 {
+		sb.WriteString("zones:\n")
+		for _, z := range b.zones {
+			pts := make([]string, 0, len(z.Outline))
+			for _, pt := range z.Outline {
+				pts = append(pts, fmt.Sprintf("[%g, %g]", pt[0], pt[1]))
+			}
+			fmt.Fprintf(&sb, "  - { id: %s, net: %s, layer: %s, outline: [%s], clearance_mm: %g, thermal_spokes: %t, priority: %d }\n",
+				z.ID, z.Net, z.Layer, strings.Join(pts, ", "), z.ClearanceMm, z.ThermalSpokes, z.Priority)
+		}
+	}
+	if len(b.domainOrder) > 0 {
+		sb.WriteString("domains:\n")
+		for _, netName := range b.domainOrder {
+			d := b.domains[netName]
+			parts := []string{fmt.Sprintf("kind: %s", d.Kind)}
+			if d.VoltageNomV > 0 {
+				parts = append(parts, fmt.Sprintf("voltage_nom_v: %g", d.VoltageNomV))
+			}
+			if d.WidthBits > 0 {
+				parts = append(parts, fmt.Sprintf("width_bits: %d", d.WidthBits))
+			}
+			if d.ClockDomain != "" {
+				parts = append(parts, fmt.Sprintf("clock_domain: %s", d.ClockDomain))
+			}
+			fmt.Fprintf(&sb, "  %s: { %s }\n", netName, strings.Join(parts, ", "))
+		}
+	}
+	if len(b.bridges) > 0 {
+		sb.WriteString("bridges:\n")
+		for _, br := range b.bridges {
+			fmt.Fprintf(&sb, "  - { id: %s, kind: %s, from_net: %s, to_net: %s, v_il_v: %g, v_ih_v: %g }\n",
+				br.ID, br.Kind, br.FromNet, br.ToNet, br.VIlV, br.VIhV)
+		}
+	}
+	if b.constraints != nil {
+		sb.WriteString("constraints:\n")
+		if b.constraints.FabProfile != "" {
+			fmt.Fprintf(&sb, "  fab_profile: %s\n", b.constraints.FabProfile)
+		}
+		if b.constraints.MinTraceWidthMm > 0 {
+			fmt.Fprintf(&sb, "  min_trace_width_mm: %g\n", b.constraints.MinTraceWidthMm)
+		}
+		if b.constraints.MinClearanceMm > 0 {
+			fmt.Fprintf(&sb, "  min_clearance_mm: %g\n", b.constraints.MinClearanceMm)
+		}
+	}
+	if len(b.variantOrder) > 0 {
+		sb.WriteString("variants:\n")
+		for _, name := range b.variantOrder {
+			v := b.variants[name]
+			fmt.Fprintf(&sb, "  %s:\n    description: %q\n    dnp: [%s]\n", name, v.Description, strings.Join(v.DNP, ", "))
+		}
+	}
+	if len(b.assertions) > 0 {
+		sb.WriteString("assertions:\n")
+		for _, a := range b.assertions {
+			parts := []string{fmt.Sprintf("id: %s", a.ID), fmt.Sprintf("kind: %s", a.Kind)}
+			if a.Net != "" {
+				parts = append(parts, fmt.Sprintf("net: %s", a.Net))
+			}
+			if a.TargetV != 0 {
+				parts = append(parts, fmt.Sprintf("target_v: %g", a.TargetV))
+			}
+			if a.Kind == "drc_clean" {
+				parts = append(parts, fmt.Sprintf("max_errors: %d", a.MaxErrors))
+			}
+			fmt.Fprintf(&sb, "  - { %s }\n", strings.Join(parts, ", "))
 		}
 	}
 	return sb.String()

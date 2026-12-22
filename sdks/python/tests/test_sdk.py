@@ -84,3 +84,22 @@ def test_python_extended_spec_layers_sources_catalog_and_routing():
     )
     for needle in ("layers:", "ground_plane", "sources:", "part_id: esp32_c3_mini_1", "routing:", "net_rules:", "diff_pairs:", "explicit_traces:", "rf_antenna"):
         assert needle in yaml_text, f"missing {needle} in YAML"
+
+
+def test_python_spec_v2_seven_pillars():
+    yaml_text = (
+        CircuitBuilder("py-v2-full", "Python 7-Pillar Board")
+        .set_board_outline([(-45.0, -28.0), (45.0, -28.0), (45.0, 20.0), (35.0, 28.0), (-45.0, 28.0)])
+        .add_cutout("HV_SLOT", (0.0, -20.0), 12.0, 2.5, label="Creepage Slot")
+        .add_zone("Z_GND", "GND", [(-40.0, -14.0), (40.0, -14.0), (40.0, 20.0), (-40.0, 20.0)], layer="inner1", clearance_mm=0.3)
+        .add_domain("SENSE_A", "analog", voltage_nom_v=3.3)
+        .add_domain("DIG_OUT", "digital", voltage_nom_v=3.3, width_bits=1)
+        .add_bridge("BR1", "schmitt_comparator", "SENSE_A", "DIG_OUT", v_il_v=0.9, v_ih_v=2.1)
+        .set_constraints(fab_profile="jlcpcb_4l_standard", min_trace_width_mm=0.15)
+        .add_variant("prod", description="Production SKU", dnp=["LED_DBG"])
+        .add_assertion("drc0", "drc_clean", max_errors=0)
+        .lock_net("SENSE_A")
+        .to_yaml()
+    )
+    for needle in ("outline:", "cutouts:", "zones:", "domains:", "bridges:", "constraints:", "variants:", "assertions:", "locked_nets:"):
+        assert needle in yaml_text, f"missing {needle} in Python v2 YAML"

@@ -100,3 +100,24 @@ func TestGoBuilderExtendedSpecYAML(t *testing.T) {
 		}
 	}
 }
+
+func TestGoBuilderSevenPillarsSpecV2(t *testing.T) {
+	yaml := NewCircuit("go-v2-full", "Go 7-Pillar Board").
+		SetBoardOutline([][2]float64{{-45, -28}, {45, -28}, {45, 20}, {35, 28}, {-45, 28}}).
+		AddCutout(BoardCutoutSpec{ID: "HV_SLOT", Label: "Creepage Slot", X: 0, Y: -20, WidthMm: 12, HeightMm: 2.5}).
+		AddZone(CopperZoneSpec{ID: "Z_GND", Net: "GND", Layer: "inner1", Outline: [][2]float64{{-40, -14}, {40, -14}, {40, 20}, {-40, 20}}, ClearanceMm: 0.3, ThermalSpokes: true}).
+		AddDomain("SENSE_A", NetDomainSpec{Kind: "analog", VoltageNomV: 3.3}).
+		AddDomain("DIG_OUT", NetDomainSpec{Kind: "digital", VoltageNomV: 3.3, WidthBits: 1}).
+		AddBridge(DomainBridgeSpec{ID: "BR1", Kind: "schmitt_comparator", FromNet: "SENSE_A", ToNet: "DIG_OUT", VIlV: 0.9, VIhV: 2.1}).
+		SetConstraints(BoardConstraintsSpec{FabProfile: "jlcpcb_4l_standard", MinTraceWidthMm: 0.15}).
+		AddVariant("prod", VariantSpec{Description: "Production SKU", DNP: []string{"LED_DBG"}}).
+		AddAssertion(AssertionSpec{ID: "drc0", Kind: "drc_clean", MaxErrors: 0}).
+		LockNet("SENSE_A").
+		ToYAML()
+
+	for _, needle := range []string{"outline:", "cutouts:", "zones:", "domains:", "bridges:", "constraints:", "variants:", "assertions:", "locked_nets:"} {
+		if !strings.Contains(yaml, needle) {
+			t.Fatalf("expected %q in Go v2 YAML:\n%s", needle, yaml)
+		}
+	}
+}

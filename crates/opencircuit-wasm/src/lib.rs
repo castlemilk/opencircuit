@@ -2680,6 +2680,152 @@ mod browser {
             .to_string())
         }
 
+        /// Compiles `opencircuit: v1` YAML with an optional named assembly SKU `variant` (DNP exclusions & overrides).
+        pub fn compile_yaml_variant_json(
+            &mut self,
+            yaml_src: &str,
+            variant: Option<String>,
+        ) -> Result<String, JsValue> {
+            let (circuit, diagnostics) = compile_yaml_with_variant(yaml_src, variant.as_deref())
+                .map_err(|e| JsValue::from_str(&e.to_string()))?;
+            self.set_circuit_internal(circuit);
+            Ok(serde_json::json!({
+                "circuit": &self.circuit,
+                "active_variant": &self.circuit.active_variant,
+                "diagnostics": diagnostics,
+            })
+            .to_string())
+        }
+
+        /// Evaluates declarative `assertions:` contracts (Hardware TDD) against live MNA + DRC and returns Spec v2 summary.
+        pub fn evaluate_assertions_json(&self) -> String {
+            let frame = self.simulator.last_frame();
+            let drc = run_drc_erc(&self.circuit, Some(frame));
+            let report = evaluate_circuit_assertions(&self.circuit, Some(frame), &drc);
+            let snap = build_canonical_snapshot(&self.circuit);
+            serde_json::json!({
+                "assertions": report,
+                "drc_errors": drc.error_count,
+                "drc_warnings": drc.warning_count,
+                "active_variant": self.circuit.active_variant,
+                "domains_count": self.circuit.net_domains.len(),
+                "bridges_count": self.circuit.bridges.len(),
+                "cutouts_count": self.circuit.board.cutouts.len(),
+                "zones_count": self.circuit.board.zones.len(),
+                "outline_vertices": self.circuit.board.outline.len(),
+                "locked_nets": self.circuit.routing.locked_nets,
+                "canonical": {
+                    "schema": snap.schema,
+                    "source_sha256": snap.source_sha256,
+                    "sim_semantic_sha256": snap.sim_semantic_sha256,
+                }
+            })
+            .to_string()
+        }
+
+        /// Exports the deterministic RFC-8785 `opencircuit.design/v2` canonical snapshot with dual SHA-256 receipts.
+        pub fn export_canonical_snapshot_json(&self) -> String {
+            let snap = build_canonical_snapshot(&self.circuit);
+            let val = serde_json::to_value(&snap).unwrap_or(serde_json::Value::Null);
+            let canonical_json = to_canonical_json(&val);
+            serde_json::json!({
+                "schema": snap.schema,
+                "source_sha256": snap.source_sha256,
+                "sim_semantic_sha256": snap.sim_semantic_sha256,
+                "bytes": canonical_json.len(),
+                "locked_nets": snap.locked_nets,
+                "canonical_json": canonical_json,
+            })
+            .to_string()
+        }
+
+        /// Adds an internal PCB milling cutout / isolation slot (`board.cutouts[]`) and updates 3D & DRC.
+        pub fn add_board_cutout_json(
+            &mut self,
+            label: &str,
+            x_mm: f64,
+            y_mm: f64,
+            width_mm: f64,
+            height_mm: f64,
+            plated: bool,
+        ) -> String {
+            self.push_undo_internal();
+            let mut idx = 1usize;
+            let id = loop {
+                let cand = format!("SLOT{idx}");
+                if !self.circuit.board.cutouts.iter().any(|c| c.id == cand) {
+                    break cand;
+                }
+                idx += 1;
+            };
+            self.circuit.board.cutouts.push(BoardCutout {
+                id: id.clone(),
+                label: if label.trim().is_empty() { format!("Isolation Slot {id}") } else { label.trim().into() },
+                center_mm: Vec2::new(x_mm, y_mm),
+                width_mm: width_mm.clamp(1.0, 60.0),
+                height_mm: height_mm.clamp(1.0, 40.0),
+                plated,
+            });
+            self.mesh_dirty = true;
+            self.get_circuit_json()
+        }
+
+        /// Adds a net-bound polygon copper pour zone (`board.zones[]`) on Top/Inner1/Inner2/Bottom.
+        pub fn add_copper_zone_json(
+            &mut self,
+            net: &str,
+            layer_str: &str,
+            x_min: f64,
+            y_min: f64,
+            x_max: f64,
+            y_max: f64,
+            clearance_mm: f64,
+        ) -> String {
+            self.push_undo_internal();
+            let mut idx = 1usize;
+            let id = loop {
+                let cand = format!("ZONE{idx}");
+                if !self.circuit.board.zones.iter().any(|z| z.id == cand) {
+                    break cand;
+                }
+                idx += 1;
+            };
+            let layer = match layer_str.trim().to_ascii_lowercase().as_str() {
+                "inner1" | "l2" => CopperLayer::Inner1,
+                "inner2" | "l3" => CopperLayer::Inner2,
+                "bottom" | "l4" => CopperLayer::Bottom,
+                _ => CopperLayer::Top,
+            };
+            self.circuit.board.zones.push(CopperZone {
+                id,
+                net: if net.trim().is_empty() { "GND".into() } else { net.trim().into() },
+                layer,
+                outline: vec![[x_min, y_min], [x_max, y_min], [x_max, y_max], [x_min, y_max]],
+                clearance_mm: clearance_mm.clamp(0.15, 2.0),
+                thermal_spokes: true,
+                priority: self.circuit.board.zones.len() as u32 + 1,
+            });
+            self.mesh_dirty = true;
+            self.get_circuit_json()
+        }
+
+        /// Toggles manual copper locking (`routing.locked_nets`) for `net_name`.
+        pub fn toggle_locked_net_json(&mut self, net_name: &str) -> String {
+            self.push_undo_internal();
+            if let Some(pos) = self
+                .circuit
+                .routing
+                .locked_nets
+                .iter()
+                .position(|n| n.eq_ignore_ascii_case(net_name))
+            {
+                self.circuit.routing.locked_nets.remove(pos);
+            } else {
+                self.circuit.routing.locked_nets.push(net_name.to_string());
+            }
+            self.get_circuit_json()
+        }
+
         fn push_undo_internal(&mut self) {
             self.undo_stack.push(self.circuit.clone());
             if self.undo_stack.len() > 25 {

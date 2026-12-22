@@ -115,6 +115,81 @@ export interface ExplicitViaSpec {
   drill_diameter_mm?: number;
 }
 
+export interface BoardCutoutSpec {
+  id: string;
+  label?: string;
+  center_mm: { x: number; y: number };
+  width_mm: number;
+  height_mm: number;
+  plated?: boolean;
+}
+
+export interface CopperZoneSpec {
+  id: string;
+  net: string;
+  layer?: CopperLayerName;
+  outline: Array<[number, number]>;
+  clearance_mm?: number;
+  thermal_spokes?: boolean;
+  priority?: number;
+}
+
+export interface NetDomainSpec {
+  kind: "analog" | "digital" | "power" | "rf" | "mixed";
+  voltage_nom_v?: number;
+  width_bits?: number;
+  clock_domain?: string;
+  target_z0_ohms?: number;
+}
+
+export interface DomainBridgeSpec {
+  id: string;
+  kind: "adc_threshold" | "dac_driver" | "schmitt_comparator" | "level_shifter" | "opto_isolator";
+  from_net: string;
+  to_net: string;
+  v_ref_v?: number;
+  v_ih_v?: number;
+  v_il_v?: number;
+  hysteresis_v?: number;
+  sample_period_ns?: number;
+  isolation_kv?: number;
+}
+
+export interface BoardConstraintsSpec {
+  fab_profile?: "jlcpcb_4l_standard" | "oshpark_2l" | "pcbway_hdi";
+  min_trace_width_mm?: number;
+  min_clearance_mm?: number;
+  min_edge_clearance_mm?: number;
+  power_net_min_width_mm?: number;
+  min_via_drill_mm?: number;
+  min_annular_ring_mm?: number;
+  check_acid_traps?: boolean;
+  waivers?: Array<{ code: string; target?: string; reason: string; reviewer: string }>;
+}
+
+export interface VariantSpec {
+  description?: string;
+  dnp?: string[];
+  overrides?: Record<string, { value?: number | string; color?: string; label?: string; part_id?: string; closed?: boolean }>;
+}
+
+export interface AssertionSpec {
+  id: string;
+  kind: "net_voltage" | "max_temp_c" | "component_current_ma" | "led_active" | "total_power_w" | "drc_clean";
+  net?: string;
+  component?: string;
+  target_v?: number;
+  tolerance_pct?: number;
+  min_v?: number;
+  max_v?: number;
+  max_c?: number;
+  min_ma?: number;
+  max_ma?: number;
+  min_luminance?: number;
+  max_w?: number;
+  max_errors?: number;
+}
+
 /**
  * Fluent TypeScript Circuit-as-Code Builder producing strongly typed Protobuf
  * `Circuit` messages and full `opencircuit: v1` YAML documents (with layers,
@@ -136,6 +211,15 @@ export class CircuitBuilder {
   private readonly diffPairs: DiffPairSpec[] = [];
   private readonly explicitTraces: ExplicitTraceSpec[] = [];
   private readonly explicitVias: ExplicitViaSpec[] = [];
+  private readonly lockedNets: string[] = [];
+  private boardOutline: Array<[number, number]> = [];
+  private readonly cutouts: BoardCutoutSpec[] = [];
+  private readonly zones: CopperZoneSpec[] = [];
+  private readonly domains: Record<string, NetDomainSpec> = {};
+  private readonly bridges: DomainBridgeSpec[] = [];
+  private boardConstraints?: BoardConstraintsSpec;
+  private readonly variants: Record<string, VariantSpec> = {};
+  private readonly assertions: AssertionSpec[] = [];
 
   constructor(id: string, name: string, description = "") {
     this.circuit = create(CircuitSchema, {
@@ -226,6 +310,51 @@ export class CircuitBuilder {
 
   addExplicitVia(spec: ExplicitViaSpec): this {
     this.explicitVias.push({ outer_diameter_mm: 1.0, drill_diameter_mm: 0.45, ...spec });
+    return this;
+  }
+
+  lockNet(netName: string): this {
+    if (!this.lockedNets.includes(netName)) this.lockedNets.push(netName);
+    return this;
+  }
+
+  setBoardOutline(points: Array<[number, number]>): this {
+    this.boardOutline = points.map(([x, y]) => [x, y]);
+    return this;
+  }
+
+  addCutout(spec: BoardCutoutSpec): this {
+    this.cutouts.push({ plated: false, ...spec });
+    return this;
+  }
+
+  addZone(spec: CopperZoneSpec): this {
+    this.zones.push({ layer: "top", clearance_mm: 0.25, thermal_spokes: true, priority: 0, ...spec });
+    return this;
+  }
+
+  addDomain(netName: string, spec: NetDomainSpec): this {
+    this.domains[netName] = { ...spec };
+    return this;
+  }
+
+  addBridge(spec: DomainBridgeSpec): this {
+    this.bridges.push({ ...spec });
+    return this;
+  }
+
+  setConstraints(spec: BoardConstraintsSpec): this {
+    this.boardConstraints = { ...spec };
+    return this;
+  }
+
+  addVariant(name: string, spec: VariantSpec): this {
+    this.variants[name] = { ...spec };
+    return this;
+  }
+
+  addAssertion(spec: AssertionSpec): this {
+    this.assertions.push({ ...spec });
     return this;
   }
 
@@ -450,7 +579,9 @@ export class CircuitBuilder {
     };
     if (this.boardStyle) boardDoc.style = this.boardStyle;
     if (this.gndCopperPour !== undefined) boardDoc.gnd_copper_pour = this.gndCopperPour;
+    if (this.boardOutline.length >= 3) boardDoc.outline = this.boardOutline;
     if (this.keepouts.length > 0) boardDoc.keepouts = this.keepouts;
+    if (this.cutouts.length > 0) boardDoc.cutouts = this.cutouts;
     if (this.mountingHoles.length > 0) boardDoc.mounting_holes = this.mountingHoles;
 
     const doc: Record<string, unknown> = {
@@ -461,6 +592,9 @@ export class CircuitBuilder {
       board: boardDoc,
     };
     if (this.layerStackup.length > 0) doc.layers = this.layerStackup;
+    if (this.zones.length > 0) doc.zones = this.zones;
+    if (Object.keys(this.domains).length > 0) doc.domains = this.domains;
+    if (this.bridges.length > 0) doc.bridges = this.bridges;
     if (Object.keys(this.sources).length > 0) doc.sources = this.sources;
     doc.components = comps;
     doc.nets = nets;
@@ -471,7 +605,8 @@ export class CircuitBuilder {
       Object.keys(this.netRules).length > 0 ||
       this.diffPairs.length > 0 ||
       this.explicitTraces.length > 0 ||
-      this.explicitVias.length > 0;
+      this.explicitVias.length > 0 ||
+      this.lockedNets.length > 0;
     if (hasRouting) {
       const routingDoc: Record<string, unknown> = {
         strategy: this.routingStrategy,
@@ -481,8 +616,12 @@ export class CircuitBuilder {
       if (this.diffPairs.length > 0) routingDoc.diff_pairs = this.diffPairs;
       if (this.explicitTraces.length > 0) routingDoc.explicit_traces = this.explicitTraces;
       if (this.explicitVias.length > 0) routingDoc.explicit_vias = this.explicitVias;
+      if (this.lockedNets.length > 0) routingDoc.locked_nets = this.lockedNets;
       doc.routing = routingDoc;
     }
+    if (this.boardConstraints) doc.constraints = this.boardConstraints;
+    if (Object.keys(this.variants).length > 0) doc.variants = this.variants;
+    if (this.assertions.length > 0) doc.assertions = this.assertions;
     if (this.noiseProbes.length > 0) doc.spatial_noise_probes = this.noiseProbes;
 
     return stringifyYaml(doc);

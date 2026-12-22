@@ -5346,8 +5346,11 @@ function bindEvents(canvas) {
 
   el("btn-yaml-apply").onclick = () => {
     try {
-      const res = JSON.parse(state.engine.compile_yaml(el("yaml-editor").value));
+      const rawYaml = el("yaml-editor").value;
+      state.lastSourceYaml = rawYaml;
+      const res = JSON.parse(state.engine.compile_yaml(rawYaml));
       refreshCircuitState(true);
+      syncVariantSelectOptions("");
       el("yaml-status").textContent = res.diagnostics.length === 0 ? "Compiled cleanly" : `${res.diagnostics.length} notice(s)`;
       setWhisper(`Compiled YAML: ${state.circuit.name}`);
     } catch (err) {
@@ -6985,11 +6988,13 @@ function renderNetTree() {
     list.innerHTML = `<div class="tree-empty">No matching nets</div>`;
     return;
   }
+  const lockedSet = new Set((state.circuit.routing?.locked_nets || []).map((n) => String(n).toUpperCase()));
   for (const net of nets) {
     const up = net.name.toUpperCase();
     const dotCls = up === "GND" ? "gnd" : up.includes("VCC") || up.includes("VIN") || up.includes("VDD") || up.includes("5V") || up.includes("12V") ? "power" : "signal";
     const v = volts[net.name] ?? 0;
     const hl = state.highlightedNet === net.name;
+    const isLocked = lockedSet.has(up);
     const row = document.createElement("div");
     row.className = `tree-item ${hl ? "selected" : ""}`;
     row.dataset.netTreeName = net.name;
@@ -6997,8 +7002,22 @@ function renderNetTree() {
       <span class="net-dot ${dotCls}"></span>
       <span class="tree-item-id">${net.name}</span>
       <span class="tree-item-label"></span>
+      <button type="button" class="mini-btn mono" data-lock-net="${escAttr(net.name)}" style="padding:0 4px;font-size:10px;opacity:${isLocked ? "1" : "0.45"};margin-right:4px" title="${isLocked ? "Unlock copper routing on this net" : "Lock manual copper traces on this net across autoroutes"}">${isLocked ? "🔒" : "🔓"}</button>
       <span class="tree-item-val" data-net-val="${net.name}">${v.toFixed(2)}V</span>
     `;
+    const lockBtn = row.querySelector("[data-lock-net]");
+    if (lockBtn) {
+      lockBtn.onclick = (e) => {
+        e.stopPropagation();
+        if (!state.engine?.toggle_locked_net_json) return;
+        state.circuit = JSON.parse(state.engine.toggle_locked_net_json(net.name));
+        el("yaml-editor").value = state.engine.export_yaml();
+        renderNetTree();
+        renderSpecV2Panel();
+        const nowLocked = (state.circuit.routing?.locked_nets || []).some((n) => n.toUpperCase() === up);
+        setWhisper(nowLocked ? `Locked copper routing on net ${net.name} (preserved verbatim on autoroute)` : `Unlocked copper routing on net ${net.name}`);
+      };
+    }
     row.onclick = () => {
       setCrossProbedNet(state.highlightedNet === net.name ? null : net.name);
     };
@@ -7074,6 +7093,7 @@ function renderSpecV2Panel() {
     receiptEl.innerHTML =
       `<div><strong>design/v2</strong>${escapeHtml(variantTag)} · ${data.domains_count} domains · ${data.bridges_count} bridges · ${data.cutouts_count} cutouts · ${data.zones_count} zones · ${lockedCount} locked</div>` +
       `<div style="opacity:.82;margin-top:3px">src_sha256: <code>${escapeHtml(srcHash)}…</code> · sim_sha256: <code>${escapeHtml(simHash)}…</code></div>`;
+    syncVariantSelectOptions(data.active_variant || "");
 
     const a = data.assertions;
     if (!a || !a.outcomes || a.outcomes.length === 0) {
@@ -7089,6 +7109,44 @@ function renderSpecV2Panel() {
   } catch {
     receiptEl.textContent = "Canonical v2 receipt ready after WASM build";
   }
+}
+
+function parseYamlVariantNames(yamlStr) {
+  const lines = String(yamlStr || "").split(/\r?\n/);
+  const names = [];
+  let inVariants = false;
+  for (const line of lines) {
+    if (/^variants\s*:\s*$/.test(line)) {
+      inVariants = true;
+      continue;
+    }
+    if (inVariants) {
+      if (/^[A-Za-z0-9_-]+\s*:/.test(line)) break;
+      const m = line.match(/^  ([A-Za-z0-9_-]+)\s*:/);
+      if (m) names.push(m[1]);
+    }
+  }
+  return names;
+}
+
+function syncVariantSelectOptions(activeVariant = "") {
+  const sel = el("v2-variant-select");
+  if (!sel) return;
+  const yamlText = state.lastSourceYaml || el("yaml-editor")?.value || "";
+  const variants = parseYamlVariantNames(yamlText);
+  const currentOpts = Array.from(sel.options).map((o) => o.value);
+  const desired = ["", ...variants];
+  if (JSON.stringify(currentOpts) !== JSON.stringify(desired)) {
+    sel.innerHTML = `<option value="">Default (All Populated)</option>` +
+      variants.map((v) => `<option value="${escAttr(v)}">${escapeHtml(v)}</option>`).join("");
+  }
+  if (activeVariant && !variants.includes(activeVariant)) {
+    const opt = document.createElement("option");
+    opt.value = activeVariant;
+    opt.textContent = activeVariant;
+    sel.appendChild(opt);
+  }
+  sel.value = activeVariant || "";
 }
 
 async function refreshLabNotebookUi() {
@@ -7888,10 +7946,10 @@ function renderSchematicSvg() {
   for (const z of state.circuit.board.zones || []) {
     if (!z.outline || z.outline.length < 3) continue;
     const zl = String(z.layer || "top").toLowerCase();
-    if (zl === "top" && !state.layerVis.top) continue;
-    if (zl === "inner1" && !state.layerVis.inner1) continue;
-    if (zl === "inner2" && !state.layerVis.inner2) continue;
-    if (zl === "bottom" && !state.layerVis.bottom) continue;
+    if (zl === "top" && !state.layers.top) continue;
+    if (zl === "inner1" && !state.layers.inner1) continue;
+    if (zl === "inner2" && !state.layers.inner2) continue;
+    if (zl === "bottom" && !state.layers.bot) continue;
     const col = layerColor(zl);
     const pts = z.outline.map((p) => `${Number(p[0]).toFixed(2)},${Number(p[1]).toFixed(2)}`).join(" ");
     const cx = z.outline.reduce((a, p) => a + Number(p[0]), 0) / z.outline.length;
@@ -8092,8 +8150,12 @@ function renderSchematicSvg() {
       sym = `<rect x="${cx - 3.4}" y="${cy - 2.4}" width="6.8" height="4.8" rx="0.6" fill="#ffffff" stroke="${stroke}" stroke-width="${sw}"/><text x="${cx}" y="${cy + 0.8}" text-anchor="middle" fill="${stroke}" font-size="1.8" font-family="monospace">${c.id}</text>`;
     }
 
+    const isDnp = String(c.metadata?.dnp || "").toLowerCase() === "true";
     const selRing = isSel ? `<circle cx="${cx}" cy="${cy}" r="5.2" fill="none" stroke="#dc3826" stroke-width="0.45" stroke-dasharray="1.2,0.8"/>` : "";
-    const currTxt = st ? `${(Math.abs(st.current_a) * 1000).toFixed(0)}mA` : "";
+    const dnpOverlay = isDnp
+      ? `<line x1="${cx - 3.6}" y1="${cy - 2.6}" x2="${cx + 3.6}" y2="${cy + 2.6}" stroke="#dc3826" stroke-width="0.55" stroke-dasharray="1.0,0.6"/><line x1="${cx - 3.6}" y1="${cy + 2.6}" x2="${cx + 3.6}" y2="${cy - 2.6}" stroke="#dc3826" stroke-width="0.55" stroke-dasharray="1.0,0.6"/>`
+      : "";
+    const currTxt = isDnp ? "DNP" : st ? `${(Math.abs(st.current_a) * 1000).toFixed(0)}mA` : "";
     // Interactive pin pads for 2D Schematic Pin-to-Pin Wiring
     const rad = (c.rotation_deg * Math.PI) / 180;
     const cs = Math.cos(rad), sn = Math.sin(rad);
@@ -8105,7 +8167,7 @@ function renderSchematicSvg() {
         return `<circle class="sch-pin" data-pin-comp="${c.id}" data-pin-name="${p.name}" cx="${px.toFixed(2)}" cy="${py.toFixed(2)}" r="${isWiringSrc ? 1.25 : 0.85}" fill="${isWiringSrc ? "#dc3826" : "#ffffff"}" stroke="${isWiringSrc ? "#dc3826" : "#1a1a1a"}" stroke-width="0.38" style="cursor:crosshair"><title>Wire ${c.id}.${p.name} (${p.net_name || "unconnected"})</title></circle>`;
       })
       .join("");
-    out += `<g data-comp="${c.id}" style="cursor:pointer">${selRing}${sym}<text x="${cx}" y="${cy - 4.0}" text-anchor="middle" fill="${isSel ? "#dc3826" : "#1a1a1a"}" font-size="2.05" font-family="monospace">${c.id}</text><text class="sch-cur-lbl" data-cur-id="${c.id}" x="${cx}" y="${cy + 5.2}" text-anchor="middle" fill="#787873" font-size="1.7" font-family="monospace">${currTxt}</text></g>${pinDots}`;
+    out += `<g data-comp="${c.id}" style="cursor:pointer" opacity="${isDnp ? "0.38" : "1"}">${selRing}${sym}${dnpOverlay}<text x="${cx}" y="${cy - 4.0}" text-anchor="middle" fill="${isSel ? "#dc3826" : "#1a1a1a"}" font-size="2.05" font-family="monospace">${c.id}${isDnp ? " [DNP]" : ""}</text><text class="sch-cur-lbl" data-cur-id="${c.id}" x="${cx}" y="${cy + 5.2}" text-anchor="middle" fill="${isDnp ? "#dc3826" : "#787873"}" font-size="1.7" font-family="monospace">${currTxt}</text></g>${pinDots}`;
   }
 
   svg.innerHTML = out;
@@ -9260,6 +9322,41 @@ function escAttr(s) {
 }
 const escapeHtml = escAttr;
 
+let _sqliteCmdkTimer = null;
+function scheduleSqliteCmdKSearch(rawQ) {
+  if (state.cmdkSqliteQuery === rawQ || state.cmdkSqlitePending === rawQ) return;
+  if (_sqliteCmdkTimer) clearTimeout(_sqliteCmdkTimer);
+  _sqliteCmdkTimer = setTimeout(async () => {
+    state.cmdkSqlitePending = rawQ;
+    try {
+      const res = await fetch(`${WORKSPACE_API_BASE}/api/v1/state/search?q=${encodeURIComponent(rawQ)}`);
+      if (!res.ok) return;
+      const data = await res.json();
+      if ((el("cmdk-input")?.value || "").trim().toLowerCase() !== rawQ) return;
+      state.cmdkSqliteQuery = rawQ;
+      state.cmdkSqliteItems = (data.results || []).slice(0, 8).map((r) => ({
+        group: "SQLite Workspace DB (Runs · Notes · Revisions)",
+        title: `${r.title || r.id}`,
+        sub: r.snippet || `${r.kind} · ${r.circuitId || r.projectId || ""}`,
+        desc: `Stored in embedded SQLite WAL (${r.kind})`,
+        badge: String(r.kind || "db").toUpperCase(),
+        tag: "SQLITE",
+        icon: "layers",
+        action: () => {
+          if (r.kind === "project" && r.projectId && typeof openProjectById === "function") {
+            openProjectById(r.projectId);
+          } else {
+            document.querySelector('#tools-tabs [data-tool="perf"]')?.click();
+            refreshLabNotebookUi();
+            setWhisper(`Opened SQLite ${r.kind}: ${r.title || r.id}`);
+          }
+        },
+      }));
+      if (state.cmdkOpen) renderCmdKList();
+    } catch {}
+  }, 140);
+}
+
 function renderCmdKList() {
   const list = el("cmdk-list");
   const countEl = el("cmdk-count");
@@ -9294,6 +9391,12 @@ function renderCmdKList() {
       grouped.get(s.it.group).push(s.it);
     }
     filtered = groupOrder.flatMap((g) => grouped.get(g)).slice(0, 64);
+    if (rawQ.length >= 2) {
+      scheduleSqliteCmdKSearch(rawQ);
+      if (state.cmdkSqliteQuery === rawQ && Array.isArray(state.cmdkSqliteItems) && state.cmdkSqliteItems.length > 0) {
+        filtered = [...filtered, ...state.cmdkSqliteItems].slice(0, 72);
+      }
+    }
   } else {
     // Curated overview across Shaders, EMC Noise, Switches/Components, Actions & Circuits
     const switches = all.filter((it) => it.group === "Live Switches").slice(0, 2);
@@ -10790,6 +10893,25 @@ function wireProStudioFeatures() {
   });
 
   // Embedded SQLite WAL Lab Notebook: Record Runs, Compare Deltas, Pin Notes & Export .sqlite
+  el("v2-variant-select")?.addEventListener("change", (e) => {
+    if (!state.engine?.compile_yaml_variant_json) return;
+    const variant = e.target.value || "";
+    const yamlSrc = state.lastSourceYaml || el("yaml-editor")?.value || state.engine.export_yaml();
+    if (!state.lastSourceYaml && parseYamlVariantNames(yamlSrc).length > 0) {
+      state.lastSourceYaml = yamlSrc;
+    }
+    try {
+      const out = JSON.parse(state.engine.compile_yaml_variant_json(yamlSrc, variant || null));
+      state.circuit = out.circuit;
+      refreshEngineeringReports();
+      renderNetTree();
+      renderSchematicSvg();
+      refreshLabNotebookUi();
+      setWhisper(variant ? `Switched assembly SKU variant -> ${variant} (DNP footprints dimmed)` : "Switched to Default (All Populated) assembly SKU");
+    } catch (err) {
+      setWhisper(`Variant switch error: ${err}`);
+    }
+  });
   el("btn-storage-export-db")?.addEventListener("click", () => {
     window.open(`${WORKSPACE_API_BASE}/api/v1/storage/export.sqlite`, "_blank", "noopener");
     setWhisper("Downloading portable opencircuit-workspace.sqlite snapshot");

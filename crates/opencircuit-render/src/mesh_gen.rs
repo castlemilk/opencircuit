@@ -1256,7 +1256,30 @@ pub fn build_circuit_scene(
             }
         }
 
-        if !settings.show_components {
+        let is_dnp = comp
+            .metadata
+            .get("dnp")
+            .map(|v| v.eq_ignore_ascii_case("true"))
+            .unwrap_or(false);
+        if !settings.show_components || is_dnp {
+            if is_dnp && settings.show_components {
+                // Render bare-pad DNP ghost courtyard border so engineers clearly see unpopulated SKU pads
+                let (hx, hz) = opencircuit_core::component_courtyard_half(comp);
+                let gx = (hx as f32).clamp(1.6, 12.0);
+                let gz = (hz as f32).clamp(1.4, 12.0);
+                let gy = top_y + y_cu_off + 0.16;
+                let ghost_col = [0.56, 0.60, 0.68, 0.55];
+                let ghost_mat = [0.05, 0.65, 0.0, 5.0];
+                mb.add_box(Vec3::new(cx, gy, cz - gz), Vec3::new(gx, 0.05, 0.12), yaw, ghost_col, [0.0; 3], ghost_mat, [0.0; 4]);
+                mb.add_box(Vec3::new(cx, gy, cz + gz), Vec3::new(gx, 0.05, 0.12), yaw, ghost_col, [0.0; 3], ghost_mat, [0.0; 4]);
+                mb.add_box(Vec3::new(cx - gx, gy, cz), Vec3::new(0.12, 0.05, gz), yaw, ghost_col, [0.0; 3], ghost_mat, [0.0; 4]);
+                mb.add_box(Vec3::new(cx + gx, gy, cz), Vec3::new(0.12, 0.05, gz), yaw, ghost_col, [0.0; 3], ghost_mat, [0.0; 4]);
+                pick_boxes.push(PickBox {
+                    component_id: comp.id.clone(),
+                    min: Vec3::new(cx - gx, top_y, cz - gz),
+                    max: Vec3::new(cx + gx, top_y + 1.2, cz + gz),
+                });
+            }
             let comp_v_end = mb.vertices.len();
             if comp_v_end > comp_v_start {
                 comp_spans.push(CompVertexSpan {
@@ -3092,6 +3115,19 @@ mod tests {
             "expected outline + cutout + zone to add 3D geometry ({} vs {})",
             rich_scene.vertices.len(),
             base_scene.vertices.len()
+        );
+    }
+
+    #[test]
+    fn dnp_component_renders_unpopulated_footprint_ghost_instead_of_body() {
+        let mut circuit = opencircuit_core::load_preset("mosfet_led_driver").unwrap();
+        let populated = build_circuit_scene(&circuit, None, None, &RenderSettings::default());
+        circuit.components[0].metadata.insert("dnp".into(), "true".into());
+        let with_dnp = build_circuit_scene(&circuit, None, None, &RenderSettings::default());
+        assert!(with_dnp.vertices.len() < populated.vertices.len(), "DNP part should omit full 3D body");
+        assert!(
+            with_dnp.pick_boxes.iter().any(|p| p.component_id == circuit.components[0].id),
+            "DNP footprint should remain pickable in 3D"
         );
     }
 }

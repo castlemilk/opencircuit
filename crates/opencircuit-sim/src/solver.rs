@@ -258,6 +258,54 @@ impl LiveSimulator {
         self.last_frame = SimulationFrame::default();
     }
 
+    /// Mutates a component's primary value in-place without rebuilding net topology or
+    /// reallocating MNA matrices — used by Monte Carlo, parametric sweeps, and PVT corner runs.
+    #[inline]
+    pub fn set_component_primary_value_in_place(&mut self, comp_idx: usize, value: f64) {
+        if let Some(comp) = self.circuit.components.get_mut(comp_idx) {
+            comp.params.primary_value = value;
+        }
+    }
+
+    /// Updates ambient temperature in-place for fast PVT corner sweeps without rebuilding topology.
+    #[inline]
+    pub fn set_ambient_temp_c(&mut self, ambient_temp_c: f64) {
+        self.config.ambient_temp_c = ambient_temp_c;
+    }
+
+    /// Resets dynamic device memory & bridge latches for a fresh DC operating point trial
+    /// while optionally retaining a warm Newton-Raphson seed vector for 3-5x faster convergence.
+    pub fn reset_for_dc_trial(&mut self, warm_seed: Option<&[f64]>) {
+        self.time_s = 0.0;
+        let ambient = self.effective_ambient();
+        for mem in &mut self.memory {
+            *mem = DeviceMemory::new(ambient);
+        }
+        for br in &mut self.bridges {
+            br.high_state = false;
+            br.last_sample_t = f64::NEG_INFINITY;
+            br.latched_v_out = 0.0;
+        }
+        match warm_seed {
+            Some(seed) if seed.len() == self.last_solution.len() => {
+                self.last_solution.copy_from_slice(seed);
+            }
+            _ => self.last_solution.fill(0.0),
+        }
+    }
+
+    /// Returns a reference to the latest internal MNA solution vector for warm-start seeding.
+    #[inline]
+    pub fn solution_vector(&self) -> &[f64] {
+        &self.last_solution
+    }
+
+    /// Returns the number of compiled non-ground MNA nodes and their ordered net names.
+    #[inline]
+    pub fn node_names(&self) -> &[String] {
+        &self.node_names
+    }
+
     fn effective_ambient(&self) -> f64 {
         if self.config.ambient_temp_c > -50.0 {
             self.config.ambient_temp_c

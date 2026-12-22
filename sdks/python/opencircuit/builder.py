@@ -49,6 +49,8 @@ class CircuitBuilder:
         self._constraints: Optional[Dict[str, Any]] = None
         self._variants: Dict[str, Dict[str, Any]] = {}
         self._assertions: List[Dict[str, Any]] = []
+        self._testpoints: List[Dict[str, Any]] = []
+        self._analyses: Optional[Dict[str, Any]] = None
 
     def board(
         self,
@@ -356,6 +358,50 @@ class CircuitBuilder:
         self._domains[net_name] = entry
         return self
 
+    def add_testpoint(
+        self,
+        tp_id: str,
+        net: str,
+        pos: Tuple[float, float],
+        *,
+        diameter_mm: float = 1.2,
+        side: str = "top",
+        kind: str = "ict_nail",
+        label: str = "",
+    ) -> "CircuitBuilder":
+        entry: Dict[str, Any] = {
+            "id": tp_id,
+            "net": net,
+            "pos": [pos[0], pos[1]],
+            "diameter_mm": diameter_mm,
+            "side": side,
+            "kind": kind,
+        }
+        if label:
+            entry["label"] = label
+        self._testpoints.append(entry)
+        return self
+
+    def set_analyses(
+        self,
+        *,
+        corners: Optional[List[Dict[str, Any]]] = None,
+        monte_carlo: Optional[Dict[str, Any]] = None,
+        ac_sweep: Optional[Dict[str, Any]] = None,
+        parametric: Optional[Dict[str, Any]] = None,
+    ) -> "CircuitBuilder":
+        an: Dict[str, Any] = {}
+        if corners:
+            an["corners"] = corners
+        if monte_carlo:
+            an["monte_carlo"] = monte_carlo
+        if ac_sweep:
+            an["ac_sweep"] = ac_sweep
+        if parametric:
+            an["parametric"] = parametric
+        self._analyses = an if an else None
+        return self
+
     def add_bridge(
         self,
         bridge_id: str,
@@ -629,6 +675,10 @@ class CircuitBuilder:
             doc["variants"] = self._variants
         if self._assertions:
             doc["assertions"] = self._assertions
+        if self._testpoints:
+            doc["testpoints"] = self._testpoints
+        if self._analyses:
+            doc["analyses"] = self._analyses
         if self._noise_probes:
             doc["spatial_noise_probes"] = self._noise_probes
 

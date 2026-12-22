@@ -186,9 +186,9 @@ pub fn optimize_placement(
     let half_bw = (circuit.board.width_mm * 0.5 - 6.5).max(14.0);
     let half_bh = (circuit.board.height_mm * 0.5 - 6.5).max(12.0);
 
-    // Build adjacency weights from shared non-ground nets
-    let mut adj: Vec<Vec<(usize, f64)>> = vec![Vec::new(); n];
-    let mut net_members: BTreeMap<String, Vec<usize>> = BTreeMap::new();
+    // Build undirected unique edge list `(i, j, w)` with `i < j` so each pair computes sqrt ONCE per iter!
+    let mut edges: Vec<(usize, usize, f64)> = Vec::new();
+    let mut net_members: BTreeMap<&str, Vec<usize>> = BTreeMap::new();
     for (i, comp) in circuit.components.iter().enumerate() {
         for pin in &comp.pins {
             if pin.net_name.is_empty()
@@ -198,7 +198,7 @@ pub fn optimize_placement(
             {
                 continue;
             }
-            let list = net_members.entry(pin.net_name.clone()).or_default();
+            let list = net_members.entry(pin.net_name.as_str()).or_default();
             if !list.contains(&i) {
                 list.push(i);
             }
@@ -208,16 +208,26 @@ pub fn optimize_placement(
         if members.len() < 2 {
             continue;
         }
-        // Star/clique edge weight scaled inversely by fanout so power rails don't collapse everything
         let w = 1.0 / (members.len() as f64 - 1.0).powf(0.65);
-        for &i in members {
-            for &j in members {
-                if i != j {
-                    adj[i].push((j, w));
-                }
+        for a in 0..members.len() {
+            for b in (a + 1)..members.len() {
+                edges.push((members[a], members[b], w));
             }
         }
     }
+
+    // Precompute per-component signal-flow anchor stiffness
+    let anchor_ks: Vec<f64> = circuit
+        .components
+        .iter()
+        .map(|c| match c.kind {
+            ComponentKind::VoltageSource
+            | ComponentKind::CurrentSource
+            | ComponentKind::Clock => 0.34,
+            ComponentKind::Led | ComponentKind::Probe => 0.24,
+            _ => 0.10,
+        })
+        .collect();
 
     // Power / heat weight per component for ThermalSpread
     let heat_weights: Vec<f64> = circuit
@@ -304,24 +314,27 @@ pub fn optimize_placement(
         let step_cap = 0.45 + 3.2 * temp;
         forces.fill(Vec2::new(0.0, 0.0));
 
-        // 1. Net attraction forces (minimizing wirelength)
+        // 1. Net attraction forces (symmetric edge pass -> 2x fewer sqrts!)
         let k_attract = match strategy {
             PlacementStrategy::MinWirelength => 0.16,
             PlacementStrategy::ThermalSpread => 0.09,
             PlacementStrategy::CompactGrid => 0.05,
             PlacementStrategy::SignalFlow => 0.13,
         };
-        for i in 0..n {
-            for &(j, w) in &adj[i] {
-                let dx = pos[j].x - pos[i].x;
-                let dy = pos[j].y - pos[i].y;
-                let dist = (dx * dx + dy * dy).sqrt().max(0.1);
-                let ideal_dist = courtyards[i].0 + courtyards[j].0 + clearance;
-                if dist > ideal_dist {
-                    let pull = (dist - ideal_dist) * k_attract * w;
-                    forces[i].x += (dx / dist) * pull;
-                    forces[i].y += (dy / dist) * pull;
-                }
+        for &(i, j, w) in &edges {
+            let dx = pos[j].x - pos[i].x;
+            let dy = pos[j].y - pos[i].y;
+            let ideal_dist = courtyards[i].0 + courtyards[j].0 + clearance;
+            let dist2 = dx * dx + dy * dy;
+            if dist2 > ideal_dist * ideal_dist {
+                let dist = dist2.sqrt();
+                let pull = ((dist - ideal_dist) * k_attract * w) / dist;
+                let fx = dx * pull;
+                let fy = dy * pull;
+                forces[i].x += fx;
+                forces[i].y += fy;
+                forces[j].x -= fx;
+                forces[j].y -= fy;
             }
         }
 
@@ -329,33 +342,33 @@ pub fn optimize_placement(
         if matches!(strategy, PlacementStrategy::SignalFlow | PlacementStrategy::ThermalSpread) {
             for i in 0..n {
                 if let Some(tx) = flow_target_x[i] {
-                    let anchor_k = match circuit.components[i].kind {
-                        ComponentKind::VoltageSource
-                        | ComponentKind::CurrentSource
-                        | ComponentKind::Clock => 0.34,
-                        ComponentKind::Led | ComponentKind::Probe => 0.24,
-                        _ => 0.10,
-                    };
-                    forces[i].x += (tx - pos[i].x) * anchor_k;
+                    forces[i].x += (tx - pos[i].x) * anchor_ks[i];
                 }
             }
         }
 
         // 3. Courtyard non-overlap + thermal repulsion
+        let is_thermal = strategy == PlacementStrategy::ThermalSpread;
         for i in 0..n {
+            let pix = pos[i].x;
+            let piy = pos[i].y;
+            let cix = courtyards[i].0 + clearance;
+            let ciy = courtyards[i].1 + clearance;
             for j in (i + 1)..n {
-                let mut dx = pos[i].x - pos[j].x;
-                let mut dy = pos[i].y - pos[j].y;
-                if dx.abs() < 1e-4 && dy.abs() < 1e-4 {
-                    dx = 0.5 * ((i as f64) - (j as f64)).signum();
-                    dy = 0.35;
-                }
-                let min_dx = courtyards[i].0 + courtyards[j].0 + clearance;
-                let min_dy = courtyards[i].1 + courtyards[j].1 + clearance;
-                let ov_x = min_dx - dx.abs();
-                let ov_y = min_dy - dy.abs();
+                let mut dx = pix - pos[j].x;
+                let mut dy = piy - pos[j].y;
+                let min_dx = cix + courtyards[j].0;
+                let min_dy = ciy + courtyards[j].1;
+                let adx = dx.abs();
+                let ady = dy.abs();
+                let ov_x = min_dx - adx;
+                let ov_y = min_dy - ady;
 
                 if ov_x > 0.0 && ov_y > 0.0 {
+                    if adx < 1e-4 && ady < 1e-4 {
+                        dx = 0.5 * ((i as f64) - (j as f64)).signum();
+                        dy = 0.35;
+                    }
                     // Strong overlap separation along minimum penetration axis
                     if ov_x < ov_y {
                         let push = ov_x * 0.62 * dx.signum();
@@ -368,47 +381,50 @@ pub fn optimize_placement(
                     }
                 }
 
-                // Extra thermal spread force between hot components
-                if strategy == PlacementStrategy::ThermalSpread {
+                // Extra thermal spread force between hot components (squared-distance early exit!)
+                if is_thermal {
                     let h = heat_weights[i] * heat_weights[j];
                     if h > 0.25 {
                         let dist2 = (dx * dx + dy * dy).max(9.0);
-                        let dist = dist2.sqrt();
-                        if dist < 28.0 {
-                            let rep = (h * 42.0) / dist2;
-                            forces[i].x += (dx / dist) * rep;
-                            forces[i].y += (dy / dist) * rep;
-                            forces[j].x -= (dx / dist) * rep;
-                            forces[j].y -= (dy / dist) * rep;
+                        if dist2 < 784.0 {
+                            let dist = dist2.sqrt();
+                            let rep = (h * 42.0) / (dist2 * dist);
+                            forces[i].x += dx * rep;
+                            forces[i].y += dy * rep;
+                            forces[j].x -= dx * rep;
+                            forces[j].y -= dy * rep;
                         }
                     }
                 }
             }
         }
 
-        // 4. Gentle centering & corner mounting-hole keepout
+        // 4. Gentle centering & corner mounting-hole keepout (squared-distance early exit!)
         let mx = circuit.board.width_mm * 0.5 - 4.2;
         let mz = circuit.board.height_mm * 0.5 - 4.2;
         let mounts = [(-mx, -mz), (mx, -mz), (mx, mz), (-mx, mz)];
 
         for i in 0..n {
             forces[i].y += -pos[i].y * 0.008;
+            let keep = courtyards[i].0.max(courtyards[i].1) + 4.0;
+            let keep2 = keep * keep;
             for (hole_x, hole_y) in mounts {
                 let dx = pos[i].x - hole_x;
                 let dy = pos[i].y - hole_y;
-                let dist = (dx * dx + dy * dy).sqrt().max(0.1);
-                let keep = courtyards[i].0.max(courtyards[i].1) + 4.0;
-                if dist < keep {
-                    let push = (keep - dist) * 0.7;
-                    forces[i].x += (dx / dist) * push;
-                    forces[i].y += (dy / dist) * push;
+                let dist2 = dx * dx + dy * dy;
+                if dist2 < keep2 {
+                    let dist = dist2.sqrt().max(0.1);
+                    let push = ((keep - dist) * 0.7) / dist;
+                    forces[i].x += dx * push;
+                    forces[i].y += dy * push;
                 }
             }
 
-            let mag = (forces[i].x.powi(2) + forces[i].y.powi(2)).sqrt();
-            if mag > step_cap {
-                forces[i].x *= step_cap / mag;
-                forces[i].y *= step_cap / mag;
+            let mag2 = forces[i].x * forces[i].x + forces[i].y * forces[i].y;
+            if mag2 > step_cap * step_cap {
+                let scale = step_cap / mag2.sqrt();
+                forces[i].x *= scale;
+                forces[i].y *= scale;
             }
             pos[i].x = (pos[i].x + forces[i].x).clamp(-half_bw + courtyards[i].0 * 0.5, half_bw - courtyards[i].0 * 0.5);
             pos[i].y = (pos[i].y + forces[i].y).clamp(-half_bh + courtyards[i].1 * 0.5, half_bh - courtyards[i].1 * 0.5);

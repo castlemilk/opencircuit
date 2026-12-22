@@ -149,8 +149,77 @@ pub struct YamlDocument {
     /// Net-bound polygon copper pour zones (`zones:`) on top/inner1/inner2/bottom layers.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub zones: Vec<CopperZone>,
+    /// First-class DFT / ICT / Lab DSO testpoint pads (`testpoints:`).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub testpoints: Vec<YamlTestpoint>,
+    /// Declarative PVT corner, Monte Carlo yield/Cpk, AC Bode, and parametric verification plan (`analyses:`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub analyses: Option<DeclaredAnalysesSpec>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub spatial_noise_probes: Vec<SpatialNoiseSource>,
+}
+
+/// Flexible `[x, y]` or `{ x, y }` YAML coordinate helper for `testpoints:`.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(untagged)]
+pub enum YamlPos2 {
+    Array([f64; 2]),
+    Struct(Vec2),
+}
+
+impl YamlPos2 {
+    fn to_vec2(&self) -> Vec2 {
+        match *self {
+            Self::Array([x, y]) => Vec2::new(x, y),
+            Self::Struct(v) => v,
+        }
+    }
+}
+
+fn default_yaml_tp_diam() -> f64 {
+    1.2
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct YamlTestpoint {
+    pub id: String,
+    pub net: String,
+    #[serde(alias = "position_mm", alias = "position")]
+    pub pos: YamlPos2,
+    #[serde(default = "default_yaml_tp_diam")]
+    pub diameter_mm: f64,
+    #[serde(default)]
+    pub side: TestpointSide,
+    #[serde(default)]
+    pub kind: TestpointKind,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub label: String,
+}
+
+impl YamlTestpoint {
+    fn into_spec(self) -> TestpointSpec {
+        TestpointSpec {
+            id: self.id,
+            net: self.net,
+            position_mm: self.pos.to_vec2(),
+            diameter_mm: self.diameter_mm.clamp(0.4, 5.0),
+            side: self.side,
+            kind: self.kind,
+            label: self.label,
+        }
+    }
+
+    fn from_spec(tp: &TestpointSpec) -> Self {
+        Self {
+            id: tp.id.clone(),
+            net: tp.net.clone(),
+            pos: YamlPos2::Array([tp.position_mm.x, tp.position_mm.y]),
+            diameter_mm: tp.diameter_mm,
+            side: tp.side,
+            kind: tp.kind,
+            label: tp.label.clone(),
+        }
+    }
 }
 
 fn default_version() -> String {
@@ -189,6 +258,8 @@ pub struct YamlBoard {
     pub cutouts: Vec<BoardCutout>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub zones: Vec<CopperZone>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub testpoints: Vec<YamlTestpoint>,
 }
 
 fn default_board_w() -> f64 {
@@ -225,6 +296,7 @@ impl Default for YamlBoard {
             outline: Vec::new(),
             cutouts: Vec::new(),
             zones: Vec::new(),
+            testpoints: Vec::new(),
         }
     }
 }
@@ -576,6 +648,14 @@ pub fn compile_yaml_with_variant(
 
     let mut merged_zones = doc.board.zones;
     merged_zones.extend(doc.zones);
+    let mut merged_testpoints: Vec<TestpointSpec> = doc
+        .board
+        .testpoints
+        .into_iter()
+        .chain(doc.testpoints.into_iter())
+        .map(YamlTestpoint::into_spec)
+        .collect();
+    merged_testpoints.sort_by(|a, b| a.id.cmp(&b.id));
 
     circuit.board = BoardConfig {
         width_mm: doc.board.width_mm,
@@ -596,8 +676,10 @@ pub fn compile_yaml_with_variant(
         outline: doc.board.outline,
         cutouts: doc.board.cutouts,
         zones: merged_zones,
+        testpoints: merged_testpoints,
     };
     circuit.routing = doc.routing;
+    circuit.analyses = doc.analyses.filter(|a| !a.is_empty());
     circuit.constraints = doc.constraints;
     circuit.assertions = doc.assertions;
     circuit.active_variant = active_variant_out;
@@ -947,6 +1029,7 @@ pub fn export_yaml(circuit: &Circuit) -> Result<String, serde_yaml::Error> {
             outline: circuit.board.outline.clone(),
             cutouts: circuit.board.cutouts.clone(),
             zones: Vec::new(),
+            testpoints: Vec::new(),
         },
         layers: circuit.board.layer_stackup.clone(),
         modules: BTreeMap::new(),
@@ -961,6 +1044,13 @@ pub fn export_yaml(circuit: &Circuit) -> Result<String, serde_yaml::Error> {
         domains: circuit.net_domains.clone(),
         bridges: circuit.bridges.clone(),
         zones: circuit.board.zones.clone(),
+        testpoints: circuit
+            .board
+            .testpoints
+            .iter()
+            .map(YamlTestpoint::from_spec)
+            .collect(),
+        analyses: circuit.analyses.clone(),
         spatial_noise_probes: circuit.spatial_noise_probes.clone(),
     };
 

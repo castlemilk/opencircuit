@@ -472,6 +472,7 @@ impl From<pb::Circuit> for Circuit {
             active_variant: None,
             net_domains: std::collections::BTreeMap::new(),
             bridges: Vec::new(),
+            analyses: None,
             revision: c.revision,
         };
 

@@ -147,6 +147,13 @@ pub fn export_gerber_copper(circuit: &Circuit, layer: CopperLayer) -> String {
             register_ap(pad_d);
         }
     }
+    for tp in &circuit.board.testpoints {
+        let on_layer = (layer == CopperLayer::Top && tp.side == TestpointSide::Top)
+            || (layer == CopperLayer::Bottom && tp.side == TestpointSide::Bottom);
+        if on_layer {
+            register_ap(tp.diameter_mm);
+        }
+    }
 
     // Emit aperture table
     let mut sorted_aps: Vec<(usize, f64)> = apertures
@@ -215,6 +222,33 @@ pub fn export_gerber_copper(circuit: &Circuit, layer: CopperLayer) -> String {
                 "X{}Y{}D03*",
                 gerber_coord(via.position_mm.x),
                 gerber_coord(-via.position_mm.y)
+            );
+        }
+    }
+
+    // Flash DFT / ICT testpoint copper pads on Top / Bottom layers
+    let layer_tps: Vec<&TestpointSpec> = circuit
+        .board
+        .testpoints
+        .iter()
+        .filter(|tp| {
+            (layer == CopperLayer::Top && tp.side == TestpointSide::Top)
+                || (layer == CopperLayer::Bottom && tp.side == TestpointSide::Bottom)
+        })
+        .collect();
+    if !layer_tps.is_empty() {
+        let _ = writeln!(out, "G04 DFT / ICT Testpoint Copper Pads*");
+        for tp in layer_tps {
+            let d = lookup_ap(tp.diameter_mm);
+            if d != active_d {
+                let _ = writeln!(out, "D{}*", d);
+                active_d = d;
+            }
+            let _ = writeln!(
+                out,
+                "X{}Y{}D03*",
+                gerber_coord(tp.position_mm.x),
+                gerber_coord(-tp.position_mm.y)
             );
         }
     }
@@ -522,7 +556,38 @@ pub fn export_pick_and_place_csv(circuit: &Circuit) -> String {
     out
 }
 
-/// Builds the complete 9-file manufacturing CAM package (Full Gerbers + Mask + Silk + Paste + Drill + CPL).
+/// Generates an ICT Bed-of-Nails / Flying-Probe Testpoint Fixture CSV (`testpoints.csv`).
+pub fn export_testpoints_csv(circuit: &Circuit) -> String {
+    let mut out = String::with_capacity(512);
+    let _ = writeln!(out, "ID,Net,X_mm,Y_mm,Diameter_mm,Side,Kind,Label");
+    for tp in &circuit.board.testpoints {
+        let side = match tp.side {
+            TestpointSide::Top => "Top",
+            TestpointSide::Bottom => "Bottom",
+        };
+        let kind = match tp.kind {
+            TestpointKind::IctNail => "ict_nail",
+            TestpointKind::DsoProbe => "dso_probe",
+            TestpointKind::PogoPin => "pogo_pin",
+            TestpointKind::GndClip => "gnd_clip",
+        };
+        let _ = writeln!(
+            out,
+            "{},{},{:.3},{:.3},{:.2},{},{},\"{}\"",
+            tp.id,
+            tp.net,
+            tp.position_mm.x,
+            -tp.position_mm.y,
+            tp.diameter_mm,
+            side,
+            kind,
+            tp.label.replace('"', "'")
+        );
+    }
+    out
+}
+
+/// Builds the complete 9-file manufacturing CAM package (Full Gerbers + Mask + Silk + Paste + Drill + CPL + optional ICT Testpoints CSV).
 pub fn generate_cam_package(circuit: &Circuit) -> CamPackage {
     let gtl = export_gerber_copper(circuit, CopperLayer::Top);
     let gbl = export_gerber_copper(circuit, CopperLayer::Bottom);
@@ -576,6 +641,10 @@ pub fn generate_cam_package(circuit: &Circuit) -> CamPackage {
         make_file("drl", "Excellon NC", "Plated Drill Holes", drl),
         make_file("cpl.csv", "SMT Centroid CSV", "Pick & Place Assembly", cpl),
     ]);
+    if !circuit.board.testpoints.is_empty() {
+        let tp_csv = export_testpoints_csv(circuit);
+        files.push(make_file("testpoints.csv", "ICT Fixture CSV", "DFT Testpoints", tp_csv));
+    }
 
     CamPackage {
         circuit_id: circuit.id.clone(),
@@ -589,17 +658,31 @@ pub fn generate_cam_package(circuit: &Circuit) -> CamPackage {
     }
 }
 
-fn crc32_ieee(data: &[u8]) -> u32 {
-    let mut crc = 0xFFFF_FFFFu32;
-    for &b in data {
-        crc ^= b as u32;
-        for _ in 0..8 {
+const CRC32_TABLE: [u32; 256] = {
+    let mut table = [0u32; 256];
+    let mut i = 0usize;
+    while i < 256 {
+        let mut crc = i as u32;
+        let mut b = 0;
+        while b < 8 {
             crc = if crc & 1 != 0 {
                 (crc >> 1) ^ 0xEDB8_8320
             } else {
                 crc >> 1
             };
+            b += 1;
         }
+        table[i] = crc;
+        i += 1;
+    }
+    table
+};
+
+#[inline]
+fn crc32_ieee(data: &[u8]) -> u32 {
+    let mut crc = 0xFFFF_FFFFu32;
+    for &b in data {
+        crc = CRC32_TABLE[((crc ^ b as u32) & 0xFF) as usize] ^ (crc >> 8);
     }
     !crc
 }

@@ -1009,6 +1009,7 @@ impl McpServer {
                         "keepouts": circuit.board.keepouts.len(),
                         "cutouts": circuit.board.cutouts.len(),
                         "zones": circuit.board.zones.len(),
+                        "testpoints": circuit.board.testpoints.len(),
                         "mounting_holes": circuit.board.mounting_holes.len(),
                     },
                     "counts": {
@@ -1046,6 +1047,26 @@ impl McpServer {
                 self.circuits.insert(cid.clone(), circuit);
                 self.active_circuit_id = cid;
                 Ok(summary)
+            }
+            "run_declared_analyses" => {
+                let cid = self.resolve_circuit_id(args)?;
+                let c = self
+                    .circuits
+                    .get(&cid)
+                    .ok_or_else(|| format!("Circuit '{cid}' not found"))?;
+                let report = sim::run_declared_analyses(c);
+                Ok(json!({
+                    "circuit_id": cid,
+                    "has_analyses": report.has_analyses,
+                    "all_passed": report.all_passed,
+                    "passed_checks": report.passed_checks,
+                    "total_checks": report.total_checks,
+                    "wall_time_ms": (report.wall_time_ms * 100.0).round() / 100.0,
+                    "corners": report.corners,
+                    "monte_carlo": report.monte_carlo,
+                    "ac_sweep": report.ac_sweep,
+                    "parametric": report.parametric,
+                }))
             }
             other => Err(format!("Unknown OpenCircuit MCP tool '{other}'")),
         }
@@ -1450,6 +1471,16 @@ fn tool_definitions() -> Vec<Value> {
                 "required": ["yaml_source"]
             }
         }),
+        json!({
+            "name": "run_declared_analyses",
+            "description": "Execute the circuit's declarative `analyses:` verification plan (PVT operating corners, Monte Carlo yield/Cpk, AC Bode -3dB bandwidth/peaking, and parametric sweeps) and return structured pass/fail outcomes.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "circuit_id": { "type": "string", "description": "Target circuit ID (defaults to active circuit)" }
+                }
+            }
+        }),
     ]
 }
 
@@ -1482,6 +1513,8 @@ fn opencircuit_spec_payload() -> Value {
             },
             "layers": "[{ name: top|inner1|inner2|bottom, role: signal|ground_plane|power_plane|mixed, copper_oz, dielectric_mm, net }]",
             "zones": "[{ id, net, layer: top|inner1|inner2|bottom, outline: [[x, y], ...], clearance_mm, thermal_spokes, priority }]",
+            "testpoints": "[{ id, net, pos: [x, y], diameter_mm, side: top|bottom, kind: ict_nail|dso_probe|pogo_pin|gnd_clip, label }] (verified by ERC-407 & DRC-305 2.0mm ICT pitch; exported to CAM testpoints.csv)",
+            "analyses": "{ corners: [{ name, ambient_temp_c, supply_scale, tolerance_sigma }], monte_carlo: { trials, seed, target_net, min_v?, max_v?, max_temp_c? }, ac_sweep: { start_hz, stop_hz, target_net, min_bw_hz?, max_peaking_db? }, parametric: { component, start_value, stop_value, steps, target_net? } }",
             "domains": "Map<NetName, { kind: analog|digital|power|rf|mixed, voltage_nom_v?, width_bits?, clock_domain?, target_z0_ohms? }>",
             "bridges": "[{ id, kind: adc_threshold|dac_driver|schmitt_comparator|level_shifter|opto_isolator, from_net, to_net, v_ref_v?, v_ih_v?, v_il_v?, hysteresis_v?, sample_period_ns?, isolation_kv? }]",
             "modules": "Map<ModuleName, { description, ports: [NetName], components: Map<RefDes, Comp>, nets: Map<Net, PinRef[]> }>",
@@ -1618,11 +1651,11 @@ mod tests {
             .unwrap();
         assert_eq!(init["result"]["serverInfo"]["name"], "opencircuit-mcp");
 
-        // 2. Tools list exposes all 22 engineering tools
+        // 2. Tools list exposes all 23 engineering tools
         let tools = srv
             .handle_jsonrpc(&json!({ "jsonrpc": "2.0", "id": 2, "method": "tools/list" }))
             .unwrap();
-        assert_eq!(tools["result"]["tools"].as_array().unwrap().len(), 22);
+        assert_eq!(tools["result"]["tools"].as_array().unwrap().len(), 23);
 
         // 3. Drop an EMI noise component & analyze circuit performance
         let add_emi = srv

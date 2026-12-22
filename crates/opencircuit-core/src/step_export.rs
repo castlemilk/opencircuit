@@ -14,18 +14,19 @@ struct StepBuilder {
 }
 
 impl StepBuilder {
-    fn new() -> Self {
+    fn new(est_solids: usize) -> Self {
         Self {
             next_id: 100,
-            body: String::with_capacity(16_384),
-            solids: Vec::new(),
+            body: String::with_capacity((est_solids * 6_400).max(16_384)),
+            solids: Vec::with_capacity(est_solids),
         }
     }
 
-    fn emit(&mut self, entity: &str) -> usize {
+    #[inline]
+    fn emit_fmt(&mut self, args: std::fmt::Arguments<'_>) -> usize {
         let id = self.next_id;
         self.next_id += 1;
-        let _ = writeln!(self.body, "#{id} = {entity};");
+        let _ = writeln!(self.body, "#{id} = {args};");
         id
     }
 
@@ -57,10 +58,10 @@ impl StepBuilder {
             let wy = cy + lx * s + ly * c;
             let wz = cz + lz;
             coords[i] = (wx, wy, wz);
-            pts[i] = self.emit(&format!(
+            pts[i] = self.emit_fmt(format_args!(
                 "CARTESIAN_POINT('',({wx:.4},{wy:.4},{wz:.4}))"
             ));
-            verts[i] = self.emit(&format!("VERTEX_POINT('',#{})", pts[i]));
+            verts[i] = self.emit_fmt(format_args!("VERTEX_POINT('',#{})", pts[i]));
         }
 
         // 6 oriented faces (outward normals)
@@ -73,13 +74,13 @@ impl StepBuilder {
             ([3, 0, 4, 7], [-1.0, 0.0, 0.0]), // left
         ];
 
-        let mut face_ids = Vec::with_capacity(6);
-        for (idxs, n_local) in face_specs {
+        let mut face_ids = [0usize; 6];
+        for (fi, (idxs, n_local)) in face_specs.into_iter().enumerate() {
             let nx = n_local[0] * c - n_local[1] * s;
             let ny = n_local[0] * s + n_local[1] * c;
             let nz = n_local[2];
 
-            let mut oe_ids = Vec::with_capacity(4);
+            let mut oe_ids = [0usize; 4];
             for e in 0..4 {
                 let a = idxs[e];
                 let b = idxs[(e + 1) % 4];
@@ -87,55 +88,54 @@ impl StepBuilder {
                 let dy = coords[b].1 - coords[a].1;
                 let dz = coords[b].2 - coords[a].2;
                 let len = (dx * dx + dy * dy + dz * dz).sqrt().max(1e-6);
-                let dir_id = self.emit(&format!(
+                let inv_len = 1.0 / len;
+                let dir_id = self.emit_fmt(format_args!(
                     "DIRECTION('',({:.6},{:.6},{:.6}))",
-                    dx / len,
-                    dy / len,
-                    dz / len
+                    dx * inv_len,
+                    dy * inv_len,
+                    dz * inv_len
                 ));
-                let vec_id = self.emit(&format!("VECTOR('',#{dir_id},{len:.4})"));
-                let line_id = self.emit(&format!("LINE('',#{},#{vec_id})", pts[a]));
-                let ec_id = self.emit(&format!(
+                let vec_id = self.emit_fmt(format_args!("VECTOR('',#{dir_id},{len:.4})"));
+                let line_id = self.emit_fmt(format_args!("LINE('',#{},#{vec_id})", pts[a]));
+                let ec_id = self.emit_fmt(format_args!(
                     "EDGE_CURVE('',#{},#{},#{line_id},.T.)",
                     verts[a], verts[b]
                 ));
-                let oe_id = self.emit(&format!("ORIENTED_EDGE('',*,*,#{ec_id},.T.)"));
-                oe_ids.push(oe_id);
+                oe_ids[e] = self.emit_fmt(format_args!("ORIENTED_EDGE('',*,*,#{ec_id},.T.)"));
             }
-            let loop_id = self.emit(&format!(
+            let loop_id = self.emit_fmt(format_args!(
                 "EDGE_LOOP('',(#{},#{},#{},#{}))",
                 oe_ids[0], oe_ids[1], oe_ids[2], oe_ids[3]
             ));
-            let bound_id = self.emit(&format!("FACE_OUTER_BOUND('',#{loop_id},.T.)"));
-            let n_dir = self.emit(&format!("DIRECTION('',({nx:.6},{ny:.6},{nz:.6}))"));
+            let bound_id = self.emit_fmt(format_args!("FACE_OUTER_BOUND('',#{loop_id},.T.)"));
+            let n_dir = self.emit_fmt(format_args!("DIRECTION('',({nx:.6},{ny:.6},{nz:.6}))"));
             let ref_x = if nz.abs() > 0.9 { (1.0, 0.0, 0.0) } else { (0.0, 0.0, 1.0) };
-            let r_dir = self.emit(&format!(
+            let r_dir = self.emit_fmt(format_args!(
                 "DIRECTION('',({:.4},{:.4},{:.4}))",
                 ref_x.0, ref_x.1, ref_x.2
             ));
-            let axis = self.emit(&format!(
+            let axis = self.emit_fmt(format_args!(
                 "AXIS2_PLACEMENT_3D('',#{},#{n_dir},#{r_dir})",
                 pts[idxs[0]]
             ));
-            let plane = self.emit(&format!("PLANE('',#{axis})"));
-            let face = self.emit(&format!("ADVANCED_FACE('',(#{bound_id}),#{plane},.T.)"));
-            face_ids.push(face);
+            let plane = self.emit_fmt(format_args!("PLANE('',#{axis})"));
+            face_ids[fi] = self.emit_fmt(format_args!(
+                "ADVANCED_FACE('',(#{bound_id}),#{plane},.T.)"
+            ));
         }
 
-        let faces_str = face_ids
-            .iter()
-            .map(|id| format!("#{id}"))
-            .collect::<Vec<_>>()
-            .join(",");
-        let shell = self.emit(&format!("CLOSED_SHELL('{name}',({faces_str}))"));
-        let solid = self.emit(&format!("MANIFOLD_SOLID_BREP('{name}',#{shell})"));
+        let shell = self.emit_fmt(format_args!(
+            "CLOSED_SHELL('{name}',(#{},#{},#{},#{},#{},#{}))",
+            face_ids[0], face_ids[1], face_ids[2], face_ids[3], face_ids[4], face_ids[5]
+        ));
+        let solid = self.emit_fmt(format_args!("MANIFOLD_SOLID_BREP('{name}',#{shell})"));
         self.solids.push(solid);
     }
 }
 
 /// Exports the assembled PCB and all mounted 3D components as an ISO-10303-21 STEP AP214 `.step` file.
 pub fn export_board_step_ap214(circuit: &Circuit) -> String {
-    let mut sb = StepBuilder::new();
+    let mut sb = StepBuilder::new(circuit.components.len() + 1);
     let bt = circuit.board.thickness_mm;
 
     // 1. PCB Board Substrate solid (Z from -bt/2 to +bt/2)

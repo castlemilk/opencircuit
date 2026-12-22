@@ -190,6 +190,30 @@ export interface AssertionSpec {
   max_errors?: number;
 }
 
+export interface TestpointSpec {
+  id: string;
+  net: string;
+  pos: [number, number];
+  diameter_mm?: number;
+  side?: "top" | "bottom";
+  kind?: "ict_nail" | "dso_probe" | "pogo_pin" | "gnd_clip";
+  label?: string;
+}
+
+export interface PvtCornerSpec {
+  name: string;
+  ambient_temp_c?: number;
+  supply_scale?: number;
+  tolerance_sigma?: number;
+}
+
+export interface DeclaredAnalysesSpec {
+  corners?: PvtCornerSpec[];
+  monte_carlo?: { trials?: number; seed?: number; target_net?: string; min_v?: number; max_v?: number; max_temp_c?: number };
+  ac_sweep?: { start_hz?: number; stop_hz?: number; target_net: string; min_bw_hz?: number; max_peaking_db?: number };
+  parametric?: { component: string; start_value: number; stop_value: number; steps?: number; target_net?: string };
+}
+
 /**
  * Fluent TypeScript Circuit-as-Code Builder producing strongly typed Protobuf
  * `Circuit` messages and full `opencircuit: v1` YAML documents (with layers,
@@ -220,6 +244,8 @@ export class CircuitBuilder {
   private boardConstraints?: BoardConstraintsSpec;
   private readonly variants: Record<string, VariantSpec> = {};
   private readonly assertions: AssertionSpec[] = [];
+  private readonly testpoints: TestpointSpec[] = [];
+  private analyses?: DeclaredAnalysesSpec;
 
   constructor(id: string, name: string, description = "") {
     this.circuit = create(CircuitSchema, {
@@ -355,6 +381,16 @@ export class CircuitBuilder {
 
   addAssertion(spec: AssertionSpec): this {
     this.assertions.push({ ...spec });
+    return this;
+  }
+
+  addTestpoint(spec: TestpointSpec): this {
+    this.testpoints.push({ diameter_mm: 1.2, side: "top", kind: "ict_nail", ...spec });
+    return this;
+  }
+
+  setAnalyses(spec: DeclaredAnalysesSpec): this {
+    this.analyses = { ...spec };
     return this;
   }
 
@@ -622,6 +658,8 @@ export class CircuitBuilder {
     if (this.boardConstraints) doc.constraints = this.boardConstraints;
     if (Object.keys(this.variants).length > 0) doc.variants = this.variants;
     if (this.assertions.length > 0) doc.assertions = this.assertions;
+    if (this.testpoints.length > 0) doc.testpoints = this.testpoints;
+    if (this.analyses) doc.analyses = this.analyses;
     if (this.noiseProbes.length > 0) doc.spatial_noise_probes = this.noiseProbes;
 
     return stringifyYaml(doc);

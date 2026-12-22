@@ -1,7 +1,7 @@
 use opencircuit_core::*;
 use opencircuit_sim::{
-    analyze_circuit_performance, generate_design_review_report, run_ac_sweep, run_simulation,
-    solve_board_thermal_pdn_fem, LiveSimulator,
+    analyze_circuit_performance, generate_design_review_report, run_ac_sweep,
+    run_declared_analyses, run_simulation, solve_board_thermal_pdn_fem, LiveSimulator,
 };
 
 fn assert_frame_finite(frame: &SimulationFrame, ctx: &str) {
@@ -276,4 +276,129 @@ assertions:
     let snap2 = build_canonical_snapshot(&circuit);
     assert_ne!(snap1.source_sha256, snap2.source_sha256);
     assert_eq!(snap1.sim_semantic_sha256, snap2.sim_semantic_sha256);
+}
+
+#[test]
+fn e2e_pillar8_declared_analyses_pvt_cpk_ac_and_dft_testpoints() {
+    let yaml = r#"
+opencircuit: v1
+name: Pillar 8 PVT + Monte Carlo + AC + DFT Board
+board:
+  width_mm: 92
+  height_mm: 64
+  layers: 4
+components:
+  V1: { type: voltage_source, value: 10V, pos: [-30, 0] }
+  R1: { type: resistor, value: 1k, tolerance: 0.01, pos: [-10, 6] }
+  R2: { type: resistor, value: 1k, tolerance: 0.01, pos: [6, 6] }
+  C1: { type: capacitor, value: 10nF, pos: [6, -10] }
+nets:
+  VCC: [V1.+, R1.1]
+  OUT: [R1.2, R2.1, C1.+]
+  GND: [V1.-, R2.2, C1.-]
+testpoints:
+  - { id: TP_VCC, net: VCC, pos: [-20, 18], diameter_mm: 1.2, side: top, kind: ict_nail, label: "10V Rail" }
+  - { id: TP_OUT, net: OUT, pos: [0, 18], diameter_mm: 1.2, side: top, kind: dso_probe, label: "Filtered Out" }
+  - { id: TP_GND, net: GND, pos: [16, 18], diameter_mm: 1.4, side: bottom, kind: gnd_clip, label: "Return" }
+assertions:
+  - { id: vout_band, kind: net_voltage, net: OUT, min_v: 4.2, max_v: 5.8 }
+  - { id: drc_clean, kind: drc_clean, max_errors: 0 }
+analyses:
+  corners:
+    - { name: cold_low, ambient_temp_c: -20, supply_scale: 0.92, tolerance_sigma: -2.0 }
+    - { name: nominal, ambient_temp_c: 25, supply_scale: 1.00, tolerance_sigma: 0.0 }
+    - { name: hot_high, ambient_temp_c: 75, supply_scale: 1.08, tolerance_sigma: 2.0 }
+  monte_carlo:
+    trials: 25
+    seed: 101
+    target_net: OUT
+    min_v: 4.85
+    max_v: 5.15
+    max_temp_c: 90
+  ac_sweep:
+    start_hz: 10
+    stop_hz: 200000
+    target_net: OUT
+    min_bw_hz: 20000
+    max_peaking_db: 1.0
+  parametric:
+    component: R1
+    start_value: 500
+    stop_value: 2000
+    steps: 5
+    target_net: OUT
+"#;
+
+    let (mut circuit, _) = compile_yaml(yaml).expect("Pillar 8 YAML must compile");
+    assert_eq!(circuit.board.testpoints.len(), 3);
+    assert!(circuit.analyses.is_some());
+
+    // 1. YAML roundtrip preserves testpoints + analyses cleanly
+    let exported = export_yaml(&circuit).expect("export_yaml");
+    let (rebuilt, _) = compile_yaml(&exported).expect("roundtrip compile_yaml");
+    assert_eq!(rebuilt.board.testpoints.len(), 3);
+    assert_eq!(rebuilt.analyses.as_ref().unwrap().corners.len(), 3);
+
+    // 2. Execute full Pillar 8 declared analyses plan
+    let report = run_declared_analyses(&circuit);
+    assert!(report.has_analyses);
+    assert!(
+        report.all_passed,
+        "expected all Pillar 8 analyses checks to pass, got: {report:?}"
+    );
+    assert_eq!(report.corners.len(), 3);
+    assert!(report.monte_carlo.as_ref().unwrap().cpk.unwrap_or(0.0) > 1.5);
+    assert!(report.ac_sweep.as_ref().unwrap().bandwidth_3db_hz.unwrap_or(0.0) > 20_000.0);
+    let param = report.parametric.as_ref().unwrap();
+    assert_eq!(param.steps, 5);
+    assert!(param.max_target_v.unwrap() > param.min_target_v.unwrap() + 2.0);
+
+    // 3. CAM exports include testpoints.csv + Gerber pad flashes
+    let cam = generate_cam_package(&circuit);
+    let tp_file = cam
+        .files
+        .iter()
+        .find(|f| f.filename.ends_with(".testpoints.csv"))
+        .expect("CAM package must include testpoints.csv");
+    assert!(tp_file.content.contains("TP_VCC,VCC"));
+    assert!(tp_file.content.contains("TP_OUT,OUT"));
+    let gtl = cam.files.iter().find(|f| f.filename.ends_with(".gtl")).unwrap();
+    assert!(gtl.content.contains("G04 DFT / ICT Testpoint Copper Pads*"));
+
+    // 4. Canonical v2 sim_semantic_sha256 stays invariant when moving a mechanical testpoint
+    let snap_a = build_canonical_snapshot(&circuit);
+    circuit.board.testpoints[0].position_mm.x += 2.0;
+    let snap_b = build_canonical_snapshot(&circuit);
+    assert_eq!(snap_a.sim_semantic_sha256, snap_b.sim_semantic_sha256);
+
+    // 5. DRC-305 & ERC-407 catch tight ICT pitch (< 2mm) and unconnected testpoint net
+    circuit.board.testpoints.push(TestpointSpec {
+        id: "TP_BAD_PITCH".into(),
+        net: "OUT".into(),
+        position_mm: Vec2::new(-19.2, 18.0), // 1.2mm from TP_VCC (moved to -18, 18) -> DRC-305!
+        diameter_mm: 1.2,
+        side: TestpointSide::Top,
+        kind: TestpointKind::IctNail,
+        label: String::new(),
+    });
+    circuit.board.testpoints.push(TestpointSpec {
+        id: "TP_GHOST".into(),
+        net: "MISSING_NET".into(),
+        position_mm: Vec2::new(26.0, 18.0),
+        diameter_mm: 1.2,
+        side: TestpointSide::Top,
+        kind: TestpointKind::DsoProbe,
+        label: String::new(),
+    });
+    let drc = run_drc_erc(&circuit, None);
+    assert!(
+        drc.violations.iter().any(|v| v.code == "DRC-305"),
+        "expected DRC-305 ICT pitch violation, got: {:?}",
+        drc.violations
+    );
+    assert!(
+        drc.violations.iter().any(|v| v.code == "ERC-407"),
+        "expected ERC-407 missing testpoint net violation, got: {:?}",
+        drc.violations
+    );
 }

@@ -7,8 +7,9 @@ pub mod solver;
 
 pub use ac::run_ac_sweep;
 pub use analysis::{
-    run_monte_carlo, run_parametric_sweep, MonteCarloResult, MonteCarloStat, ParametricPoint,
-    ParametricSweepResult,
+    run_declared_analyses, run_monte_carlo, run_parametric_sweep, AcSweepAnalysisOutcome,
+    DeclaredAnalysesReport, MonteCarloAnalysisOutcome, MonteCarloResult, MonteCarloStat,
+    ParametricAnalysisOutcome, ParametricPoint, ParametricSweepResult, PvtCornerOutcome,
 };
 pub use eye_tdr::{
     run_tdr_analysis, simulate_eye_diagram, EyeDiagramReport, TdrPoint, TdrReport,

@@ -782,7 +782,7 @@ pub fn run_drc_erc_with_rules(
                 });
             }
         }
-        if let Some(sp) = br.sample_period_ns {
+                if let Some(sp) = br.sample_period_ns {
             if sp <= 0.0 {
                 violations.push(RuleViolation {
                     code: "ERC-405".into(),
@@ -795,6 +795,100 @@ pub fn run_drc_erc_with_rules(
                     component_id: None,
                     net_name: Some(br.from_net.clone()),
                 });
+            }
+        }
+    }
+
+    // --- ERC-407 & DRC-305: First-Class DFT Testpoint Connectivity, Fixture Pitch & Keepout Checks ---
+    if !circuit.board.testpoints.is_empty() {
+        let tps = &circuit.board.testpoints;
+        let half_w = circuit.board.width_mm * 0.5;
+        let half_h = circuit.board.height_mm * 0.5;
+        for (i, tp) in tps.iter().enumerate() {
+            if !existing_nets.contains(tp.net.as_str()) {
+                violations.push(RuleViolation {
+                    code: "ERC-407".into(),
+                    category: RuleCategory::Erc,
+                    severity: RuleSeverity::Error,
+                    message: format!(
+                        "Testpoint '{}' references unconnected/missing net '{}'",
+                        tp.id, tp.net
+                    ),
+                    component_id: Some(tp.id.clone()),
+                    net_name: Some(tp.net.clone()),
+                });
+            }
+            let r = tp.diameter_mm.max(0.4) * 0.5;
+            if tp.position_mm.x.abs() + r > half_w - rules.min_edge_clearance_mm
+                || tp.position_mm.y.abs() + r > half_h - rules.min_edge_clearance_mm
+            {
+                violations.push(RuleViolation {
+                    code: "DRC-305".into(),
+                    category: RuleCategory::Drc,
+                    severity: RuleSeverity::Error,
+                    message: format!(
+                        "Testpoint '{}' at ({:.1}, {:.1})mm violates board edge clearance",
+                        tp.id, tp.position_mm.x, tp.position_mm.y
+                    ),
+                    component_id: Some(tp.id.clone()),
+                    net_name: Some(tp.net.clone()),
+                });
+            }
+            for cut in &circuit.board.cutouts {
+                if (tp.position_mm.x - cut.center_mm.x).abs() < cut.width_mm * 0.5 + r
+                    && (tp.position_mm.y - cut.center_mm.y).abs() < cut.height_mm * 0.5 + r
+                {
+                    violations.push(RuleViolation {
+                        code: "DRC-305".into(),
+                        category: RuleCategory::Drc,
+                        severity: RuleSeverity::Error,
+                        message: format!(
+                            "Testpoint '{}' overlaps board milling cutout '{}'",
+                            tp.id, cut.id
+                        ),
+                        component_id: Some(tp.id.clone()),
+                        net_name: Some(tp.net.clone()),
+                    });
+                }
+            }
+            for ko in &circuit.board.keepouts {
+                if (tp.position_mm.x - ko.center_mm.x).abs() < ko.width_mm * 0.5 + r
+                    && (tp.position_mm.y - ko.center_mm.y).abs() < ko.height_mm * 0.5 + r
+                {
+                    violations.push(RuleViolation {
+                        code: "DRC-305".into(),
+                        category: RuleCategory::Drc,
+                        severity: RuleSeverity::Error,
+                        message: format!(
+                            "Testpoint '{}' sits inside keepout zone '{}'",
+                            tp.id, ko.id
+                        ),
+                        component_id: Some(tp.id.clone()),
+                        net_name: Some(tp.net.clone()),
+                    });
+                }
+            }
+            // ICT bed-of-nails / pogo-pin minimum center-to-center probe pitch (2.0 mm)
+            for other in tps.iter().skip(i + 1) {
+                if tp.side == other.side
+                    && matches!(tp.kind, TestpointKind::IctNail | TestpointKind::PogoPin)
+                    && matches!(other.kind, TestpointKind::IctNail | TestpointKind::PogoPin)
+                {
+                    let pitch = tp.position_mm.dist(other.position_mm);
+                    if pitch < 2.0 - 1e-4 {
+                        violations.push(RuleViolation {
+                            code: "DRC-305".into(),
+                            category: RuleCategory::Drc,
+                            severity: RuleSeverity::Error,
+                            message: format!(
+                                "ICT testpoints '{}' and '{}' pitch {:.2}mm is below 2.00mm bed-of-nails minimum",
+                                tp.id, other.id, pitch
+                            ),
+                            component_id: Some(tp.id.clone()),
+                            net_name: Some(tp.net.clone()),
+                        });
+                    }
+                }
             }
         }
     }

@@ -2093,6 +2093,49 @@ pub fn build_circuit_scene(
         }
     }
 
+    // 4i. First-Class DFT / ICT / Lab Oscilloscope ENIG Gold Testpoint Pads (`board.testpoints[]`)
+    if !circuit.board.testpoints.is_empty() {
+        let gold_col = [0.96, 0.80, 0.30, 1.0];
+        let gold_mat = [0.95, 0.18, 0.0, 2.0];
+        let silk_ring_col = [0.90, 0.93, 0.97, 0.92];
+        let silk_mat = [0.05, 0.72, 0.0, 1.0];
+        for tp in &circuit.board.testpoints {
+            let y_pad = match tp.side {
+                TestpointSide::Top => top_y + 0.045 + y_cu_off,
+                TestpointSide::Bottom => -top_y - 0.085 - y_cu_off,
+            };
+            let rad = (tp.diameter_mm as f32 * 0.5).clamp(0.35, 2.5);
+            let is_sel = selected_nets.contains(tp.net.as_str());
+            let em = if is_sel { [0.95, 0.75, 0.18] } else { [0.06, 0.04, 0.0] };
+            let flow = [0.0, 0.0, 0.0, if is_sel { 0.85 } else { 0.0 }];
+            let cx = tp.position_mm.x as f32;
+            let cz = tp.position_mm.y as f32;
+            mb.add_cylinder_y(
+                Vec3::new(cx, y_pad, cz),
+                rad,
+                rad,
+                0.08,
+                16,
+                gold_col,
+                em,
+                gold_mat,
+                flow,
+            );
+            // Outer white silkscreen probe-target collar ring
+            mb.add_cylinder_y(
+                Vec3::new(cx, y_pad - 0.015, cz),
+                rad + 0.24,
+                rad + 0.24,
+                0.04,
+                16,
+                silk_ring_col,
+                [0.0; 3],
+                silk_mat,
+                [0.0; 4],
+            );
+        }
+    }
+
     // 5. Optional 3D Mechanical Enclosure Wireframe Cage & Ceiling Interference Highlight!
     if settings.enclosure.enabled {
         let enc = &settings.enclosure;

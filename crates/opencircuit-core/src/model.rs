@@ -674,6 +674,46 @@ fn default_zone_clearance() -> f64 {
     0.25
 }
 
+fn default_testpoint_diam() -> f64 {
+    1.2
+}
+
+/// Physical DFT / ICT / Lab testpoint probe classification (`testpoints[]`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum TestpointKind {
+    #[default]
+    IctNail,
+    DsoProbe,
+    PogoPin,
+    GndClip,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum TestpointSide {
+    #[default]
+    Top,
+    Bottom,
+}
+
+/// First-class DFT / Bed-of-Nails / Lab DSO testpoint pad (`board.testpoints[]` or top-level `testpoints:`).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct TestpointSpec {
+    pub id: String,
+    pub net: String,
+    #[serde(alias = "pos")]
+    pub position_mm: Vec2,
+    #[serde(default = "default_testpoint_diam")]
+    pub diameter_mm: f64,
+    #[serde(default)]
+    pub side: TestpointSide,
+    #[serde(default)]
+    pub kind: TestpointKind,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub label: String,
+}
+
 /// Net-bound polygon copper fill / pour zone on a specific PCB layer (`zones[]`).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct CopperZone {
@@ -719,6 +759,9 @@ pub struct BoardConfig {
     /// Net-bound polygon copper pour zones (`zones[]`).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub zones: Vec<CopperZone>,
+    /// First-class DFT / ICT / DSO probe testpoint pads (`testpoints[]`).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub testpoints: Vec<TestpointSpec>,
 }
 
 impl BoardConfig {
@@ -780,6 +823,7 @@ impl Default for BoardConfig {
             outline: Vec::new(),
             cutouts: Vec::new(),
             zones: Vec::new(),
+            testpoints: Vec::new(),
         }
     }
 }
@@ -984,6 +1028,112 @@ pub struct DomainBridgeSpec {
     pub isolation_kv: Option<f64>,
 }
 
+fn default_supply_scale() -> f64 {
+    1.0
+}
+
+fn default_mc_trials() -> usize {
+    25
+}
+
+fn default_mc_seed() -> u64 {
+    42
+}
+
+fn default_ac_start() -> f64 {
+    10.0
+}
+
+fn default_ac_stop() -> f64 {
+    100_000.0
+}
+
+fn default_param_steps() -> usize {
+    7
+}
+
+/// Process / Voltage / Temperature (PVT) operating corner inside `analyses.corners[]`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct PvtCornerSpec {
+    pub name: String,
+    #[serde(default = "default_ambient_25")]
+    pub ambient_temp_c: f64,
+    #[serde(default = "default_supply_scale")]
+    pub supply_scale: f64,
+    /// Deterministic worst-case component tolerance shift in sigma units (`-3.0..+3.0`, where 3σ = tolerance_ratio).
+    #[serde(default)]
+    pub tolerance_sigma: f64,
+}
+
+fn default_ambient_25() -> f64 {
+    25.0
+}
+
+/// Declarative Monte Carlo manufacturing yield & Cpk check inside `analyses.monte_carlo`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct MonteCarloAnalysisSpec {
+    #[serde(default = "default_mc_trials")]
+    pub trials: usize,
+    #[serde(default = "default_mc_seed")]
+    pub seed: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub target_net: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub min_v: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_v: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_temp_c: Option<f64>,
+}
+
+/// Declarative AC Bode small-signal bandwidth & peaking check inside `analyses.ac_sweep`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct AcSweepAnalysisSpec {
+    #[serde(default = "default_ac_start")]
+    pub start_hz: f64,
+    #[serde(default = "default_ac_stop")]
+    pub stop_hz: f64,
+    pub target_net: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub min_bw_hz: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_peaking_db: Option<f64>,
+}
+
+/// Declarative parametric component sweep inside `analyses.parametric`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ParametricAnalysisSpec {
+    pub component: String,
+    pub start_value: f64,
+    pub stop_value: f64,
+    #[serde(default = "default_param_steps")]
+    pub steps: usize,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub target_net: Option<String>,
+}
+
+/// Declarative multi-corner PVT, Monte Carlo yield/Cpk, AC Bode, and parametric verification plan (`analyses:`).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+pub struct DeclaredAnalysesSpec {
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub corners: Vec<PvtCornerSpec>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub monte_carlo: Option<MonteCarloAnalysisSpec>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ac_sweep: Option<AcSweepAnalysisSpec>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub parametric: Option<ParametricAnalysisSpec>,
+}
+
+impl DeclaredAnalysesSpec {
+    pub fn is_empty(&self) -> bool {
+        self.corners.is_empty()
+            && self.monte_carlo.is_none()
+            && self.ac_sweep.is_none()
+            && self.parametric.is_none()
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Circuit {
     pub id: String,
@@ -1008,6 +1158,8 @@ pub struct Circuit {
     pub net_domains: BTreeMap<String, NetDomainSpec>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub bridges: Vec<DomainBridgeSpec>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub analyses: Option<DeclaredAnalysesSpec>,
     pub revision: u64,
 }
 
@@ -1029,6 +1181,7 @@ impl Circuit {
             active_variant: None,
             net_domains: BTreeMap::new(),
             bridges: Vec::new(),
+            analyses: None,
             revision: 1,
         }
     }

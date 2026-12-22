@@ -110,6 +110,22 @@ type AssertionSpec struct {
 	MaxErrors                int
 }
 
+type TestpointSpec struct {
+	ID, Net, Side, Kind, Label string
+	X, Y, DiameterMm           float64
+}
+
+type PvtCornerSpec struct {
+	Name           string
+	AmbientTempC   float64
+	SupplyScale    float64
+	ToleranceSigma float64
+}
+
+type DeclaredAnalysesSpec struct {
+	Corners []PvtCornerSpec
+}
+
 // CircuitBuilder provides a fluent, strongly typed Go DSL for constructing
 // OpenCircuit Protobuf circuits and full `opencircuit: v1` YAML documents.
 type CircuitBuilder struct {
@@ -137,6 +153,8 @@ type CircuitBuilder struct {
 	variants       map[string]VariantSpec
 	variantOrder   []string
 	assertions     []AssertionSpec
+	testpoints     []TestpointSpec
+	analyses       *DeclaredAnalysesSpec
 }
 
 func NewCircuit(id, name string) *CircuitBuilder {
@@ -371,6 +389,26 @@ func (b *CircuitBuilder) AddCatalogPart(id, partID string, x, y float64) *Circui
 
 func (b *CircuitBuilder) AddKeepout(spec KeepoutSpec) *CircuitBuilder {
 	b.keepouts = append(b.keepouts, spec)
+	return b
+}
+
+func (b *CircuitBuilder) AddTestpoint(spec TestpointSpec) *CircuitBuilder {
+	if spec.DiameterMm <= 0 {
+		spec.DiameterMm = 1.2
+	}
+	if spec.Side == "" {
+		spec.Side = "top"
+	}
+	if spec.Kind == "" {
+		spec.Kind = "ict_nail"
+	}
+	b.testpoints = append(b.testpoints, spec)
+	return b
+}
+
+func (b *CircuitBuilder) SetAnalyses(spec DeclaredAnalysesSpec) *CircuitBuilder {
+	cp := spec
+	b.analyses = &cp
 	return b
 }
 
@@ -697,6 +735,24 @@ func (b *CircuitBuilder) ToYAML() string {
 				parts = append(parts, fmt.Sprintf("max_errors: %d", a.MaxErrors))
 			}
 			fmt.Fprintf(&sb, "  - { %s }\n", strings.Join(parts, ", "))
+		}
+	}
+	if len(b.testpoints) > 0 {
+		sb.WriteString("testpoints:\n")
+		for _, tp := range b.testpoints {
+			fmt.Fprintf(&sb, "  - { id: %s, net: %s, pos: [%g, %g], diameter_mm: %g, side: %s, kind: %s }\n",
+				tp.ID, tp.Net, tp.X, tp.Y, tp.DiameterMm, tp.Side, tp.Kind)
+		}
+	}
+	if b.analyses != nil && len(b.analyses.Corners) > 0 {
+		sb.WriteString("analyses:\n  corners:\n")
+		for _, c := range b.analyses.Corners {
+			ss := c.SupplyScale
+			if ss == 0 {
+				ss = 1.0
+			}
+			fmt.Fprintf(&sb, "    - { name: %s, ambient_temp_c: %g, supply_scale: %g, tolerance_sigma: %g }\n",
+				c.Name, c.AmbientTempC, ss, c.ToleranceSigma)
 		}
 	}
 	return sb.String()

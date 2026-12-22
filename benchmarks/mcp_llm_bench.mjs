@@ -729,6 +729,70 @@ pin_to_pad: { OUT1: "1", IN1-: "2", IN1+: "3", GND: "4", IN2+: "5", IN2-: "6", O
       };
     },
   },
+  {
+    id: "17_pvt_corners_mc_and_dft_testpoints",
+    title: "Pillar 8: PVT Corners, Monte Carlo Cpk, AC BW & DFT Testpoints",
+    async run(client) {
+      const yaml = `opencircuit: v1
+id: bench_pillar8_dft
+name: "Pillar 8 PVT & DFT Filter"
+board:
+  width_mm: 92
+  height_mm: 64
+  layers: 4
+components:
+  V1: { type: voltage_source, value: 10V, position: [-30, 0] }
+  R1: { type: resistor, value: 1k, tolerance: 0.01, position: [-10, 6] }
+  R2: { type: resistor, value: 1k, tolerance: 0.01, position: [8, 6] }
+  C1: { type: capacitor, value: 10nF, position: [8, -10] }
+nets:
+  VCC: [V1.+, R1.1]
+  OUT: [R1.2, R2.1, C1.+]
+  GND: [V1.-, R2.2, C1.-]
+testpoints:
+  - { id: TP_VCC, net: VCC, pos: [-20, 18], diameter_mm: 1.2, side: top, kind: ict_nail, label: "10V Rail" }
+  - { id: TP_OUT, net: OUT, pos: [0, 18], diameter_mm: 1.2, side: top, kind: dso_probe, label: "Filter Out" }
+assertions:
+  - { id: out_band, kind: net_voltage, net: OUT, min_v: 4.2, max_v: 5.8 }
+  - { id: drc_zero, kind: drc_clean, max_errors: 0 }
+analyses:
+  corners:
+    - { name: cold_low, ambient_temp_c: -20, supply_scale: 0.92, tolerance_sigma: -2.0 }
+    - { name: hot_high, ambient_temp_c: 75, supply_scale: 1.08, tolerance_sigma: 2.0 }
+  monte_carlo: { trials: 25, seed: 42, target_net: OUT, min_v: 4.85, max_v: 5.15 }
+  ac_sweep: { start_hz: 10, stop_hz: 200000, target_net: OUT, min_bw_hz: 20000, max_peaking_db: 1.0 }
+  parametric: { component: R1, start_value: 500, stop_value: 2000, steps: 5, target_net: OUT }
+`;
+      const build = await callTool(client, "build_and_verify_circuit", {
+        yaml_source: yaml,
+        auto_fix_drc: true,
+        run_simulation: true,
+        sim_steps: 20,
+      });
+      const sc = build.structuredContent;
+      const cid = sc.circuit_id;
+      const an = await callTool(client, "run_declared_analyses", { circuit_id: cid });
+      const asc = an.structuredContent;
+      const cam = await callTool(client, "export_fabrication", { circuit_id: cid, format: "cam_manifest" });
+      const hasTpCsv = (cam.structuredContent.files || []).some((f) => String(f.filename).endsWith(".testpoints.csv"));
+      const ok =
+        !build.isError &&
+        !an.isError &&
+        sc.drc_errors === 0 &&
+        sc.board.testpoints === 2 &&
+        asc.all_passed === true &&
+        asc.passed_checks === 4 &&
+        asc.corners.length === 2 &&
+        asc.monte_carlo.cpk > 1.5 &&
+        hasTpCsv;
+      return {
+        ok,
+        drc_errors: sc.drc_errors ?? 99,
+        turns: 3,
+        detail: `${asc.passed_checks}/${asc.total_checks} analyses · Cpk=${(asc.monte_carlo?.cpk ?? 0).toFixed(2)} · 2 TPs + testpoints.csv`,
+      };
+    },
+  },
 ];
 
 async function main() {

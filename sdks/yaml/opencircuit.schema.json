@@ -453,6 +453,80 @@
         }
       }
     },
+    "testpoints": {
+      "type": "array",
+      "description": "First-class DFT / ICT bed-of-nails / lab oscilloscope testpoint pads verified by ERC-407 and DRC-305 (2.0mm ICT pitch) and exported to CAM testpoints.csv.",
+      "items": {
+        "type": "object",
+        "required": ["id", "net", "pos"],
+        "properties": {
+          "id": { "type": "string" },
+          "net": { "type": "string" },
+          "pos": {
+            "oneOf": [
+              { "type": "array", "items": { "type": "number" }, "minItems": 2, "maxItems": 2 },
+              { "type": "object", "required": ["x", "y"], "properties": { "x": { "type": "number" }, "y": { "type": "number" } } }
+            ]
+          },
+          "diameter_mm": { "type": "number", "minimum": 0.4, "maximum": 5.0, "default": 1.2 },
+          "side": { "type": "string", "enum": ["top", "bottom"], "default": "top" },
+          "kind": { "type": "string", "enum": ["ict_nail", "dso_probe", "pogo_pin", "gnd_clip"], "default": "ict_nail" },
+          "label": { "type": "string" }
+        }
+      }
+    },
+    "analyses": {
+      "type": "object",
+      "description": "Declarative PVT operating corners, Monte Carlo yield/Cpk, AC Bode bandwidth/peaking, and parametric verification plan executed via run_declared_analyses.",
+      "properties": {
+        "corners": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["name"],
+            "properties": {
+              "name": { "type": "string" },
+              "ambient_temp_c": { "type": "number", "default": 25 },
+              "supply_scale": { "type": "number", "default": 1.0 },
+              "tolerance_sigma": { "type": "number", "default": 0.0 }
+            }
+          }
+        },
+        "monte_carlo": {
+          "type": "object",
+          "properties": {
+            "trials": { "type": "integer", "minimum": 5, "maximum": 100, "default": 25 },
+            "seed": { "type": "integer", "default": 42 },
+            "target_net": { "type": "string" },
+            "min_v": { "type": "number" },
+            "max_v": { "type": "number" },
+            "max_temp_c": { "type": "number" }
+          }
+        },
+        "ac_sweep": {
+          "type": "object",
+          "required": ["target_net"],
+          "properties": {
+            "start_hz": { "type": "number", "default": 10 },
+            "stop_hz": { "type": "number", "default": 100000 },
+            "target_net": { "type": "string" },
+            "min_bw_hz": { "type": "number" },
+            "max_peaking_db": { "type": "number" }
+          }
+        },
+        "parametric": {
+          "type": "object",
+          "required": ["component", "start_value", "stop_value"],
+          "properties": {
+            "component": { "type": "string" },
+            "start_value": { "type": "number" },
+            "stop_value": { "type": "number" },
+            "steps": { "type": "integer", "minimum": 3, "maximum": 64, "default": 7 },
+            "target_net": { "type": "string" }
+          }
+        }
+      }
+    },
     "spatial_noise_probes": {
       "type": "array",
       "items": {

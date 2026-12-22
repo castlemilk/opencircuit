@@ -30,8 +30,9 @@ pub use autorouter::autoroute_board;
 pub use cam::{
     build_fab_zip_bytes, export_board_obj, export_excellon_drill, export_gerber_copper,
     export_gerber_outline, export_gerber_paste, export_gerber_silkscreen,
-    export_gerber_soldermask, export_pick_and_place_csv, generate_cam_package,
-    preflight_cam_export, preflight_cam_export_strict, CamFile, CamPackage, CamPreflightError,
+    export_gerber_soldermask, export_pick_and_place_csv, export_testpoints_csv,
+    generate_cam_package, preflight_cam_export, preflight_cam_export_strict, CamFile, CamPackage,
+    CamPreflightError,
 };
 pub use canonical::{
     build_canonical_snapshot, mm_to_nm, sha256_hex, stamp_durable_entity_ids, to_canonical_json,

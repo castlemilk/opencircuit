@@ -100,7 +100,7 @@ tasks:
       - task: rust:desktop
 
   mcp:
-    desc: Launch the OpenCircuit native Rust MCP JSON-RPC 2.0 server over stdio (15 EDA tools + resources + prompts)
+    desc: Launch the OpenCircuit native Rust MCP JSON-RPC 2.0 server over stdio (22 EDA tools + 5 resources + 4 prompts)
     cmds:
       - cargo run --manifest-path crates/Cargo.toml -p opencircuit-engine -- mcp
 

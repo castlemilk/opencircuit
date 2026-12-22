@@ -36,3 +36,9 @@ tasks:
     dir: crates
     cmds:
       - cargo run --release {{.CARGO_FLAGS}} -p opencircuit-engine -- profile stress_102 --frames 120 --trace-out ../benchmarks/stress102_trace.json
+
+  mcp:
+    desc: Run the 10-brief end-to-end MCP hardware synthesis benchmark & save scorecard
+    cmds:
+      - cargo build --release --manifest-path crates/Cargo.toml -p opencircuit-engine
+      - node benchmarks/mcp_llm_bench.mjs --save

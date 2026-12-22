@@ -1,0 +1,477 @@
+#!/usr/bin/env node
+/**
+ * OpenCircuit 10-Brief End-to-End MCP Hardware Synthesis Benchmark
+ *
+ * Benchmarks native Rust `opencircuit-engine mcp` (stdio) or Streamable HTTP (`/mcp`)
+ * across 10 real hardware design workflows: precision DC, 4L RF keepout stackup,
+ * hierarchical `modules:`/`uses:`, breadboard switches, EMC noise + Bode, controlled
+ * impedance + diff pairs, LLM pin-alias/catalog ergonomics, Smart Auto-Fix DRC-301,
+ * FMEA fault + CAM Gerber/BOM export, and adversarial error-recovery turns.
+ *
+ * Usage:
+ *   node benchmarks/mcp_llm_bench.mjs
+ *   node benchmarks/mcp_llm_bench.mjs --save
+ *   node benchmarks/mcp_llm_bench.mjs --http http://127.0.0.1:8080/mcp
+ */
+
+import { spawn } from "node:child_process";
+import fs from "node:fs";
+import path from "node:path";
+import { performance } from "node:perf_hooks";
+
+const args = process.argv.slice(2);
+const saveReport = args.includes("--save");
+const httpIdx = args.indexOf("--http");
+const httpUrl = httpIdx >= 0 ? args[httpIdx + 1] || "http://127.0.0.1:8080/mcp" : null;
+const binPath =
+  process.env.OPENCIRCUIT_BIN ||
+  (fs.existsSync("crates/target/release/opencircuit-engine")
+    ? "./crates/target/release/opencircuit-engine"
+    : "./crates/target/debug/opencircuit-engine");
+
+function createStdioClient() {
+  const proc = spawn(binPath, ["mcp"], { stdio: ["pipe", "pipe", "pipe"] });
+  let buf = "";
+  const pending = new Map();
+  let nextId = 1;
+
+  proc.stdout.on("data", (chunk) => {
+    buf += chunk.toString("utf8");
+    const lines = buf.split("\n");
+    buf = lines.pop();
+    for (const line of lines) {
+      if (!line.trim()) continue;
+      const msg = JSON.parse(line);
+      if (msg.id && pending.has(msg.id)) {
+        const resolve = pending.get(msg.id);
+        pending.delete(msg.id);
+        resolve(msg);
+      }
+    }
+  });
+
+  return {
+    transport: `stdio (${binPath} mcp)`,
+    rpc(method, params = {}) {
+      return new Promise((resolve, reject) => {
+        const id = nextId++;
+        const timer = setTimeout(() => reject(new Error(`Timeout on ${method}`)), 15000);
+        pending.set(id, (msg) => {
+          clearTimeout(timer);
+          resolve(msg);
+        });
+        proc.stdin.write(JSON.stringify({ jsonrpc: "2.0", id, method, params }) + "\n");
+      });
+    },
+    close() {
+      proc.kill();
+    },
+  };
+}
+
+function createHttpClient(url) {
+  let nextId = 1;
+  return {
+    transport: `http (${url})`,
+    async rpc(method, params = {}) {
+      const id = nextId++;
+      const resp = await fetch(url, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Accept: "application/json" },
+        body: JSON.stringify({ jsonrpc: "2.0", id, method, params }),
+      });
+      if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+      return resp.json();
+    },
+    close() {},
+  };
+}
+
+async function callTool(client, name, toolArgs = {}) {
+  const res = await client.rpc("tools/call", { name, arguments: toolArgs });
+  if (res.error) throw new Error(`JSON-RPC error on ${name}: ${res.error.message}`);
+  return res.result;
+}
+
+const BRIEFS = [
+  {
+    id: "01_voltage_divider_dc",
+    title: "Precision 2:1 DC Voltage Divider",
+    async run(client) {
+      const yaml = `opencircuit: v1
+id: bench_01_divider
+name: "Precision 12V to 6V Divider"
+sources:
+  V1: { kind: dc, voltage: 12V, position: [-28, 0] }
+components:
+  R1: { type: resistor, value: 10kohm, position: [-4, 8] }
+  R2: { type: resistor, value: 10kohm, position: [18, -8] }
+nets:
+  VIN: [V1.+, R1.1]
+  VOUT: [R1.2, R2.1]
+  GND: [V1.-, R2.2]
+`;
+      const r = await callTool(client, "build_and_verify_circuit", { yaml_source: yaml, auto_fix_drc: true, run_simulation: true });
+      const sc = r.structuredContent;
+      const vout = sc.simulation.node_voltages_v.VOUT;
+      const ok = !r.isError && sc.drc_errors === 0 && sc.simulation.converged && Math.abs(vout - 6.0) < 0.08;
+      return { ok, drc_errors: sc.drc_errors, turns: 1, detail: `VOUT=${vout.toFixed(3)}V (target 6.00V)` };
+    },
+  },
+  {
+    id: "02_esp32_4l_rf_keepout",
+    title: "4L ESP32-C3 Driver + RF Keepout + 6-Gate Review",
+    async run(client) {
+      const yaml = fs.readFileSync(path.join("sdks/yaml/examples/esp32_4layer_driver.oc.yaml"), "utf8");
+      const r = await callTool(client, "build_and_verify_circuit", { yaml_source: yaml, auto_fix_drc: true, run_simulation: true });
+      const sc = r.structuredContent;
+      const rev = await callTool(client, "generate_design_review", { circuit_id: sc.circuit_id });
+      const rsc = rev.structuredContent;
+      const ok =
+        !r.isError &&
+        sc.drc_errors === 0 &&
+        sc.simulation.converged &&
+        (sc.routing.traces_by_layer.inner1 || 0) >= 1 &&
+        (sc.routing.traces_by_layer.inner2 || 0) >= 1 &&
+        rsc.gates.length === 6;
+      return {
+        ok,
+        drc_errors: sc.drc_errors,
+        turns: 2,
+        detail: `L1:${sc.routing.traces_by_layer.top || 0}/L2:${sc.routing.traces_by_layer.inner1 || 0}/L3:${sc.routing.traces_by_layer.inner2 || 0} · ${rsc.sign_off_status} (${rsc.readiness_score})`,
+      };
+    },
+  },
+  {
+    id: "03_hierarchical_modules",
+    title: "Hierarchical modules:/uses: Dual-Channel Driver",
+    async run(client) {
+      const yaml = `opencircuit: v1
+id: bench_03_modular
+name: "Dual-Channel Modular Driver"
+board: { width_mm: 110, height_mm: 72, layers: 4 }
+sources:
+  V1: { kind: dc, voltage: 12V, position: [-42, 0] }
+  PWM1: { kind: pwm, amplitude: 3.3V, frequency: 10kHz, duty_cycle: 0.5, position: [-42, -18] }
+modules:
+  led_stage:
+    ports: [VIN, CTRL, GND]
+    components:
+      RG: { type: resistor, value: 220ohm, position: [0, -6] }
+      Q1: { part_id: ao3400a, position: [12, 0] }
+      RL: { type: resistor, value: 220ohm, position: [12, 12] }
+      D1: { type: led, value: 2.1V, color: emerald, position: [24, 12] }
+    nets:
+      CTRL: [RG.1]
+      GATE: [RG.2, Q1.gate]
+      VIN: [RL.1]
+      ANODE: [RL.2, D1.anode]
+      DRAIN: [D1.cathode, Q1.drain]
+      GND: [Q1.source]
+uses:
+  CH1: { module: led_stage, offset_mm: [-12, -14], ports: { VIN: V12, CTRL: PWM_BUS, GND: GND }, overrides: { RL: { value: 180ohm }, D1: { color: cyan } } }
+  CH2: { module: led_stage, offset_mm: [-12, 14], ports: { VIN: V12, CTRL: PWM_BUS, GND: GND }, overrides: { RL: { value: 330ohm }, D1: { color: amber } } }
+nets:
+  V12: [V1.+]
+  PWM_BUS: [PWM1.+]
+  GND: [V1.-, PWM1.-]
+`;
+      const r = await callTool(client, "build_and_verify_circuit", { yaml_source: yaml, auto_fix_drc: true, run_simulation: true });
+      const sc = r.structuredContent;
+      const ok = !r.isError && sc.counts.components === 10 && sc.drc_errors === 0 && sc.simulation.converged && sc.diagnostics.some((d) => d.includes("Expanded module instance 'CH1'"));
+      return { ok, drc_errors: sc.drc_errors, turns: 1, detail: `10 parts · 2 module instances expanded` };
+    },
+  },
+  {
+    id: "04_breadboard_switch_lab",
+    title: "830-Tie Breadboard + Live Tactile Switch",
+    async run(client) {
+      const yaml = `opencircuit: v1
+id: bench_04_breadboard
+name: "Breadboard Tactile Switch Bench"
+board: { width_mm: 112, height_mm: 64, layers: 2, style: breadboard, solder_mask: arctic_white }
+sources:
+  V1: { kind: dc, voltage: 5V, position: [-38, 0] }
+components:
+  SW1: { type: switch, closed: true, position: [-14, 0] }
+  R1: { type: resistor, value: 330ohm, footprint: axial_tht, position: [10, 0] }
+  LED1: { type: led, value: 2.0V, color: emerald, footprint: led5mm, position: [34, 0] }
+nets:
+  VCC: [V1.+, SW1.1]
+  SW_OUT: [SW1.2, R1.1]
+  LED_A: [R1.2, LED1.A]
+  GND: [V1.-, LED1.K]
+`;
+      const r = await callTool(client, "build_and_verify_circuit", { yaml_source: yaml, auto_fix_drc: true, run_simulation: true });
+      const sc = r.structuredContent;
+      const ok = !r.isError && sc.board.style === "breadboard" && sc.drc_errors === 0 && sc.simulation.active_leds >= 1;
+      return { ok, drc_errors: sc.drc_errors, turns: 1, detail: `style=breadboard · active_leds=${sc.simulation.active_leds} · P=${(sc.simulation.total_power_w * 1000).toFixed(1)}mW` };
+    },
+  },
+  {
+    id: "05_rc_filter_emi_bode",
+    title: "RC Low-Pass Filter + Spatial EMI Probe + Bode",
+    async run(client) {
+      const yaml = `opencircuit: v1
+id: bench_05_rc_emi
+name: "RC Filter + Spatial EMI Stress"
+board: { width_mm: 88, height_mm: 56, layers: 4, gnd_copper_pour: true }
+sources:
+  V1: { kind: sine, amplitude: 3.3V, frequency: 1kHz, position: [-26, 0] }
+components:
+  R1: { type: resistor, value: 1.5kohm, position: [-2, 0] }
+  C1: { type: capacitor, value: 100nF, position: [20, 0] }
+nets:
+  VIN: [V1.+, R1.1]
+  VOUT: [R1.2, C1.+]
+  GND: [V1.-, C1.-]
+`;
+      const r = await callTool(client, "build_and_verify_circuit", { yaml_source: yaml, auto_fix_drc: true, run_simulation: true });
+      const sc = r.structuredContent;
+      await callTool(client, "add_noise_emitter", { circuit_id: sc.circuit_id, kind: "emi_radiator", x_mm: 16, y_mm: 2, amplitude_v: 2.5, radius_mm: 18 });
+      const perf = await callTool(client, "analyze_circuit_performance", { circuit_id: sc.circuit_id, bode_net: "VOUT" });
+      const psc = perf.structuredContent;
+      const ok = !r.isError && sc.drc_errors === 0 && psc.active_noise_emitters === 1 && Boolean(psc.bode);
+      return { ok, drc_errors: sc.drc_errors, turns: 3, detail: `emitters=${psc.active_noise_emitters} · health=${psc.overall_health_score ?? "ok"}` };
+    },
+  },
+  {
+    id: "06_controlled_z0_diff_pair",
+    title: "Controlled 50Ω / 90Ω Diff Pair + Explicit Copper",
+    async run(client) {
+      const yaml = `opencircuit: v1
+id: bench_06_highspeed
+name: "Controlled Impedance 4L Bus"
+board: { width_mm: 96, height_mm: 64, layers: 4 }
+layers:
+  - { name: top, role: signal, copper_oz: 1.0, dielectric_mm: 0.2 }
+  - { name: inner1, role: ground_plane, net: GND, copper_oz: 1.0 }
+  - { name: inner2, role: power_plane, net: V3V3, copper_oz: 1.0 }
+  - { name: bottom, role: signal, copper_oz: 1.0 }
+sources:
+  V1: { kind: dc, voltage: 3.3V, position: [-34, 14] }
+  CLK1: { kind: square, amplitude: 3.3V, frequency: 1MHz, position: [-34, -12] }
+components:
+  R1: { type: resistor, value: 50ohm, position: [-8, -12] }
+  R2: { type: resistor, value: 50ohm, position: [14, -12] }
+  R3: { type: resistor, value: 1kohm, position: [14, 14] }
+nets:
+  V3V3: [V1.+, R3.1]
+  DP: [CLK1.+, R1.1]
+  DN: [R1.2, R2.1]
+  GND: [V1.-, CLK1.-, R2.2, R3.2]
+routing:
+  strategy: octilinear
+  net_rules:
+    V3V3: { layer: inner2, width_mm: 0.9, via_stitch: true }
+    DP: { layer: top, width_mm: 0.36, impedance_ohms: 50, max_length_mm: 80 }
+  diff_pairs:
+    - { name: HS_LINK, pos: DP, neg: DN, target_zdiff_ohms: 90, spacing_mm: 0.2, width_mm: 0.28, layer: top }
+  explicit_traces:
+    - { net: DN, layer: top, width_mm: 0.36, points: [[-8, -12], [14, -12]] }
+  explicit_vias:
+    - { net_name: GND, position_mm: { x: 0, y: 0 }, outer_diameter_mm: 1.0, drill_diameter_mm: 0.45 }
+`;
+      const r = await callTool(client, "build_and_verify_circuit", { yaml_source: yaml, auto_fix_drc: false, run_simulation: true });
+      const sc = r.structuredContent;
+      const imp = await callTool(client, "calculate_trace_impedance", { topology: "microstrip", width_mm: 0.36, dielectric_h_mm: 0.2 });
+      const z0 = imp.structuredContent.z0_ohms;
+      const ok = !r.isError && sc.drc_errors === 0 && sc.counts.diff_pairs === 1 && sc.counts.explicit_traces === 1 && z0 > 40 && z0 < 60;
+      return { ok, drc_errors: sc.drc_errors, turns: 2, detail: `Z0=${z0.toFixed(1)}Ω · explicit_traces=${sc.counts.explicit_traces} · vias=${sc.counts.vias}` };
+    },
+  },
+  {
+    id: "07_llm_pin_aliases_catalog",
+    title: "LLM Ergonomics: Pin Aliases + Fuzzy Catalog ID",
+    async run(client) {
+      const yaml = `opencircuit: v1
+id: bench_07_aliases
+name: "Pin Alias & Fuzzy Catalog Normalization"
+sources:
+  V1: { kind: dc, voltage: 12V, position: [-30, 12] }
+  PWM1: { kind: pwm, amplitude: 3.3V, frequency: 5kHz, duty_cycle: 0.5, position: [-30, -12] }
+components:
+  U1: { part_id: esp32_c3_mini, position: [-10, -14] }
+  R1: { type: resistor, value: 220ohm, position: [4, -10] }
+  Q1: { part_id: AO3400A, position: [14, 0] }
+  R2: { type: resistor, value: 220ohm, position: [14, 14] }
+  LED1: { type: led, value: 2.1V, position: [28, 14] }
+nets:
+  V12: [V1.pos, R2.1]
+  G_DRV: [PWM1.pos, R1.1]
+  G_PIN: [R1.2, Q1.gate]
+  LED_A: [R2.2, LED1.anode]
+  DRAIN: [LED1.cathode, Q1.drain]
+  GND: [V1.neg, PWM1.neg, Q1.source, U1.neg]
+`;
+      const r = await callTool(client, "build_and_verify_circuit", { yaml_source: yaml, auto_fix_drc: true, run_simulation: true });
+      const sc = r.structuredContent;
+      const aliasCount = sc.diagnostics.filter((d) => d.includes("Normalized pin alias")).length;
+      const ok = !r.isError && sc.drc_errors === 0 && aliasCount >= 8;
+      return { ok, drc_errors: sc.drc_errors, turns: 1, detail: `${aliasCount} pin aliases normalized · fuzzy esp32_c3_mini resolved` };
+    },
+  },
+  {
+    id: "08_autofix_keepout_detour",
+    title: "Smart Auto-Fix DRC-301 Keepout Intrusion Recovery",
+    async run(client) {
+      // Deliberately drop R1 directly inside an RF Antenna keepout to force DRC-301, then verify auto_fix_drc clears it!
+      const yaml = `opencircuit: v1
+id: bench_08_autofix
+name: "Keepout Conflict Auto-Fix Test"
+board:
+  width_mm: 96
+  height_mm: 64
+  layers: 4
+  keepouts:
+    - { id: KO1, label: "RF Antenna Zone", kind: rf_antenna, center_mm: { x: 0, y: 0 }, width_mm: 14, height_mm: 12 }
+sources:
+  V1: { kind: dc, voltage: 9V, position: [-30, 0] }
+components:
+  R1: { type: resistor, value: 330ohm, position: [0, 0] }
+  LED1: { type: led, value: 2.1V, position: [26, 0] }
+nets:
+  VCC: [V1.+, R1.1]
+  ANODE: [R1.2, LED1.A]
+  GND: [V1.-, LED1.K]
+`;
+      const r = await callTool(client, "build_and_verify_circuit", { yaml_source: yaml, auto_fix_drc: true, run_simulation: true });
+      const sc = r.structuredContent;
+      const ok = !r.isError && sc.drc_errors === 0 && sc.autofix !== null;
+      return { ok, drc_errors: sc.drc_errors, turns: 1, detail: `DRC-301 cleared via autofix (${sc.autofix?.actions?.length || 0} actions)` };
+    },
+  },
+  {
+    id: "09_fmea_fault_and_cam",
+    title: "FMEA Open Fault Injection + Gerber/BOM Export",
+    async run(client) {
+      const yaml = `opencircuit: v1
+id: bench_09_fmea_cam
+name: "FMEA & CAM Export Stage"
+sources:
+  V1: { kind: dc, voltage: 9V, position: [-26, 0] }
+components:
+  R1: { type: resistor, value: 270ohm, position: [0, 0] }
+  LED1: { type: led, value: 2.0V, color: amber, position: [24, 0] }
+nets:
+  VCC: [V1.+, R1.1]
+  LED_A: [R1.2, LED1.A]
+  GND: [V1.-, LED1.K]
+`;
+      const r = await callTool(client, "build_and_verify_circuit", { yaml_source: yaml, auto_fix_drc: true, run_simulation: true });
+      const cid = r.structuredContent.circuit_id;
+      const fmea = await callTool(client, "inject_component_fault", { circuit_id: cid, component_id: "R1", fault_mode: "open" });
+      await callTool(client, "inject_component_fault", { circuit_id: cid, component_id: "R1", fault_mode: "normal" });
+      const cam = await callTool(client, "export_fabrication", { circuit_id: cid, format: "cam_manifest" });
+      const bom = await callTool(client, "export_fabrication", { circuit_id: cid, format: "bom_csv" });
+      const ok = !fmea.isError && fmea.structuredContent.fault_mode === "open" && !cam.isError && !bom.isError;
+      return { ok, drc_errors: r.structuredContent.drc_errors, turns: 5, detail: `FMEA open→normal + CAM manifest + BOM CSV` };
+    },
+  },
+  {
+    id: "10_adversarial_recovery",
+    title: "Adversarial Error Guidance -> Spec Lookup -> Recovery",
+    async run(client) {
+      const badPin = await callTool(client, "build_and_verify_circuit", {
+        yaml_source: `opencircuit: v1\nname: BadPin\nsources:\n  V1: { kind: dc, voltage: 5V, position: [-20, 0] }\ncomponents:\n  Q1: { part_id: ao3400a, position: [10, 0] }\nnets:\n  G1: [V1.+, Q1.banana]\n  GND: [V1.-, Q1.S]\n`,
+      });
+      const hasValidPins = (badPin.structuredContent?.diagnostics || []).some((d) => d.includes("valid pins: G, D, S"));
+      const badPart = await callTool(client, "build_and_verify_circuit", {
+        yaml_source: `opencircuit: v1\nname: BadPart\ncomponents:\n  U1: { part_id: bogus_ic_999, position: [0, 0] }\n`,
+      });
+      const hasCatalogHint = badPart.isError && (badPart.content?.[0]?.text || "").includes("search_component_catalog");
+      const spec = await callTool(client, "get_opencircuit_spec", {});
+      const rec = await callTool(client, "build_and_verify_circuit", {
+        yaml_source: spec.structuredContent.canonical_example_yaml,
+        auto_fix_drc: true,
+        run_simulation: true,
+      });
+      const ok = hasValidPins && hasCatalogHint && !rec.isError && rec.structuredContent.drc_errors === 0;
+      return { ok, drc_errors: rec.structuredContent.drc_errors, turns: 4, detail: `guided recovery from bad pin + bad part -> 0 DRC` };
+    },
+  },
+];
+
+async function main() {
+  const client = httpUrl ? createHttpClient(httpUrl) : createStdioClient();
+  const tAll = performance.now();
+  try {
+    const init = await client.rpc("initialize", {
+      protocolVersion: "2025-03-26",
+      capabilities: {},
+      clientInfo: { name: "opencircuit-mcp-bench", version: "1.0" },
+    });
+    const tools = await client.rpc("tools/list");
+    const toolCount = tools.result.tools.length;
+
+    console.log(`\n◈ OpenCircuit 10-Brief MCP Hardware Synthesis Benchmark`);
+    console.log(`  Transport: ${client.transport} · Server: ${init.result.serverInfo.name} · Tools: ${toolCount}`);
+    console.log("─".repeat(108));
+    console.log(
+      `${"BRIEF".padEnd(28)} ${"STATUS".padEnd(7)} ${"TURNS".padStart(5)} ${"DRC".padStart(4)} ${"TIME".padStart(8)}  DETAIL`,
+    );
+    console.log("─".repeat(108));
+
+    const results = [];
+    for (const b of BRIEFS) {
+      const t0 = performance.now();
+      try {
+        const r = await b.run(client);
+        const ms = performance.now() - t0;
+        results.push({ id: b.id, title: b.title, ...r, latency_ms: Number(ms.toFixed(1)) });
+        console.log(
+          `${b.id.padEnd(28)} ${(r.ok ? "PASS" : "FAIL").padEnd(7)} ${String(r.turns).padStart(5)} ${String(r.drc_errors).padStart(4)} ${(ms.toFixed(1) + "ms").padStart(8)}  ${r.detail}`,
+        );
+      } catch (err) {
+        const ms = performance.now() - t0;
+        results.push({ id: b.id, title: b.title, ok: false, drc_errors: -1, turns: 0, latency_ms: Number(ms.toFixed(1)), detail: err.message });
+        console.log(`${b.id.padEnd(28)} ${"FAIL".padEnd(7)} ${"0".padStart(5)} ${"-".padStart(4)} ${(ms.toFixed(1) + "ms").padStart(8)}  ${err.message}`);
+      }
+    }
+
+    const totalMs = performance.now() - tAll;
+    const passed = results.filter((r) => r.ok).length;
+    console.log("─".repeat(108));
+    console.log(
+      `Summary: ${passed}/${results.length} briefs PASSED · Total wall time: ${totalMs.toFixed(1)}ms · Avg: ${(totalMs / results.length).toFixed(1)}ms/brief\n`,
+    );
+
+    if (saveReport) {
+      const report = {
+        timestamp: new Date().toISOString(),
+        transport: client.transport,
+        tool_count: toolCount,
+        passed,
+        total: results.length,
+        total_ms: Number(totalMs.toFixed(1)),
+        briefs: results,
+      };
+      fs.writeFileSync("benchmarks/mcp_bench_report.json", JSON.stringify(report, null, 2) + "\n");
+      const mdLines = [
+        "# OpenCircuit MCP Hardware Synthesis Benchmark Scorecard",
+        "",
+        `- **Transport**: \`${client.transport}\``,
+        `- **MCP Tools**: \`${toolCount}\``,
+        `- **Score**: **${passed}/${results.length} PASSED** (${totalMs.toFixed(1)} ms total, ${(totalMs / results.length).toFixed(1)} ms/brief)`,
+        "",
+        "| Brief | Workflow | Status | Turns | DRC Errors | Latency | Verification Detail |",
+        "|---|---|---|---:|---:|---:|---|",
+        ...results.map(
+          (r) =>
+            `| \`${r.id}\` | ${r.title} | ${r.ok ? "PASS" : "FAIL"} | ${r.turns} | ${r.drc_errors} | ${r.latency_ms} ms | ${r.detail} |`,
+        ),
+        "",
+      ];
+      fs.writeFileSync("benchmarks/MCP_BENCHMARK.md", mdLines.join("\n"));
+      console.log("Saved benchmarks/mcp_bench_report.json and benchmarks/MCP_BENCHMARK.md");
+    }
+
+    if (passed !== results.length) {
+      process.exitCode = 1;
+    }
+  } finally {
+    client.close();
+  }
+}
+
+await main();

@@ -1,0 +1,100 @@
+{
+  "timestamp": "2026-12-22T06:32:10.871Z",
+  "transport": "stdio (./crates/target/release/opencircuit-engine mcp)",
+  "tool_count": 22,
+  "passed": 10,
+  "total": 10,
+  "total_ms": 67.5,
+  "briefs": [
+    {
+      "id": "01_voltage_divider_dc",
+      "title": "Precision 2:1 DC Voltage Divider",
+      "ok": true,
+      "drc_errors": 0,
+      "turns": 1,
+      "detail": "VOUT=6.000V (target 6.00V)",
+      "latency_ms": 10.2
+    },
+    {
+      "id": "02_esp32_4l_rf_keepout",
+      "title": "4L ESP32-C3 Driver + RF Keepout + 6-Gate Review",
+      "ok": true,
+      "drc_errors": 0,
+      "turns": 2,
+      "detail": "L1:4/L2:3/L3:1 · READY_FOR_FAB (96)",
+      "latency_ms": 12.4
+    },
+    {
+      "id": "03_hierarchical_modules",
+      "title": "Hierarchical modules:/uses: Dual-Channel Driver",
+      "ok": true,
+      "drc_errors": 0,
+      "turns": 1,
+      "detail": "10 parts · 2 module instances expanded",
+      "latency_ms": 1.5
+    },
+    {
+      "id": "04_breadboard_switch_lab",
+      "title": "830-Tie Breadboard + Live Tactile Switch",
+      "ok": true,
+      "drc_errors": 0,
+      "turns": 1,
+      "detail": "style=breadboard · active_leds=1 · P=47.1mW",
+      "latency_ms": 0.6
+    },
+    {
+      "id": "05_rc_filter_emi_bode",
+      "title": "RC Low-Pass Filter + Spatial EMI Probe + Bode",
+      "ok": true,
+      "drc_errors": 0,
+      "turns": 3,
+      "detail": "emitters=1 · health=ok",
+      "latency_ms": 3.3
+    },
+    {
+      "id": "06_controlled_z0_diff_pair",
+      "title": "Controlled 50Ω / 90Ω Diff Pair + Explicit Copper",
+      "ok": true,
+      "drc_errors": 0,
+      "turns": 2,
+      "detail": "Z0=50.3Ω · explicit_traces=1 · vias=7",
+      "latency_ms": 1.5
+    },
+    {
+      "id": "07_llm_pin_aliases_catalog",
+      "title": "LLM Ergonomics: Pin Aliases + Fuzzy Catalog ID",
+      "ok": true,
+      "drc_errors": 0,
+      "turns": 1,
+      "detail": "10 pin aliases normalized · fuzzy esp32_c3_mini resolved",
+      "latency_ms": 2.1
+    },
+    {
+      "id": "08_autofix_keepout_detour",
+      "title": "Smart Auto-Fix DRC-301 Keepout Intrusion Recovery",
+      "ok": true,
+      "drc_errors": 0,
+      "turns": 1,
+      "detail": "DRC-301 cleared via autofix (1 actions)",
+      "latency_ms": 0.9
+    },
+    {
+      "id": "09_fmea_fault_and_cam",
+      "title": "FMEA Open Fault Injection + Gerber/BOM Export",
+      "ok": true,
+      "drc_errors": 0,
+      "turns": 5,
+      "detail": "FMEA open→normal + CAM manifest + BOM CSV",
+      "latency_ms": 1.5
+    },
+    {
+      "id": "10_adversarial_recovery",
+      "title": "Adversarial Error Guidance -> Spec Lookup -> Recovery",
+      "ok": true,
+      "drc_errors": 0,
+      "turns": 4,
+      "detail": "guided recovery from bad pin + bad part -> 0 DRC",
+      "latency_ms": 2.1
+    }
+  ]
+}

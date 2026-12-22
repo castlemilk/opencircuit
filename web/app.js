@@ -10991,55 +10991,96 @@ function wireProStudioFeatures() {
     setWhisper(`Exported ASTM B258 From-To harness wirelist (${csv.trim().split("\n").length - 1} conductors)`);
   });
   let lastSystemReport = null;
-  el("btn-verify-system")?.addEventListener("click", () => {
-    if (!state.engine?.verify_system_assembly_json) return;
+  function renderSystemReportBox(rep) {
     const box = el("v2-system-box");
+    const edWrap = el("v2-system-editor-wrap");
+    if (!box) return;
+    box.classList.remove("hidden");
+    edWrap?.classList.remove("hidden");
+    const status = rep.passed
+      ? `<strong style="color:#16a34a">✓ 3D SYSTEM PASS</strong>`
+      : `<strong style="color:#dc2626">✕ SYSTEM FAIL (${rep.error_count}E)</strong>`;
+    let html = `<div style="display:flex;justify-content:space-between;align-items:center;gap:6px;margin-bottom:5px;flex-wrap:wrap">` +
+      `<span>${status} · ${rep.board_count} PCBs · ${rep.total_wires}W @ ${Number(rep.ambient_temp_c).toFixed(0)}°C</span>` +
+      `<span style="opacity:.75">sha: <code>${escapeHtml(String(rep.system_sha256 || "").slice(0, 12))}…</code></span></div>`;
+    html += `<div style="font-size:9.5px;opacity:.85;margin-bottom:6px">Worst IR Drop: <strong>${Number(rep.worst_vdrop_mv).toFixed(2)}mV</strong> · Max Ampacity: <strong>${Number(rep.worst_ampacity_pct).toFixed(1)}%</strong> · Copper Loss: <strong>${Number(rep.total_harness_loss_mw).toFixed(1)}mW</strong> · BOM: <strong>${(rep.bom || []).length} SKUs</strong></div>`;
+    if (rep.issues?.length) {
+      html += `<div style="font-size:9.5px;color:#dc2626;margin-bottom:5px">` +
+        rep.issues.slice(0, 4).map((i) => `<div><strong>[${escapeHtml(i.code)}]</strong> ${escapeHtml(i.message)}</div>`).join("") +
+        `</div>`;
+    }
+    if (rep.wires?.length) {
+      html += `<table class="sys-ir-table" style="width:100%;border-collapse:collapse;font-size:9.5px;margin-bottom:6px">` +
+        `<thead><tr style="border-bottom:1px solid rgba(148,163,184,0.35);text-align:left;opacity:.75">` +
+        `<th style="padding:2px 3px">Wire</th><th style="padding:2px 3px">AWG</th><th style="padding:2px 3px">R(T)</th><th style="padding:2px 3px">I</th><th style="padding:2px 3px">ΔV</th><th style="padding:2px 3px">Amp%</th><th style="padding:2px 3px">St</th></tr></thead><tbody>`;
+      for (const w of rep.wires) {
+        html += `<tr class="sys-wire-row" style="border-bottom:1px solid rgba(148,163,184,0.16)" title="${escapeHtml(w.from_endpoint)} -> ${escapeHtml(w.to_endpoint)} (${escapeHtml(w.net)})">` +
+          `<td style="padding:2px 3px;font-weight:600">${escapeHtml(w.wire_id)}</td>` +
+          `<td style="padding:2px 3px">${w.awg}</td>` +
+          `<td style="padding:2px 3px">${Number(w.resistance_mohm).toFixed(1)}mΩ</td>` +
+          `<td style="padding:2px 3px">${Number(w.estimated_current_a).toFixed(2)}A</td>` +
+          `<td style="padding:2px 3px">${Number(w.vdrop_mv).toFixed(1)}mV</td>` +
+          `<td style="padding:2px 3px">${Number(w.ampacity_utilization_pct).toFixed(0)}%</td>` +
+          `<td style="padding:2px 3px;color:${w.passed ? "#16a34a" : "#dc2626"};font-weight:700">${w.passed ? "✓" : "✕"}</td></tr>`;
+      }
+      html += `</tbody></table>`;
+    }
+    if (rep.boards?.length) {
+      html += `<div style="font-size:9.5px;opacity:.82">Boards: ` +
+        rep.boards.map((b) => `<strong>${escapeHtml(b.id)}</strong> (${b.component_count}p/${b.connector_count}c)`).join(" + ") +
+        `</div>`;
+    }
+    box.innerHTML = html;
+  }
+
+  function applySystem3dYaml(yamlStr, modeLabel) {
+    const box = el("v2-system-box");
+    if (!state.engine?.enter_system_3d_mode_json) return;
     try {
-      const rep = JSON.parse(state.engine.verify_system_assembly_json(""));
+      const ta = el("v2-system-yaml");
+      if (ta && yamlStr) ta.value = yamlStr;
+      const src = ta?.value || yamlStr || "";
+      const rep = JSON.parse(state.engine.enter_system_3d_mode_json(src));
       lastSystemReport = rep;
-      if (!box) return;
-      box.classList.remove("hidden");
-      const status = rep.passed
-        ? `<strong style="color:#16a34a">✓ SYSTEM PASS</strong>`
-        : `<strong style="color:#dc2626">✕ SYSTEM FAIL (${rep.error_count}E)</strong>`;
-      let html = `<div style="display:flex;justify-content:space-between;align-items:center;gap:6px;margin-bottom:5px;flex-wrap:wrap">` +
-        `<span>${status} · ${rep.board_count} PCBs · ${rep.total_wires}W @ ${Number(rep.ambient_temp_c).toFixed(0)}°C</span>` +
-        `<span style="opacity:.75">sha: <code>${escapeHtml(String(rep.system_sha256 || "").slice(0, 12))}…</code></span></div>`;
-      html += `<div style="font-size:9.5px;opacity:.85;margin-bottom:6px">Worst IR Drop: <strong>${Number(rep.worst_vdrop_mv).toFixed(2)}mV</strong> · Max Ampacity: <strong>${Number(rep.worst_ampacity_pct).toFixed(1)}%</strong> · Copper Loss: <strong>${Number(rep.total_harness_loss_mw).toFixed(1)}mW</strong> · BOM: <strong>${(rep.bom || []).length} SKUs</strong></div>`;
-      if (rep.wires?.length) {
-        html += `<table class="sys-ir-table" style="width:100%;border-collapse:collapse;font-size:9.5px;margin-bottom:6px">` +
-          `<thead><tr style="border-bottom:1px solid rgba(148,163,184,0.35);text-align:left;opacity:.75">` +
-          `<th style="padding:2px 3px">Wire</th><th style="padding:2px 3px">AWG</th><th style="padding:2px 3px">R(T)</th><th style="padding:2px 3px">I</th><th style="padding:2px 3px">ΔV</th><th style="padding:2px 3px">Amp%</th><th style="padding:2px 3px">St</th></tr></thead><tbody>`;
-        for (const w of rep.wires) {
-          html += `<tr class="sys-wire-row" style="border-bottom:1px solid rgba(148,163,184,0.16)" title="${escapeHtml(w.from_endpoint)} -> ${escapeHtml(w.to_endpoint)} (${escapeHtml(w.net)})">` +
-            `<td style="padding:2px 3px;font-weight:600">${escapeHtml(w.wire_id)}</td>` +
-            `<td style="padding:2px 3px">${w.awg}</td>` +
-            `<td style="padding:2px 3px">${Number(w.resistance_mohm).toFixed(1)}mΩ</td>` +
-            `<td style="padding:2px 3px">${Number(w.estimated_current_a).toFixed(2)}A</td>` +
-            `<td style="padding:2px 3px">${Number(w.vdrop_mv).toFixed(1)}mV</td>` +
-            `<td style="padding:2px 3px">${Number(w.ampacity_utilization_pct).toFixed(0)}%</td>` +
-            `<td style="padding:2px 3px;color:${w.passed ? "#16a34a" : "#dc2626"};font-weight:700">${w.passed ? "✓" : "✕"}</td></tr>`;
-        }
-        html += `</tbody></table>`;
-      }
-      if (rep.boards?.length) {
-        html += `<div style="font-size:9.5px;opacity:.82">Boards: ` +
-          rep.boards.map((b) => `<strong>${escapeHtml(b.id)}</strong> (${b.component_count}p/${b.connector_count}c)`).join(" + ") +
-          `</div>`;
-      }
-      box.innerHTML = html;
-      setWhisper(`Verified 2-board system '${rep.system_id}': ${rep.passed ? "PASS" : "FAIL"} · worst ΔV=${Number(rep.worst_vdrop_mv).toFixed(1)}mV · ${(rep.bom || []).length} consolidated BOM SKUs`);
+      renderSystemReportBox(rep);
+      setWhisper(`3D System (${modeLabel}): ${rep.passed ? "PASS" : "FAIL"} · ${rep.board_count} PCBs · ΔVmax=${Number(rep.worst_vdrop_mv).toFixed(1)}mV · ${(rep.bom || []).length} BOM SKUs`);
     } catch (e) {
       if (box) {
         box.classList.remove("hidden");
-        box.textContent = `System verify error: ${e}`;
+        box.textContent = `System 3D error: ${e}`;
       }
     }
+  }
+
+  el("btn-verify-system")?.addEventListener("click", () => {
+    const ta = el("v2-system-yaml");
+    const defaultYaml =
+      ta && ta.value.trim()
+        ? ta.value
+        : state.engine?.sample_stacked_system_manifest_yaml?.() || state.engine?.sample_system_manifest_yaml?.() || "";
+    applySystem3dYaml(defaultYaml, "Stacked 3D");
+  });
+  el("btn-sys-layout-stack")?.addEventListener("click", () => {
+    const yaml = state.engine?.sample_stacked_system_manifest_yaml?.() || "";
+    applySystem3dYaml(yaml, "Stacked Mezzanine Z=26mm");
+  });
+  el("btn-sys-layout-side")?.addEventListener("click", () => {
+    const yaml = state.engine?.sample_system_manifest_yaml?.() || "";
+    applySystem3dYaml(yaml, "Side-by-Side");
+  });
+  el("btn-sys-apply-yaml")?.addEventListener("click", () => {
+    applySystem3dYaml(el("v2-system-yaml")?.value || "", "Live YAML");
+  });
+  el("btn-sys-exit-3d")?.addEventListener("click", () => {
+    state.engine?.exit_system_3d_mode?.();
+    el("v2-system-editor-wrap")?.classList.add("hidden");
+    setWhisper("Returned to single-board 3D PCB viewport");
   });
   el("btn-export-system-bom")?.addEventListener("click", () => {
     if (!state.engine?.verify_system_assembly_json) return;
     try {
-      const rep = lastSystemReport || JSON.parse(state.engine.verify_system_assembly_json(""));
+      const src = el("v2-system-yaml")?.value || "";
+      const rep = lastSystemReport || JSON.parse(state.engine.verify_system_assembly_json(src));
       lastSystemReport = rep;
       const slug = (rep.system_id || "opencircuit_system").replace(/[^a-zA-Z0-9_-]/g, "_");
       downloadText(`${slug}.system_bom.csv`, rep.system_bom_csv || "", "text/csv");

@@ -113,6 +113,8 @@ mod browser {
         undo_stack: Vec<Circuit>,
         redo_stack: Vec<Circuit>,
         custom_specs: Vec<ComponentSpec>,
+        system_mode: bool,
+        system_yaml_active: Option<String>,
     }
 
     #[wasm_bindgen]
@@ -247,6 +249,8 @@ mod browser {
                 undo_stack: Vec::new(),
                 redo_stack: Vec::new(),
                 custom_specs: Vec::new(),
+                system_mode: false,
+                system_yaml_active: None,
             })
         }
 
@@ -2015,7 +2019,16 @@ mod browser {
             let t_mesh = web_time::Instant::now();
             let mut full_rebuilt = false;
             let mut fast_patched = false;
-            if self.mesh_dirty {
+            if self.system_mode {
+                if self.mesh_dirty {
+                    if let Some(yaml) = self.system_yaml_active.clone() {
+                        let _ = self.rebuild_system_3d_scene_internal(&yaml, false);
+                    }
+                    self.mesh_dirty = false;
+                    self.telemetry_dirty = false;
+                    full_rebuilt = true;
+                }
+            } else if self.mesh_dirty {
                 self.renderer.upload_scene_reuse(
                     &self.device,
                     &self.queue,
@@ -2999,6 +3012,11 @@ mod browser {
             opencircuit_core::sample_dual_board_system_yaml().to_string()
         }
 
+        /// Returns the built-in 2-board Stacked Mezzanine `opencircuit_system: v1` manifest YAML (brass M3 standoffs at Z=26mm).
+        pub fn sample_stacked_system_manifest_yaml(&self) -> String {
+            opencircuit_core::sample_stacked_mezzanine_system_yaml().to_string()
+        }
+
         /// Compiles and verifies a multi-board `opencircuit_system: v1` manifest (SYS-501/502, thermal IR drop, unified BOM & system_sha256).
         pub fn verify_system_assembly_json(&self, system_yaml: &str) -> Result<String, JsValue> {
             let src = if system_yaml.trim().is_empty() {
@@ -3013,6 +3031,98 @@ mod browser {
             serde_json::to_string(&report).map_err(|e| JsValue::from_str(&e.to_string()))
         }
 
+        /// Enters live 3D Multi-Board System Assembly view: compiles & DC-simulates every board,
+        /// composes all PCBs at `position_3d_mm` / `rotation_deg` with brass standoffs and 3D color-coded
+        /// cable harnesses, uploads the merged scene to WebGPU, and returns the `SystemVerificationReport` JSON.
+        pub fn enter_system_3d_mode_json(&mut self, system_yaml: &str) -> Result<String, JsValue> {
+            let src = if system_yaml.trim().is_empty() {
+                opencircuit_core::sample_dual_board_system_yaml().to_string()
+            } else {
+                system_yaml.to_string()
+            };
+            let report = self
+                .rebuild_system_3d_scene_internal(&src, true)
+                .map_err(|e| JsValue::from_str(&e))?;
+            self.system_mode = true;
+            self.system_yaml_active = Some(src);
+            self.mesh_dirty = false;
+            self.telemetry_dirty = false;
+            serde_json::to_string(&report).map_err(|e| JsValue::from_str(&e.to_string()))
+        }
+
+        /// Exits 3D Multi-Board System Assembly view and restores the active single-board PCB scene.
+        pub fn exit_system_3d_mode(&mut self) {
+            if !self.system_mode {
+                return;
+            }
+            self.system_mode = false;
+            self.system_yaml_active = None;
+            let (w, h) = self.renderer.size();
+            let aspect = w as f32 / h.max(1) as f32;
+            self.camera_goal = Some(OrbitCamera::fit_board(
+                self.circuit.board.width_mm as f32,
+                self.circuit.board.height_mm as f32,
+                aspect,
+                self.circuit.board.surface_y_mm() as f32,
+            ));
+            self.mesh_dirty = true;
+        }
+
+        pub fn is_system_3d_mode(&self) -> bool {
+            self.system_mode
+        }
+
+        fn rebuild_system_3d_scene_internal(
+            &mut self,
+            system_yaml: &str,
+            refit_camera: bool,
+        ) -> Result<opencircuit_core::SystemVerificationReport, String> {
+            let manifest = opencircuit_core::parse_system_manifest(system_yaml)?;
+            let report = opencircuit_core::compile_and_verify_system(&manifest)?;
+            let raw_boards = opencircuit_core::compile_system_boards(&manifest)?;
+
+            let mut min_p = glam::Vec3::splat(f32::INFINITY);
+            let mut max_p = glam::Vec3::splat(f32::NEG_INFINITY);
+            let mut boards_with_sim = Vec::with_capacity(raw_boards.len());
+            for (node, circuit) in raw_boards {
+                let mut sim = LiveSimulator::new(circuit.clone(), self.sim_config.clone());
+                let frame = sim.solve_dc_operating_point();
+                let cx = node.position_3d_mm[0] as f32;
+                let cy = node.position_3d_mm[2] as f32;
+                let cz = node.position_3d_mm[1] as f32;
+                let hw = circuit.board.width_mm as f32 * 0.5;
+                let hh = circuit.board.height_mm as f32 * 0.5;
+                min_p = min_p.min(glam::Vec3::new(cx - hw, cy - 2.0, cz - hh));
+                max_p = max_p.max(glam::Vec3::new(cx + hw, cy + 16.0, cz + hh));
+                boards_with_sim.push((node, circuit, Some(frame)));
+            }
+
+            let built = opencircuit_render::build_system_assembly_scene(
+                &manifest,
+                &boards_with_sim,
+                &report,
+                &self.render_settings,
+            );
+            self.renderer
+                .upload_built_scene(&self.device, Some(&self.queue), built, &self.render_settings);
+
+            if refit_camera && min_p.x.is_finite() && max_p.x.is_finite() {
+                let center = (min_p + max_p) * 0.5;
+                let span = (max_p - min_p).max(glam::Vec3::splat(40.0));
+                let (w, h) = self.renderer.size();
+                let aspect = w as f32 / h.max(1) as f32;
+                let mut goal = OrbitCamera::fit_board(
+                    span.x.max(span.y * 1.4),
+                    span.z.max(span.y * 1.2),
+                    aspect,
+                    center.y,
+                );
+                goal.target = center;
+                self.camera_goal = Some(goal);
+            }
+            Ok(report)
+        }
+
         fn push_undo_internal(&mut self) {
             self.undo_stack.push(self.circuit.clone());
             if self.undo_stack.len() > 25 {
@@ -3022,6 +3132,8 @@ mod browser {
         }
 
         fn set_circuit_internal(&mut self, circuit: Circuit) {
+            self.system_mode = false;
+            self.system_yaml_active = None;
             self.selected_id = None;
             self.render_settings.highlighted_net = None;
             self.undo_stack.clear();

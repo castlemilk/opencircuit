@@ -3300,6 +3300,256 @@ mod tests {
             "DNP footprint should remain pickable in 3D"
         );
     }
+
+    #[test]
+    fn multi_board_system_assembly_builds_3d_boards_standoffs_and_cables() {
+        let m_side = opencircuit_core::parse_system_manifest(
+            opencircuit_core::sample_dual_board_system_yaml(),
+        )
+        .unwrap();
+        let rep_side = opencircuit_core::compile_and_verify_system(&m_side).unwrap();
+        let boards_side: Vec<_> = opencircuit_core::compile_system_boards(&m_side)
+            .unwrap()
+            .into_iter()
+            .map(|(n, c)| (n, c, None))
+            .collect();
+        let scene_side = build_system_assembly_scene(&m_side, &boards_side, &rep_side, &RenderSettings::default());
+        assert!(scene_side.vertices.len() > 2_000, "expected 2-board 3D mesh");
+        assert!(scene_side.pick_boxes.iter().any(|p| p.component_id.starts_with("carrier_main::")));
+        assert!(scene_side.pick_boxes.iter().any(|p| p.component_id.starts_with("remote_sensor::")));
+
+        let m_stack = opencircuit_core::parse_system_manifest(
+            opencircuit_core::sample_stacked_mezzanine_system_yaml(),
+        )
+        .unwrap();
+        let rep_stack = opencircuit_core::compile_and_verify_system(&m_stack).unwrap();
+        let boards_stack: Vec<_> = opencircuit_core::compile_system_boards(&m_stack)
+            .unwrap()
+            .into_iter()
+            .map(|(n, c)| (n, c, None))
+            .collect();
+        let scene_stack = build_system_assembly_scene(&m_stack, &boards_stack, &rep_stack, &RenderSettings::default());
+        // Stacked board adds 4 brass M3 standoffs -> more vertices than side-by-side!
+        assert!(
+            scene_stack.vertices.len() > scene_side.vertices.len(),
+            "stacked mezzanine should include brass M3 standoff geometry"
+        );
+    }
+}
+
+/// Composes a multi-board 3D system assembly (`opencircuit_system: v1` — Pillar 10) at each board's
+/// `position_3d_mm` (`[x, y_board, z_elev]`) & `rotation_deg`, adds brass M3 standoffs for stacked
+/// mezzanine boards (`z_elev > 3mm`), and draws IEC-60757 color-coded 3D cross-board cable bundles
+/// (highlighting `SYS-501`/`SYS-502` failing wires with crimson emissive glow).
+pub fn build_system_assembly_scene(
+    manifest: &SystemManifest,
+    boards: &[(SystemBoardNode, Circuit, Option<SimulationFrame>)],
+    report: &SystemVerificationReport,
+    settings: &RenderSettings,
+) -> BuiltScene {
+    let mut vertices: Vec<HardwareVertex> = Vec::with_capacity(boards.len() * 12_000);
+    let mut indices: Vec<u32> = Vec::with_capacity(boards.len() * 28_000);
+    let mut pick_boxes: Vec<PickBox> = Vec::new();
+    let mut heat_sources = [[0.0f32; 4]; MAX_HEAT_SOURCES];
+    let mut heat_count = 0usize;
+
+    // Precompute rigid transforms (world_x = tx, world_y = tz [stack height], world_z = ty)
+    let mut board_xform: HashMap<&str, (Vec3, Mat3, &Circuit)> = HashMap::new();
+    let mut standoff_mb = MeshBuilder::new();
+    let brass_col = [0.85, 0.70, 0.28, 1.0];
+    let brass_mat = [0.92, 0.24, 0.0, 2.0];
+
+    for (node, circuit, frame_opt) in boards {
+        let trans = Vec3::new(
+            node.position_3d_mm[0] as f32,
+            node.position_3d_mm[2] as f32,
+            node.position_3d_mm[1] as f32,
+        );
+        let rot = Mat3::from_euler(
+            glam::EulerRot::YXZ,
+            (node.rotation_deg[2] as f32).to_radians(),
+            (node.rotation_deg[0] as f32).to_radians(),
+            (node.rotation_deg[1] as f32).to_radians(),
+        );
+        board_xform.insert(node.id.as_str(), (trans, rot, circuit));
+
+        let sub = build_circuit_scene(circuit, frame_opt.as_ref(), None, settings);
+        let base_v = vertices.len() as u32;
+
+        // Transform & merge vertices (bake static telemetry flags since multi-board merges >128 nets)
+        for mut v in sub.vertices {
+            let wp = rot * Vec3::from_array(v.position) + trans;
+            let wn = (rot * Vec3::from_array(v.normal)).normalize_or_zero();
+            v.position = wp.to_array();
+            v.normal = wn.to_array();
+            v.net_idx = -1.0;
+            v.comp_idx = -1.0;
+            v.dyn_role = 0.0;
+            vertices.push(v);
+        }
+        indices.extend(sub.indices.into_iter().map(|i| i + base_v));
+
+        for pb in sub.pick_boxes {
+            let p0 = rot * pb.min + trans;
+            let p1 = rot * pb.max + trans;
+            pick_boxes.push(PickBox {
+                component_id: format!("{}::{}", node.id, pb.component_id),
+                min: p0.min(p1),
+                max: p0.max(p1),
+            });
+        }
+        for hi in 0..(sub.heat_source_count as usize) {
+            if heat_count >= MAX_HEAT_SOURCES {
+                break;
+            }
+            let hs = sub.heat_sources[hi];
+            let wp = rot * Vec3::new(hs[0], 0.0, hs[1]) + trans;
+            heat_sources[heat_count] = [wp.x, wp.z, hs[2], hs[3]];
+            heat_count += 1;
+        }
+
+        // Stacked mezzanine M3 hex brass standoffs whenever board sits > 3mm above Y=0
+        if trans.y > 3.0 {
+            let sx = (circuit.board.width_mm as f32 * 0.5 - 4.5).max(8.0);
+            let sz = (circuit.board.height_mm as f32 * 0.5 - 4.5).max(8.0);
+            let h = trans.y - circuit.board.thickness_mm as f32 * 0.5;
+            for (cx, cz) in [(-sx, -sz), (sx, -sz), (sx, sz), (-sx, sz)] {
+                let foot = rot * Vec3::new(cx, 0.0, cz) + Vec3::new(trans.x, 0.0, trans.z);
+                standoff_mb.add_cylinder_y(
+                    Vec3::new(foot.x, 0.0, foot.z),
+                    2.6,
+                    2.6,
+                    h.max(1.0),
+                    6,
+                    brass_col,
+                    [0.03, 0.02, 0.0],
+                    brass_mat,
+                    [0.0; 4],
+                );
+            }
+        }
+    }
+
+    // Cross-board 3D cable harness bundles (`manifest.interconnects[]`)
+    let wire_pass_map: HashMap<(&str, &str), bool> = report
+        .wires
+        .iter()
+        .map(|w| ((w.interconnect_id.as_str(), w.wire_id.as_str()), w.passed))
+        .collect();
+    let iec_color = |code: &str| -> [f32; 4] {
+        match code.to_ascii_uppercase().as_str() {
+            "RD" | "RED" => [0.88, 0.20, 0.18, 1.0],
+            "BK" | "BLK" | "BLACK" => [0.14, 0.15, 0.18, 1.0],
+            "BU" | "BLU" | "BLUE" => [0.18, 0.48, 0.90, 1.0],
+            "YE" | "YEL" | "YELLOW" => [0.95, 0.80, 0.16, 1.0],
+            "GN" | "GRN" | "GREEN" => [0.16, 0.72, 0.38, 1.0],
+            "WH" | "WHT" | "WHITE" => [0.92, 0.93, 0.95, 1.0],
+            "OG" | "ORG" | "ORANGE" => [0.95, 0.48, 0.14, 1.0],
+            "VT" | "VIO" | "PURPLE" => [0.58, 0.30, 0.82, 1.0],
+            _ => [0.55, 0.60, 0.68, 1.0],
+        }
+    };
+    let wire_mat = [0.08, 0.44, 0.0, 1.0];
+    let shield_mat = [0.85, 0.32, 0.0, 2.0];
+
+    for ic in &manifest.interconnects {
+        let Some(&(ft, fr, fc)) = board_xform.get(ic.from_board.as_str()) else { continue };
+        let Some(&(tt, tr, tc)) = board_xform.get(ic.to_board.as_str()) else { continue };
+        let Some(f_conn) = fc.connectors.iter().find(|c| c.id == ic.from_connector) else { continue };
+        let Some(t_conn) = tc.connectors.iter().find(|c| c.id == ic.to_connector) else { continue };
+
+        let f_top = fc.board.surface_y_mm() as f32 + 4.8;
+        let t_top = tc.board.surface_y_mm() as f32 + 4.8;
+        let p0_base = fr * Vec3::new(f_conn.position_mm.x as f32, f_top, f_conn.position_mm.y as f32) + ft;
+        let p3_base = tr * Vec3::new(t_conn.position_mm.x as f32, t_top, t_conn.position_mm.y as f32) + tt;
+
+        if ic.shielded {
+            // Metallic strain-relief collars at both harness entry shrouds
+            for end_p in [p0_base, p3_base] {
+                standoff_mb.add_cylinder_y(
+                    end_p - Vec3::new(0.0, 0.6, 0.0),
+                    2.2,
+                    2.0,
+                    2.2,
+                    12,
+                    [0.72, 0.75, 0.80, 1.0],
+                    [0.02, 0.02, 0.03],
+                    shield_mat,
+                    [0.0; 4],
+                );
+            }
+        }
+
+        let n_wires = ic.wires.len().max(1) as f32;
+        for (wi, w) in ic.wires.iter().enumerate() {
+            let spread = (wi as f32 - (n_wires - 1.0) * 0.5) * 1.4;
+            let p0 = p0_base + Vec3::new(0.0, 0.0, spread);
+            let p3 = p3_base + Vec3::new(0.0, 0.0, spread);
+            let span = p0.distance(p3).max(10.0);
+            let arch = (span * 0.24).clamp(10.0, 34.0) + wi as f32 * 0.9;
+            // Side-bulge nicely when boards are vertically stacked so cable arcs cleanly outside the PCB edges!
+            let horiz_dist = Vec3::new(p3.x - p0.x, 0.0, p3.z - p0.z).length();
+            let side_bulge = if horiz_dist < 15.0 { 18.0 + wi as f32 * 1.2 } else { 0.0 };
+            let p1 = p0 + Vec3::new(side_bulge, arch, spread * 0.6);
+            let p2 = p3 + Vec3::new(side_bulge, arch * 0.75, spread * 0.6);
+
+            let ok = wire_pass_map.get(&(ic.id.as_str(), w.id.as_str())).copied().unwrap_or(true);
+            let col = if ok { iec_color(&w.color) } else { [0.98, 0.14, 0.14, 1.0] };
+            let em = if ok { [0.02, 0.02, 0.02] } else { [1.3, 0.12, 0.12] };
+            let rad = match w.awg {
+                0..=16 => 0.82,
+                17..=20 => 0.64,
+                21..=23 => 0.52,
+                _ => 0.42,
+            };
+
+            let segs = 16usize;
+            let mut prev = p0;
+            for s in 1..=segs {
+                let t = s as f32 / segs as f32;
+                let omt = 1.0 - t;
+                let cur = p0 * (omt * omt * omt)
+                    + p1 * (3.0 * omt * omt * t)
+                    + p2 * (3.0 * omt * t * t)
+                    + p3 * (t * t * t);
+                let d = cur - prev;
+                let len = d.length();
+                if len > 0.05 {
+                    let mid = (prev + cur) * 0.5;
+                    let yaw = -d.z.atan2(d.x);
+                    standoff_mb.add_box(
+                        mid,
+                        Vec3::new(len * 0.54, rad, rad),
+                        yaw,
+                        col,
+                        em,
+                        wire_mat,
+                        [0.0; 4],
+                    );
+                }
+                prev = cur;
+            }
+        }
+    }
+
+    let extra_base = vertices.len() as u32;
+    vertices.extend(standoff_mb.vertices);
+    indices.extend(standoff_mb.indices.into_iter().map(|i| i + extra_base));
+
+    let dyn_start = vertices.len();
+    BuiltScene {
+        vertices,
+        indices,
+        heat_sources,
+        heat_source_count: heat_count as u32,
+        telemetry: TelemetryUniforms::default(),
+        telem_net_names: Vec::new(),
+        telem_comp_ids: Vec::new(),
+        pick_boxes,
+        dynamic_vertex_start: dyn_start,
+        net_spans: Vec::new(),
+        comp_spans: Vec::new(),
+    }
 }
 
 #[inline]

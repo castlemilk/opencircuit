@@ -260,6 +260,28 @@ pub fn parse_system_manifest(source: &str) -> Result<SystemManifest, String> {
     }
 }
 
+/// Compiles every board in `manifest` (resolving inline `circuit_yaml` or built-in `preset_id`).
+pub fn compile_system_boards(manifest: &SystemManifest) -> Result<Vec<(SystemBoardNode, Circuit)>, String> {
+    let mut out = Vec::with_capacity(manifest.boards.len());
+    for b in &manifest.boards {
+        let circuit = if let Some(yaml) = &b.circuit_yaml {
+            let (c, _diags) = compile_yaml(yaml)
+                .map_err(|e| format!("Board '{}' YAML compile failed: {e}", b.id))?;
+            c
+        } else if let Some(pid) = &b.preset_id {
+            load_preset(pid)
+                .ok_or_else(|| format!("Board '{}' references unknown preset '{}'", b.id, pid))?
+        } else {
+            return Err(format!(
+                "Board '{}' must specify either `preset_id` or `circuit_yaml`",
+                b.id
+            ));
+        };
+        out.push((b.clone(), circuit));
+    }
+    Ok(out)
+}
+
 /// Compiles every constituent board in `manifest`, validates cross-board continuity (`SYS-501`)
 /// and temperature-compensated copper IR drop / ampacity (`SYS-502`), builds a unified BOM,
 /// and computes a deterministic RFC-8785 `system_sha256` receipt.
@@ -769,6 +791,69 @@ system_assertions:
   - { id: max_ir_drop_50mv, kind: max_wire_vdrop_mv, limit: 50.0 }
   - { id: ampacity_headroom_60pct, kind: max_wire_ampacity_pct, limit: 60.0 }
   - { id: harness_loss_under_100mw, kind: max_harness_loss_mw, limit: 100.0 }
+  - { id: interconnect_erc_clean, kind: zero_interconnect_errors, limit: 0 }
+"#
+}
+
+/// Built-in 2-board Stacked Mezzanine showcase (`remote_sensor` stacked 26mm above `carrier_main` on M3 brass standoffs).
+pub fn sample_stacked_mezzanine_system_yaml() -> &'static str {
+    r#"opencircuit_system: v1
+id: sys_stacked_mezzanine_node
+name: "Stacked Mezzanine Controller + Sensor (2-Board 3D Stack)"
+description: "Main controller carrier PCB at Z=0mm with Cobalt Schmitt sensor daughterboard stacked at Z=26mm on M3 brass standoffs and linked by a 120mm shielded JST-XH loom."
+ambient_temp_c: 45.0
+boards:
+  - id: carrier_main
+    name: "Main Controller Carrier PCB"
+    position_3d_mm: [0, 0, 0]
+    quantity: 1
+    circuit_yaml: |
+      opencircuit: v1
+      id: carrier_main_pcb
+      name: "Main Controller Carrier"
+      board: { width_mm: 92, height_mm: 64, layers: 4, solder_mask: matte_obsidian }
+      components:
+        V33: { type: voltage_source, value: 3.3V, position: [-28, 6] }
+        R_PU: { type: resistor, value: 10k, position: [-4, 6] }
+        R_LOAD: { type: resistor, value: 4.7k, position: [14, 6] }
+      nets:
+        VCC_3V3: [V33.+, R_PU.1]
+        SENS_RX: [R_PU.2, R_LOAD.1]
+        GND: [V33.-, R_LOAD.2]
+      connectors:
+        - id: J_REMOTE
+          label: "Mezzanine Port"
+          family: jst_xh
+          mpn: B3B-XH-A
+          pos: [41, -12]
+          side: edge
+          pins:
+            - { pin: 1, name: 3V3, net: VCC_3V3, max_current_a: 2.0 }
+            - { pin: 2, name: SENS, net: SENS_RX, max_current_a: 0.5 }
+            - { pin: 3, name: GND, net: GND, max_current_a: 2.0 }
+  - id: remote_sensor
+    name: "Stacked Schmitt Sensor Mezzanine"
+    position_3d_mm: [0, 0, 26]
+    quantity: 1
+    preset_id: mixed_signal_pvt_dft
+interconnects:
+  - id: H_MEZZ_1
+    name: "120mm Vertical Mezzanine Loom"
+    from_board: carrier_main
+    from_connector: J_REMOTE
+    to_board: remote_sensor
+    to_connector: J1_SENS
+    length_mm: 120.0
+    shielded: true
+    shield_net: GND
+    jacket: Silicone-22AWG
+    wires:
+      - { id: W_3V3, from_pin: 1, to_pin: 1, net: VCC_3V3, awg: 22, color: RD, estimated_current_a: 0.85, max_vdrop_mv: 25.0, twisted_pair_group: PWR }
+      - { id: W_SIG, from_pin: 2, to_pin: 2, net: SENSE_ANALOG, awg: 24, color: YE, estimated_current_a: 0.02, max_vdrop_mv: 10.0 }
+      - { id: W_GND, from_pin: 3, to_pin: 3, net: GND, awg: 22, color: BK, estimated_current_a: 0.85, max_vdrop_mv: 25.0, twisted_pair_group: PWR }
+system_assertions:
+  - { id: max_ir_drop_25mv, kind: max_wire_vdrop_mv, limit: 25.0 }
+  - { id: ampacity_headroom_60pct, kind: max_wire_ampacity_pct, limit: 60.0 }
   - { id: interconnect_erc_clean, kind: zero_interconnect_errors, limit: 0 }
 "#
 }

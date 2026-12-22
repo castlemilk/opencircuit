@@ -70,6 +70,8 @@ pub struct OpenCircuitApp {
     lab_analyses_summary: String,
     lab_analyses_report: Option<opencircuit_sim::DeclaredAnalysesReport>,
     lab_system_summary: String,
+    system_3d_mode: bool,
+    system_3d_stacked: bool,
 }
 
 impl OpenCircuitApp {
@@ -145,6 +147,8 @@ impl OpenCircuitApp {
             lab_analyses_summary: String::new(),
             lab_analyses_report: None,
             lab_system_summary: String::new(),
+            system_3d_mode: false,
+            system_3d_stacked: true,
         }
     }
 
@@ -161,6 +165,7 @@ impl OpenCircuitApp {
         self.ac_results = run_ac_sweep(&self.circuit, &self.sim_config);
         self.yaml_buffer = export_yaml(&self.circuit).unwrap_or_default();
         self.yaml_status = "Loaded cleanly".into();
+        self.system_3d_mode = false;
         self.mesh_dirty = true;
     }
 
@@ -1143,6 +1148,18 @@ impl eframe::App for OpenCircuitApp {
                         if ui.small_button("🔗 2-Board System").clicked() {
                             self.run_pillar10_system_verify();
                         }
+                        let sys_3d_lbl = if self.system_3d_mode {
+                            "✕ Exit 3D System"
+                        } else {
+                            "🧊 3D Stacked System"
+                        };
+                        if ui.small_button(sys_3d_lbl).clicked() {
+                            self.system_3d_mode = !self.system_3d_mode;
+                            if self.system_3d_mode {
+                                self.run_pillar10_system_verify();
+                            }
+                            self.mesh_dirty = true;
+                        }
                         ui.label(
                             RichText::new(&self.lab_stats_summary)
                                 .monospace()
@@ -1630,13 +1647,49 @@ impl OpenCircuitApp {
             }
 
             if self.mesh_dirty {
-                self.renderer.upload_scene(
-                    &rs.device,
-                    &self.circuit,
-                    Some(self.simulator.last_frame()),
-                    self.selected_component.as_deref(),
-                    &self.render_settings,
-                );
+                if self.system_3d_mode {
+                    let src = if self.system_3d_stacked {
+                        opencircuit_core::sample_stacked_mezzanine_system_yaml()
+                    } else {
+                        opencircuit_core::sample_dual_board_system_yaml()
+                    };
+                    if let (Ok(manifest), Ok(raw_boards)) = (
+                        opencircuit_core::parse_system_manifest(src),
+                        opencircuit_core::parse_system_manifest(src)
+                            .and_then(|m| opencircuit_core::compile_system_boards(&m)),
+                    ) {
+                        if let Ok(rep) = opencircuit_core::compile_and_verify_system(&manifest) {
+                            let with_sim: Vec<_> = raw_boards
+                                .into_iter()
+                                .map(|(n, c)| {
+                                    let mut sim = LiveSimulator::new(c.clone(), self.sim_config.clone());
+                                    let fr = sim.solve_dc_operating_point();
+                                    (n, c, Some(fr))
+                                })
+                                .collect();
+                            let built = opencircuit_render::build_system_assembly_scene(
+                                &manifest,
+                                &with_sim,
+                                &rep,
+                                &self.render_settings,
+                            );
+                            self.renderer.upload_built_scene(
+                                &rs.device,
+                                Some(&rs.queue),
+                                built,
+                                &self.render_settings,
+                            );
+                        }
+                    }
+                } else {
+                    self.renderer.upload_scene(
+                        &rs.device,
+                        &self.circuit,
+                        Some(self.simulator.last_frame()),
+                        self.selected_component.as_deref(),
+                        &self.render_settings,
+                    );
+                }
                 self.mesh_dirty = false;
             }
 

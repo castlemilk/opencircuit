@@ -485,6 +485,17 @@ impl HardwareRenderer {
         self.commit_built_scene(device, Some(queue), built, selected_id, settings);
     }
 
+    /// Uploads a pre-built `BuiltScene` directly (used by Pillar 10 multi-board 3D system assemblies).
+    pub fn upload_built_scene(
+        &mut self,
+        device: &wgpu::Device,
+        queue: Option<&wgpu::Queue>,
+        built: BuiltScene,
+        settings: &RenderSettings,
+    ) {
+        self.commit_built_scene(device, queue, built, None, settings);
+    }
+
     fn commit_built_scene(
         &mut self,
         device: &wgpu::Device,

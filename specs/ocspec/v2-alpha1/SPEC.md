@@ -1,6 +1,6 @@
-# OpenCircuit Component Datasheet Specification (`ocspec: v2` — v2.0.0)
+# OpenCircuit Component Datasheet Specification (`ocspec: v2` — v2-alpha1)
 
-**Status:** Stable (`2.0.0`, backwards-compatible with `ocspec: v1`) · **Schema:** [`schema.json`](./schema.json) · **Validator:** `opencircuit-core::component_spec` (13 checks)
+**Status:** Alpha (`v2-alpha1`, backwards-compatible with `ocspec: v1`) · **Schema:** [`schema.json`](./schema.json) · **Validator:** `opencircuit-core::component_spec` (13 checks)
 
 ---
 

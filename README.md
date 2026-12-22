@@ -55,13 +55,13 @@ OpenCircuit combines a SPICE-grade Modified Nodal Analysis (MNA) physics engine,
 
 ---
 
-## Releases & Versioned Specifications (`v1.0.0`)
+## Releases & Versioned Specifications (`v0.10.0-alpha.1` Pre-Release)
 
-- **Current Release**: **[`v1.0.0`](docs/releases/v1.0.0.md)** · **[Full Changelog](CHANGELOG.md)** · **[Release Progression & Train](docs/releases/PROGRESSION.md)**
+- **Current Pre-Release**: **[`v0.10.0-alpha.1`](docs/releases/v0.10.0-alpha.1.md)** · **[Full Changelog](CHANGELOG.md)** · **[Release Progression & `v1.0.0` GA Gates](docs/releases/PROGRESSION.md)**
 - **Versioned Spec Registry**: [`specs/manifest.json`](specs/manifest.json) & [`specs/VERSIONING.md`](specs/VERSIONING.md)
-  - `opencircuit: v1` (`1.0.0`) — [Circuit Authoring DSL](specs/opencircuit/v1.0.0/SPEC.md) · [Frozen Schema](specs/opencircuit/v1.0.0/schema.json)
-  - `opencircuit.design/v2` (`2.0.0`) — [RFC-8785 Canonical Design IR](specs/design-ir/v2.0.0/SPEC.md) · [Frozen Schema](specs/design-ir/v2.0.0/schema.json)
-  - `ocspec: v2` (`2.0.0`) — [Multi-Unit Component & Padstack Spec](specs/ocspec/v2.0.0/SPEC.md) · [Frozen Schema](specs/ocspec/v2.0.0/schema.json)
+  - `opencircuit: v1` (`v1-rc1`) — [Circuit Authoring DSL](specs/opencircuit/v1-rc1/SPEC.md) · [Schema](specs/opencircuit/v1-rc1/schema.json)
+  - `opencircuit.design/v2` (`v2-alpha1`) — [RFC-8785 Canonical Design IR](specs/design-ir/v2-alpha1/SPEC.md) · [Schema](specs/design-ir/v2-alpha1/schema.json)
+  - `ocspec: v2` (`v2-alpha1`) — [Multi-Unit Component & Padstack Spec](specs/ocspec/v2-alpha1/SPEC.md) · [Schema](specs/ocspec/v2-alpha1/schema.json)
 - **Engineering Roadmap**: The [platform backlog](docs/backlog/platform.md) and [design IR decision](docs/architecture/adr-001-design-ir.md) describe multi-domain expansion across PCB, simulation, digital logic and FPGA.
 
 ## Core Capabilities

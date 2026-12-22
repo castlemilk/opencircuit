@@ -4,17 +4,19 @@ All notable changes to **OpenCircuit** are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html) alongside the [OpenCircuit Specification Versioning Policy](./specs/VERSIONING.md).
 
+> **Pre-1.0 Train:** OpenCircuit is currently on the **`0.10.x` alpha/rc pre-release train**. `v1.0.0` GA is intentionally held until every reliability, Cuttlefish CI, real-world fab QA, and mixed-signal co-simulation gate in [`docs/releases/PROGRESSION.md`](./docs/releases/PROGRESSION.md) is verified end-to-end.
+
 ---
 
-## [1.0.0] — 2026-12-22
+## [0.10.0-alpha.1] — 2026-12-22 (Pre-Release)
 
-First stable release of **OpenCircuit** with all **7 Spec Evolution Pillars** shipped across the Rust core engine, MNA physics & thermal/RF solver, 3D `wgpu` renderer, WASM Browser Studio, Native Desktop CAD, 22-tool MCP server, and polyglot YAML / TypeScript / Python / Go SDKs.
+First structured pre-release establishing the **versioned specification registry (`specs/`)**, shipping all **7 Spec Evolution Pillars** across the Rust core engine, MNA physics solver, 3D `wgpu` renderer, WASM Browser Studio, Native Desktop CAD, 22-tool MCP server, and polyglot YAML / TypeScript / Python / Go SDKs.
 
 ### Added — Versioned Specifications (`specs/`)
-- **Frozen Spec Registry** ([`specs/manifest.json`](./specs/manifest.json) & [`specs/VERSIONING.md`](./specs/VERSIONING.md)) with immutable JSON Schema Draft 2020-12 files and SHA-256 digests:
-  - `opencircuit: v1` (`1.0.0`) — Circuit Authoring DSL
-  - `opencircuit.design/v2` (`2.0.0`) — RFC-8785 Canonical Design Snapshot IR
-  - `ocspec: v2` (`2.0.0`, backwards-compatible with `v1`) — Component Datasheet & Multi-Unit Padstack Spec
+- **Pre-1.0 Spec Registry** ([`specs/manifest.json`](./specs/manifest.json) & [`specs/VERSIONING.md`](./specs/VERSIONING.md)) with SHA-256-tracked JSON Schema Draft 2020-12 files:
+  - `opencircuit: v1` (`v1-rc1`, `rc`) — Circuit Authoring DSL
+  - `opencircuit.design/v2` (`v2-alpha1`, `alpha`) — RFC-8785 Canonical Design Snapshot IR
+  - `ocspec: v2` (`v2-alpha1`, `alpha`, backwards-compatible with `v1`) — Component Datasheet & Multi-Unit Padstack Spec
 - **Pillar 1 — Executable Hardware Contracts (`assertions:`)**: Declarative Hardware TDD (`net_voltage`, `max_temp_c`, `component_current_ma`, `led_active`, `total_power_w`, `drc_clean`) evaluated live in MNA + DRC, MCP `build_and_verify_circuit`, and Studio UI.
 - **Pillar 2 — Assembly Variants & DNP (`variants:`)**: Named SKU variants excluding Do-Not-Populate components from fitted BOM & CPL and opening them in MNA simulation while preserving bare PCB copper footprints.
 - **Pillar 3 — Board Constraints & Audited Waivers (`constraints:`)**: Fab house presets (`jlcpcb_4l_standard`, `oshpark_2l`, `pcbway_hdi`), custom DRC thresholds, and audited waivers (`code`, `target`, `reason`, `reviewer`).
@@ -23,9 +25,9 @@ First stable release of **OpenCircuit** with all **7 Spec Evolution Pillars** sh
 - **Pillar 6 — Non-Rectangular Outlines, Milling Cutouts & Copper Pour Zones**: Custom polygon `board.outline`, internal `board.cutouts[]` slots, and layer-bound `zones[]` copper pours enforced by `DRC-303`/`DRC-304`, plotted to RS-274X `.gko` and `G36/G37` copper layers, and rendered synchronously in 3D WebGPU and 2D SVG.
 - **Pillar 7 — Multi-Unit `ocspec: v2` Device Definitions**: `symbol_units[]` (e.g., dual Op-Amp Unit A/B/PWR), `pin_to_pad` maps, and physical `padstacks[]` (including `thermal_exposed` `EP` pads) enforced across 13 validation checks.
 
-### Added — SDKs, MCP, Studio & Release Engineering
-- **Full 7-Pillar Parity in TypeScript, Python & Go SDKs**: `setBoardOutline`, `addCutout`, `addZone`, `addDomain`, `addBridge`, `setConstraints`, `addVariant`, `addAssertion`, and `lockNet`.
-- **22-Tool Native Rust MCP Server & 16-Brief Synthesis Benchmark**: `build_and_verify_circuit` returns live `canonical` dual SHA-256 receipts & Hardware TDD assertion outcomes; `export_fabrication` supports `format: "canonical_v2"`; 16/16 benchmark briefs pass in `< 100 ms` total wall time.
+### Added — SDKs, MCP, Studio & Release Tooling
+- **Full 7-Pillar Parity in TypeScript (`0.10.0-alpha.1`), Python (`0.10.0a1`) & Go SDKs**: `setBoardOutline`, `addCutout`, `addZone`, `addDomain`, `addBridge`, `setConstraints`, `addVariant`, `addAssertion`, and `lockNet`.
+- **22-Tool Native Rust MCP Server & 16-Brief Synthesis Benchmark**: `build_and_verify_circuit` returns live `canonical` dual SHA-256 receipts & Hardware TDD assertion outcomes; `export_fabrication` supports `format: "canonical_v2"`; 16/16 benchmark briefs pass in `< 100 ms`.
 - **Studio UI Spec v2 Contracts & Canonical Receipt Card**: Live `source_sha256` / `sim_semantic_sha256` receipts, 1-click Canonical v2 JSON download, interactive `+ Milling Cutout` / `+ GND Copper Zone` controls, and 2D/3D synchronized rendering.
 - **Release Gate Tooling**: `scripts/release-check.sh` and `taskfiles/release.yml` (`task release:check`, `task release:bundle`, `task release:tag`).
 

@@ -15,6 +15,11 @@ const crypto = require("crypto");
 const assert = require("assert");
 
 const ver = fs.readFileSync("VERSION", "utf8").trim();
+// Map SemVer pre-release tags (-alpha.N / -beta.N / -rc.N) to PEP 440 (aN / bN / rcN) for Python pyproject.toml
+const pep440Ver = ver
+  .replace(/-alpha\.(\d+)/, "a$1")
+  .replace(/-beta\.(\d+)/, "b$1")
+  .replace(/-rc\.(\d+)/, "rc$1");
 const cargoToml = fs.readFileSync("crates/Cargo.toml", "utf8");
 const tsPkg = JSON.parse(fs.readFileSync("sdks/typescript/package.json", "utf8"));
 const pyToml = fs.readFileSync("sdks/python/pyproject.toml", "utf8");
@@ -22,7 +27,7 @@ const manifest = JSON.parse(fs.readFileSync("specs/manifest.json", "utf8"));
 
 assert.ok(cargoToml.includes(`version = "${ver}"`), `crates/Cargo.toml version mismatch (expected ${ver})`);
 assert.strictEqual(tsPkg.version, ver, `sdks/typescript/package.json version mismatch (${tsPkg.version} != ${ver})`);
-assert.ok(pyToml.includes(`version = "${ver}"`), `sdks/python/pyproject.toml version mismatch (expected ${ver})`);
+assert.ok(pyToml.includes(`version = "${pep440Ver}"`), `sdks/python/pyproject.toml version mismatch (expected ${pep440Ver})`);
 assert.strictEqual(manifest.release_version, ver, `specs/manifest.json release_version mismatch (${manifest.release_version} != ${ver})`);
 
 // Validate all schemas parse as JSON and match SHA-256 checksums in specs/manifest.json

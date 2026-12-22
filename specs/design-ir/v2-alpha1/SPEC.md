@@ -1,6 +1,6 @@
-# OpenCircuit Canonical Design IR (`opencircuit.design/v2` — v2.0.0)
+# OpenCircuit Canonical Design IR (`opencircuit.design/v2` — v2-alpha1)
 
-**Status:** Stable (`2.0.0`) · **Schema:** [`schema.json`](./schema.json) · **Reference Implementation:** `opencircuit-core::canonical`
+**Status:** Alpha (`v2-alpha1`, pre-1.0) · **Schema:** [`schema.json`](./schema.json) · **Reference Implementation:** `opencircuit-core::canonical`
 
 ---
 

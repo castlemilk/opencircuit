@@ -1,6 +1,6 @@
-# OpenCircuit Circuit Authoring DSL (`opencircuit: v1` — v1.0.0)
+# OpenCircuit Circuit Authoring DSL (`opencircuit: v1` — v1-rc1)
 
-**Status:** Stable (`1.0.0`) · **Schema:** [`schema.json`](./schema.json) · **Reference Compiler:** `opencircuit-core::yaml_ir`
+**Status:** Release Candidate (`v1-rc1`, pre-1.0) · **Schema:** [`schema.json`](./schema.json) · **Reference Compiler:** `opencircuit-core::yaml_ir`
 
 ---
 

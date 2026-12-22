@@ -2326,7 +2326,7 @@ checksum = "384b8ab6d37215f3c5301a95a4accb5d64aa607f1fcb26a11b5303878451b4fe"
 
 [[package]]
 name = "opencircuit-core"
-version = "1.0.0"
+version = "0.10.0-alpha.1"
 dependencies = [
  "opencircuit-proto",
  "serde",
@@ -2339,7 +2339,7 @@ dependencies = [
 
 [[package]]
 name = "opencircuit-desktop"
-version = "1.0.0"
+version = "0.10.0-alpha.1"
 dependencies = [
  "anyhow",
  "eframe",
@@ -2356,7 +2356,7 @@ dependencies = [
 
 [[package]]
 name = "opencircuit-engine"
-version = "1.0.0"
+version = "0.10.0-alpha.1"
 dependencies = [
  "anyhow",
  "clap",
@@ -2376,7 +2376,7 @@ dependencies = [
 
 [[package]]
 name = "opencircuit-proto"
-version = "1.0.0"
+version = "0.10.0-alpha.1"
 dependencies = [
  "prost",
  "tonic",
@@ -2385,7 +2385,7 @@ dependencies = [
 
 [[package]]
 name = "opencircuit-render"
-version = "1.0.0"
+version = "0.10.0-alpha.1"
 dependencies = [
  "anyhow",
  "bytemuck",
@@ -2398,7 +2398,7 @@ dependencies = [
 
 [[package]]
 name = "opencircuit-sim"
-version = "1.0.0"
+version = "0.10.0-alpha.1"
 dependencies = [
  "nalgebra",
  "opencircuit-core",
@@ -2409,7 +2409,7 @@ dependencies = [
 
 [[package]]
 name = "opencircuit-wasm"
-version = "1.0.0"
+version = "0.10.0-alpha.1"
 dependencies = [
  "console_error_panic_hook",
  "glam",

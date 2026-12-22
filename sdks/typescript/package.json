@@ -1,6 +1,6 @@
 {
   "name": "@opencircuit/sdk",
-  "version": "1.0.0",
+  "version": "0.10.0-alpha.1",
   "description": "TypeScript SDK for OpenCircuit hardware simulation, PCB modeling, and stylized 3D rendering via ConnectRPC & Protobuf.",
   "type": "module",
   "main": "./dist/index.js",

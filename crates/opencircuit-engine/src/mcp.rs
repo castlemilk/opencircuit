@@ -1117,6 +1117,17 @@ impl McpServer {
                     "wirelist_csv": wirelist_csv,
                 }))
             }
+            "verify_system_assembly" => {
+                let yaml_src: &str = args
+                    .get("system_yaml")
+                    .and_then(|v| v.as_str())
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                    .unwrap_or_else(|| opencircuit_core::sample_dual_board_system_yaml());
+                let manifest = opencircuit_core::parse_system_manifest(yaml_src)?;
+                let report = opencircuit_core::compile_and_verify_system(&manifest)?;
+                serde_json::to_value(report).map_err(|e| format!("Serialize error: {e}"))
+            }
             other => Err(format!("Unknown OpenCircuit MCP tool '{other}'")),
         }
     }
@@ -1540,6 +1551,16 @@ fn tool_definitions() -> Vec<Value> {
                 }
             }
         }),
+        json!({
+            "name": "verify_system_assembly",
+            "description": "Compile and verify a multi-board `opencircuit_system: v1` assembly manifest linking multiple OpenCircuit PCBs via cable harnesses: runs SYS-501 continuity/polarity checks, SYS-502 temperature-adjusted ASTM B258 cable IR drop & ampacity checks, computes deterministic `system_sha256`, and emits unified `system_bom_csv` + `system_wirelist_csv`.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "system_yaml": { "type": "string", "description": "Multi-board `opencircuit_system: v1` YAML or JSON manifest (omit to verify the built-in 2-board Industrial Controller + Remote Sensor showcase)" }
+                }
+            }
+        }),
     ]
 }
 
@@ -1576,6 +1597,7 @@ fn opencircuit_spec_payload() -> Value {
             "analyses": "{ corners: [{ name, ambient_temp_c, supply_scale, tolerance_sigma }], monte_carlo: { trials, seed, target_net, min_v?, max_v?, max_temp_c? }, ac_sweep: { start_hz, stop_hz, target_net, min_bw_hz?, max_peaking_db? }, parametric: { component, start_value, stop_value, steps, target_net? } }",
             "connectors": "[{ id, label, family: jst_xh|molex_micro_fit|pin_header|usb_c|xt60|terminal_block|sma_rf|custom, mpn, pos: [x, y], rotation_deg, side: top|bottom|edge, pins: [{ pin, name, net, max_current_a }] }] (verified by ERC-408 & DRC-306)",
             "harnesses": "[{ id, name, length_mm, shielded, shield_net?, jacket, wires: [{ id, from_connector, from_pin, to_connector, to_pin, net, awg, color, twisted_pair_group? }] }] (ASTM B258 resistance + ampacity + CAM wirelist.csv)",
+            "opencircuit_system": "Multi-board system manifest (`opencircuit_system: v1`, verified via `verify_system_assembly`): `{ id, name, ambient_temp_c, boards: [{ id, preset_id?|circuit_yaml?, position_3d_mm, quantity }], interconnects: [{ id, from_board, from_connector, to_board, to_connector, length_mm, shielded, wires: [{ id, from_pin, to_pin, net, awg, color, estimated_current_a, max_vdrop_mv? }] }], system_assertions }` (enforces SYS-501 polarity/mating + SYS-502 thermal IR drop & ampacity + unified system BOM CSV)",
             "domains": "Map<NetName, { kind: analog|digital|power|rf|mixed, voltage_nom_v?, width_bits?, clock_domain?, target_z0_ohms? }>",
             "bridges": "[{ id, kind: adc_threshold|dac_driver|schmitt_comparator|level_shifter|opto_isolator, from_net, to_net, v_ref_v?, v_ih_v?, v_il_v?, hysteresis_v?, sample_period_ns?, isolation_kv? }]",
             "modules": "Map<ModuleName, { description, ports: [NetName], components: Map<RefDes, Comp>, nets: Map<Net, PinRef[]> }>",
@@ -1712,11 +1734,11 @@ mod tests {
             .unwrap();
         assert_eq!(init["result"]["serverInfo"]["name"], "opencircuit-mcp");
 
-        // 2. Tools list exposes all 24 engineering tools
+        // 2. Tools list exposes all 25 engineering tools
         let tools = srv
             .handle_jsonrpc(&json!({ "jsonrpc": "2.0", "id": 2, "method": "tools/list" }))
             .unwrap();
-        assert_eq!(tools["result"]["tools"].as_array().unwrap().len(), 24);
+        assert_eq!(tools["result"]["tools"].as_array().unwrap().len(), 25);
 
         // 3. Drop an EMI noise component & analyze circuit performance
         let add_emi = srv

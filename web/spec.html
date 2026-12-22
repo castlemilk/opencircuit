@@ -294,6 +294,12 @@
                   <td>First-class off-board connectors (<code>jst_xh</code>, <code>molex_micro_fit</code>, <code>usb_c</code>, <code>xt60</code>, <code>terminal_block</code>, <code>sma_rf</code>) and multi-wire shielded cable harnesses — verified by <code>ERC-408</code> &amp; <code>DRC-306</code>, computed for ASTM B258 resistance/ampacity via MCP <code>inspect_harness_wirelist</code>, and exported to CAM <code>wirelist.csv</code>.</td>
                 </tr>
                 <tr>
+                  <td><code>opencircuit_system</code></td>
+                  <td><code>SystemManifest (v1)</code></td>
+                  <td>Separate file</td>
+                  <td>Multi-board hardware assembly manifest linking multiple OpenCircuit PCBs via cross-board <code>interconnects[]</code> — enforces <code>SYS-501</code> (continuity &amp; GND/power polarity short detection) and <code>SYS-502</code> (temperature-adjusted ASTM B258 cable IR drop &amp; ampacity), computes deterministic <code>system_sha256</code>, and emits unified <code>system_bom.csv</code> via MCP <code>verify_system_assembly</code>.</td>
+                </tr>
+                <tr>
                   <td><code>spatial_noise_probes</code></td>
                   <td><code>NoiseSource[]</code></td>
                   <td><code>[]</code></td>

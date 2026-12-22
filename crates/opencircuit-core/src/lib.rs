@@ -23,6 +23,7 @@ pub mod routing;
 pub mod spice_import;
 pub mod stackup;
 pub mod step_export;
+pub mod system;
 pub mod yaml_ir;
 
 pub use altium::{import_altium_ascii, sample_altium_ascii};
@@ -94,6 +95,12 @@ pub use stackup::{
     NetIntegrityReport, StackupAnalysis, StackupLayer,
 };
 pub use step_export::export_board_step_ap214;
+pub use system::{
+    compile_and_verify_system, parse_system_manifest, sample_dual_board_system_yaml,
+    SystemAssertion, SystemAssertionKind, SystemAssertionOutcome, SystemBoardNode,
+    SystemBoardSummary, SystemBomRow, SystemInterconnect, SystemIssue, SystemManifest,
+    SystemVerificationReport, SystemWireLink, SystemWireOutcome,
+};
 pub use yaml_ir::{compile_yaml, compile_yaml_with_variant, export_yaml, YamlCompileError};
 
 #[cfg(test)]

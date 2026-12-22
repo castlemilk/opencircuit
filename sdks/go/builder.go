@@ -841,3 +841,95 @@ func (b *CircuitBuilder) ToYAML() string {
 	}
 	return sb.String()
 }
+
+type SystemBoardNodeSpec struct {
+	ID, Name, PresetID string
+	Quantity           int
+}
+
+type SystemWireLinkSpec struct {
+	ID, Net, Color                         string
+	FromPin, ToPin, AWG                    int
+	EstimatedCurrentA, MaxVdropMv          float64
+}
+
+type SystemInterconnectSpec struct {
+	ID, Name, FromBoard, FromConnector, ToBoard, ToConnector, ShieldNet, Jacket string
+	LengthMm                                                                    float64
+	Shielded                                                                    bool
+	Wires                                                                       []SystemWireLinkSpec
+}
+
+type SystemAssertionSpec struct {
+	ID, Kind, Target string
+	Limit            float64
+}
+
+// SystemBuilder builds `opencircuit_system: v1` multi-board assembly manifests (Pillar 10).
+type SystemBuilder struct {
+	ID, Name, Description string
+	AmbientTempC          float64
+	Boards                []SystemBoardNodeSpec
+	Interconnects         []SystemInterconnectSpec
+	Assertions            []SystemAssertionSpec
+}
+
+func NewSystem(id, name string) *SystemBuilder {
+	return &SystemBuilder{ID: id, Name: name, AmbientTempC: 25.0}
+}
+
+func (s *SystemBuilder) AddBoard(b SystemBoardNodeSpec) *SystemBuilder {
+	if b.Quantity <= 0 {
+		b.Quantity = 1
+	}
+	s.Boards = append(s.Boards, b)
+	return s
+}
+
+func (s *SystemBuilder) AddInterconnect(ic SystemInterconnectSpec) *SystemBuilder {
+	if ic.LengthMm <= 0 {
+		ic.LengthMm = 300
+	}
+	if ic.Jacket == "" {
+		ic.Jacket = "Silicone"
+	}
+	s.Interconnects = append(s.Interconnects, ic)
+	return s
+}
+
+func (s *SystemBuilder) AddAssertion(a SystemAssertionSpec) *SystemBuilder {
+	s.Assertions = append(s.Assertions, a)
+	return s
+}
+
+func (s *SystemBuilder) ToYAML() string {
+	var sb strings.Builder
+	fmt.Fprintf(&sb, "opencircuit_system: v1\nid: %s\nname: %q\nambient_temp_c: %g\nboards:\n", s.ID, s.Name, s.AmbientTempC)
+	for _, b := range s.Boards {
+		fmt.Fprintf(&sb, "  - { id: %s, name: %q, preset_id: %s, quantity: %d }\n", b.ID, b.Name, b.PresetID, b.Quantity)
+	}
+	sb.WriteString("interconnects:\n")
+	for _, ic := range s.Interconnects {
+		fmt.Fprintf(&sb, "  - id: %s\n    from_board: %s\n    from_connector: %s\n    to_board: %s\n    to_connector: %s\n    length_mm: %g\n    shielded: %v\n    wires:\n",
+			ic.ID, ic.FromBoard, ic.FromConnector, ic.ToBoard, ic.ToConnector, ic.LengthMm, ic.Shielded)
+		for _, w := range ic.Wires {
+			awg := w.AWG
+			if awg == 0 {
+				awg = 22
+			}
+			col := w.Color
+			if col == "" {
+				col = "BK"
+			}
+			fmt.Fprintf(&sb, "      - { id: %s, from_pin: %d, to_pin: %d, net: %s, awg: %d, color: %s, estimated_current_a: %g }\n",
+				w.ID, w.FromPin, w.ToPin, w.Net, awg, col, w.EstimatedCurrentA)
+		}
+	}
+	if len(s.Assertions) > 0 {
+		sb.WriteString("system_assertions:\n")
+		for _, a := range s.Assertions {
+			fmt.Fprintf(&sb, "  - { id: %s, kind: %s, limit: %g }\n", a.ID, a.Kind, a.Limit)
+		}
+	}
+	return sb.String()
+}

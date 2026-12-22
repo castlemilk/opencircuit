@@ -719,3 +719,96 @@ export class CircuitBuilder {
     return stringifyYaml(doc);
   }
 }
+
+export interface SystemBoardNodeSpec {
+  id: string;
+  name?: string;
+  position_3d_mm?: [number, number, number];
+  rotation_deg?: [number, number, number];
+  preset_id?: string;
+  circuit_yaml?: string;
+  quantity?: number;
+}
+
+export interface SystemWireLinkSpec {
+  id: string;
+  from_pin: number;
+  to_pin: number;
+  net: string;
+  awg?: number;
+  color?: string;
+  estimated_current_a?: number;
+  max_vdrop_mv?: number;
+  twisted_pair_group?: string;
+}
+
+export interface SystemInterconnectSpec {
+  id: string;
+  name?: string;
+  from_board: string;
+  from_connector: string;
+  to_board: string;
+  to_connector: string;
+  length_mm?: number;
+  shielded?: boolean;
+  shield_net?: string;
+  jacket?: string;
+  wires: SystemWireLinkSpec[];
+}
+
+export interface SystemAssertionSpec {
+  id: string;
+  kind: "max_wire_vdrop_mv" | "max_wire_ampacity_pct" | "max_harness_loss_mw" | "zero_interconnect_errors";
+  target?: string;
+  limit: number;
+}
+
+/**
+ * Fluent TypeScript Multi-Board System Assembly Builder (`opencircuit_system: v1` — Pillar 10).
+ */
+export class SystemBuilder {
+  private readonly boards: SystemBoardNodeSpec[] = [];
+  private readonly interconnects: SystemInterconnectSpec[] = [];
+  private readonly systemAssertions: SystemAssertionSpec[] = [];
+  private ambientTempC = 25;
+
+  constructor(
+    private readonly id: string,
+    private readonly name: string,
+    private readonly description = "",
+  ) {}
+
+  ambientTemp(tempC: number): this {
+    this.ambientTempC = tempC;
+    return this;
+  }
+
+  addBoard(board: SystemBoardNodeSpec): this {
+    this.boards.push({ quantity: 1, ...board });
+    return this;
+  }
+
+  addInterconnect(ic: SystemInterconnectSpec): this {
+    this.interconnects.push({ length_mm: 300, shielded: false, jacket: "Silicone", ...ic });
+    return this;
+  }
+
+  addAssertion(assertion: SystemAssertionSpec): this {
+    this.systemAssertions.push({ ...assertion });
+    return this;
+  }
+
+  toYaml(): string {
+    const doc: Record<string, unknown> = {
+      opencircuit_system: "v1",
+      id: this.id,
+      name: this.name,
+      description: this.description,
+      ambient_temp_c: this.ambientTempC,
+      boards: this.boards,
+      interconnects: this.interconnects,
+    };
+    if (this.systemAssertions.length > 0) doc.system_assertions = this.systemAssertions;
+    return stringifyYaml(doc);
+  }
+}

@@ -69,6 +69,7 @@ pub struct OpenCircuitApp {
     lab_selected_run_idx: Option<usize>,
     lab_analyses_summary: String,
     lab_analyses_report: Option<opencircuit_sim::DeclaredAnalysesReport>,
+    lab_system_summary: String,
 }
 
 impl OpenCircuitApp {
@@ -143,6 +144,7 @@ impl OpenCircuitApp {
             lab_selected_run_idx: None,
             lab_analyses_summary: String::new(),
             lab_analyses_report: None,
+            lab_system_summary: String::new(),
         }
     }
 
@@ -357,6 +359,31 @@ impl OpenCircuitApp {
         );
         self.lab_analyses_report = Some(rep);
         self.status_toast = self.lab_analyses_summary.clone();
+    }
+
+    fn run_pillar10_system_verify(&mut self) {
+        match opencircuit_core::parse_system_manifest(
+            opencircuit_core::sample_dual_board_system_yaml(),
+        )
+        .and_then(|m| opencircuit_core::compile_and_verify_system(&m))
+        {
+            Ok(rep) => {
+                self.lab_system_summary = format!(
+                    "Pillar 10 System: {} · {} PCBs · {}W · ΔVmax={:.1}mV · Loss={:.1}mW · {} BOM SKUs · sha={}…",
+                    if rep.passed { "✓ PASS" } else { "✕ FAIL" },
+                    rep.board_count,
+                    rep.total_wires,
+                    rep.worst_vdrop_mv,
+                    rep.total_harness_loss_mw,
+                    rep.bom.len(),
+                    &rep.system_sha256[..10]
+                );
+                self.status_toast = self.lab_system_summary.clone();
+            }
+            Err(e) => {
+                self.lab_system_summary = format!("System verify error: {e}");
+            }
+        }
     }
 
     fn record_lab_run(&mut self) {
@@ -1113,6 +1140,9 @@ impl eframe::App for OpenCircuitApp {
                         if ui.small_button("▶ Run PVT/Cpk").clicked() {
                             self.run_pillar8_analyses();
                         }
+                        if ui.small_button("🔗 2-Board System").clicked() {
+                            self.run_pillar10_system_verify();
+                        }
                         ui.label(
                             RichText::new(&self.lab_stats_summary)
                                 .monospace()
@@ -1450,6 +1480,14 @@ impl eframe::App for OpenCircuitApp {
                                                 }),
                                             );
                                         }
+                                    }
+                                    if !self.lab_system_summary.is_empty() {
+                                        ui.label(
+                                            RichText::new(&self.lab_system_summary)
+                                                .monospace()
+                                                .size(10.5)
+                                                .color(Color32::from_rgb(250, 204, 21)),
+                                        );
                                     }
                                     let mut restore_yaml: Option<String> = None;
                                     if !self.lab_revisions.is_empty() {

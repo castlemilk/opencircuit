@@ -885,6 +885,56 @@ analyses:
       };
     },
   },
+  {
+    id: "19_multiboard_system_assembly_ir_drop_bom",
+    title: "Pillar 10: Multi-Board System Assembly, SYS-501/502 IR Drop & Unified BOM",
+    async run(client) {
+      // 1. Verify built-in 2-board showcase system
+      const okRes = await callTool(client, "verify_system_assembly", {});
+      const s = okRes.structuredContent;
+      // 2. Verify adversarial polarity short + thin 30 AWG overload triggers SYS-501 & SYS-502
+      const badYaml = `opencircuit_system: v1
+id: sys_bad_test
+name: "Adversarial System Fault Test"
+ambient_temp_c: 65.0
+boards:
+  - { id: b1, preset_id: mixed_signal_pvt_dft }
+  - { id: b2, preset_id: mixed_signal_pvt_dft }
+interconnects:
+  - id: H_BAD
+    from_board: b1
+    from_connector: J1_SENS
+    to_board: b2
+    to_connector: J1_SENS
+    length_mm: 600.0
+    wires:
+      - { id: W_SHORT, from_pin: 3, to_pin: 1, net: VCC_3V3, awg: 30, color: RD, estimated_current_a: 1.5, max_vdrop_mv: 30.0 }
+`;
+      const badRes = await callTool(client, "verify_system_assembly", { system_yaml: badYaml });
+      const b = badRes.structuredContent;
+      const hasSys501 = (b.issues || []).some((i) => i.code === "SYS-501");
+      const hasSys502 = (b.issues || []).some((i) => i.code === "SYS-502");
+      const ok =
+        !okRes.isError &&
+        !badRes.isError &&
+        s.passed === true &&
+        s.board_count === 2 &&
+        s.total_wires === 3 &&
+        s.error_count === 0 &&
+        String(s.system_sha256 || "").length === 64 &&
+        String(s.system_bom_csv || "").includes("B3B-XH-A") &&
+        String(s.system_wirelist_csv || "").includes("H_SYS_1,W_3V3") &&
+        b.passed === false &&
+        hasSys501 &&
+        hasSys502;
+      return {
+        ok,
+        drc_errors: s.error_count ?? 99,
+        turns: 2,
+        detail: `${s.board_count} PCBs · ΔVmax=${s.worst_vdrop_mv}mV · ${(s.bom || []).length} BOM SKUs · SYS-501/502 verified`,
+      };
+    },
+  },
 ];
 
 async function main() {

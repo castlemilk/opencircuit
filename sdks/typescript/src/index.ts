@@ -15,6 +15,11 @@ export {
   type ConnectorSpec,
   type WireSpec,
   type HarnessSpec,
+  SystemBuilder,
+  type SystemBoardNodeSpec,
+  type SystemWireLinkSpec,
+  type SystemInterconnectSpec,
+  type SystemAssertionSpec,
 } from "./builder.js";
 export { OpenCircuitClient, type ImpedanceInput, type ImpedanceResult } from "./client.js";
 export * from "./gen/opencircuit/v1/circuit_pb.js";

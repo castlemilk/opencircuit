@@ -32,6 +32,7 @@ assert.strictEqual(manifest.release_version, ver, `specs/manifest.json release_v
 
 // Validate all schemas parse as JSON and match SHA-256 checksums in specs/manifest.json
 JSON.parse(fs.readFileSync("sdks/yaml/opencircuit.schema.json", "utf8"));
+JSON.parse(fs.readFileSync("sdks/yaml/opencircuit-system.schema.json", "utf8"));
 for (const [key, entry] of Object.entries(manifest.specs)) {
   const raw = fs.readFileSync(entry.schema);
   JSON.parse(raw.toString("utf8"));
@@ -59,12 +60,12 @@ echo "[4/6] Python SDK (opencircuit==${VER}) tests OK"
 node scripts/e2e-web-check.mjs
 echo "[5/6] Go SDK, Connect-Go SQLite Server (-race) & Web E2E checks OK"
 
-# 6. 18-Brief MCP Hardware Synthesis Benchmark (rebuild release engine if missing)
+# 6. 19-Brief MCP Hardware Synthesis Benchmark (rebuild release engine if missing)
 if [[ ! -x crates/target/release/opencircuit-engine ]]; then
   cargo build --manifest-path crates/Cargo.toml --release --bin opencircuit-engine
 fi
 node benchmarks/mcp_llm_bench.mjs
-echo "[6/6] 18-Brief MCP synthesis benchmark OK"
+echo "[6/6] 19-Brief MCP synthesis benchmark OK"
 
 echo "────────────────────────────────────────────────────────────────────────"
 echo "✓ All OpenCircuit v${VER} release gates PASSED."

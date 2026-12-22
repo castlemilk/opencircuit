@@ -1,0 +1,816 @@
+//! Pillar 10: Multi-Board System Assemblies (`opencircuit_system: v1`)
+//!
+//! Declares multi-PCB hardware assemblies whose constituent boards (inline YAML or built-in presets)
+//! are linked end-to-end by off-board connectors and multi-conductor cable harnesses.
+//!
+//! Performs:
+//! - `SYS-501`: Cross-board connector mating, pin existence, net continuity & GND-to-power cross-short checks
+//! - `SYS-502`: Temperature-adjusted ASTM B258 copper IR voltage drop (`mV`), copper power loss (`mW`), and ampacity checks
+//! - Consolidated System BOM rollup (populated PCB components × quantity + connectors + cable harnesses)
+//! - Production `system_bom.csv` & `system_wirelist.csv` export
+//! - Deterministic RFC-8785 `system_sha256` receipt across all boards & interconnects
+
+use crate::canonical::{build_canonical_snapshot, sha256_hex, to_canonical_json};
+use crate::drc::run_drc_erc;
+use crate::model::{Circuit, ConnectorSpec, HarnessSpec};
+use crate::presets::load_preset;
+use crate::yaml_ir::compile_yaml;
+use serde::{Deserialize, Serialize};
+use std::collections::{BTreeMap, HashMap};
+use std::fmt::Write as _;
+
+fn default_sys_version() -> String {
+    "v1".into()
+}
+
+fn default_ambient_c() -> f64 {
+    25.0
+}
+
+fn default_board_qty() -> u32 {
+    1
+}
+
+fn default_len_mm() -> f64 {
+    300.0
+}
+
+fn default_awg() -> u8 {
+    22
+}
+
+fn default_color() -> String {
+    "BK".into()
+}
+
+fn default_jacket() -> String {
+    "Silicone".into()
+}
+
+/// Top-level multi-board hardware system manifest (`opencircuit_system: v1`).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct SystemManifest {
+    #[serde(default = "default_sys_version")]
+    pub opencircuit_system: String,
+    pub id: String,
+    pub name: String,
+    #[serde(default)]
+    pub description: String,
+    #[serde(default = "default_ambient_c")]
+    pub ambient_temp_c: f64,
+    #[serde(default)]
+    pub boards: Vec<SystemBoardNode>,
+    #[serde(default)]
+    pub interconnects: Vec<SystemInterconnect>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub system_assertions: Vec<SystemAssertion>,
+}
+
+/// Single PCB instance inside a multi-board system assembly.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct SystemBoardNode {
+    pub id: String,
+    #[serde(default)]
+    pub name: String,
+    #[serde(default)]
+    pub position_3d_mm: [f64; 3],
+    #[serde(default)]
+    pub rotation_deg: [f64; 3],
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub preset_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub circuit_yaml: Option<String>,
+    #[serde(default = "default_board_qty")]
+    pub quantity: u32,
+}
+
+/// Single conductor linking a pin on `from_board.from_connector` to `to_board.to_connector`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct SystemWireLink {
+    pub id: String,
+    pub from_pin: u32,
+    pub to_pin: u32,
+    pub net: String,
+    #[serde(default = "default_awg")]
+    pub awg: u8,
+    #[serde(default = "default_color")]
+    pub color: String,
+    #[serde(default)]
+    pub estimated_current_a: f64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_vdrop_mv: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub twisted_pair_group: Option<String>,
+}
+
+/// Multi-conductor cable harness interconnecting two boards in the system.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct SystemInterconnect {
+    pub id: String,
+    #[serde(default)]
+    pub name: String,
+    pub from_board: String,
+    pub from_connector: String,
+    pub to_board: String,
+    pub to_connector: String,
+    #[serde(default = "default_len_mm")]
+    pub length_mm: f64,
+    #[serde(default)]
+    pub shielded: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub shield_net: Option<String>,
+    #[serde(default = "default_jacket")]
+    pub jacket: String,
+    #[serde(default)]
+    pub wires: Vec<SystemWireLink>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SystemAssertionKind {
+    MaxWireVdropMv,
+    MaxWireAmpacityPct,
+    MaxHarnessLossMw,
+    ZeroInterconnectErrors,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct SystemAssertion {
+    pub id: String,
+    pub kind: SystemAssertionKind,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub target: Option<String>,
+    #[serde(default)]
+    pub limit: f64,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct SystemIssue {
+    pub code: String,
+    pub severity: String,
+    pub scope: String,
+    pub message: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct SystemBoardSummary {
+    pub id: String,
+    pub name: String,
+    pub quantity: u32,
+    pub component_count: usize,
+    pub connector_count: usize,
+    pub drc_errors: usize,
+    pub source_sha256: String,
+    pub sim_semantic_sha256: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct SystemWireOutcome {
+    pub interconnect_id: String,
+    pub wire_id: String,
+    pub from_endpoint: String,
+    pub to_endpoint: String,
+    pub net: String,
+    pub awg: u8,
+    pub color: String,
+    pub length_mm: f64,
+    pub resistance_mohm: f64,
+    pub estimated_current_a: f64,
+    pub vdrop_mv: f64,
+    pub power_loss_mw: f64,
+    pub ampacity_a: f64,
+    pub ampacity_utilization_pct: f64,
+    pub passed: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct SystemBomRow {
+    pub category: String,
+    pub part_key: String,
+    pub description: String,
+    pub total_qty: u32,
+    pub boards: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct SystemAssertionOutcome {
+    pub id: String,
+    pub passed: bool,
+    pub measured: f64,
+    pub limit: f64,
+    pub detail: String,
+}
+
+/// Complete verification report, consolidated BOM & canonical SHA-256 receipt for a multi-board system.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct SystemVerificationReport {
+    pub schema: String,
+    pub system_id: String,
+    pub name: String,
+    pub ambient_temp_c: f64,
+    pub system_sha256: String,
+    pub passed: bool,
+    pub error_count: usize,
+    pub warning_count: usize,
+    pub board_count: usize,
+    pub interconnect_count: usize,
+    pub total_wires: usize,
+    pub total_harness_loss_mw: f64,
+    pub worst_vdrop_mv: f64,
+    pub worst_ampacity_pct: f64,
+    pub boards: Vec<SystemBoardSummary>,
+    pub wires: Vec<SystemWireOutcome>,
+    pub issues: Vec<SystemIssue>,
+    pub assertions: Vec<SystemAssertionOutcome>,
+    pub bom: Vec<SystemBomRow>,
+    pub system_bom_csv: String,
+    pub system_wirelist_csv: String,
+}
+
+fn is_ground_net_name(name: &str) -> bool {
+    let up = name.to_ascii_uppercase();
+    up == "GND" || up == "VSS" || up == "AGND" || up == "DGND" || up == "PGND" || up.ends_with("_GND")
+}
+
+fn is_power_rail_name(name: &str) -> bool {
+    let up = name.to_ascii_uppercase();
+    !is_ground_net_name(&up)
+        && (up.starts_with("VCC")
+            || up.starts_with("VDD")
+            || up.starts_with("VIN")
+            || up.starts_with("VBUS")
+            || up.contains("3V3")
+            || up.contains("5V")
+            || up.contains("12V")
+            || up.contains("24V"))
+}
+
+/// Parses a YAML or JSON `opencircuit_system: v1` manifest.
+pub fn parse_system_manifest(source: &str) -> Result<SystemManifest, String> {
+    let trimmed = source.trim();
+    if trimmed.is_empty() {
+        return Err("Empty system manifest".into());
+    }
+    if trimmed.starts_with('{') {
+        serde_json::from_str::<SystemManifest>(trimmed)
+            .map_err(|e| format!("Invalid system JSON: {e}"))
+    } else {
+        serde_yaml::from_str::<SystemManifest>(trimmed)
+            .map_err(|e| format!("Invalid system YAML: {e}"))
+    }
+}
+
+/// Compiles every constituent board in `manifest`, validates cross-board continuity (`SYS-501`)
+/// and temperature-compensated copper IR drop / ampacity (`SYS-502`), builds a unified BOM,
+/// and computes a deterministic RFC-8785 `system_sha256` receipt.
+pub fn compile_and_verify_system(manifest: &SystemManifest) -> Result<SystemVerificationReport, String> {
+    let mut compiled: HashMap<String, Circuit> = HashMap::new();
+    let mut board_summaries: Vec<SystemBoardSummary> = Vec::with_capacity(manifest.boards.len());
+    let mut issues: Vec<SystemIssue> = Vec::new();
+    let mut bom_acc: BTreeMap<(String, String), (String, u32, Vec<String>)> = BTreeMap::new();
+
+    // 1. Compile all boards & aggregate component + connector BOM
+    for b in &manifest.boards {
+        let qty = b.quantity.max(1);
+        let circuit = if let Some(yaml) = &b.circuit_yaml {
+            let (c, _diags) = compile_yaml(yaml)
+                .map_err(|e| format!("Board '{}' YAML compile failed: {e}", b.id))?;
+            c
+        } else if let Some(pid) = &b.preset_id {
+            load_preset(pid)
+                .ok_or_else(|| format!("Board '{}' references unknown preset '{}'", b.id, pid))?
+        } else {
+            return Err(format!(
+                "Board '{}' must specify either `preset_id` or `circuit_yaml`",
+                b.id
+            ));
+        };
+
+        let drc = run_drc_erc(&circuit, None);
+        let snap = build_canonical_snapshot(&circuit);
+
+        // Board PCB bare-board BOM line
+        {
+            let key = ("PCB".to_string(), format!("{} ({:.0}x{:.0}mm {}L)", b.id, circuit.board.width_mm, circuit.board.height_mm, circuit.board.layer_count));
+            let entry = bom_acc.entry(key).or_insert_with(|| (circuit.name.clone(), 0, Vec::new()));
+            entry.1 += qty;
+            if !entry.2.contains(&b.id) {
+                entry.2.push(b.id.clone());
+            }
+        }
+
+        // Populated components (skip DNP)
+        for comp in &circuit.components {
+            if comp.metadata.get("dnp").map(|v| v.eq_ignore_ascii_case("true")).unwrap_or(false) {
+                continue;
+            }
+            let part_key = if !comp.part_number.trim().is_empty() {
+                comp.part_number.trim().to_string()
+            } else {
+                format!("{:?} {}", comp.kind, comp.label.trim())
+            };
+            let desc = if !comp.label.trim().is_empty() {
+                comp.label.trim().to_string()
+            } else {
+                format!("{:?}", comp.kind)
+            };
+            let entry = bom_acc
+                .entry(("Component".to_string(), part_key))
+                .or_insert_with(|| (desc, 0, Vec::new()));
+            entry.1 += qty;
+            if !entry.2.contains(&b.id) {
+                entry.2.push(b.id.clone());
+            }
+        }
+
+        // Off-board connectors
+        for cn in &circuit.connectors {
+            let part_key = if !cn.mpn.trim().is_empty() {
+                cn.mpn.trim().to_string()
+            } else {
+                format!("{}-{}P", cn.family.label(), cn.pins.len())
+            };
+            let desc = format!("{} {}P ({})", cn.family.label(), cn.pins.len(), cn.label);
+            let entry = bom_acc
+                .entry(("Connector".to_string(), part_key))
+                .or_insert_with(|| (desc, 0, Vec::new()));
+            entry.1 += qty;
+            if !entry.2.contains(&b.id) {
+                entry.2.push(b.id.clone());
+            }
+        }
+
+        board_summaries.push(SystemBoardSummary {
+            id: b.id.clone(),
+            name: if b.name.is_empty() { circuit.name.clone() } else { b.name.clone() },
+            quantity: qty,
+            component_count: circuit.components.len(),
+            connector_count: circuit.connectors.len(),
+            drc_errors: drc.error_count,
+            source_sha256: snap.source_sha256,
+            sim_semantic_sha256: snap.sim_semantic_sha256,
+        });
+        compiled.insert(b.id.clone(), circuit);
+    }
+
+    // 2. Verify Cross-Board Interconnects (`SYS-501` continuity & `SYS-502` thermal-adjusted copper IR drop)
+    // Copper temperature coefficient α_Cu = 0.00393 /°C referenced to 20°C
+    let temp_factor = (1.0 + 0.00393 * (manifest.ambient_temp_c - 20.0)).max(0.5);
+    let mut wire_outcomes: Vec<SystemWireOutcome> = Vec::new();
+    let mut total_harness_loss_mw = 0.0f64;
+    let mut worst_vdrop_mv = 0.0f64;
+    let mut worst_ampacity_pct = 0.0f64;
+
+    for ic in &manifest.interconnects {
+        // Harness BOM line
+        {
+            let key = ("Harness".to_string(), format!("{} ({:.0}mm {}W)", ic.id, ic.length_mm, ic.wires.len()));
+            let desc = format!(
+                "{} · {} -> {} ({}{})",
+                if ic.name.is_empty() { &ic.id } else { &ic.name },
+                ic.from_board,
+                ic.to_board,
+                ic.jacket,
+                if ic.shielded { ", Shielded" } else { "" }
+            );
+            let entry = bom_acc.entry(key).or_insert_with(|| (desc, 0, Vec::new()));
+            entry.1 += 1;
+            entry.2.push(format!("{}->{}", ic.from_board, ic.to_board));
+        }
+
+        let from_board = compiled.get(&ic.from_board);
+        let to_board = compiled.get(&ic.to_board);
+        if from_board.is_none() {
+            issues.push(SystemIssue {
+                code: "SYS-501".into(),
+                severity: "error".into(),
+                scope: ic.id.clone(),
+                message: format!("Interconnect '{}' references unknown from_board '{}'", ic.id, ic.from_board),
+            });
+        }
+        if to_board.is_none() {
+            issues.push(SystemIssue {
+                code: "SYS-501".into(),
+                severity: "error".into(),
+                scope: ic.id.clone(),
+                message: format!("Interconnect '{}' references unknown to_board '{}'", ic.id, ic.to_board),
+            });
+        }
+
+        fn find_conn<'a>(c: Option<&'a Circuit>, cid: &str) -> Option<&'a ConnectorSpec> {
+            c.and_then(|board| board.connectors.iter().find(|cn| cn.id == cid))
+        }
+        let from_conn = find_conn(from_board, &ic.from_connector);
+        let to_conn = find_conn(to_board, &ic.to_connector);
+
+        if from_board.is_some() && from_conn.is_none() {
+            issues.push(SystemIssue {
+                code: "SYS-501".into(),
+                severity: "error".into(),
+                scope: ic.id.clone(),
+                message: format!(
+                    "Interconnect '{}' references missing connector '{}' on board '{}'",
+                    ic.id, ic.from_connector, ic.from_board
+                ),
+            });
+        }
+        if to_board.is_some() && to_conn.is_none() {
+            issues.push(SystemIssue {
+                code: "SYS-501".into(),
+                severity: "error".into(),
+                scope: ic.id.clone(),
+                message: format!(
+                    "Interconnect '{}' references missing connector '{}' on board '{}'",
+                    ic.id, ic.to_connector, ic.to_board
+                ),
+            });
+        }
+        if let (Some(fc), Some(tc)) = (from_conn, to_conn) {
+            if fc.family != tc.family {
+                issues.push(SystemIssue {
+                    code: "SYS-501".into(),
+                    severity: "warning".into(),
+                    scope: ic.id.clone(),
+                    message: format!(
+                        "Interconnect '{}' mates differing connector families ({} vs {}) — verify adapter crimp",
+                        ic.id,
+                        fc.family.label(),
+                        tc.family.label()
+                    ),
+                });
+            }
+        }
+        if ic.shielded && ic.shield_net.as_deref().map(|s| s.trim().is_empty()).unwrap_or(true) {
+            issues.push(SystemIssue {
+                code: "SYS-501".into(),
+                severity: "warning".into(),
+                scope: ic.id.clone(),
+                message: format!("Shielded interconnect '{}' has no shield_net termination", ic.id),
+            });
+        }
+
+        for w in &ic.wires {
+            let mut wire_ok = true;
+            let from_pin = from_conn.and_then(|c| c.pins.iter().find(|p| p.pin == w.from_pin));
+            let to_pin = to_conn.and_then(|c| c.pins.iter().find(|p| p.pin == w.to_pin));
+
+            if from_conn.is_some() && from_pin.is_none() {
+                wire_ok = false;
+                issues.push(SystemIssue {
+                    code: "SYS-501".into(),
+                    severity: "error".into(),
+                    scope: format!("{}.{}", ic.id, w.id),
+                    message: format!(
+                        "Wire '{}' references missing pin {} on {}.{}",
+                        w.id, w.from_pin, ic.from_board, ic.from_connector
+                    ),
+                });
+            }
+            if to_conn.is_some() && to_pin.is_none() {
+                wire_ok = false;
+                issues.push(SystemIssue {
+                    code: "SYS-501".into(),
+                    severity: "error".into(),
+                    scope: format!("{}.{}", ic.id, w.id),
+                    message: format!(
+                        "Wire '{}' references missing pin {} on {}.{}",
+                        w.id, w.to_pin, ic.to_board, ic.to_connector
+                    ),
+                });
+            }
+
+            if let (Some(fp), Some(tp)) = (from_pin, to_pin) {
+                // Detect catastrophic GND <-> Power rail cross-board short!
+                if (is_ground_net_name(&fp.net) && is_power_rail_name(&tp.net))
+                    || (is_power_rail_name(&fp.net) && is_ground_net_name(&tp.net))
+                {
+                    wire_ok = false;
+                    issues.push(SystemIssue {
+                        code: "SYS-501".into(),
+                        severity: "error".into(),
+                        scope: format!("{}.{}", ic.id, w.id),
+                        message: format!(
+                            "Polarity/rail short on wire '{}': {}.{} ({}) wired to {}.{} ({})",
+                            w.id, ic.from_board, fp.pin, fp.net, ic.to_board, tp.pin, tp.net
+                        ),
+                    });
+                }
+            }
+
+            // ASTM B258 copper resistance adjusted for system ambient temperature
+            let r_ohms = HarnessSpec::wire_resistance_ohms(w.awg, ic.length_mm) * temp_factor;
+            let r_mohm = r_ohms * 1000.0;
+            let current = w.estimated_current_a.abs();
+            let vdrop_mv = current * r_mohm;
+            let power_loss_mw = current * current * r_mohm;
+            let ampacity_a = HarnessSpec::wire_ampacity_a(w.awg);
+            let ampacity_pct = if ampacity_a > 1e-6 {
+                (current / ampacity_a) * 100.0
+            } else {
+                0.0
+            };
+
+            total_harness_loss_mw += power_loss_mw;
+            worst_vdrop_mv = worst_vdrop_mv.max(vdrop_mv);
+            worst_ampacity_pct = worst_ampacity_pct.max(ampacity_pct);
+
+            if let Some(lim_mv) = w.max_vdrop_mv {
+                if vdrop_mv > lim_mv + 1e-6 {
+                    wire_ok = false;
+                    issues.push(SystemIssue {
+                        code: "SYS-502".into(),
+                        severity: "error".into(),
+                        scope: format!("{}.{}", ic.id, w.id),
+                        message: format!(
+                            "Wire '{}' ({} AWG, {:.0}mm @ {:.2}A) IR drop {:.1}mV exceeds limit {:.1}mV",
+                            w.id, w.awg, ic.length_mm, current, vdrop_mv, lim_mv
+                        ),
+                    });
+                }
+            }
+            if ampacity_pct > 100.0 + 1e-6 {
+                wire_ok = false;
+                issues.push(SystemIssue {
+                    code: "SYS-502".into(),
+                    severity: "error".into(),
+                    scope: format!("{}.{}", ic.id, w.id),
+                    message: format!(
+                        "Wire '{}' ({} AWG, {:.2}A rated) overloaded at {:.2}A ({:.0}%)",
+                        w.id, w.awg, ampacity_a, current, ampacity_pct
+                    ),
+                });
+            } else if ampacity_pct > 80.0 {
+                issues.push(SystemIssue {
+                    code: "SYS-502".into(),
+                    severity: "warning".into(),
+                    scope: format!("{}.{}", ic.id, w.id),
+                    message: format!(
+                        "Wire '{}' ({} AWG) running at {:.0}% of chassis ampacity ({:.2}A / {:.2}A)",
+                        w.id, w.awg, ampacity_pct, current, ampacity_a
+                    ),
+                });
+            }
+
+            wire_outcomes.push(SystemWireOutcome {
+                interconnect_id: ic.id.clone(),
+                wire_id: w.id.clone(),
+                from_endpoint: format!("{}.{}.{}", ic.from_board, ic.from_connector, w.from_pin),
+                to_endpoint: format!("{}.{}.{}", ic.to_board, ic.to_connector, w.to_pin),
+                net: w.net.clone(),
+                awg: w.awg,
+                color: w.color.clone(),
+                length_mm: ic.length_mm,
+                resistance_mohm: (r_mohm * 100.0).round() / 100.0,
+                estimated_current_a: current,
+                vdrop_mv: (vdrop_mv * 100.0).round() / 100.0,
+                power_loss_mw: (power_loss_mw * 100.0).round() / 100.0,
+                ampacity_a,
+                ampacity_utilization_pct: (ampacity_pct * 10.0).round() / 10.0,
+                passed: wire_ok,
+            });
+        }
+    }
+
+    let error_count = issues.iter().filter(|i| i.severity == "error").count();
+    let warning_count = issues.iter().filter(|i| i.severity == "warning").count();
+
+    // 3. Evaluate system-level assertions
+    let mut assertion_outcomes = Vec::with_capacity(manifest.system_assertions.len());
+    for a in &manifest.system_assertions {
+        let (measured, ok, detail) = match a.kind {
+            SystemAssertionKind::MaxWireVdropMv => {
+                let m = if let Some(tgt) = &a.target {
+                    wire_outcomes
+                        .iter()
+                        .filter(|w| w.wire_id == *tgt || w.net == *tgt || w.interconnect_id == *tgt)
+                        .map(|w| w.vdrop_mv)
+                        .fold(0.0f64, f64::max)
+                } else {
+                    worst_vdrop_mv
+                };
+                (m, m <= a.limit + 1e-6, format!("{m:.2}mV <= {:.2}mV", a.limit))
+            }
+            SystemAssertionKind::MaxWireAmpacityPct => {
+                let m = worst_ampacity_pct;
+                (m, m <= a.limit + 1e-6, format!("{m:.1}% <= {:.1}%", a.limit))
+            }
+            SystemAssertionKind::MaxHarnessLossMw => {
+                let m = (total_harness_loss_mw * 100.0).round() / 100.0;
+                (m, m <= a.limit + 1e-6, format!("{m:.2}mW <= {:.2}mW", a.limit))
+            }
+            SystemAssertionKind::ZeroInterconnectErrors => {
+                let m = error_count as f64;
+                (m, error_count as f64 <= a.limit + 1e-6, format!("{error_count} errors <= {:.0}", a.limit))
+            }
+        };
+        assertion_outcomes.push(SystemAssertionOutcome {
+            id: a.id.clone(),
+            passed: ok,
+            measured,
+            limit: a.limit,
+            detail,
+        });
+    }
+
+    // 4. Build consolidated System BOM & CSVs
+    let bom: Vec<SystemBomRow> = bom_acc
+        .into_iter()
+        .map(|((category, part_key), (description, total_qty, boards))| SystemBomRow {
+            category,
+            part_key,
+            description,
+            total_qty,
+            boards,
+        })
+        .collect();
+
+    let mut bom_csv = String::with_capacity(1024);
+    let _ = writeln!(bom_csv, "Category,PartKey,Description,TotalQty,Boards");
+    for row in &bom {
+        let _ = writeln!(
+            bom_csv,
+            "{},\"{}\",\"{}\",{},\"{}\"",
+            row.category,
+            row.part_key.replace('"', "'"),
+            row.description.replace('"', "'"),
+            row.total_qty,
+            row.boards.join(";")
+        );
+    }
+
+    let mut wl_csv = String::with_capacity(1024);
+    let _ = writeln!(
+        wl_csv,
+        "Interconnect,WireID,From,To,Net,AWG,Color,Length_mm,Resistance_mOhm,Current_A,Vdrop_mV,Loss_mW,Ampacity_A,Util_Pct,Status"
+    );
+    for w in &wire_outcomes {
+        let _ = writeln!(
+            wl_csv,
+            "{},{},{},{},{},{},{},{:.1},{:.2},{:.2},{:.2},{:.2},{:.2},{:.1},{}",
+            w.interconnect_id,
+            w.wire_id,
+            w.from_endpoint,
+            w.to_endpoint,
+            w.net,
+            w.awg,
+            w.color,
+            w.length_mm,
+            w.resistance_mohm,
+            w.estimated_current_a,
+            w.vdrop_mv,
+            w.power_loss_mw,
+            w.ampacity_a,
+            w.ampacity_utilization_pct,
+            if w.passed { "PASS" } else { "FAIL" }
+        );
+    }
+
+    // 5. Compute deterministic RFC-8785 system_sha256 over sorted board receipts + interconnect topology
+    let mut board_hashes: Vec<(&str, &str, u32)> = board_summaries
+        .iter()
+        .map(|b| (b.id.as_str(), b.source_sha256.as_str(), b.quantity))
+        .collect();
+    board_hashes.sort_by(|a, b| a.0.cmp(b.0));
+
+    let hash_payload = serde_json::json!({
+        "schema": "opencircuit.system/v1",
+        "system_id": manifest.id,
+        "ambient_temp_mc": (manifest.ambient_temp_c * 1000.0).round() as i64,
+        "boards": board_hashes,
+        "interconnects": manifest.interconnects,
+    });
+    let system_sha256 = sha256_hex(to_canonical_json(&hash_payload).as_bytes());
+
+    let assertions_ok = assertion_outcomes.iter().all(|a| a.passed);
+    let passed = error_count == 0 && assertions_ok;
+
+    Ok(SystemVerificationReport {
+        schema: "opencircuit.system/v1".into(),
+        system_id: manifest.id.clone(),
+        name: manifest.name.clone(),
+        ambient_temp_c: manifest.ambient_temp_c,
+        system_sha256,
+        passed,
+        error_count,
+        warning_count,
+        board_count: board_summaries.len(),
+        interconnect_count: manifest.interconnects.len(),
+        total_wires: wire_outcomes.len(),
+        total_harness_loss_mw: (total_harness_loss_mw * 100.0).round() / 100.0,
+        worst_vdrop_mv: (worst_vdrop_mv * 100.0).round() / 100.0,
+        worst_ampacity_pct: (worst_ampacity_pct * 10.0).round() / 10.0,
+        boards: board_summaries,
+        wires: wire_outcomes,
+        issues,
+        assertions: assertion_outcomes,
+        bom,
+        system_bom_csv: bom_csv,
+        system_wirelist_csv: wl_csv,
+    })
+}
+
+/// Built-in 2-board showcase manifest (`Controller Mainboard` + `Remote Schmitt Sensor Node` linked by a 350mm 22 AWG shielded loom).
+pub fn sample_dual_board_system_yaml() -> &'static str {
+    r#"opencircuit_system: v1
+id: sys_industrial_sensor_node
+name: "Industrial Controller + Remote Sensor Node (2-Board System)"
+description: "Main 3.3V/5V controller carrier feeding a remote Schmitt-buffered sensor daughterboard over a 350mm shielded 22 AWG JST-XH harness."
+ambient_temp_c: 45.0
+boards:
+  - id: carrier_main
+    name: "Main Controller Carrier PCB"
+    position_3d_mm: [0, 0, 0]
+    quantity: 1
+    circuit_yaml: |
+      opencircuit: v1
+      id: carrier_main_pcb
+      name: "Main Controller Carrier"
+      board: { width_mm: 92, height_mm: 64, layers: 4, solder_mask: matte_obsidian }
+      components:
+        V33: { type: voltage_source, value: 3.3V, position: [-28, 6] }
+        R_PU: { type: resistor, value: 10k, position: [-4, 6] }
+        R_LOAD: { type: resistor, value: 4.7k, position: [14, 6] }
+      nets:
+        VCC_3V3: [V33.+, R_PU.1]
+        SENS_RX: [R_PU.2, R_LOAD.1]
+        GND: [V33.-, R_LOAD.2]
+      connectors:
+        - id: J_REMOTE
+          label: "Remote Sensor Port"
+          family: jst_xh
+          mpn: B3B-XH-A
+          pos: [41, -12]
+          side: edge
+          pins:
+            - { pin: 1, name: 3V3, net: VCC_3V3, max_current_a: 2.0 }
+            - { pin: 2, name: SENS, net: SENS_RX, max_current_a: 0.5 }
+            - { pin: 3, name: GND, net: GND, max_current_a: 2.0 }
+  - id: remote_sensor
+    name: "Remote Schmitt Sensor Daughterboard"
+    position_3d_mm: [140, 0, 0]
+    quantity: 1
+    preset_id: mixed_signal_pvt_dft
+interconnects:
+  - id: H_SYS_1
+    name: "350mm Shielded Sensor Trunk"
+    from_board: carrier_main
+    from_connector: J_REMOTE
+    to_board: remote_sensor
+    to_connector: J1_SENS
+    length_mm: 350.0
+    shielded: true
+    shield_net: GND
+    jacket: Silicone-22AWG
+    wires:
+      - { id: W_3V3, from_pin: 1, to_pin: 1, net: VCC_3V3, awg: 22, color: RD, estimated_current_a: 0.85, max_vdrop_mv: 50.0, twisted_pair_group: PWR }
+      - { id: W_SIG, from_pin: 2, to_pin: 2, net: SENSE_ANALOG, awg: 24, color: YE, estimated_current_a: 0.02, max_vdrop_mv: 10.0 }
+      - { id: W_GND, from_pin: 3, to_pin: 3, net: GND, awg: 22, color: BK, estimated_current_a: 0.85, max_vdrop_mv: 50.0, twisted_pair_group: PWR }
+system_assertions:
+  - { id: max_ir_drop_50mv, kind: max_wire_vdrop_mv, limit: 50.0 }
+  - { id: ampacity_headroom_60pct, kind: max_wire_ampacity_pct, limit: 60.0 }
+  - { id: harness_loss_under_100mw, kind: max_harness_loss_mw, limit: 100.0 }
+  - { id: interconnect_erc_clean, kind: zero_interconnect_errors, limit: 0 }
+"#
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn sample_dual_board_system_verifies_cleanly_with_ir_drop_and_bom() {
+        let manifest = parse_system_manifest(sample_dual_board_system_yaml()).unwrap();
+        let rep = compile_and_verify_system(&manifest).unwrap();
+        assert!(rep.passed, "expected showcase system to pass, issues={:?}", rep.issues);
+        assert_eq!(rep.board_count, 2);
+        assert_eq!(rep.interconnect_count, 1);
+        assert_eq!(rep.total_wires, 3);
+        assert_eq!(rep.error_count, 0);
+        assert_eq!(rep.system_sha256.len(), 64);
+        // 350mm 22 AWG copper @ 45C is ~20.3 mOhm -> @0.85A = ~17.3mV IR drop
+        assert!(rep.worst_vdrop_mv > 12.0 && rep.worst_vdrop_mv < 25.0, "got {}mV", rep.worst_vdrop_mv);
+        assert!(rep.system_bom_csv.contains("B3B-XH-A"));
+        assert!(rep.system_wirelist_csv.contains("H_SYS_1,W_3V3"));
+
+        // Deterministic system_sha256
+        let rep2 = compile_and_verify_system(&manifest).unwrap();
+        assert_eq!(rep.system_sha256, rep2.system_sha256);
+    }
+
+    #[test]
+    fn system_verifier_catches_sys501_polarity_short_and_sys502_ir_overload() {
+        let mut manifest = parse_system_manifest(sample_dual_board_system_yaml()).unwrap();
+        // Cross-wire Pin 3 (GND) on carrier to Pin 1 (VCC_3V3) on remote sensor, plus overload a 30 AWG wire
+        manifest.interconnects[0].wires[0].from_pin = 3;
+        manifest.interconnects[0].wires[0].to_pin = 1;
+        manifest.interconnects[0].wires[0].awg = 30;
+        manifest.interconnects[0].wires[0].estimated_current_a = 1.2;
+        manifest.interconnects[0].wires[0].max_vdrop_mv = Some(25.0);
+
+        let rep = compile_and_verify_system(&manifest).unwrap();
+        assert!(!rep.passed);
+        assert!(rep.issues.iter().any(|i| i.code == "SYS-501" && i.message.contains("Polarity/rail short")));
+        assert!(rep.issues.iter().any(|i| i.code == "SYS-502" && i.message.contains("IR drop")));
+        assert!(rep.issues.iter().any(|i| i.code == "SYS-502" && i.message.contains("overloaded")));
+    }
+}

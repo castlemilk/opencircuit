@@ -2994,6 +2994,25 @@ mod browser {
             opencircuit_core::export_harness_wirelist_csv(&self.circuit)
         }
 
+        /// Returns the built-in 2-board `opencircuit_system: v1` showcase manifest YAML (Pillar 10).
+        pub fn sample_system_manifest_yaml(&self) -> String {
+            opencircuit_core::sample_dual_board_system_yaml().to_string()
+        }
+
+        /// Compiles and verifies a multi-board `opencircuit_system: v1` manifest (SYS-501/502, thermal IR drop, unified BOM & system_sha256).
+        pub fn verify_system_assembly_json(&self, system_yaml: &str) -> Result<String, JsValue> {
+            let src = if system_yaml.trim().is_empty() {
+                opencircuit_core::sample_dual_board_system_yaml()
+            } else {
+                system_yaml
+            };
+            let manifest = opencircuit_core::parse_system_manifest(src)
+                .map_err(|e| JsValue::from_str(&e))?;
+            let report = opencircuit_core::compile_and_verify_system(&manifest)
+                .map_err(|e| JsValue::from_str(&e))?;
+            serde_json::to_string(&report).map_err(|e| JsValue::from_str(&e.to_string()))
+        }
+
         fn push_undo_internal(&mut self) {
             self.undo_stack.push(self.circuit.clone());
             if self.undo_stack.len() > 25 {

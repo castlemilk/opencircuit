@@ -741,3 +741,92 @@ class CircuitBuilder:
             doc["spatial_noise_probes"] = self._noise_probes
 
         return yaml.safe_dump(doc, sort_keys=False)
+
+
+class SystemBuilder:
+    """Fluent Python Multi-Board System Assembly Builder (`opencircuit_system: v1` — Pillar 10)."""
+
+    def __init__(self, system_id: str, name: str, description: str = "", ambient_temp_c: float = 25.0):
+        self._id = system_id
+        self._name = name
+        self._description = description
+        self._ambient_temp_c = ambient_temp_c
+        self._boards: List[Dict[str, Any]] = []
+        self._interconnects: List[Dict[str, Any]] = []
+        self._assertions: List[Dict[str, Any]] = []
+
+    def add_board(
+        self,
+        board_id: str,
+        *,
+        name: str = "",
+        preset_id: Optional[str] = None,
+        circuit_yaml: Optional[str] = None,
+        position_3d_mm: Tuple[float, float, float] = (0.0, 0.0, 0.0),
+        quantity: int = 1,
+    ) -> "SystemBuilder":
+        entry: Dict[str, Any] = {
+            "id": board_id,
+            "name": name or board_id,
+            "position_3d_mm": list(position_3d_mm),
+            "quantity": quantity,
+        }
+        if preset_id:
+            entry["preset_id"] = preset_id
+        if circuit_yaml:
+            entry["circuit_yaml"] = circuit_yaml
+        self._boards.append(entry)
+        return self
+
+    def add_interconnect(
+        self,
+        interconnect_id: str,
+        from_board: str,
+        from_connector: str,
+        to_board: str,
+        to_connector: str,
+        wires: List[Dict[str, Any]],
+        *,
+        name: str = "",
+        length_mm: float = 300.0,
+        shielded: bool = False,
+        shield_net: Optional[str] = None,
+        jacket: str = "Silicone",
+    ) -> "SystemBuilder":
+        entry: Dict[str, Any] = {
+            "id": interconnect_id,
+            "name": name or interconnect_id,
+            "from_board": from_board,
+            "from_connector": from_connector,
+            "to_board": to_board,
+            "to_connector": to_connector,
+            "length_mm": length_mm,
+            "shielded": shielded,
+            "jacket": jacket,
+            "wires": wires,
+        }
+        if shield_net:
+            entry["shield_net"] = shield_net
+        self._interconnects.append(entry)
+        return self
+
+    def add_assertion(self, assertion_id: str, kind: str, limit: float, target: Optional[str] = None) -> "SystemBuilder":
+        entry: Dict[str, Any] = {"id": assertion_id, "kind": kind, "limit": limit}
+        if target:
+            entry["target"] = target
+        self._assertions.append(entry)
+        return self
+
+    def to_yaml(self) -> str:
+        doc: Dict[str, Any] = {
+            "opencircuit_system": "v1",
+            "id": self._id,
+            "name": self._name,
+            "description": self._description,
+            "ambient_temp_c": self._ambient_temp_c,
+            "boards": self._boards,
+            "interconnects": self._interconnects,
+        }
+        if self._assertions:
+            doc["system_assertions"] = self._assertions
+        return yaml.safe_dump(doc, sort_keys=False)

@@ -1412,6 +1412,8 @@ fn opencircuit_spec_payload() -> Value {
                 "mounting_holes": "[{ id, position_mm: {x, y}, drill_mm, pad_mm, plated }]"
             },
             "layers": "[{ name: top|inner1|inner2|bottom, role: signal|ground_plane|power_plane|mixed, copper_oz, dielectric_mm, net }]",
+            "modules": "Map<ModuleName, { description, ports: [NetName], components: Map<RefDes, Comp>, nets: Map<Net, PinRef[]> }>",
+            "uses": "Map<InstId, { module, offset_mm: [dx, dy], ports: Map<PortNet, ParentNet>, overrides: Map<RefDes, { value, color, label, part_id, closed }> }>",
             "sources": "Map<RefDes, { kind: dc|pwm|sine|square|pulse|triangle|clock|current, voltage|amplitude|current, frequency, duty_cycle, offset, position: [x, y], pins }>",
             "components": "Map<RefDes, { type (optional if part_id set), part_id (from 100-part catalog), value, frequency, duty_cycle, waveform, gain, color, footprint, position: [x, y], rotation, closed, tolerance, pins }>",
             "nets": "Map<NetName, [\"RefDes.Pin\", ...]>",

@@ -90,6 +90,41 @@
         }
       }
     },
+    "modules": {
+      "type": "object",
+      "description": "Reusable hierarchical subcircuit definitions instantiated via `uses:`.",
+      "additionalProperties": {
+        "type": "object",
+        "properties": {
+          "description": { "type": "string" },
+          "ports": { "type": "array", "items": { "type": "string" } },
+          "components": { "type": "object" },
+          "nets": {
+            "type": "object",
+            "additionalProperties": { "type": "array", "items": { "type": "string" } }
+          }
+        }
+      }
+    },
+    "uses": {
+      "type": "object",
+      "description": "Parametric instantiations of reusable `modules:` blocks with port bindings, offset_mm, and component overrides.",
+      "additionalProperties": {
+        "type": "object",
+        "required": ["module"],
+        "properties": {
+          "module": { "type": "string" },
+          "offset_mm": {
+            "type": "array",
+            "items": { "type": "number" },
+            "minItems": 2,
+            "maxItems": 2
+          },
+          "ports": { "type": "object", "additionalProperties": { "type": "string" } },
+          "overrides": { "type": "object" }
+        }
+      }
+    },
     "sources": {
       "type": "object",
       "description": "First-class DC/AC/PWM/Clock/Current excitation sources.",

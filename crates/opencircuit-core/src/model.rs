@@ -1119,6 +1119,10 @@ pub struct RenderSettings {
     #[serde(default = "default_true")]
     pub show_top_copper: bool,
     #[serde(default = "default_true")]
+    pub show_inner1_copper: bool,
+    #[serde(default = "default_true")]
+    pub show_inner2_copper: bool,
+    #[serde(default = "default_true")]
     pub show_bottom_copper: bool,
     #[serde(default = "default_true")]
     pub show_components: bool,
@@ -1155,6 +1159,8 @@ impl Default for RenderSettings {
             flow_density: 1.0,
             layer_explode: 0.0,
             show_top_copper: true,
+            show_inner1_copper: true,
+            show_inner2_copper: true,
             show_bottom_copper: true,
             show_components: true,
             highlighted_net: None,

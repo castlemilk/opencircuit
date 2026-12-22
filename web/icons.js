@@ -35,6 +35,10 @@ export function layerTypeIcon(key) {
   switch (key) {
     case "top":
       return `<svg width="13.5" height="13.5" viewBox="0 0 16 16" fill="none" stroke="#c96f32" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round"><circle cx="3.2" cy="12" r="1.5" fill="#c96f32" fill-opacity="0.18"/><circle cx="12.8" cy="4" r="1.5" fill="#c96f32" fill-opacity="0.18"/><polyline points="4.5,11 7.2,8.5 7.2,5.5 11.4,4.3"/></svg>`;
+    case "inner1":
+      return `<svg width="13.5" height="13.5" viewBox="0 0 16 16" fill="none" stroke="#18a07a" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round"><rect x="2.2" y="3.2" width="11.6" height="9.6" rx="1.4" fill="#18a07a" fill-opacity="0.14"/><line x1="4.4" y1="8" x2="11.6" y2="8"/><line x1="8" y1="5.2" x2="8" y2="10.8"/></svg>`;
+    case "inner2":
+      return `<svg width="13.5" height="13.5" viewBox="0 0 16 16" fill="none" stroke="#d4831a" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round"><rect x="2.2" y="3.2" width="11.6" height="9.6" rx="1.4" fill="#d4831a" fill-opacity="0.14"/><polyline points="4.5,10 7.5,6 11.5,6"/></svg>`;
     case "pour":
       return `<svg width="13.5" height="13.5" viewBox="0 0 16 16" fill="none" stroke="#a65a28" stroke-width="1.3" stroke-linecap="round"><rect x="2.2" y="2.2" width="11.6" height="11.6" rx="1.6" fill="#a65a28" fill-opacity="0.10"/><circle cx="8" cy="8" r="2.1" fill="#ffffff"/><line x1="8" y1="2.2" x2="8" y2="5.9"/><line x1="8" y1="10.1" x2="8" y2="13.8"/><line x1="2.2" y1="8" x2="5.9" y2="8"/><line x1="10.1" y1="8" x2="13.8" y2="8"/></svg>`;
     case "bot":

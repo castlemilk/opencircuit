@@ -54,6 +54,8 @@ mod browser {
         flow_density: Option<f32>,
         layer_explode: Option<f32>,
         show_top_copper: Option<bool>,
+        show_inner1_copper: Option<bool>,
+        show_inner2_copper: Option<bool>,
         show_bottom_copper: Option<bool>,
         show_components: Option<bool>,
         highlighted_net: Option<String>,
@@ -432,6 +434,14 @@ mod browser {
             }
             if let Some(v) = patch.show_top_copper {
                 self.render_settings.show_top_copper = v;
+                self.mesh_dirty = true;
+            }
+            if let Some(v) = patch.show_inner1_copper {
+                self.render_settings.show_inner1_copper = v;
+                self.mesh_dirty = true;
+            }
+            if let Some(v) = patch.show_inner2_copper {
+                self.render_settings.show_inner2_copper = v;
                 self.mesh_dirty = true;
             }
             if let Some(v) = patch.show_bottom_copper {

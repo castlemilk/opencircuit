@@ -1024,7 +1024,6 @@ pub fn build_circuit_scene(
             .unwrap_or(-1.0);
         mb.set_telem_tag(net_slot, -1.0, 0.0);
         let is_top = trace.layer == CopperLayer::Top;
-        let is_bottom = trace.layer == CopperLayer::Bottom;
         let is_inner = matches!(trace.layer, CopperLayer::Inner1 | CopperLayer::Inner2);
         let (curr_a, volt_v) = flow_by_net
             .get(trace.net_name.as_str())
@@ -1069,13 +1068,13 @@ pub fn build_circuit_scene(
             continue;
         }
 
-        if is_top && !settings.show_top_copper {
-            continue;
-        }
-        if is_bottom && !settings.show_bottom_copper {
-            continue;
-        }
-        if is_inner && !settings.show_top_copper && !settings.show_bottom_copper {
+        let layer_visible = match trace.layer {
+            CopperLayer::Top => settings.show_top_copper,
+            CopperLayer::Inner1 => settings.show_inner1_copper,
+            CopperLayer::Inner2 => settings.show_inner2_copper,
+            CopperLayer::Bottom => settings.show_bottom_copper,
+        };
+        if !layer_visible {
             continue;
         }
 

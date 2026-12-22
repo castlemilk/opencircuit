@@ -287,7 +287,7 @@ const state = {
 
   leftTab: "layers",
   sidebarQuery: "",
-  layers: { top: true, pour: false, bot: true, comp: true, flow: true, enc: false, labels: false, ratsnest: false, courtyards: false, hm_thermal: false, hm_pdn: false },
+  layers: { top: true, inner1: true, inner2: true, pour: false, bot: true, comp: true, flow: true, enc: false, labels: false, ratsnest: false, courtyards: false, hm_thermal: false, hm_pdn: false },
   cmdkOpen: false,
   cmdkItems: [],
   cmdkIdx: 0,
@@ -2914,6 +2914,8 @@ function switchLeftTab(tab) {
 function syncLayerEye(key) {
   const map = {
     top: "eye-layer-top",
+    inner1: "eye-layer-inner1",
+    inner2: "eye-layer-inner2",
     pour: "eye-gnd-pour",
     bot: "eye-layer-bot",
     comp: "eye-layer-comp",
@@ -4561,6 +4563,8 @@ function bindEvents(canvas) {
     state.layers[key] = next;
     syncLayerEye(key);
     if (key === "top") state.engine.set_render_settings_json(JSON.stringify({ show_top_copper: next }));
+    else if (key === "inner1") state.engine.set_render_settings_json(JSON.stringify({ show_inner1_copper: next }));
+    else if (key === "inner2") state.engine.set_render_settings_json(JSON.stringify({ show_inner2_copper: next }));
     else if (key === "bot") state.engine.set_render_settings_json(JSON.stringify({ show_bottom_copper: next }));
     else if (key === "comp") state.engine.set_render_settings_json(JSON.stringify({ show_components: next }));
     else if (key === "flow") state.engine.set_render_settings_json(JSON.stringify({ show_current_flow: next }));
@@ -6901,7 +6905,35 @@ function renderOutliner() {
   state.sidebarCompSpans = Array.from(list.querySelectorAll("[data-comp-val]"));
 }
 
+function updateLayerStackupCounts() {
+  if (!state.circuit) return;
+  const counts = { top: 0, inner1: 0, inner2: 0, bottom: 0 };
+  for (const tr of state.circuit.traces || []) {
+    const k = String(tr.layer || "top").toLowerCase();
+    if (k in counts) counts[k]++;
+  }
+  const setCnt = (id, n) => {
+    const node = el(id);
+    if (node) node.textContent = n > 0 ? `${n}` : "·";
+  };
+  setCnt("cnt-layer-top", counts.top);
+  setCnt("cnt-layer-inner1", counts.inner1);
+  setCnt("cnt-layer-inner2", counts.inner2);
+  setCnt("cnt-layer-bot", counts.bottom);
+
+  const stackup = state.circuit.board?.layer_stackup || [];
+  const in1 = stackup.find((l) => String(l.name || "").toLowerCase() === "inner1");
+  const in2 = stackup.find((l) => String(l.name || "").toLowerCase() === "inner2");
+  if (el("lbl-layer-inner1")) {
+    el("lbl-layer-inner1").textContent = in1?.net ? `L2 · Inner 1 (${in1.net})` : "L2 · Inner 1 (GND)";
+  }
+  if (el("lbl-layer-inner2")) {
+    el("lbl-layer-inner2").textContent = in2?.net ? `L3 · Inner 2 (${in2.net})` : "L3 · Inner 2 (PWR)";
+  }
+}
+
 function renderNetTree() {
+  updateLayerStackupCounts();
   const list = el("net-tree-list");
   if (!list || !state.circuit) return;
   const volts = state.lastFrame?.node_voltages_v || {};

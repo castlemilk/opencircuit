@@ -50,6 +50,46 @@ fn default_source_kind() -> String {
     "dc".to_string()
 }
 
+/// Reusable hierarchical circuit block defined under top-level `modules:`.
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+pub struct YamlModule {
+    #[serde(default)]
+    pub description: String,
+    #[serde(default)]
+    pub ports: Vec<String>,
+    #[serde(default)]
+    pub components: BTreeMap<String, YamlComponent>,
+    #[serde(default)]
+    pub nets: BTreeMap<String, Vec<String>>,
+}
+
+/// Optional per-component parameter overrides inside a `uses:` module instantiation.
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+pub struct YamlComponentOverride {
+    #[serde(default)]
+    pub value: Option<ScalarOrString>,
+    #[serde(default)]
+    pub color: Option<String>,
+    #[serde(default)]
+    pub label: Option<String>,
+    #[serde(default)]
+    pub part_id: Option<String>,
+    #[serde(default)]
+    pub closed: Option<bool>,
+}
+
+/// Parametric instantiation of a reusable `YamlModule` under top-level `uses:`.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct YamlModuleUse {
+    pub module: String,
+    #[serde(default)]
+    pub offset_mm: [f64; 2],
+    #[serde(default)]
+    pub ports: BTreeMap<String, String>,
+    #[serde(default)]
+    pub overrides: BTreeMap<String, YamlComponentOverride>,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct YamlDocument {
     #[serde(default = "default_version")]
@@ -64,6 +104,12 @@ pub struct YamlDocument {
     /// Optional explicit multi-layer copper stackup (`top`, `inner1`, `inner2`, `bottom`).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub layers: Vec<BoardLayerSpec>,
+    /// Optional reusable hierarchical subcircuit definitions (`modules:`).
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub modules: BTreeMap<String, YamlModule>,
+    /// Optional parametric subcircuit instantiations (`uses:`).
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub uses: BTreeMap<String, YamlModuleUse>,
     /// Optional first-class power rails & signal sources (DC, PWM, Sine, Clock, Current).
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub sources: BTreeMap<String, YamlSource>,
@@ -340,8 +386,89 @@ fn compile_source_into_component(
 
 /// Compiles an OpenCircuit YAML source document into a routed `Circuit` + diagnostics.
 pub fn compile_yaml(yaml_source: &str) -> Result<(Circuit, Vec<String>), YamlCompileError> {
-    let doc: YamlDocument = serde_yaml::from_str(yaml_source)?;
+    let mut doc: YamlDocument = serde_yaml::from_str(yaml_source)?;
     let mut diagnostics = Vec::new();
+
+    // 0. Expand declarative hierarchical subcircuits (`modules:` + `uses:`) into flat components & nets
+    if !doc.uses.is_empty() {
+        let modules = doc.modules.clone();
+        let uses = std::mem::take(&mut doc.uses);
+        for (inst_id, u) in uses {
+            let Some(m) = modules.get(&u.module) else {
+                let avail: Vec<&str> = modules.keys().map(|k| k.as_str()).collect();
+                return Err(YamlCompileError::InvalidComponent {
+                    id: inst_id,
+                    message: format!(
+                        "unknown module '{}' in `uses:` (defined modules: {})",
+                        u.module,
+                        if avail.is_empty() { "none".into() } else { avail.join(", ") }
+                    ),
+                });
+            };
+            let [ox, oy] = u.offset_mm;
+            for (local_cid, mut comp) in m.components.clone() {
+                if let Some(ov) = u.overrides.get(&local_cid) {
+                    if let Some(v) = &ov.value {
+                        comp.value = Some(v.clone());
+                    }
+                    if let Some(col) = &ov.color {
+                        comp.color = Some(col.clone());
+                    }
+                    if let Some(lbl) = &ov.label {
+                        comp.label = Some(lbl.clone());
+                    }
+                    if let Some(pid) = &ov.part_id {
+                        comp.part_id = Some(pid.clone());
+                    }
+                    if let Some(cl) = ov.closed {
+                        comp.closed = Some(cl);
+                    }
+                }
+                if let Some([cx, cy]) = comp.position {
+                    comp.position = Some([cx + ox, cy + oy]);
+                } else {
+                    comp.position = Some([ox, oy]);
+                }
+                let mut rewritten_pins = BTreeMap::new();
+                for (pin, lnet) in comp.pins {
+                    let mapped = if let Some(parent_net) = u.ports.get(&lnet) {
+                        parent_net.clone()
+                    } else if lnet.eq_ignore_ascii_case("GND") || lnet == "0" {
+                        "GND".to_string()
+                    } else {
+                        format!("{inst_id}__{lnet}")
+                    };
+                    rewritten_pins.insert(pin, mapped);
+                }
+                comp.pins = rewritten_pins;
+                comp.metadata.insert("module".into(), u.module.clone());
+                comp.metadata.insert("module_instance".into(), inst_id.clone());
+                doc.components.insert(format!("{inst_id}_{local_cid}"), comp);
+            }
+            for (local_net, endpoints) in &m.nets {
+                let target_net = if let Some(parent_net) = u.ports.get(local_net) {
+                    parent_net.clone()
+                } else if local_net.eq_ignore_ascii_case("GND") || local_net == "0" {
+                    "GND".to_string()
+                } else {
+                    format!("{inst_id}__{local_net}")
+                };
+                let entry = doc.nets.entry(target_net).or_default();
+                for ep in endpoints {
+                    if let Some((lc, lpin)) = ep.split_once('.') {
+                        entry.push(format!("{inst_id}_{lc}.{lpin}"));
+                    }
+                }
+            }
+            diagnostics.push(format!(
+                "Expanded module instance '{}' ({}): {} components, {} nets",
+                inst_id,
+                u.module,
+                m.components.len(),
+                m.nets.len()
+            ));
+        }
+    }
 
     let circuit_id = doc
         .id
@@ -722,6 +849,8 @@ pub fn export_yaml(circuit: &Circuit) -> Result<String, serde_yaml::Error> {
             layer_stackup: Vec::new(),
         },
         layers: circuit.board.layer_stackup.clone(),
+        modules: BTreeMap::new(),
+        uses: BTreeMap::new(),
         sources: BTreeMap::new(),
         components,
         nets,
@@ -877,5 +1006,71 @@ routing:
         assert_eq!(rebuilt.routing.diff_pairs.len(), 1);
         assert_eq!(rebuilt.routing.explicit_traces.len(), 1);
         assert_eq!(rebuilt.routing.explicit_vias.len(), 1);
+    }
+
+    #[test]
+    fn hierarchical_modules_and_uses_expand_with_overrides_and_port_wiring() {
+        let yaml = r#"
+opencircuit: v1
+id: dual_channel_driver
+name: "Dual-Channel Modular LED Driver"
+board:
+  width_mm: 110
+  height_mm: 72
+  layers: 4
+sources:
+  V1: { kind: dc, voltage: 12V, position: [-42, 0] }
+  PWM1: { kind: pwm, amplitude: 3.3V, frequency: 10kHz, duty_cycle: 0.5, position: [-42, -18] }
+modules:
+  led_stage:
+    description: "Reusable low-side MOSFET LED driver channel"
+    ports: [VIN, CTRL, GND]
+    components:
+      RG: { type: resistor, value: 220ohm, position: [0, -6] }
+      Q1: { part_id: ao3400a, position: [12, 0] }
+      RL: { type: resistor, value: 220ohm, position: [12, 12] }
+      D1: { type: led, value: 2.1V, color: emerald, position: [24, 12] }
+    nets:
+      CTRL: [RG.1]
+      GATE: [RG.2, Q1.gate]
+      VIN: [RL.1]
+      ANODE: [RL.2, D1.anode]
+      DRAIN: [D1.cathode, Q1.drain]
+      GND: [Q1.source]
+uses:
+  CH1:
+    module: led_stage
+    offset_mm: [-12, -14]
+    ports: { VIN: V12, CTRL: PWM_BUS, GND: GND }
+    overrides:
+      RL: { value: 180ohm }
+      D1: { color: cyan }
+  CH2:
+    module: led_stage
+    offset_mm: [-12, 14]
+    ports: { VIN: V12, CTRL: PWM_BUS, GND: GND }
+    overrides:
+      RL: { value: 330ohm }
+      D1: { color: amber }
+nets:
+  V12: [V1.+]
+  PWM_BUS: [PWM1.+]
+  GND: [V1.-, PWM1.-]
+"#;
+        let (circuit, diag) = compile_yaml(yaml).expect("hierarchical yaml should compile");
+        assert_eq!(circuit.components.len(), 10);
+        assert!(diag.iter().any(|d| d.contains("Expanded module instance 'CH1'")));
+        assert!(diag.iter().any(|d| d.contains("Expanded module instance 'CH2'")));
+        let ch1_rl = circuit.component("CH1_RL").expect("CH1_RL");
+        let ch2_rl = circuit.component("CH2_RL").expect("CH2_RL");
+        assert!((ch1_rl.params.primary_value - 180.0).abs() < 1e-6);
+        assert!((ch2_rl.params.primary_value - 330.0).abs() < 1e-6);
+        assert_eq!(ch1_rl.position_mm.y, -2.0);
+        assert_eq!(ch2_rl.position_mm.y, 26.0);
+        assert!(circuit.nets.iter().any(|n| n.name == "CH1__ANODE"));
+        assert!(circuit.nets.iter().any(|n| n.name == "CH2__ANODE"));
+        let v12 = circuit.nets.iter().find(|n| n.name == "V12").expect("V12 net");
+        assert!(v12.connections.iter().any(|c| c == "CH1_RL.1"));
+        assert!(v12.connections.iter().any(|c| c == "CH2_RL.1"));
     }
 }

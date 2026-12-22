@@ -216,6 +216,12 @@
                   <td>Structured copper stackup declaring <code>top</code>, <code>inner1</code>, <code>inner2</code>, <code>bottom</code> roles (<code>signal</code>, <code>ground_plane</code>, <code>power_plane</code>, <code>mixed</code>), copper weight (oz), dielectric height, and bound plane <code>net</code>.</td>
                 </tr>
                 <tr>
+                  <td><code>modules</code> &amp; <code>uses</code></td>
+                  <td><code>Map&lt;Name, Module&gt;</code></td>
+                  <td><code>{}</code></td>
+                  <td>Reusable hierarchical subcircuits (<code>ports</code>, <code>components</code>, <code>nets</code>) instantiated via <code>uses:</code> with <code>offset_mm</code> translation, parent port wiring, and per-part <code>overrides</code>.</td>
+                </tr>
+                <tr>
                   <td><code>sources</code></td>
                   <td><code>Map&lt;RefDes, Source&gt;</code></td>
                   <td><code>{}</code></td>

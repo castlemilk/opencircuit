@@ -11004,6 +11004,16 @@ function wireProStudioFeatures() {
       `<span>${status} · ${rep.board_count} PCBs · ${rep.total_wires}W @ ${Number(rep.ambient_temp_c).toFixed(0)}°C</span>` +
       `<span style="opacity:.75">sha: <code>${escapeHtml(String(rep.system_sha256 || "").slice(0, 12))}…</code></span></div>`;
     html += `<div style="font-size:9.5px;opacity:.85;margin-bottom:6px">Worst IR Drop: <strong>${Number(rep.worst_vdrop_mv).toFixed(2)}mV</strong> · Max Ampacity: <strong>${Number(rep.worst_ampacity_pct).toFixed(1)}%</strong> · Copper Loss: <strong>${Number(rep.total_harness_loss_mw).toFixed(1)}mW</strong> · BOM: <strong>${(rep.bom || []).length} SKUs</strong></div>`;
+    if (rep.enclosure) {
+      const enc = rep.enclosure;
+      const encCol = enc.passed ? "#0284c7" : "#dc2626";
+      const encSt = enc.passed
+        ? `✓ FIT (min margin ${Number(enc.min_margin_mm).toFixed(1)}mm)`
+        : `✕ COLLISION (${enc.collision_count} hit${enc.collision_count === 1 ? "" : "s"}, ${Number(enc.min_margin_mm).toFixed(1)}mm)`;
+      html += `<div class="sys-enclosure-badge" style="font-size:9.5px;margin-bottom:6px;padding:3px 6px;border-radius:3px;border:1px solid ${encCol}44;background:${encCol}11;color:${encCol}">` +
+        `<strong>${escapeHtml(enc.name || "Enclosure")}</strong> (${enc.inner_mm.map((v) => Number(v).toFixed(0)).join("×")}mm): <strong>${encSt}</strong>` +
+        `</div>`;
+    }
     if (rep.issues?.length) {
       html += `<div style="font-size:9.5px;color:#dc2626;margin-bottom:5px">` +
         rep.issues.slice(0, 4).map((i) => `<div><strong>[${escapeHtml(i.code)}]</strong> ${escapeHtml(i.message)}</div>`).join("") +

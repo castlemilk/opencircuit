@@ -754,6 +754,29 @@ class SystemBuilder:
         self._boards: List[Dict[str, Any]] = []
         self._interconnects: List[Dict[str, Any]] = []
         self._assertions: List[Dict[str, Any]] = []
+        self._enclosure: Optional[Dict[str, Any]] = None
+
+    def set_enclosure(
+        self,
+        inner_width_mm: float,
+        inner_depth_mm: float,
+        inner_height_mm: float,
+        *,
+        name: str = "System Housing",
+        wall_thickness_mm: float = 2.0,
+        min_clearance_mm: float = 1.0,
+        origin_mm: Tuple[float, float, float] = (0.0, 0.0, -2.0),
+    ) -> "SystemBuilder":
+        self._enclosure = {
+            "name": name,
+            "inner_width_mm": inner_width_mm,
+            "inner_depth_mm": inner_depth_mm,
+            "inner_height_mm": inner_height_mm,
+            "wall_thickness_mm": wall_thickness_mm,
+            "min_clearance_mm": min_clearance_mm,
+            "origin_mm": list(origin_mm),
+        }
+        return self
 
     def add_board(
         self,
@@ -827,6 +850,8 @@ class SystemBuilder:
             "boards": self._boards,
             "interconnects": self._interconnects,
         }
+        if self._enclosure:
+            doc["enclosure"] = self._enclosure
         if self._assertions:
             doc["system_assertions"] = self._assertions
         return yaml.safe_dump(doc, sort_keys=False)

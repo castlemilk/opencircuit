@@ -353,13 +353,24 @@ pub fn export_system_step_ap214(manifest: &crate::system::SystemManifest) -> Res
     let span_x = (max_x - min_x).max(0.0);
     let span_y = (max_y - min_y).max(0.0);
     let span_z = (max_z - min_z).max(0.0);
+    let enc_tag = manifest
+        .enclosure
+        .as_ref()
+        .map(|e| {
+            format!(
+                ", Enclosure {:.0}x{:.0}x{:.0}mm",
+                e.inner_width_mm, e.inner_depth_mm, e.inner_height_mm
+            )
+        })
+        .unwrap_or_default();
     let desc = format!(
-        "OpenCircuit Multi-Board 3D System Assembly ({} PCBs, {} solids, {:.1}x{:.1}x{:.1}mm)",
+        "OpenCircuit Multi-Board 3D System Assembly ({} PCBs, {} solids, {:.1}x{:.1}x{:.1}mm{})",
         boards.len(),
         sb.solids.len(),
         span_x,
         span_y,
-        span_z
+        span_z,
+        enc_tag
     );
     Ok(finalize_step_document(&manifest.id, &manifest.name, &desc, &sb))
 }

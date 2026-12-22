@@ -12,7 +12,9 @@
 
 use crate::canonical::{build_canonical_snapshot, sha256_hex, to_canonical_json};
 use crate::drc::run_drc_erc;
-use crate::model::{Circuit, ConnectorSpec, HarnessSpec};
+use crate::enclosure::component_height_mm;
+use crate::layout::component_courtyard_half;
+use crate::model::{Circuit, ConnectorFamily, ConnectorSide, ConnectorSpec, HarnessSpec};
 use crate::presets::load_preset;
 use crate::yaml_ir::compile_yaml;
 use serde::{Deserialize, Serialize};
@@ -47,6 +49,46 @@ fn default_jacket() -> String {
     "Silicone".into()
 }
 
+fn default_wall_mm() -> f64 {
+    2.0
+}
+
+fn default_enc_clearance_mm() -> f64 {
+    1.0
+}
+
+fn default_enc_origin() -> [f64; 3] {
+    [0.0, 0.0, -2.0]
+}
+
+/// Optional mechanical housing envelope for multi-board 3D clearance checks (`enclosure:` — `SYS-503`).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct SystemEnclosureSpec {
+    #[serde(default)]
+    pub name: String,
+    pub inner_width_mm: f64,
+    pub inner_depth_mm: f64,
+    pub inner_height_mm: f64,
+    #[serde(default = "default_wall_mm")]
+    pub wall_thickness_mm: f64,
+    #[serde(default = "default_enc_clearance_mm")]
+    pub min_clearance_mm: f64,
+    /// Inner cavity center X/Y and floor elevation Z in mm (`[cx, cy, z_floor]`).
+    #[serde(default = "default_enc_origin")]
+    pub origin_mm: [f64; 3],
+}
+
+/// Multi-board mechanical enclosure fit summary (`SYS-503`).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct SystemEnclosureSummary {
+    pub name: String,
+    pub inner_mm: [f64; 3],
+    pub used_envelope_mm: [f64; 3],
+    pub min_margin_mm: f64,
+    pub passed: bool,
+    pub collision_count: usize,
+}
+
 /// Top-level multi-board hardware system manifest (`opencircuit_system: v1`).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct SystemManifest {
@@ -58,6 +100,8 @@ pub struct SystemManifest {
     pub description: String,
     #[serde(default = "default_ambient_c")]
     pub ambient_temp_c: f64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub enclosure: Option<SystemEnclosureSpec>,
     #[serde(default)]
     pub boards: Vec<SystemBoardNode>,
     #[serde(default)]
@@ -132,6 +176,7 @@ pub enum SystemAssertionKind {
     MaxWireAmpacityPct,
     MaxHarnessLossMw,
     ZeroInterconnectErrors,
+    EnclosureFit,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -218,6 +263,8 @@ pub struct SystemVerificationReport {
     pub total_harness_loss_mw: f64,
     pub worst_vdrop_mv: f64,
     pub worst_ampacity_pct: f64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub enclosure: Option<SystemEnclosureSummary>,
     pub boards: Vec<SystemBoardSummary>,
     pub wires: Vec<SystemWireOutcome>,
     pub issues: Vec<SystemIssue>,
@@ -593,6 +640,143 @@ pub fn compile_and_verify_system(manifest: &SystemManifest) -> Result<SystemVeri
         }
     }
 
+    // 2b. Multi-Board 3D Mechanical Enclosure Clearance Check (`SYS-503`)
+    let enclosure_summary = manifest.enclosure.as_ref().map(|enc| {
+        let min_x = enc.origin_mm[0] - enc.inner_width_mm * 0.5;
+        let max_x = enc.origin_mm[0] + enc.inner_width_mm * 0.5;
+        let min_y = enc.origin_mm[1] - enc.inner_depth_mm * 0.5;
+        let max_y = enc.origin_mm[1] + enc.inner_depth_mm * 0.5;
+        let min_z = enc.origin_mm[2];
+        let max_z = enc.origin_mm[2] + enc.inner_height_mm;
+
+        let mut used_min = [f64::INFINITY; 3];
+        let mut used_max = [f64::NEG_INFINITY; 3];
+        let mut worst_margin = f64::INFINITY;
+        let mut collision_count = 0usize;
+
+        let mut check_aabb = |scope: String, bmin: [f64; 3], bmax: [f64; 3]| {
+            for k in 0..3 {
+                used_min[k] = used_min[k].min(bmin[k]);
+                used_max[k] = used_max[k].max(bmax[k]);
+            }
+            let margins = [
+                ("left wall (-X)", bmin[0] - min_x),
+                ("right wall (+X)", max_x - bmax[0]),
+                ("front wall (-Y)", bmin[1] - min_y),
+                ("rear wall (+Y)", max_y - bmax[1]),
+                ("floor (-Z)", bmin[2] - min_z),
+                ("lid/ceiling (+Z)", max_z - bmax[2]),
+            ];
+            for (wall, m) in margins {
+                worst_margin = worst_margin.min(m);
+                if m < -1e-4 {
+                    collision_count += 1;
+                    issues.push(SystemIssue {
+                        code: "SYS-503".into(),
+                        severity: "error".into(),
+                        scope: scope.clone(),
+                        message: format!(
+                            "Enclosure interference: '{}' protrudes {:.2}mm past {} ({:.0}×{:.0}×{:.0}mm cavity)",
+                            scope, -m, wall, enc.inner_width_mm, enc.inner_depth_mm, enc.inner_height_mm
+                        ),
+                    });
+                } else if m < enc.min_clearance_mm - 1e-4 {
+                    issues.push(SystemIssue {
+                        code: "SYS-503".into(),
+                        severity: "warning".into(),
+                        scope: scope.clone(),
+                        message: format!(
+                            "Tight enclosure clearance: '{}' is {:.2}mm from {} (recommended >= {:.1}mm)",
+                            scope, m, wall, enc.min_clearance_mm
+                        ),
+                    });
+                }
+            }
+        };
+
+        for b in &manifest.boards {
+            let Some(c) = compiled.get(&b.id) else { continue };
+            let ox = b.position_3d_mm[0];
+            let oy = b.position_3d_mm[1];
+            let oz = b.position_3d_mm[2];
+            let bt = c.board.thickness_mm;
+            let (bs, bc) = b.rotation_deg[2].to_radians().sin_cos();
+            let hw = (c.board.width_mm * 0.5 * bc.abs() + c.board.height_mm * 0.5 * bs.abs()).max(1.0);
+            let hd = (c.board.width_mm * 0.5 * bs.abs() + c.board.height_mm * 0.5 * bc.abs()).max(1.0);
+
+            check_aabb(
+                format!("{}.PCB", b.id),
+                [ox - hw, oy - hd, oz - bt * 0.5],
+                [ox + hw, oy + hd, oz + bt * 0.5],
+            );
+
+            for comp in &c.components {
+                if comp.metadata.get("dnp").map(|v| v.eq_ignore_ascii_case("true")).unwrap_or(false) {
+                    continue;
+                }
+                let (cx_h, cy_h) = component_courtyard_half(comp);
+                let ch = component_height_mm(comp.footprint);
+                let wx = ox + comp.position_mm.x * bc - comp.position_mm.y * bs;
+                let wy = oy + comp.position_mm.x * bs + comp.position_mm.y * bc;
+                check_aabb(
+                    format!("{}.{}", b.id, comp.id),
+                    [wx - cx_h, wy - cy_h, oz + bt * 0.5],
+                    [wx + cx_h, wy + cy_h, oz + bt * 0.5 + ch],
+                );
+            }
+
+            for cn in &c.connectors {
+                let n_pins = cn.pins.len().max(2) as f64;
+                let bl = (n_pins * cn.family.pitch_mm() + 2.6).clamp(5.0, 32.0) * 0.5;
+                let bw = match cn.family {
+                    ConnectorFamily::Xt60 => 4.0,
+                    ConnectorFamily::UsbC => 3.7,
+                    ConnectorFamily::TerminalBlock => 3.8,
+                    _ => 2.8,
+                };
+                let bh = match cn.family {
+                    ConnectorFamily::UsbC => 3.2,
+                    ConnectorFamily::PinHeader => 2.6,
+                    _ => 5.8,
+                };
+                let wx = ox + cn.position_mm.x * bc - cn.position_mm.y * bs;
+                let wy = oy + cn.position_mm.x * bs + cn.position_mm.y * bc;
+                let (z0, z1) = match cn.side {
+                    ConnectorSide::Bottom => (oz - bt * 0.5 - bh, oz - bt * 0.5),
+                    ConnectorSide::Top | ConnectorSide::Edge => (oz + bt * 0.5, oz + bt * 0.5 + bh),
+                };
+                check_aabb(
+                    format!("{}.{}", b.id, cn.id),
+                    [wx - bw, wy - bl, z0],
+                    [wx + bw, wy + bl, z1],
+                );
+            }
+        }
+
+        let used_env = if used_min[0].is_finite() {
+            [
+                ((used_max[0] - used_min[0]) * 10.0).round() / 10.0,
+                ((used_max[1] - used_min[1]) * 10.0).round() / 10.0,
+                ((used_max[2] - used_min[2]) * 10.0).round() / 10.0,
+            ]
+        } else {
+            [0.0; 3]
+        };
+        let min_m = if worst_margin.is_finite() {
+            (worst_margin * 100.0).round() / 100.0
+        } else {
+            0.0
+        };
+        SystemEnclosureSummary {
+            name: if enc.name.is_empty() { "System Housing".into() } else { enc.name.clone() },
+            inner_mm: [enc.inner_width_mm, enc.inner_depth_mm, enc.inner_height_mm],
+            used_envelope_mm: used_env,
+            min_margin_mm: min_m,
+            passed: collision_count == 0,
+            collision_count,
+        }
+    });
+
     let error_count = issues.iter().filter(|i| i.severity == "error").count();
     let warning_count = issues.iter().filter(|i| i.severity == "warning").count();
 
@@ -623,6 +807,10 @@ pub fn compile_and_verify_system(manifest: &SystemManifest) -> Result<SystemVeri
             SystemAssertionKind::ZeroInterconnectErrors => {
                 let m = error_count as f64;
                 (m, error_count as f64 <= a.limit + 1e-6, format!("{error_count} errors <= {:.0}", a.limit))
+            }
+            SystemAssertionKind::EnclosureFit => {
+                let hits = enclosure_summary.as_ref().map(|e| e.collision_count).unwrap_or(0) as f64;
+                (hits, hits <= a.limit + 1e-6, format!("{hits:.0} collisions <= {:.0}", a.limit))
             }
         };
         assertion_outcomes.push(SystemAssertionOutcome {
@@ -698,6 +886,7 @@ pub fn compile_and_verify_system(manifest: &SystemManifest) -> Result<SystemVeri
         "schema": "opencircuit.system/v1",
         "system_id": manifest.id,
         "ambient_temp_mc": (manifest.ambient_temp_c * 1000.0).round() as i64,
+        "enclosure": manifest.enclosure,
         "boards": board_hashes,
         "interconnects": manifest.interconnects,
     });
@@ -721,6 +910,7 @@ pub fn compile_and_verify_system(manifest: &SystemManifest) -> Result<SystemVeri
         total_harness_loss_mw: (total_harness_loss_mw * 100.0).round() / 100.0,
         worst_vdrop_mv: (worst_vdrop_mv * 100.0).round() / 100.0,
         worst_ampacity_pct: (worst_ampacity_pct * 10.0).round() / 10.0,
+        enclosure: enclosure_summary,
         boards: board_summaries,
         wires: wire_outcomes,
         issues,
@@ -802,6 +992,14 @@ id: sys_stacked_mezzanine_node
 name: "Stacked Mezzanine Controller + Sensor (2-Board 3D Stack)"
 description: "Main controller carrier PCB at Z=0mm with Cobalt Schmitt sensor daughterboard stacked at Z=26mm on M3 brass standoffs and linked by a 120mm shielded JST-XH loom."
 ambient_temp_c: 45.0
+enclosure:
+  name: "CNC Aluminum IP65 Housing"
+  inner_width_mm: 108.0
+  inner_depth_mm: 78.0
+  inner_height_mm: 46.0
+  wall_thickness_mm: 2.0
+  min_clearance_mm: 1.5
+  origin_mm: [0.0, 0.0, -2.5]
 boards:
   - id: carrier_main
     name: "Main Controller Carrier PCB"
@@ -855,6 +1053,7 @@ system_assertions:
   - { id: max_ir_drop_25mv, kind: max_wire_vdrop_mv, limit: 25.0 }
   - { id: ampacity_headroom_60pct, kind: max_wire_ampacity_pct, limit: 60.0 }
   - { id: interconnect_erc_clean, kind: zero_interconnect_errors, limit: 0 }
+  - { id: enclosure_clearance_ok, kind: enclosure_fit, limit: 0 }
 "#
 }
 
@@ -897,5 +1096,24 @@ mod tests {
         assert!(rep.issues.iter().any(|i| i.code == "SYS-501" && i.message.contains("Polarity/rail short")));
         assert!(rep.issues.iter().any(|i| i.code == "SYS-502" && i.message.contains("IR drop")));
         assert!(rep.issues.iter().any(|i| i.code == "SYS-502" && i.message.contains("overloaded")));
+    }
+
+    #[test]
+    fn system_verifier_catches_sys503_enclosure_ceiling_and_wall_collisions() {
+        let mut manifest = parse_system_manifest(sample_stacked_mezzanine_system_yaml()).unwrap();
+        let rep_ok = compile_and_verify_system(&manifest).unwrap();
+        assert!(rep_ok.passed, "expected stacked CNC enclosure to pass, issues={:?}", rep_ok.issues);
+        let enc_ok = rep_ok.enclosure.as_ref().expect("enclosure summary");
+        assert!(enc_ok.passed);
+        assert!(enc_ok.min_margin_mm > 1.0, "expected >1mm margin, got {}", enc_ok.min_margin_mm);
+
+        // Shrink housing lid height from 46mm to 28mm -> collides with Z=26mm mezzanine & components!
+        manifest.enclosure.as_mut().unwrap().inner_height_mm = 28.0;
+        let rep_bad = compile_and_verify_system(&manifest).unwrap();
+        assert!(!rep_bad.passed);
+        let enc_bad = rep_bad.enclosure.as_ref().unwrap();
+        assert!(!enc_bad.passed);
+        assert!(enc_bad.collision_count >= 1);
+        assert!(rep_bad.issues.iter().any(|i| i.code == "SYS-503" && i.severity == "error"));
     }
 }

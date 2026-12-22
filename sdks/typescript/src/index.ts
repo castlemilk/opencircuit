@@ -20,6 +20,7 @@ export {
   type SystemWireLinkSpec,
   type SystemInterconnectSpec,
   type SystemAssertionSpec,
+  type SystemEnclosureSpec,
 } from "./builder.js";
 export { OpenCircuitClient, type ImpedanceInput, type ImpedanceResult } from "./client.js";
 export * from "./gen/opencircuit/v1/circuit_pb.js";

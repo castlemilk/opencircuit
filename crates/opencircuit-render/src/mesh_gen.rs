@@ -3532,6 +3532,71 @@ pub fn build_system_assembly_scene(
         }
     }
 
+    // Optional Multi-Board 3D Mechanical Enclosure Wireframe Cage (`manifest.enclosure` — `SYS-503`)
+    if let Some(enc) = &manifest.enclosure {
+        let ok = report.enclosure.as_ref().map(|e| e.passed).unwrap_or(true);
+        let cx = enc.origin_mm[0] as f32;
+        let cz = enc.origin_mm[1] as f32;
+        let y0 = enc.origin_mm[2] as f32;
+        let y1 = y0 + enc.inner_height_mm as f32;
+        let hw = enc.inner_width_mm as f32 * 0.5;
+        let hd = enc.inner_depth_mm as f32 * 0.5;
+        let rail_r = (enc.wall_thickness_mm as f32 * 0.22).clamp(0.32, 0.75);
+        let col = if ok {
+            [0.22, 0.74, 0.97, 0.85] // Cyan titanium wireframe when SYS-503 passes
+        } else {
+            [0.98, 0.16, 0.16, 0.96] // Crimson alert wireframe on SYS-503 interference
+        };
+        let em = if ok { [0.06, 0.24, 0.36] } else { [1.35, 0.14, 0.14] };
+        let cage_mat = [0.65, 0.28, 0.0, 5.0];
+
+        // 4 horizontal X rails (bottom & top, front & back)
+        for &ry in &[y0, y1] {
+            for &rz in &[cz - hd, cz + hd] {
+                standoff_mb.add_box(
+                    Vec3::new(cx, ry, rz),
+                    Vec3::new(hw + rail_r, rail_r, rail_r),
+                    0.0,
+                    col,
+                    em,
+                    cage_mat,
+                    [0.0; 4],
+                );
+            }
+            // 4 horizontal Z rails (left & right)
+            for &rx in &[cx - hw, cx + hw] {
+                standoff_mb.add_box(
+                    Vec3::new(rx, ry, cz),
+                    Vec3::new(rail_r, rail_r, hd + rail_r),
+                    0.0,
+                    col,
+                    em,
+                    cage_mat,
+                    [0.0; 4],
+                );
+            }
+        }
+        // 4 vertical corner posts
+        let mid_y = (y0 + y1) * 0.5;
+        let half_h = (y1 - y0).max(1.0) * 0.5;
+        for &(rx, rz) in &[
+            (cx - hw, cz - hd),
+            (cx + hw, cz - hd),
+            (cx + hw, cz + hd),
+            (cx - hw, cz + hd),
+        ] {
+            standoff_mb.add_box(
+                Vec3::new(rx, mid_y, rz),
+                Vec3::new(rail_r, half_h, rail_r),
+                0.0,
+                col,
+                em,
+                cage_mat,
+                [0.0; 4],
+            );
+        }
+    }
+
     let extra_base = vertices.len() as u32;
     vertices.extend(standoff_mb.vertices);
     indices.extend(standoff_mb.indices.into_iter().map(|i| i + extra_base));

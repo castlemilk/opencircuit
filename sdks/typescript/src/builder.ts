@@ -758,9 +758,19 @@ export interface SystemInterconnectSpec {
 
 export interface SystemAssertionSpec {
   id: string;
-  kind: "max_wire_vdrop_mv" | "max_wire_ampacity_pct" | "max_harness_loss_mw" | "zero_interconnect_errors";
+  kind: "max_wire_vdrop_mv" | "max_wire_ampacity_pct" | "max_harness_loss_mw" | "zero_interconnect_errors" | "enclosure_fit";
   target?: string;
   limit: number;
+}
+
+export interface SystemEnclosureSpec {
+  name?: string;
+  inner_width_mm: number;
+  inner_depth_mm: number;
+  inner_height_mm: number;
+  wall_thickness_mm?: number;
+  min_clearance_mm?: number;
+  origin_mm?: [number, number, number];
 }
 
 /**
@@ -770,6 +780,7 @@ export class SystemBuilder {
   private readonly boards: SystemBoardNodeSpec[] = [];
   private readonly interconnects: SystemInterconnectSpec[] = [];
   private readonly systemAssertions: SystemAssertionSpec[] = [];
+  private enclosure?: SystemEnclosureSpec;
   private ambientTempC = 25;
 
   constructor(
@@ -780,6 +791,11 @@ export class SystemBuilder {
 
   ambientTemp(tempC: number): this {
     this.ambientTempC = tempC;
+    return this;
+  }
+
+  setEnclosure(enc: SystemEnclosureSpec): this {
+    this.enclosure = { wall_thickness_mm: 2.0, min_clearance_mm: 1.0, origin_mm: [0, 0, -2.0], ...enc };
     return this;
   }
 
@@ -808,6 +824,7 @@ export class SystemBuilder {
       boards: this.boards,
       interconnects: this.interconnects,
     };
+    if (this.enclosure) doc.enclosure = this.enclosure;
     if (this.systemAssertions.length > 0) doc.system_assertions = this.systemAssertions;
     return stringifyYaml(doc);
   }

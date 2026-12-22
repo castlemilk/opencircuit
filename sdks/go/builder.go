@@ -865,10 +865,18 @@ type SystemAssertionSpec struct {
 	Limit            float64
 }
 
+type SystemEnclosureSpec struct {
+	Name                                         string
+	InnerWidthMm, InnerDepthMm, InnerHeightMm    float64
+	WallThicknessMm, MinClearanceMm              float64
+	OriginMm                                     [3]float64
+}
+
 // SystemBuilder builds `opencircuit_system: v1` multi-board assembly manifests (Pillar 10).
 type SystemBuilder struct {
 	ID, Name, Description string
 	AmbientTempC          float64
+	Enclosure             *SystemEnclosureSpec
 	Boards                []SystemBoardNodeSpec
 	Interconnects         []SystemInterconnectSpec
 	Assertions            []SystemAssertionSpec
@@ -902,9 +910,27 @@ func (s *SystemBuilder) AddAssertion(a SystemAssertionSpec) *SystemBuilder {
 	return s
 }
 
+func (s *SystemBuilder) SetEnclosure(e SystemEnclosureSpec) *SystemBuilder {
+	if e.WallThicknessMm <= 0 {
+		e.WallThicknessMm = 2.0
+	}
+	if e.MinClearanceMm <= 0 {
+		e.MinClearanceMm = 1.0
+	}
+	cp := e
+	s.Enclosure = &cp
+	return s
+}
+
 func (s *SystemBuilder) ToYAML() string {
 	var sb strings.Builder
-	fmt.Fprintf(&sb, "opencircuit_system: v1\nid: %s\nname: %q\nambient_temp_c: %g\nboards:\n", s.ID, s.Name, s.AmbientTempC)
+	fmt.Fprintf(&sb, "opencircuit_system: v1\nid: %s\nname: %q\nambient_temp_c: %g\n", s.ID, s.Name, s.AmbientTempC)
+	if s.Enclosure != nil {
+		e := s.Enclosure
+		fmt.Fprintf(&sb, "enclosure:\n  name: %q\n  inner_width_mm: %g\n  inner_depth_mm: %g\n  inner_height_mm: %g\n  wall_thickness_mm: %g\n  min_clearance_mm: %g\n  origin_mm: [%g, %g, %g]\n",
+			e.Name, e.InnerWidthMm, e.InnerDepthMm, e.InnerHeightMm, e.WallThicknessMm, e.MinClearanceMm, e.OriginMm[0], e.OriginMm[1], e.OriginMm[2])
+	}
+	sb.WriteString("boards:\n")
 	for _, b := range s.Boards {
 		fmt.Fprintf(&sb, "  - { id: %s, name: %q, preset_id: %s, quantity: %d }\n", b.ID, b.Name, b.PresetID, b.Quantity)
 	}

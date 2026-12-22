@@ -99,8 +99,8 @@ pub use system::{
     compile_and_verify_system, compile_system_boards, parse_system_manifest,
     sample_dual_board_system_yaml, sample_stacked_mezzanine_system_yaml, SystemAssertion,
     SystemAssertionKind, SystemAssertionOutcome, SystemBoardNode, SystemBoardSummary,
-    SystemBomRow, SystemInterconnect, SystemIssue, SystemManifest, SystemVerificationReport,
-    SystemWireLink, SystemWireOutcome,
+    SystemBomRow, SystemEnclosureSpec, SystemEnclosureSummary, SystemInterconnect, SystemIssue,
+    SystemManifest, SystemVerificationReport, SystemWireLink, SystemWireOutcome,
 };
 pub use yaml_ir::{compile_yaml, compile_yaml_with_variant, export_yaml, YamlCompileError};
 

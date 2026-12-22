@@ -11,6 +11,20 @@
     "name": { "type": "string" },
     "description": { "type": "string" },
     "ambient_temp_c": { "type": "number", "default": 25 },
+    "enclosure": {
+      "type": "object",
+      "description": "Optional mechanical housing cavity for SYS-503 multi-board clearance & collision checks.",
+      "required": ["inner_width_mm", "inner_depth_mm", "inner_height_mm"],
+      "properties": {
+        "name": { "type": "string" },
+        "inner_width_mm": { "type": "number", "minimum": 10 },
+        "inner_depth_mm": { "type": "number", "minimum": 10 },
+        "inner_height_mm": { "type": "number", "minimum": 5 },
+        "wall_thickness_mm": { "type": "number", "default": 2.0 },
+        "min_clearance_mm": { "type": "number", "default": 1.0 },
+        "origin_mm": { "type": "array", "items": { "type": "number" }, "minItems": 3, "maxItems": 3 }
+      }
+    },
     "boards": {
       "type": "array",
       "minItems": 1,
@@ -84,7 +98,7 @@
           "id": { "type": "string" },
           "kind": {
             "type": "string",
-            "enum": ["max_wire_vdrop_mv", "max_wire_ampacity_pct", "max_harness_loss_mw", "zero_interconnect_errors"]
+            "enum": ["max_wire_vdrop_mv", "max_wire_ampacity_pct", "max_harness_loss_mw", "zero_interconnect_errors", "enclosure_fit"]
           },
           "target": { "type": "string" },
           "limit": { "type": "number" }

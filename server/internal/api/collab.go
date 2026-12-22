@@ -41,9 +41,14 @@ func (h *CollabHub) RegisterRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("/collab/rooms", h.handleRooms)
 }
 
+const maxCachedCollabRooms = 64
+
 // Publish broadcasts a live hardware sync event to all SSE subscribers in `room`
 // and caches the latest circuit YAML for late-joining browser Studio clients.
 func (h *CollabHub) Publish(room string, ev CollabEvent) int {
+	if len(room) > 128 {
+		room = room[:128]
+	}
 	ev.Room = room
 	if ev.Timestamp == "" {
 		ev.Timestamp = time.Now().UTC().Format(time.RFC3339)
@@ -55,7 +60,18 @@ func (h *CollabHub) Publish(room string, ev CollabEvent) int {
 
 	h.mu.Lock()
 	if ev.YamlSrc != "" {
-		h.lastYaml[room] = ev.YamlSrc
+		if _, exists := h.lastYaml[room]; !exists && len(h.lastYaml) >= maxCachedCollabRooms {
+			// Evict an inactive room to bound cache memory under arbitrary room spam
+			for k := range h.lastYaml {
+				if len(h.rooms[k]) == 0 {
+					delete(h.lastYaml, k)
+					break
+				}
+			}
+		}
+		if _, exists := h.lastYaml[room]; exists || len(h.lastYaml) < maxCachedCollabRooms {
+			h.lastYaml[room] = ev.YamlSrc
+		}
 	}
 	subs := h.rooms[room]
 	delivered := 0
@@ -81,6 +97,8 @@ func (h *CollabHub) handleStream(w http.ResponseWriter, r *http.Request) {
 	room := r.URL.Query().Get("room")
 	if room == "" {
 		room = "default-lab"
+	} else if len(room) > 128 {
+		room = room[:128]
 	}
 	clientID := r.URL.Query().Get("client_id")
 	if clientID == "" {

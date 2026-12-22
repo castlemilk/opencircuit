@@ -70,18 +70,39 @@ pub fn run_ac_sweep(circuit: &Circuit, config: &SimulationConfig) -> Vec<AcFrequ
 
             match comp.kind {
                 ComponentKind::Resistor => {
-                    let g = Complex::new(1.0 / comp.params.primary_value.max(1e-3), 0.0);
+                    let r = if comp.params.primary_value.is_finite() {
+                        comp.params.primary_value.clamp(1e-3, 1e12)
+                    } else {
+                        1_000.0
+                    };
+                    let g = Complex::new(1.0 / r, 0.0);
                     stamp_c(&mut y, pnode("1"), pnode("2"), g);
                 }
                 ComponentKind::Capacitor => {
-                    let c_val = comp.params.primary_value.max(1e-12);
-                    let esr = comp.params.parasitics.esr_ohms.max(1e-3);
+                    let c_val = if comp.params.primary_value.is_finite() {
+                        comp.params.primary_value.clamp(1e-12, 10.0)
+                    } else {
+                        1e-6
+                    };
+                    let esr = if comp.params.parasitics.esr_ohms.is_finite() {
+                        comp.params.parasitics.esr_ohms.clamp(1e-3, 1e6)
+                    } else {
+                        1e-3
+                    };
                     let z = Complex::new(esr, -1.0 / (omega * c_val));
                     stamp_c(&mut y, pnode("+"), pnode("-"), Complex::new(1.0, 0.0) / z);
                 }
                 ComponentKind::Inductor => {
-                    let l_val = comp.params.primary_value.max(1e-9);
-                    let dcr = comp.params.parasitics.esr_ohms.max(0.05);
+                    let l_val = if comp.params.primary_value.is_finite() {
+                        comp.params.primary_value.clamp(1e-9, 1e3)
+                    } else {
+                        1e-3
+                    };
+                    let dcr = if comp.params.parasitics.esr_ohms.is_finite() {
+                        comp.params.parasitics.esr_ohms.clamp(0.05, 1e6)
+                    } else {
+                        0.05
+                    };
                     let z = Complex::new(dcr, omega * l_val);
                     stamp_c(&mut y, pnode("1"), pnode("2"), Complex::new(1.0, 0.0) / z);
                 }
@@ -90,22 +111,28 @@ pub fn run_ac_sweep(circuit: &Circuit, config: &SimulationConfig) -> Vec<AcFrequ
                         let row = n_nodes + pos;
                         let np = pnode("+");
                         let nn = pnode("-");
-                        if np > 0 {
-                            y[(np - 1, row)] += Complex::new(1.0, 0.0);
-                            y[(row, np - 1)] += Complex::new(1.0, 0.0);
-                        }
-                        if nn > 0 {
-                            y[(nn - 1, row)] -= Complex::new(1.0, 0.0);
-                            y[(row, nn - 1)] -= Complex::new(1.0, 0.0);
-                        }
-                        y[(row, row)] -= Complex::new(1e-3, 0.0);
-                        // Excite the first AC/non-DC source (or V1 if all DC) with 1V AC stimulus
-                        let is_ac = comp.params.waveform != WaveformKind::Dc || pos == 0;
-                        rhs[row] = if is_ac {
-                            Complex::new(1.0, 0.0)
+                        if np == nn {
+                            // Unwired or shorted voltage source: keep matrix non-singular with zero excitation
+                            y[(row, row)] -= Complex::new(1.0, 0.0);
+                            rhs[row] = Complex::new(0.0, 0.0);
                         } else {
-                            Complex::new(0.0, 0.0)
-                        };
+                            if np > 0 {
+                                y[(np - 1, row)] += Complex::new(1.0, 0.0);
+                                y[(row, np - 1)] += Complex::new(1.0, 0.0);
+                            }
+                            if nn > 0 {
+                                y[(nn - 1, row)] -= Complex::new(1.0, 0.0);
+                                y[(row, nn - 1)] -= Complex::new(1.0, 0.0);
+                            }
+                            y[(row, row)] -= Complex::new(1e-3, 0.0);
+                            // Excite the first AC/non-DC source (or V1 if all DC) with 1V AC stimulus
+                            let is_ac = comp.params.waveform != WaveformKind::Dc || pos == 0;
+                            rhs[row] = if is_ac {
+                                Complex::new(1.0, 0.0)
+                            } else {
+                                Complex::new(0.0, 0.0)
+                            };
+                        }
                     }
                 }
                 ComponentKind::OpAmp => {
@@ -146,9 +173,14 @@ pub fn run_ac_sweep(circuit: &Circuit, config: &SimulationConfig) -> Vec<AcFrequ
             let mut phase_deg = BTreeMap::new();
             for (name, &idx) in &node_index {
                 let v = sol[idx - 1];
-                let mag = v.norm().max(1e-12);
-                magnitude_db.insert(name.clone(), 20.0 * mag.log10());
-                phase_deg.insert(name.clone(), v.arg().to_degrees());
+                if !v.re.is_finite() || !v.im.is_finite() {
+                    magnitude_db.insert(name.clone(), -240.0);
+                    phase_deg.insert(name.clone(), 0.0);
+                } else {
+                    let mag = v.norm().max(1e-12);
+                    magnitude_db.insert(name.clone(), 20.0 * mag.log10());
+                    phase_deg.insert(name.clone(), v.arg().to_degrees());
+                }
             }
             results.push(AcFrequencyPoint {
                 frequency_hz: freq,

@@ -521,10 +521,26 @@ impl LiveSimulator {
     }
 
     fn eval_source_voltage(comp: &Component, t: f64, is_dc_op: bool) -> f64 {
-        let amp = comp.params.primary_value;
-        let freq = comp.params.secondary_value.max(0.0);
-        let offset = comp.params.offset_value;
-        let duty = comp.params.duty_cycle.clamp(0.02, 0.98);
+        let amp = if comp.params.primary_value.is_finite() {
+            comp.params.primary_value.clamp(-1e6, 1e6)
+        } else {
+            0.0
+        };
+        let freq = if comp.params.secondary_value.is_finite() {
+            comp.params.secondary_value.clamp(0.0, 1e9)
+        } else {
+            0.0
+        };
+        let offset = if comp.params.offset_value.is_finite() {
+            comp.params.offset_value.clamp(-1e6, 1e6)
+        } else {
+            0.0
+        };
+        let duty = if comp.params.duty_cycle.is_finite() {
+            comp.params.duty_cycle.clamp(0.02, 0.98)
+        } else {
+            0.5
+        };
 
         if is_dc_op || freq <= 1e-9 || comp.params.waveform == WaveformKind::Dc {
             return match comp.params.waveform {
@@ -892,9 +908,10 @@ impl LiveSimulator {
 
                 // FMEA Fault Mode override (1 = Open Circuit, 2 = Short Circuit)
                 if cc.fault_mode != 0 {
-                    if cc.vsrc_row != usize::MAX {
+                    if cc.vsrc_row != usize::MAX && cc.vsrc_row < dim {
                         // Keep MNA voltage-source auxiliary row non-singular when source is faulted
-                        let row = n_nodes + cc.vsrc_row;
+                        // (`cc.vsrc_row` is already offset by `n_nodes` during `rebuild_topology`).
+                        let row = cc.vsrc_row;
                         a[row * dim + row] += 1.0;
                         rhs[row] = 0.0;
                     }
@@ -915,14 +932,19 @@ impl LiveSimulator {
 
                 match comp.kind {
                     ComponentKind::Resistor => {
-                        let tempco = if include_parasitics {
+                        let tempco = if include_parasitics && comp.params.parasitics.tempco_ppm.is_finite() {
                             comp.params.parasitics.tempco_ppm * 1e-6
                         } else {
                             0.0
                         };
-                        let r_eff = (comp.params.primary_value
+                        let r_base = if comp.params.primary_value.is_finite() {
+                            comp.params.primary_value
+                        } else {
+                            1_000.0
+                        };
+                        let r_eff = (r_base
                             * (1.0 + tempco * (mem.temperature_c - 25.0)))
-                            .max(1e-3);
+                            .clamp(1e-3, 1e12);
                         let g = 1.0 / r_eff;
                         stamp_conductance(a, dim, cc.p0, cc.p1, g);
                         if thermal_mv > 1e-6 {
@@ -931,20 +953,29 @@ impl LiveSimulator {
                         }
                     }
                     ComponentKind::Switch => {
+                        let r_on = if comp.params.primary_value.is_finite() {
+                            comp.params.primary_value.clamp(1e-3, 1e9)
+                        } else {
+                            0.05
+                        };
                         let g = if comp.params.state_active {
-                            1.0 / comp.params.primary_value.max(1e-3)
+                            1.0 / r_on
                         } else {
                             1e-9
                         };
                         stamp_conductance(a, dim, cc.p0, cc.p1, g);
                     }
                     ComponentKind::Capacitor => {
-                        let c_val = comp.params.primary_value.max(1e-12);
+                        let c_val = if comp.params.primary_value.is_finite() {
+                            comp.params.primary_value.clamp(1e-12, 10.0)
+                        } else {
+                            1e-6
+                        };
                         if is_dc_op {
                             stamp_conductance(a, dim, cc.p0, cc.p1, 1e-9);
                         } else {
-                            let esr = if include_parasitics {
-                                comp.params.parasitics.esr_ohms.max(0.01)
+                            let esr = if include_parasitics && comp.params.parasitics.esr_ohms.is_finite() {
+                                comp.params.parasitics.esr_ohms.clamp(0.01, 1e6)
                             } else {
                                 0.01
                             };
@@ -956,9 +987,13 @@ impl LiveSimulator {
                         }
                     }
                     ComponentKind::Inductor => {
-                        let l_val = comp.params.primary_value.max(1e-9);
-                        let dcr = if include_parasitics {
-                            comp.params.parasitics.esr_ohms.max(0.05)
+                        let l_val = if comp.params.primary_value.is_finite() {
+                            comp.params.primary_value.clamp(1e-9, 1e3)
+                        } else {
+                            1e-3
+                        };
+                        let dcr = if include_parasitics && comp.params.parasitics.esr_ohms.is_finite() {
+                            comp.params.parasitics.esr_ohms.clamp(0.05, 1e6)
                         } else {
                             0.05
                         };
@@ -1176,6 +1211,13 @@ impl LiveSimulator {
             }
         }
 
+        // Sanitize solution vector against non-finite drift before telemetry extraction
+        for val in &mut self.x_buf {
+            if !val.is_finite() {
+                *val = 0.0;
+            }
+        }
+
         // Persist solution & update reactive memory (caps, inductors) and coupled thermal network
         self.last_solution.copy_from_slice(&self.x_buf);
         let x = &self.x_buf;
@@ -1207,21 +1249,31 @@ impl LiveSimulator {
                 match comp.kind {
                 ComponentKind::Resistor => {
                     let v = node_v(&x, cc.p0) - node_v(&x, cc.p1);
-                    let tempco = if include_parasitics {
+                    let tempco = if include_parasitics && comp.params.parasitics.tempco_ppm.is_finite() {
                         comp.params.parasitics.tempco_ppm * 1e-6
                     } else {
                         0.0
                     };
-                    let r = (comp.params.primary_value
+                    let r_base = if comp.params.primary_value.is_finite() {
+                        comp.params.primary_value
+                    } else {
+                        1_000.0
+                    };
+                    let r = (r_base
                         * (1.0 + tempco * (mem.temperature_c - 25.0)))
-                        .max(1e-3);
+                        .clamp(1e-3, 1e12);
                     let i = v / r;
                     (v, i, (v * i).abs(), 0.0, LogicLevel::Undefined)
                 }
                 ComponentKind::Switch => {
                     let v = node_v(&x, cc.p0) - node_v(&x, cc.p1);
+                    let r_on = if comp.params.primary_value.is_finite() {
+                        comp.params.primary_value.clamp(1e-3, 1e9)
+                    } else {
+                        0.05
+                    };
                     let g = if comp.params.state_active {
-                        1.0 / comp.params.primary_value.max(1e-3)
+                        1.0 / r_on
                     } else {
                         1e-9
                     };
@@ -1230,13 +1282,17 @@ impl LiveSimulator {
                 }
                 ComponentKind::Capacitor => {
                     let v = node_v(&x, cc.p0) - node_v(&x, cc.p1);
-                    let c_val = comp.params.primary_value.max(1e-12);
+                    let c_val = if comp.params.primary_value.is_finite() {
+                        comp.params.primary_value.clamp(1e-12, 10.0)
+                    } else {
+                        1e-6
+                    };
                     let i = if is_dc_op {
                         mem.cap_voltage = v;
                         0.0
                     } else {
-                        let esr = if include_parasitics {
-                            comp.params.parasitics.esr_ohms.max(0.01)
+                        let esr = if include_parasitics && comp.params.parasitics.esr_ohms.is_finite() {
+                            comp.params.parasitics.esr_ohms.clamp(0.01, 1e6)
                         } else {
                             0.01
                         };
@@ -1244,14 +1300,23 @@ impl LiveSimulator {
                         mem.cap_voltage += (dt / c_val) * i_cap;
                         i_cap
                     };
-                    let p_esr = i * i * comp.params.parasitics.esr_ohms.max(0.01);
+                    let p_esr = i * i
+                        * if comp.params.parasitics.esr_ohms.is_finite() {
+                            comp.params.parasitics.esr_ohms.clamp(0.01, 1e6)
+                        } else {
+                            0.01
+                        };
                     (v, i, p_esr, 0.0, LogicLevel::Undefined)
                 }
                 ComponentKind::Inductor => {
                     let v = node_v(&x, cc.p0) - node_v(&x, cc.p1);
-                    let l_val = comp.params.primary_value.max(1e-9);
-                    let dcr = if include_parasitics {
-                        comp.params.parasitics.esr_ohms.max(0.05)
+                    let l_val = if comp.params.primary_value.is_finite() {
+                        comp.params.primary_value.clamp(1e-9, 1e3)
+                    } else {
+                        1e-3
+                    };
+                    let dcr = if include_parasitics && comp.params.parasitics.esr_ohms.is_finite() {
+                        comp.params.parasitics.esr_ohms.clamp(0.05, 1e6)
                     } else {
                         0.05
                     };

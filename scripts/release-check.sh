@@ -53,10 +53,11 @@ echo "[3/6] TypeScript SDK (@opencircuit/sdk@${VER}) build & tests OK"
 (cd sdks/python && .venv/bin/pytest -q >/dev/null)
 echo "[4/6] Python SDK (opencircuit==${VER}) tests OK"
 
-# 5. Go SDK tests & Web Studio JS syntax
+# 5. Go SDK + Connect-Go SQLite Server (-race) & Web Studio E2E hardening checks
 (cd sdks/go && go test ./... >/dev/null)
-node --check web/app.js
-echo "[5/6] Go SDK tests & web/app.js syntax OK"
+(cd server && go test -race ./... >/dev/null)
+node scripts/e2e-web-check.mjs
+echo "[5/6] Go SDK, Connect-Go SQLite Server (-race) & Web E2E checks OK"
 
 # 6. 16-Brief MCP Hardware Synthesis Benchmark (rebuild release engine if missing)
 if [[ ! -x crates/target/release/opencircuit-engine ]]; then

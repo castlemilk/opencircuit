@@ -10,10 +10,17 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	_ "modernc.org/sqlite"
 )
+
+var sqliteIDSeq atomic.Uint64
+
+func nextSQLiteID(prefix string, nowMs int64) string {
+	return fmt.Sprintf("%s_%d_%d", prefix, nowMs, sqliteIDSeq.Add(1))
+}
 
 // SimRunRecord tracks a timestamped MNA / Thermal / EMC / Hardware TDD verification run in SQLite.
 type SimRunRecord struct {
@@ -352,7 +359,7 @@ func (s *SQLiteStorageBackend) List(ctx context.Context) (WorkspaceState, error)
 	}
 
 	return WorkspaceState{
-		Version:         2,
+		Version:         3,
 		ActiveProjectID: activeID,
 		Projects:        projects,
 		UpdatedAt:       time.Now().UnixMilli(),
@@ -360,7 +367,7 @@ func (s *SQLiteStorageBackend) List(ctx context.Context) (WorkspaceState, error)
 }
 
 func (s *SQLiteStorageBackend) Get(ctx context.Context, id string) (WorkspaceProject, bool, error) {
-	if !safeProjectIDRe.MatchString(id) {
+	if !isSafeProjectID(id) {
 		return WorkspaceProject{}, false, fmt.Errorf("invalid project id %q", id)
 	}
 	s.mu.Lock()
@@ -382,7 +389,7 @@ func (s *SQLiteStorageBackend) Get(ctx context.Context, id string) (WorkspacePro
 }
 
 func (s *SQLiteStorageBackend) Upsert(ctx context.Context, proj WorkspaceProject, makeActive bool) (WorkspaceProject, error) {
-	if !safeProjectIDRe.MatchString(proj.ID) {
+	if !isSafeProjectID(proj.ID) {
 		return WorkspaceProject{}, fmt.Errorf("invalid project id %q", proj.ID)
 	}
 	now := time.Now().UnixMilli()
@@ -461,7 +468,7 @@ VALUES (?, ?, 'studio', 'project_saved', ?, '{}', ?)
 }
 
 func (s *SQLiteStorageBackend) Delete(ctx context.Context, id string) error {
-	if !safeProjectIDRe.MatchString(id) {
+	if !isSafeProjectID(id) {
 		return fmt.Errorf("invalid project id %q", id)
 	}
 	s.mu.Lock()
@@ -477,6 +484,22 @@ func (s *SQLiteStorageBackend) Delete(ctx context.Context, id string) error {
 	if _, err := tx.ExecContext(ctx, `DELETE FROM projects WHERE id = ?`, id); err != nil {
 		return err
 	}
+
+	// Keep workspace_meta.active_project_id valid if the active project was deleted
+	var curActive string
+	_ = tx.QueryRowContext(ctx, `SELECT value FROM workspace_meta WHERE key = 'active_project_id'`).Scan(&curActive)
+	if curActive == id {
+		var nextID string
+		if err := tx.QueryRowContext(ctx, `SELECT id FROM projects ORDER BY updated_at DESC, id ASC LIMIT 1`).Scan(&nextID); err == nil && nextID != "" {
+			_, _ = tx.ExecContext(ctx, `
+INSERT INTO workspace_meta (key, value) VALUES ('active_project_id', ?)
+ON CONFLICT(key) DO UPDATE SET value = excluded.value
+`, nextID)
+		} else {
+			_, _ = tx.ExecContext(ctx, `DELETE FROM workspace_meta WHERE key = 'active_project_id'`)
+		}
+	}
+
 	_, _ = tx.ExecContext(ctx, `
 INSERT INTO audit_events (project_id, actor, action, summary, metadata_json, created_at)
 VALUES (?, 'studio', 'project_deleted', ?, '{}', ?)
@@ -487,7 +510,18 @@ VALUES (?, 'studio', 'project_deleted', ?, '{}', ?)
 
 func (s *SQLiteStorageBackend) Sync(ctx context.Context, incoming WorkspaceState) (WorkspaceState, error) {
 	s.mu.Lock()
-	existingRows, err := s.db.QueryContext(ctx, `SELECT id, updated_at FROM projects`)
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		s.mu.Unlock()
+		return WorkspaceState{}, err
+	}
+	defer func() {
+		if tx != nil {
+			_ = tx.Rollback()
+		}
+	}()
+
+	existingRows, err := tx.QueryContext(ctx, `SELECT id, updated_at FROM projects`)
 	if err != nil {
 		s.mu.Unlock()
 		return WorkspaceState{}, err
@@ -501,26 +535,65 @@ func (s *SQLiteStorageBackend) Sync(ctx context.Context, incoming WorkspaceState
 		}
 	}
 	_ = existingRows.Close()
-	s.mu.Unlock()
 
+	now := time.Now().UnixMilli()
 	for _, p := range incoming.Projects {
-		if !safeProjectIDRe.MatchString(p.ID) {
+		if !isSafeProjectID(p.ID) {
 			continue
 		}
-		if prevUpd, ok := existingUpdated[p.ID]; !ok || p.UpdatedAt >= prevUpd {
-			if _, err := s.Upsert(ctx, p, p.ID == incoming.ActiveProjectID); err != nil {
+		if p.UpdatedAt == 0 {
+			p.UpdatedAt = now
+		}
+		if p.CreatedAt == 0 {
+			p.CreatedAt = p.UpdatedAt
+		}
+		if p.Circuits == nil {
+			p.Circuits = []CircuitEntry{}
+		}
+		if prevUpd, ok := existingUpdated[p.ID]; !ok || p.UpdatedAt > prevUpd {
+			payload, mErr := json.Marshal(p)
+			if mErr != nil {
+				s.mu.Unlock()
+				return WorkspaceState{}, mErr
+			}
+			activeCircuit := ""
+			if p.ActiveCircuitID != nil {
+				activeCircuit = *p.ActiveCircuitID
+			}
+			_, err = tx.ExecContext(ctx, `
+INSERT INTO projects (id, name, description, story_id, active_circuit_id, created_at, updated_at, payload_json)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+ON CONFLICT(id) DO UPDATE SET
+	name = excluded.name,
+	description = excluded.description,
+	story_id = excluded.story_id,
+	active_circuit_id = excluded.active_circuit_id,
+	updated_at = excluded.updated_at,
+	payload_json = excluded.payload_json
+`, p.ID, p.Name, p.Description, p.StoryID, activeCircuit, p.CreatedAt, p.UpdatedAt, string(payload))
+			if err != nil {
+				s.mu.Unlock()
 				return WorkspaceState{}, err
 			}
+			existingUpdated[p.ID] = p.UpdatedAt
 		}
 	}
-	if incoming.ActiveProjectID != "" {
-		s.mu.Lock()
-		_, _ = s.db.ExecContext(ctx, `
+
+	if incoming.ActiveProjectID != "" && isSafeProjectID(incoming.ActiveProjectID) {
+		if _, exists := existingUpdated[incoming.ActiveProjectID]; exists {
+			_, _ = tx.ExecContext(ctx, `
 INSERT INTO workspace_meta (key, value) VALUES ('active_project_id', ?)
 ON CONFLICT(key) DO UPDATE SET value = excluded.value
 `, incoming.ActiveProjectID)
-		s.mu.Unlock()
+		}
 	}
+
+	if err := tx.Commit(); err != nil {
+		s.mu.Unlock()
+		return WorkspaceState{}, err
+	}
+	tx = nil
+	s.mu.Unlock()
 	return s.List(ctx)
 }
 
@@ -529,7 +602,7 @@ ON CONFLICT(key) DO UPDATE SET value = excluded.value
 func (s *SQLiteStorageBackend) RecordSimRun(ctx context.Context, run SimRunRecord) (SimRunRecord, error) {
 	now := time.Now().UnixMilli()
 	if strings.TrimSpace(run.ID) == "" {
-		run.ID = fmt.Sprintf("run_%d", now)
+		run.ID = nextSQLiteID("run", now)
 	}
 	if strings.TrimSpace(run.Kind) == "" {
 		run.Kind = "mna_verify"
@@ -636,7 +709,7 @@ FROM sim_runs ORDER BY created_at DESC LIMIT ?`, limit)
 func (s *SQLiteStorageBackend) SaveRevision(ctx context.Context, rev ProvenanceRevision) (ProvenanceRevision, error) {
 	now := time.Now().UnixMilli()
 	if strings.TrimSpace(rev.ID) == "" {
-		rev.ID = fmt.Sprintf("rev_%d", now)
+		rev.ID = nextSQLiteID("rev", now)
 	}
 	if strings.TrimSpace(rev.Author) == "" {
 		rev.Author = "studio"
@@ -781,7 +854,7 @@ FROM audit_events ORDER BY created_at DESC, id DESC LIMIT ?`, limit)
 func (s *SQLiteStorageBackend) UpsertAnnotation(ctx context.Context, ann EngineeringAnnotation) (EngineeringAnnotation, error) {
 	now := time.Now().UnixMilli()
 	if strings.TrimSpace(ann.ID) == "" {
-		ann.ID = fmt.Sprintf("note_%d", now)
+		ann.ID = nextSQLiteID("note", now)
 	}
 	if strings.TrimSpace(ann.TargetType) == "" {
 		ann.TargetType = "board"

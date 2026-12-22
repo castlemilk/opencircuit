@@ -66,7 +66,11 @@ type WorkspaceState struct {
 	UpdatedAt       int64              `json:"updatedAt"`
 }
 
-var safeProjectIDRe = regexp.MustCompile(`^[a-zA-Z0-9._-]{1,96}$`)
+var safeProjectIDRe = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9._-]{0,95}$`)
+
+func isSafeProjectID(id string) bool {
+	return safeProjectIDRe.MatchString(id) && !strings.Contains(id, "..")
+}
 
 // DiskStorageBackend stores projects as atomic `.ocproj.json` files on local disk.
 type DiskStorageBackend struct {
@@ -121,7 +125,7 @@ func (s *DiskStorageBackend) indexPath() string {
 }
 
 func (s *DiskStorageBackend) projectPath(id string) (string, error) {
-	if !safeProjectIDRe.MatchString(id) {
+	if !isSafeProjectID(id) {
 		return "", fmt.Errorf("invalid project id %q", id)
 	}
 	return filepath.Join(s.dir, id+".ocproj.json"), nil
@@ -196,7 +200,7 @@ func (s *DiskStorageBackend) List(_ context.Context) (WorkspaceState, error) {
 }
 
 func (s *DiskStorageBackend) Get(_ context.Context, id string) (WorkspaceProject, bool, error) {
-	if !safeProjectIDRe.MatchString(id) {
+	if !isSafeProjectID(id) {
 		return WorkspaceProject{}, false, fmt.Errorf("invalid project id %q", id)
 	}
 	s.mu.RLock()
@@ -265,7 +269,7 @@ func (s *DiskStorageBackend) Sync(_ context.Context, incoming WorkspaceState) (W
 	defer s.mu.Unlock()
 
 	for _, inc := range incoming.Projects {
-		if inc.ID == "" || !safeProjectIDRe.MatchString(inc.ID) {
+		if inc.ID == "" || !isSafeProjectID(inc.ID) {
 			continue
 		}
 		existing, ok := s.projects[inc.ID]
@@ -306,10 +310,11 @@ func (s *DiskStorageBackend) Sync(_ context.Context, incoming WorkspaceState) (W
 // ProjectStore wraps a swappable ProjectStorageBackend (Disk, Cloud, or custom)
 // with ordered ProjectStorageHook lifecycle interceptors and HTTP handlers.
 type ProjectStore struct {
-	mu      sync.RWMutex
-	backend ProjectStorageBackend
-	config  StorageConfig
-	hooks   []ProjectStorageHook
+	mu          sync.RWMutex
+	backend     ProjectStorageBackend
+	config      StorageConfig
+	baseDataDir string
+	hooks       []ProjectStorageHook
 }
 
 // NewProjectStore initializes a disk-backed ProjectStore (backwards-compatible constructor).
@@ -322,14 +327,29 @@ func NewProjectStore(dir string) (*ProjectStore, error) {
 
 // NewProjectStoreWithConfig initializes a ProjectStore using any registered Disk or Cloud driver.
 func NewProjectStoreWithConfig(cfg StorageConfig) (*ProjectStore, error) {
+	if strings.TrimSpace(cfg.DataDir) == "" {
+		cfg.DataDir = filepath.Join(".opencircuit", "workspace")
+	}
 	backend, err := OpenStorageBackend(cfg)
 	if err != nil {
 		return nil, err
 	}
+	baseAbs, _ := filepath.Abs(cfg.DataDir)
 	return &ProjectStore{
-		backend: backend,
-		config:  cfg,
+		backend:     backend,
+		config:      cfg,
+		baseDataDir: baseAbs,
 	}, nil
+}
+
+// Close gracefully closes the active storage backend (checkpointing SQLite WAL if active).
+func (s *ProjectStore) Close() error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if closer, ok := s.backend.(interface{ Close() error }); ok {
+		return closer.Close()
+	}
+	return nil
 }
 
 // AddHook registers a lifecycle hook invoked around project saves and deletes.
@@ -342,12 +362,21 @@ func (s *ProjectStore) AddHook(hook ProjectStorageHook) {
 	s.mu.Unlock()
 }
 
-// SwitchBackend atomically swaps the active storage backend (e.g. Disk <-> Cloud).
+// SwitchBackend atomically swaps the active storage backend (e.g. SQLite <-> Disk <-> Cloud).
 func (s *ProjectStore) SwitchBackend(cfg StorageConfig) (StorageCapabilities, error) {
+	s.mu.RLock()
+	defaultDir := s.config.DataDir
+	baseAbs := s.baseDataDir
+	s.mu.RUnlock()
+
 	if strings.TrimSpace(cfg.DataDir) == "" {
-		s.mu.RLock()
-		cfg.DataDir = s.config.DataDir
-		s.mu.RUnlock()
+		cfg.DataDir = defaultDir
+	} else if baseAbs != "" {
+		cleaned := filepath.Clean(cfg.DataDir)
+		candAbs, err := filepath.Abs(cleaned)
+		if err != nil || (candAbs != baseAbs && !strings.HasPrefix(candAbs, baseAbs+string(filepath.Separator))) {
+			return StorageCapabilities{}, fmt.Errorf("dataDir %q is outside configured workspace root", cfg.DataDir)
+		}
 	}
 	next, err := OpenStorageBackend(cfg)
 	if err != nil {
@@ -808,7 +837,7 @@ func (s *ProjectStore) handleProjectItem(w http.ResponseWriter, r *http.Request)
 	w.Header().Set("Content-Type", "application/json")
 	id := strings.TrimPrefix(r.URL.Path, "/api/v1/projects/")
 	id = strings.Trim(id, "/")
-	if !safeProjectIDRe.MatchString(id) {
+	if !isSafeProjectID(id) {
 		w.WriteHeader(http.StatusBadRequest)
 		_ = json.NewEncoder(w).Encode(map[string]any{"error": "invalid project id"})
 		return

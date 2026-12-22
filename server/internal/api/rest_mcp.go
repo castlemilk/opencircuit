@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"sync"
 
@@ -36,10 +37,21 @@ func discoverEngineBinary() string {
 		}
 	}
 	candidates := []string{
-		"../crates/target/release/opencircuit-engine",
-		"../crates/target/debug/opencircuit-engine",
 		"crates/target/release/opencircuit-engine",
 		"crates/target/debug/opencircuit-engine",
+		"../crates/target/release/opencircuit-engine",
+		"../crates/target/debug/opencircuit-engine",
+		"../../crates/target/release/opencircuit-engine",
+		"../../crates/target/debug/opencircuit-engine",
+		"../../../crates/target/release/opencircuit-engine",
+		"../../../crates/target/debug/opencircuit-engine",
+	}
+	if exe, err := os.Executable(); err == nil {
+		exeDir := filepath.Dir(exe)
+		candidates = append(candidates,
+			filepath.Join(exeDir, "opencircuit-engine"),
+			filepath.Join(exeDir, "..", "..", "crates", "target", "release", "opencircuit-engine"),
+		)
 	}
 	for _, p := range candidates {
 		if st, err := os.Stat(p); err == nil && !st.IsDir() {
@@ -79,6 +91,29 @@ func (nb *NativeMCPBridge) ensureStarted() error {
 	return nil
 }
 
+func (nb *NativeMCPBridge) resetLocked() {
+	if nb.stdin != nil {
+		_ = nb.stdin.Close()
+		nb.stdin = nil
+	}
+	if nb.cmd != nil {
+		if nb.cmd.Process != nil {
+			_ = nb.cmd.Process.Kill()
+		}
+		_ = nb.cmd.Wait()
+		nb.cmd = nil
+	}
+	nb.stdout = nil
+}
+
+// Close terminates and reaps the managed `opencircuit-engine mcp` child process cleanly.
+func (nb *NativeMCPBridge) Close() error {
+	nb.mu.Lock()
+	defer nb.mu.Unlock()
+	nb.resetLocked()
+	return nil
+}
+
 func (nb *NativeMCPBridge) ForwardRaw(rawJSON []byte) ([]byte, error) {
 	nb.mu.Lock()
 	defer nb.mu.Unlock()
@@ -87,12 +122,12 @@ func (nb *NativeMCPBridge) ForwardRaw(rawJSON []byte) ([]byte, error) {
 	}
 	line := strings.ReplaceAll(string(rawJSON), "\n", " ") + "\n"
 	if _, err := nb.stdin.Write([]byte(line)); err != nil {
-		nb.cmd = nil
+		nb.resetLocked()
 		return nil, err
 	}
 	if !nb.stdout.Scan() {
 		err := nb.stdout.Err()
-		nb.cmd = nil
+		nb.resetLocked()
 		if err == nil {
 			err = io.EOF
 		}
@@ -119,6 +154,14 @@ func NewGatewayAPI(bridge *EngineBridge) *GatewayAPI {
 		nb = &NativeMCPBridge{bin: bin}
 	}
 	return &GatewayAPI{bridge: bridge, nativeMCP: nb}
+}
+
+// Close releases managed native subprocesses cleanly on server shutdown.
+func (g *GatewayAPI) Close() error {
+	if g.nativeMCP != nil {
+		return g.nativeMCP.Close()
+	}
+	return nil
 }
 
 // AttachCollabHub connects GatewayAPI to the live SSE CollabHub so mutating MCP tool calls
@@ -393,11 +436,17 @@ func (g *GatewayAPI) handleSimulate(w http.ResponseWriter, r *http.Request) {
 	case "ac", "bode":
 		mode = v1.AnalysisMode_ANALYSIS_MODE_AC_SWEEP
 	}
-	if body.DurationS <= 0 {
+	if math.IsNaN(body.DurationS) || math.IsInf(body.DurationS, 0) || body.DurationS <= 0 {
 		body.DurationS = 0.2
+	} else if body.DurationS > 30.0 {
+		body.DurationS = 30.0
 	}
-	if body.StepS <= 0 {
+	if math.IsNaN(body.StepS) || math.IsInf(body.StepS, 0) || body.StepS <= 0 {
 		body.StepS = 0.004
+	} else if body.StepS < 1e-6 {
+		body.StepS = 1e-6
+	} else if body.StepS > 0.1 {
+		body.StepS = 0.1
 	}
 	resp, err := g.bridge.RunSimulation(r.Context(), connect.NewRequest(&v1.RunSimulationRequest{
 		CircuitId: body.CircuitID,
@@ -435,9 +484,17 @@ func (g *GatewayAPI) handleRender(w http.ResponseWriter, r *http.Request) {
 	}
 	if body.Width == 0 {
 		body.Width = 1280
+	} else if body.Width < 64 {
+		body.Width = 64
+	} else if body.Width > 3840 {
+		body.Width = 3840
 	}
 	if body.Height == 0 {
 		body.Height = 720
+	} else if body.Height < 64 {
+		body.Height = 64
+	} else if body.Height > 2160 {
+		body.Height = 2160
 	}
 	rmode := v1.RenderMode_RENDER_MODE_STUDIO_PBR
 	switch strings.ToLower(body.Mode) {
@@ -608,7 +665,7 @@ func (g *GatewayAPI) handleMCP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if strings.HasPrefix(req.Method, "notifications/") {
+	if req.ID == nil || strings.HasPrefix(req.Method, "notifications/") {
 		w.WriteHeader(http.StatusAccepted)
 		return
 	}

@@ -1,11 +1,16 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
+	"errors"
 	"flag"
 	"log"
 	"net/http"
 	"os"
+	"os/signal"
+	"runtime/debug"
+	"syscall"
 	"time"
 
 	"github.com/opencircuit/opencircuit/server/gen/opencircuit/v1/opencircuitv1connect"
@@ -81,17 +86,47 @@ func main() {
 		})
 	})
 
-	handler := withCORS(h2c.NewHandler(mux, &http2.Server{}))
+	handler := withRecover(withCORS(h2c.NewHandler(mux, &http2.Server{})))
 
 	log.Printf("OpenCircuit Connect-Go API gateway listening on http://%s (bridging Rust engine at %s)", *listenAddr, *engineURL)
 	srv := &http.Server{
 		Addr:              *listenAddr,
 		Handler:           handler,
 		ReadHeaderTimeout: 10 * time.Second,
+		IdleTimeout:       120 * time.Second,
 	}
-	if err := srv.ListenAndServe(); err != nil {
+
+	stopCh := make(chan os.Signal, 1)
+	signal.Notify(stopCh, os.Interrupt, syscall.SIGTERM)
+	go func() {
+		<-stopCh
+		log.Printf("Shutting down OpenCircuit gateway cleanly...")
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		_ = srv.Shutdown(ctx)
+		_ = gatewayAPI.Close()
+		if projectStore != nil {
+			_ = projectStore.Close()
+		}
+	}()
+
+	if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
 		log.Fatalf("server exited: %v", err)
 	}
+}
+
+func withRecover(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		defer func() {
+			if rec := recover(); rec != nil {
+				log.Printf("panic recovered on %s %s: %v\n%s", r.Method, r.URL.Path, rec, string(debug.Stack()))
+				w.Header().Set("Content-Type", "application/json")
+				w.WriteHeader(http.StatusInternalServerError)
+				_ = json.NewEncoder(w).Encode(map[string]any{"ok": false, "error": "internal server error"})
+			}
+		}()
+		next.ServeHTTP(w, r)
+	})
 }
 
 func envOr(key, fallback string) string {

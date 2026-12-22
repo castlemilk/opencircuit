@@ -332,7 +332,10 @@ impl McpServer {
                     .unwrap_or(false)
                 {
                     let cid = self.resolve_circuit_id(args)?;
-                    let c = self.circuits.get_mut(&cid).unwrap();
+                    let c = self
+                        .circuits
+                        .get_mut(&cid)
+                        .ok_or_else(|| format!("Circuit '{cid}' not found"))?;
                     let refdes = next_refdes(c, ingest.spec.simulation.kind.designator_prefix());
                     let x = args.get("x_mm").and_then(Value::as_f64).unwrap_or(0.0);
                     let y = args.get("y_mm").and_then(Value::as_f64).unwrap_or(0.0);
@@ -353,7 +356,10 @@ impl McpServer {
             }
             "add_or_move_component" => {
                 let cid = self.resolve_circuit_id(args)?;
-                let c = self.circuits.get_mut(&cid).unwrap();
+                let c = self
+                        .circuits
+                        .get_mut(&cid)
+                        .ok_or_else(|| format!("Circuit '{cid}' not found"))?;
                 let x = args.get("x_mm").and_then(Value::as_f64);
                 let y = args.get("y_mm").and_then(Value::as_f64);
 
@@ -429,7 +435,10 @@ impl McpServer {
             }
             "add_noise_emitter" => {
                 let cid = self.resolve_circuit_id(args)?;
-                let c = self.circuits.get_mut(&cid).unwrap();
+                let c = self
+                        .circuits
+                        .get_mut(&cid)
+                        .ok_or_else(|| format!("Circuit '{cid}' not found"))?;
                 let kind_str = args
                     .get("kind")
                     .and_then(Value::as_str)
@@ -579,7 +588,10 @@ impl McpServer {
             }
             "optimize_layout_and_drc" => {
                 let cid = self.resolve_circuit_id(args)?;
-                let c = self.circuits.get_mut(&cid).unwrap();
+                let c = self
+                        .circuits
+                        .get_mut(&cid)
+                        .ok_or_else(|| format!("Circuit '{cid}' not found"))?;
                 let strat = match args.get("strategy").and_then(Value::as_str).unwrap_or("signal_flow") {
                     "min_wirelength" => core::PlacementStrategy::MinWirelength,
                     "thermal_spread" => core::PlacementStrategy::ThermalSpread,
@@ -660,7 +672,10 @@ impl McpServer {
             }
             "auto_fix_drc" => {
                 let cid = self.resolve_circuit_id(args)?;
-                let c = self.circuits.get_mut(&cid).unwrap();
+                let c = self
+                        .circuits
+                        .get_mut(&cid)
+                        .ok_or_else(|| format!("Circuit '{cid}' not found"))?;
                 let mut live = sim::LiveSimulator::new(c.clone(), self.sim_config.clone());
                 let frame = live.solve_dc_operating_point();
                 let fix = core::auto_fix_drc_with_rules(c, Some(&frame), &core::DesignRules::default());
@@ -677,7 +692,10 @@ impl McpServer {
                     .and_then(Value::as_str)
                     .unwrap_or("normal")
                     .to_ascii_lowercase();
-                let c = self.circuits.get_mut(&cid).unwrap();
+                let c = self
+                        .circuits
+                        .get_mut(&cid)
+                        .ok_or_else(|| format!("Circuit '{cid}' not found"))?;
                 let comp = c
                     .components
                     .iter_mut()
@@ -715,7 +733,10 @@ impl McpServer {
             }
             "add_keepout_zone" => {
                 let cid = self.resolve_circuit_id(args)?;
-                let c = self.circuits.get_mut(&cid).unwrap();
+                let c = self
+                        .circuits
+                        .get_mut(&cid)
+                        .ok_or_else(|| format!("Circuit '{cid}' not found"))?;
                 if args.get("clear_all").and_then(Value::as_bool).unwrap_or(false) {
                     c.board.keepouts.clear();
                     let drc = core::run_drc_erc(c, None);
@@ -781,7 +802,10 @@ impl McpServer {
             }
             "add_mounting_holes" => {
                 let cid = self.resolve_circuit_id(args)?;
-                let c = self.circuits.get_mut(&cid).unwrap();
+                let c = self
+                        .circuits
+                        .get_mut(&cid)
+                        .ok_or_else(|| format!("Circuit '{cid}' not found"))?;
                 if args.get("clear_all").and_then(Value::as_bool).unwrap_or(false) {
                     c.board.mounting_holes.clear();
                     return Ok(json!({

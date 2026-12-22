@@ -51,8 +51,20 @@ const ROUTE_ALIASES = {
   "/mcp/": "mcp.html",
 };
 
-const server = http.createServer((req, res) => {
-  const urlPath = (req.url || "/").split("?")[0];
+export function handleRequest(req, res) {
+  let urlPath;
+  try {
+    urlPath = decodeURIComponent((req.url || "/").split("?")[0]);
+  } catch {
+    res.writeHead(400, { "Content-Type": "text/plain" });
+    res.end("Bad Request");
+    return;
+  }
+  if (urlPath.includes("\0")) {
+    res.writeHead(400, { "Content-Type": "text/plain" });
+    res.end("Bad Request");
+    return;
+  }
   if (urlPath === "/_opencircuit_web_ready") {
     res.writeHead(200, { "Content-Type": "application/json" });
     res.end(JSON.stringify({ ok: true, app: "opencircuit-web-studio" }));
@@ -60,8 +72,13 @@ const server = http.createServer((req, res) => {
   }
   const rel = ROUTE_ALIASES[urlPath] || urlPath.replace(/^\/+/, "");
   const fullPath = path.resolve(WEB_DIR, rel);
+  const webPrefix = WEB_DIR.endsWith(path.sep) ? WEB_DIR : WEB_DIR + path.sep;
 
-  if (!fullPath.startsWith(WEB_DIR) || !existsSync(fullPath) || statSync(fullPath).isDirectory()) {
+  if (
+    (fullPath !== WEB_DIR && !fullPath.startsWith(webPrefix)) ||
+    !existsSync(fullPath) ||
+    statSync(fullPath).isDirectory()
+  ) {
     res.writeHead(404, { "Content-Type": "text/plain" });
     res.end("Not Found");
     return;
@@ -79,29 +96,47 @@ const server = http.createServer((req, res) => {
     "Cross-Origin-Resource-Policy": "same-origin",
   };
 
-  const rangeHeader = req.headers.range;
-  if (rangeHeader && /^bytes=\d*-\d*$/.test(rangeHeader)) {
+  const rangeHeader = req.headers?.range;
+  if (rangeHeader && /^bytes=\d*-\d*$/.test(rangeHeader) && stat.size > 0) {
     const [startStr, endStr] = rangeHeader.replace(/^bytes=/, "").split("-");
-    const start = startStr ? Math.min(Number(startStr), stat.size - 1) : 0;
-    const end = endStr ? Math.min(Number(endStr), stat.size - 1) : stat.size - 1;
-    if (start <= end && start >= 0) {
-      res.writeHead(206, {
-        ...baseHeaders,
-        "Content-Range": `bytes ${start}-${end}/${stat.size}`,
-        "Content-Length": end - start + 1,
-      });
-      createReadStream(fullPath, { start, end }).pipe(res);
+    let start, end;
+    if (!startStr && endStr) {
+      const suffix = Number(endStr);
+      start = Math.max(stat.size - suffix, 0);
+      end = stat.size - 1;
+    } else {
+      start = startStr ? Number(startStr) : 0;
+      end = endStr ? Math.min(Number(endStr), stat.size - 1) : stat.size - 1;
+    }
+    if (!Number.isFinite(start) || !Number.isFinite(end) || start < 0 || start > end || start >= stat.size) {
+      res.writeHead(416, { ...baseHeaders, "Content-Range": `bytes */${stat.size}` });
+      res.end();
       return;
     }
+    res.writeHead(206, {
+      ...baseHeaders,
+      "Content-Range": `bytes ${start}-${end}/${stat.size}`,
+      "Content-Length": end - start + 1,
+    });
+    const stream = createReadStream(fullPath, { start, end });
+    stream.on("error", () => { if (!res.headersSent) res.writeHead(500); res.end(); });
+    stream.pipe(res);
+    return;
   }
 
   res.writeHead(200, {
     ...baseHeaders,
     "Content-Length": stat.size,
   });
-  createReadStream(fullPath).pipe(res);
-});
+  const stream = createReadStream(fullPath);
+  stream.on("error", () => { if (!res.headersSent) res.writeHead(500); res.end(); });
+  stream.pipe(res);
+}
 
-server.listen(PORT, HOST, () => {
-  console.log(`OpenCircuit Web Studio (Rust/WASM + WebGPU/WebGL2) listening on http://${HOST}:${PORT}`);
-});
+const isMain = process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
+if (isMain) {
+  const server = http.createServer(handleRequest);
+  server.listen(PORT, HOST, () => {
+    console.log(`OpenCircuit Web Studio (Rust/WASM + WebGPU/WebGL2) listening on http://${HOST}:${PORT}`);
+  });
+}

@@ -7156,7 +7156,7 @@ async function refreshLabNotebookUi() {
   const eventsEl = el("sqlite-events-list");
   if (!metaEl || !runsEl || !notesEl || !eventsEl) return;
 
-  const projId = state.workspace?.activeProjectId || "";
+  const projId = state.activeProjectId || "";
   const circId = state.circuit?.id || "";
   const q = new URLSearchParams();
   if (circId) q.set("circuitId", circId);
@@ -7190,12 +7190,17 @@ async function refreshLabNotebookUi() {
       runsEl.innerHTML = runs
         .slice(0, 12)
         .map((r, i) => {
-          const ts = new Date(r.createdAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" });
-          const badge = r.drcErrors === 0 ? "info" : "error";
+          const ts = new Date(r.createdAt || Date.now()).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+          const drcErrors = Number(r.drcErrors ?? 0);
+          const peakTemp = Number(r.peakTempC ?? 25);
+          const totalPower = Number(r.totalPowerW ?? 0);
+          const ap = Number(r.assertionsPassed ?? 0);
+          const at = Number(r.assertionsTotal ?? 0);
+          const badge = drcErrors === 0 ? "info" : "error";
           const shaShort = (r.simSemanticSha256 || "").slice(0, 8);
           return `<div class="drc-row ${badge}" data-run-idx="${i}" style="cursor:pointer" title="Click to diff against live simulation">
             <span class="drc-code">${escapeHtml(ts)}</span>
-            <span>${r.peakTempC.toFixed(1)}°C · ${(r.totalPowerW * 1000).toFixed(1)}mW · ${r.drcErrors}E · ${r.assertionsPassed}/${r.assertionsTotal} TDD ${shaShort ? `· <code>${escapeHtml(shaShort)}</code>` : ""}</span>
+            <span>${peakTemp.toFixed(1)}°C · ${(totalPower * 1000).toFixed(1)}mW · ${drcErrors}E · ${ap}/${at} TDD ${shaShort ? `· <code>${escapeHtml(shaShort)}</code>` : ""}</span>
           </div>`;
         })
         .join("");
@@ -7271,7 +7276,7 @@ async function recordCurrentSimRunToSqlite() {
     v2 = JSON.parse(state.engine.evaluate_assertions_json());
   } catch {}
   const payload = {
-    projectId: state.workspace?.activeProjectId || "default",
+    projectId: state.activeProjectId || "default",
     circuitId: state.circuit.id || "active",
     circuitName: state.circuit.name || "Untitled Board",
     kind: "mna_verify",
@@ -7284,7 +7289,7 @@ async function recordCurrentSimRunToSqlite() {
     drcWarnings: Number(v2.drc_warnings ?? state.drcReport?.warning_count ?? 0),
     assertionsPassed: Number(v2.assertions?.passed ?? 0),
     assertionsTotal: Number(v2.assertions?.total ?? 0),
-    noiseEmitters: (state.circuit.spatial_noise_probes || []).length,
+    noiseEmitters: (state.circuit.spatial_noise_probes || []).filter((p) => p.enabled !== false).length,
     label: `${state.circuit.name || "Board"} · ${(state.lastFrame?.peak_temperature_c || 25).toFixed(0)}°C`,
   };
   try {
@@ -7307,7 +7312,7 @@ async function addEngineeringNoteToSqlite() {
   if (!body || !state.circuit) return;
   const sel = state.engine?.selected_component?.() || "";
   const payload = {
-    projectId: state.workspace?.activeProjectId || "default",
+    projectId: state.activeProjectId || "default",
     circuitId: state.circuit.id || "active",
     targetType: sel ? "component" : state.highlightedNet ? "net" : "board",
     targetId: sel || state.highlightedNet || state.circuit.id || "board",
@@ -9343,8 +9348,8 @@ function scheduleSqliteCmdKSearch(rawQ) {
         tag: "SQLITE",
         icon: "layers",
         action: () => {
-          if (r.kind === "project" && r.projectId && typeof openProjectById === "function") {
-            openProjectById(r.projectId);
+          if (r.kind === "project" && r.projectId && typeof switchToProject === "function") {
+            switchToProject(r.projectId);
           } else {
             document.querySelector('#tools-tabs [data-tool="perf"]')?.click();
             refreshLabNotebookUi();
@@ -9353,7 +9358,10 @@ function scheduleSqliteCmdKSearch(rawQ) {
         },
       }));
       if (state.cmdkOpen) renderCmdKList();
-    } catch {}
+    } catch {
+    } finally {
+      if (state.cmdkSqlitePending === rawQ) state.cmdkSqlitePending = "";
+    }
   }, 140);
 }
 

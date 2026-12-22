@@ -5,7 +5,7 @@ use egui_plot::{Legend, Line, Plot, PlotPoints};
 use glam::Vec3;
 use opencircuit_core::*;
 use opencircuit_render::{HardwareRenderer, OrbitCamera};
-use opencircuit_sim::{run_ac_sweep, LiveSimulator};
+use opencircuit_sim::{run_ac_sweep, run_declared_analyses, LiveSimulator};
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
 const MAX_SCOPE_POINTS: usize = 320;
@@ -62,10 +62,12 @@ pub struct OpenCircuitApp {
     lab_status: String,
     lab_stats_summary: String,
     lab_runs: Vec<serde_json::Value>,
+    lab_revisions: Vec<serde_json::Value>,
     lab_notes: Vec<serde_json::Value>,
     lab_events: Vec<serde_json::Value>,
     lab_note_input: String,
     lab_selected_run_idx: Option<usize>,
+    lab_analyses_summary: String,
 }
 
 impl OpenCircuitApp {
@@ -133,10 +135,12 @@ impl OpenCircuitApp {
             lab_status: "Click Refresh SQLite to load shared WAL ledger".into(),
             lab_stats_summary: "SQLite WAL · idle".into(),
             lab_runs: Vec::new(),
+            lab_revisions: Vec::new(),
             lab_notes: Vec::new(),
             lab_events: Vec::new(),
             lab_note_input: String::new(),
             lab_selected_run_idx: None,
+            lab_analyses_summary: String::new(),
         }
     }
 
@@ -274,6 +278,82 @@ impl OpenCircuitApp {
                 }
             }
         }
+
+        // 5. Provenance Revision Checkpoints (YAML restorable across Studio & Desktop)
+        if let Ok(resp) = client.get(format!("{base}/api/v1/state/revisions")).send() {
+            if let Ok(val) = resp.json::<serde_json::Value>() {
+                if let Some(arr) = val.get("revisions").and_then(|v| v.as_array()) {
+                    self.lab_revisions = arr.clone();
+                }
+            }
+        }
+    }
+
+    fn save_lab_revision(&mut self) {
+        let base = self.server_url.trim_end_matches('/').to_string();
+        let client = match self.lab_http_client() {
+            Ok(c) => c,
+            Err(e) => {
+                self.lab_status = format!("HTTP client error: {e}");
+                return;
+            }
+        };
+        let drc = run_drc_erc(&self.circuit, Some(self.simulator.last_frame()));
+        let snap = build_canonical_snapshot(&self.circuit);
+        let yaml = export_yaml(&self.circuit).unwrap_or_default();
+        let payload = serde_json::json!({
+            "projectId": format!("desktop-{}", self.active_preset),
+            "circuitId": self.circuit.id,
+            "label": format!("Desktop Checkpoint · {}", self.circuit.name),
+            "note": format!("{} parts, {} nets, {} DRC errors", self.circuit.components.len(), self.circuit.nets.len(), drc.error_count),
+            "sourceSha256": snap.source_sha256,
+            "simSemanticSha256": snap.sim_semantic_sha256,
+            "partsCount": self.circuit.components.len(),
+            "netsCount": self.circuit.nets.len(),
+            "drcErrors": drc.error_count,
+            "yaml": yaml,
+            "author": "desktop",
+        });
+        match client.post(format!("{base}/api/v1/state/revisions")).json(&payload).send() {
+            Ok(resp) if resp.status().is_success() => {
+                self.status_toast = "Saved restorable YAML checkpoint to SQLite WAL".into();
+                self.refresh_lab_notebook();
+            }
+            Ok(resp) => self.lab_status = format!("Revision save failed: HTTP {}", resp.status()),
+            Err(e) => self.lab_status = format!("SQLite gateway unreachable: {e}"),
+        }
+    }
+
+    fn run_pillar8_analyses(&mut self) {
+        let rep = run_declared_analyses(&self.circuit);
+        if !rep.has_analyses {
+            self.lab_analyses_summary =
+                "No analyses: declared (load 'Mixed-Signal Schmitt Sensor + PVT/DFT Suite')".into();
+            return;
+        }
+        let cpk_txt = rep
+            .monte_carlo
+            .as_ref()
+            .and_then(|m| m.cpk)
+            .map(|c| format!(" · Cpk={c:.2}"))
+            .unwrap_or_default();
+        let bw_txt = rep
+            .ac_sweep
+            .as_ref()
+            .and_then(|a| a.bandwidth_3db_hz)
+            .map(|hz| format!(" · BW={:.1}kHz", hz / 1000.0))
+            .unwrap_or_default();
+        self.lab_analyses_summary = format!(
+            "Pillar 8: {} {}/{} ({:.1}ms · {} corners{}{})",
+            if rep.all_passed { "✓ PASS" } else { "✕ FAIL" },
+            rep.passed_checks,
+            rep.total_checks,
+            rep.wall_time_ms,
+            rep.corners.len(),
+            cpk_txt,
+            bw_txt
+        );
+        self.status_toast = self.lab_analyses_summary.clone();
     }
 
     fn record_lab_run(&mut self) {
@@ -1024,6 +1104,12 @@ impl eframe::App for OpenCircuitApp {
                         if ui.small_button("● Record Run").clicked() {
                             self.record_lab_run();
                         }
+                        if ui.small_button("💾 Save Checkpoint").clicked() {
+                            self.save_lab_revision();
+                        }
+                        if ui.small_button("▶ Run PVT/Cpk").clicked() {
+                            self.run_pillar8_analyses();
+                        }
                         ui.label(
                             RichText::new(&self.lab_stats_summary)
                                 .monospace()
@@ -1306,6 +1392,47 @@ impl eframe::App for OpenCircuitApp {
                                                 .size(11.0)
                                                 .color(Color32::from_rgb(226, 232, 240)),
                                         );
+                                    }
+                                    if !self.lab_analyses_summary.is_empty() {
+                                        ui.label(
+                                            RichText::new(&self.lab_analyses_summary)
+                                                .monospace()
+                                                .size(11.0)
+                                                .color(Color32::from_rgb(74, 222, 128)),
+                                        );
+                                    }
+                                    let mut restore_yaml: Option<String> = None;
+                                    if !self.lab_revisions.is_empty() {
+                                        ui.add_space(4.0);
+                                        ui.label(
+                                            RichText::new(format!("RESTORABLE CHECKPOINTS ({})", self.lab_revisions.len()))
+                                                .strong()
+                                                .size(10.5)
+                                                .color(Color32::from_rgb(148, 163, 184)),
+                                        );
+                                        for rev in self.lab_revisions.iter().take(6) {
+                                            let lbl = rev.get("label").and_then(|v| v.as_str()).unwrap_or("Checkpoint");
+                                            let author = rev.get("author").and_then(|v| v.as_str()).unwrap_or("studio");
+                                            let yaml_opt = rev.get("yaml").and_then(|v| v.as_str());
+                                            ui.horizontal(|ui| {
+                                                ui.label(
+                                                    RichText::new(format!("{lbl} ({author})"))
+                                                        .size(10.5)
+                                                        .color(Color32::from_rgb(203, 213, 225)),
+                                                );
+                                                if let Some(y) = yaml_opt {
+                                                    if !y.trim().is_empty() && ui.small_button("Restore").clicked() {
+                                                        restore_yaml = Some(y.to_string());
+                                                    }
+                                                }
+                                            });
+                                        }
+                                    }
+                                    if let Some(yaml) = restore_yaml {
+                                        if let Ok((c, _)) = compile_yaml(&yaml) {
+                                            self.load_new_circuit(c, None);
+                                            self.status_toast = "Restored circuit revision checkpoint from SQLite WAL ✓".into();
+                                        }
                                     }
                                     if !self.lab_events.is_empty() {
                                         ui.add_space(4.0);

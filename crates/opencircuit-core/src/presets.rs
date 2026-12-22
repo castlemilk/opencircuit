@@ -72,6 +72,12 @@ pub fn list_presets() -> Vec<PresetMetadata> {
             description: "830-tie solderless breadboard with three live toggle switches (IN A, IN B, OVERRIDE) driving 74HC XOR, AND, and OR logic gates with live LED truth-table indicators.",
             category: "Interactive Controls",
         },
+        PresetMetadata {
+            id: "mixed_signal_pvt_dft",
+            name: "Mixed-Signal Schmitt Sensor + PVT/DFT Suite",
+            description: "Full Spec v2/Pillar 8 showcase: 3.3V analog sensor filter -> active Schmitt trigger bridge -> 5V digital status stage with 3 ENIG gold ICT/DSO testpoints, GND pour zone, PVT corners, Monte Carlo Cpk, and AC Bode checks.",
+            category: "Mixed-Signal & Verification",
+        },
     ]
 }
 
@@ -87,6 +93,7 @@ pub fn load_preset(preset_id: &str) -> Option<Circuit> {
         "dual_rc_cascade" => Some(build_dual_rc_cascade()),
         "h_bridge_switch_bench" => Some(build_h_bridge_switch_bench()),
         "breadboard_logic_switches" => Some(build_breadboard_logic_switches()),
+        "mixed_signal_pvt_dft" => Some(build_mixed_signal_pvt_dft()),
         _ => None,
     }
 }
@@ -1067,6 +1074,216 @@ pub fn build_breadboard_logic_switches() -> Circuit {
     }
 
     c.components = comps;
+    autoroute_board(&mut c);
+    c
+}
+
+/// Showcase #11: Mixed-Signal Schmitt Sensor + Full Pillar 8 PVT / Monte Carlo Cpk / AC / DFT Suite
+pub fn build_mixed_signal_pvt_dft() -> Circuit {
+    let mut c = Circuit::new(
+        "preset-mixed-signal-pvt-dft",
+        "Mixed-Signal Schmitt Sensor + PVT/DFT Suite",
+    );
+    c.description = "3.3V RC-filtered analog sensor bridge driving an active Schmitt comparator into a 5.0V digital LED status stage, complete with ENIG gold DFT testpoints, GND pour zone, PVT operating corners, Monte Carlo yield/Cpk, and AC Bode verification.".into();
+    c.board = BoardConfig {
+        width_mm: 96.0,
+        height_mm: 64.0,
+        thickness_mm: 1.6,
+        solder_mask: SolderMaskColor::Cobalt,
+        layer_count: 4,
+        ambient_temp_c: 25.0,
+        silkscreen_title: "OC-MS-08  SCHMITT PVT/DFT BENCH".into(),
+        gnd_copper_pour: false,
+        style: BoardStyle::Pcb,
+        zones: vec![CopperZone {
+            id: "Z_GND_L4".into(),
+            net: "GND".into(),
+            layer: CopperLayer::Bottom,
+            outline: vec![[-42.0, -26.0], [42.0, -26.0], [42.0, 26.0], [-42.0, 26.0]],
+            clearance_mm: 0.25,
+            thermal_spokes: true,
+            priority: 1,
+        }],
+        testpoints: vec![
+            TestpointSpec {
+                id: "TP_3V3".into(),
+                net: "VCC_3V3".into(),
+                position_mm: Vec2::new(-28.0, 20.0),
+                diameter_mm: 1.3,
+                side: TestpointSide::Top,
+                kind: TestpointKind::IctNail,
+                label: "3.3V Analog Rail".into(),
+            },
+            TestpointSpec {
+                id: "TP_SENSE".into(),
+                net: "SENSE_ANALOG".into(),
+                position_mm: Vec2::new(-4.0, 20.0),
+                diameter_mm: 1.3,
+                side: TestpointSide::Top,
+                kind: TestpointKind::DsoProbe,
+                label: "Analog Sensor Node".into(),
+            },
+            TestpointSpec {
+                id: "TP_DIG5V".into(),
+                net: "DIG_OUT_5V".into(),
+                position_mm: Vec2::new(22.0, 20.0),
+                diameter_mm: 1.3,
+                side: TestpointSide::Top,
+                kind: TestpointKind::IctNail,
+                label: "5V Schmitt Out".into(),
+            },
+        ],
+        ..Default::default()
+    };
+
+    let mut v33 = make_component("V1", ComponentKind::VoltageSource, Vec2::new(-34.0, 0.0));
+    v33.label = "3.3V ANALOG".into();
+    v33.params.primary_value = 3.3;
+    bind_pin(&mut v33, "+", "VCC_3V3");
+    bind_pin(&mut v33, "-", "GND");
+
+    let mut r_top = make_component("R1", ComponentKind::Resistor, Vec2::new(-16.0, 6.0));
+    r_top.label = "4.7kΩ 1%".into();
+    r_top.params.primary_value = 4_700.0;
+    r_top.params.parasitics.tolerance_ratio = 0.01;
+    bind_pin(&mut r_top, "1", "VCC_3V3");
+    bind_pin(&mut r_top, "2", "SENSE_ANALOG");
+
+    let mut r_bot = make_component("R2", ComponentKind::Resistor, Vec2::new(-16.0, -8.0));
+    r_bot.label = "10kΩ 1%".into();
+    r_bot.params.primary_value = 10_000.0;
+    r_bot.params.parasitics.tolerance_ratio = 0.01;
+    bind_pin(&mut r_bot, "1", "SENSE_ANALOG");
+    bind_pin(&mut r_bot, "2", "GND");
+
+    let mut c_filt = make_component("C1", ComponentKind::Capacitor, Vec2::new(-2.0, -10.0));
+    c_filt.label = "10nF RC".into();
+    c_filt.params.primary_value = 10e-9;
+    bind_pin(&mut c_filt, "+", "SENSE_ANALOG");
+    bind_pin(&mut c_filt, "-", "GND");
+
+    let mut r_led = make_component("R3", ComponentKind::Resistor, Vec2::new(14.0, 4.0));
+    r_led.label = "220Ω".into();
+    r_led.params.primary_value = 220.0;
+    r_led.params.parasitics.tolerance_ratio = 0.01;
+    bind_pin(&mut r_led, "1", "DIG_OUT_5V");
+    bind_pin(&mut r_led, "2", "LED_ANODE");
+
+    let mut led1 = make_component("LED1", ComponentKind::Led, Vec2::new(30.0, 4.0));
+    led1.label = "TRIG OK".into();
+    led1.params.primary_value = 2.1;
+    led1.params.emission_color = ColorRgba::rgb(0.12, 0.92, 0.65);
+    bind_pin(&mut led1, "A", "LED_ANODE");
+    bind_pin(&mut led1, "K", "GND");
+
+    c.components = vec![v33, r_top, r_bot, c_filt, r_led, led1];
+
+    c.net_domains.insert(
+        "VCC_3V3".into(),
+        NetDomainSpec { kind: NetDomainKind::Power, voltage_nom_v: Some(3.3), ..Default::default() },
+    );
+    c.net_domains.insert(
+        "SENSE_ANALOG".into(),
+        NetDomainSpec { kind: NetDomainKind::Analog, voltage_nom_v: Some(3.3), ..Default::default() },
+    );
+    c.net_domains.insert(
+        "DIG_OUT_5V".into(),
+        NetDomainSpec { kind: NetDomainKind::Digital, voltage_nom_v: Some(5.0), ..Default::default() },
+    );
+    c.bridges.push(DomainBridgeSpec {
+        id: "BR_SCHMITT_5V".into(),
+        kind: BridgeKind::SchmittComparator,
+        from_net: "SENSE_ANALOG".into(),
+        to_net: "DIG_OUT_5V".into(),
+        v_ref_v: Some(1.65),
+        v_ih_v: Some(1.95),
+        v_il_v: Some(1.10),
+        hysteresis_v: Some(0.85),
+        sample_period_ns: None,
+        isolation_kv: None,
+    });
+
+    c.assertions = vec![
+        CircuitAssertion {
+            id: "sense_window".into(),
+            kind: AssertionKind::NetVoltage,
+            net: Some("SENSE_ANALOG".into()),
+            component: None,
+            target_v: None,
+            tolerance_pct: None,
+            min_v: Some(1.95),
+            max_v: Some(2.60),
+            max_c: None,
+            min_ma: None,
+            max_ma: None,
+            min_luminance: None,
+            max_w: None,
+            max_errors: None,
+        },
+        CircuitAssertion {
+            id: "dig_5v_active".into(),
+            kind: AssertionKind::NetVoltage,
+            net: Some("DIG_OUT_5V".into()),
+            component: None,
+            target_v: None,
+            tolerance_pct: None,
+            min_v: Some(4.4),
+            max_v: Some(5.15),
+            max_c: None,
+            min_ma: None,
+            max_ma: None,
+            min_luminance: None,
+            max_w: None,
+            max_errors: None,
+        },
+        CircuitAssertion {
+            id: "drc_zero".into(),
+            kind: AssertionKind::DrcClean,
+            net: None,
+            component: None,
+            target_v: None,
+            tolerance_pct: None,
+            min_v: None,
+            max_v: None,
+            max_c: None,
+            min_ma: None,
+            max_ma: None,
+            min_luminance: None,
+            max_w: None,
+            max_errors: Some(0),
+        },
+    ];
+
+    c.analyses = Some(DeclaredAnalysesSpec {
+        corners: vec![
+            PvtCornerSpec { name: "cold_brownout".into(), ambient_temp_c: -20.0, supply_scale: 0.92, tolerance_sigma: -2.0 },
+            PvtCornerSpec { name: "nominal_25c".into(), ambient_temp_c: 25.0, supply_scale: 1.0, tolerance_sigma: 0.0 },
+            PvtCornerSpec { name: "hot_overvolt".into(), ambient_temp_c: 75.0, supply_scale: 1.08, tolerance_sigma: 2.0 },
+        ],
+        monte_carlo: Some(MonteCarloAnalysisSpec {
+            trials: 25,
+            seed: 42,
+            target_net: Some("SENSE_ANALOG".into()),
+            min_v: Some(2.10),
+            max_v: Some(2.40),
+            max_temp_c: Some(95.0),
+        }),
+        ac_sweep: Some(AcSweepAnalysisSpec {
+            start_hz: 10.0,
+            stop_hz: 200_000.0,
+            target_net: "SENSE_ANALOG".into(),
+            min_bw_hz: Some(3_000.0),
+            max_peaking_db: Some(1.0),
+        }),
+        parametric: Some(ParametricAnalysisSpec {
+            component: "R1".into(),
+            start_value: 2_000.0,
+            stop_value: 10_000.0,
+            steps: 5,
+            target_net: Some("SENSE_ANALOG".into()),
+        }),
+    });
+
     autoroute_board(&mut c);
     c
 }

@@ -7090,8 +7090,10 @@ function renderSpecV2Panel() {
     const simHash = (data.canonical?.sim_semantic_sha256 || "").slice(0, 14);
     const variantTag = data.active_variant ? ` · SKU: ${data.active_variant}` : "";
     const lockedCount = (data.locked_nets || []).length;
+    const tpCount = (state.circuit?.board?.testpoints || []).length;
+    const hasAn = !!state.circuit?.analyses;
     receiptEl.innerHTML =
-      `<div><strong>design/v2</strong>${escapeHtml(variantTag)} · ${data.domains_count} domains · ${data.bridges_count} bridges · ${data.cutouts_count} cutouts · ${data.zones_count} zones · ${lockedCount} locked</div>` +
+      `<div><strong>design/v2</strong>${escapeHtml(variantTag)} · ${data.domains_count} domains · ${data.bridges_count} bridges · ${data.cutouts_count} cutouts · ${data.zones_count} zones · ${tpCount} TPs · ${lockedCount} locked${hasAn ? " · PVT ✓" : ""}</div>` +
       `<div style="opacity:.82;margin-top:3px">src_sha256: <code>${escapeHtml(srcHash)}…</code> · sim_sha256: <code>${escapeHtml(simHash)}…</code></div>`;
     syncVariantSelectOptions(data.active_variant || "");
 
@@ -8001,6 +8003,19 @@ function renderSchematicSvg() {
       <circle cx="${mx.toFixed(2)}" cy="${my.toFixed(2)}" r="${rPad.toFixed(2)}" fill="${mh.plated ? "#eab308" : "#cbd5e1"}" fill-opacity="0.35" stroke="${mh.plated ? "#b45309" : "#64748b"}" stroke-width="0.42"/>
       <circle cx="${mx.toFixed(2)}" cy="${my.toFixed(2)}" r="${rDrill.toFixed(2)}" fill="#18181b" stroke="#09090b" stroke-width="0.25"/>
       <text x="${mx.toFixed(2)}" y="${(my + rClear + 2.1).toFixed(2)}" text-anchor="middle" font-size="1.8" font-family="ui-monospace,monospace" font-weight="700" fill="#78716c">${escapeHtml(mh.id)}</text>
+    </g>`;
+  }
+
+  // Pillar 8: First-Class ENIG Gold DFT / ICT / Lab DSO Testpoint Pads (`board.testpoints[]`)
+  for (const tp of state.circuit.board.testpoints || []) {
+    const tx = Number(tp.position_mm?.x ?? 0);
+    const ty = Number(tp.position_mm?.y ?? 0);
+    const r = Math.max(0.45, Number(tp.diameter_mm || 1.2) * 0.5);
+    const isSel = state.highlightedNet && state.highlightedNet === tp.net;
+    out += `<g class="sch-testpoint" data-net="${escapeHtml(tp.net)}">
+      <circle cx="${tx.toFixed(2)}" cy="${ty.toFixed(2)}" r="${(r + 0.45).toFixed(2)}" fill="none" stroke="${isSel ? "#06b6d4" : "#94a3b8"}" stroke-width="0.32" stroke-dasharray="0.9,0.5"/>
+      <circle cx="${tx.toFixed(2)}" cy="${ty.toFixed(2)}" r="${r.toFixed(2)}" fill="#facc15" fill-opacity="0.88" stroke="#a16207" stroke-width="0.38"/>
+      <text x="${tx.toFixed(2)}" y="${(ty - r - 1.1).toFixed(2)}" text-anchor="middle" font-size="1.85" font-family="ui-monospace,monospace" font-weight="700" fill="#ca8a04">${escapeHtml(tp.id)} (${escapeHtml(tp.net)})</text>
     </g>`;
   }
 
@@ -10898,6 +10913,54 @@ function wireProStudioFeatures() {
     renderSchematicSvg();
     scheduleLiveMcpPush("add_copper_zone");
     setWhisper("Added Inner1 GND polygon copper pour zone (checked by DRC-304 & plotted to .g1l)");
+  });
+  el("btn-add-testpoint")?.addEventListener("click", () => {
+    if (!state.engine?.add_testpoint_json || !state.circuit) return;
+    const net = state.highlightedNet || (state.circuit.nets || []).find((n) => !n.is_ground)?.name || "GND";
+    const count = (state.circuit.board?.testpoints || []).length;
+    const x = -24 + (count % 8) * 6.5;
+    const y = Math.min((state.circuit.board?.height_mm || 64) * 0.5 - 6, 20);
+    state.circuit = JSON.parse(state.engine.add_testpoint_json(net, x, y, 1.3, "top", "ict_nail"));
+    el("yaml-editor").value = state.engine.export_yaml();
+    refreshEngineeringReports();
+    renderSchematicSvg();
+    scheduleLiveMcpPush("add_testpoint");
+    setWhisper(`Added ENIG gold DFT testpoint on net ${net} (checked by ERC-407 & DRC-305)`);
+  });
+  el("btn-run-analyses")?.addEventListener("click", () => {
+    if (!state.engine?.run_declared_analyses_json) return;
+    const box = el("v2-analyses-box");
+    try {
+      const rep = JSON.parse(state.engine.run_declared_analyses_json());
+      if (!box) return;
+      box.classList.remove("hidden");
+      if (!rep.has_analyses) {
+        box.innerHTML = `<span style="opacity:.8">No <code>analyses:</code> declared on this board — load preset <strong>Mixed-Signal Schmitt Sensor + PVT/DFT Suite</strong> or declare <code>analyses:</code> in YAML.</span>`;
+        return;
+      }
+      const status = rep.all_passed
+        ? `<strong style="color:#16a34a">✓ ${rep.passed_checks}/${rep.total_checks} PASSED</strong>`
+        : `<strong style="color:#dc2626">✕ ${rep.passed_checks}/${rep.total_checks} PASSED</strong>`;
+      const parts = [`${status} (${Number(rep.wall_time_ms || 0).toFixed(1)}ms)`];
+      if (rep.corners?.length) {
+        const okC = rep.corners.filter((c) => c.passed).length;
+        parts.push(`PVT Corners: ${okC}/${rep.corners.length}`);
+      }
+      if (rep.monte_carlo) {
+        const cpk = rep.monte_carlo.cpk != null ? `Cpk=${Number(rep.monte_carlo.cpk).toFixed(2)}` : "";
+        parts.push(`MC(${rep.monte_carlo.trials}): ${rep.monte_carlo.passed ? "PASS" : "FAIL"} ${cpk}`);
+      }
+      if (rep.ac_sweep) {
+        parts.push(`AC BW: ${(Number(rep.ac_sweep.bandwidth_3db_hz || 0) / 1000).toFixed(1)}kHz (${rep.ac_sweep.passed ? "PASS" : "FAIL"})`);
+      }
+      box.innerHTML = parts.join(" · ");
+      setWhisper(`Executed Pillar 8 verification plan: ${rep.passed_checks}/${rep.total_checks} checks passed`);
+    } catch (e) {
+      if (box) {
+        box.classList.remove("hidden");
+        box.textContent = `Analyses error: ${e.message}`;
+      }
+    }
   });
 
   // Embedded SQLite WAL Lab Notebook: Record Runs, Compare Deltas, Pin Notes & Export .sqlite

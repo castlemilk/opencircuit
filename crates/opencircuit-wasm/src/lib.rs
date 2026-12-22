@@ -12,9 +12,9 @@ mod browser {
     use opencircuit_core::*;
     use opencircuit_render::{HardwareRenderer, OrbitCamera};
     use opencircuit_sim::{
-        analyze_circuit_performance, generate_design_review_report, run_ac_sweep, run_monte_carlo,
-        run_parametric_sweep, run_sparameter_sweep, run_tdr_analysis, simulate_eye_diagram,
-        solve_board_thermal_pdn_fem, LiveSimulator,
+        analyze_circuit_performance, generate_design_review_report, run_ac_sweep,
+        run_declared_analyses, run_monte_carlo, run_parametric_sweep, run_sparameter_sweep,
+        run_tdr_analysis, simulate_eye_diagram, solve_board_thermal_pdn_fem, LiveSimulator,
     };
     use serde::{Deserialize, Serialize};
     use wasm_bindgen::prelude::*;
@@ -2823,6 +2823,66 @@ mod browser {
             } else {
                 self.circuit.routing.locked_nets.push(net_name.to_string());
             }
+            self.get_circuit_json()
+        }
+
+        /// Executes the circuit's declarative Pillar 8 `analyses:` plan (PVT corners, Monte Carlo Cpk,
+        /// AC Bode bandwidth/peaking, and parametric sweeps) and returns structured JSON.
+        pub fn run_declared_analyses_json(&self) -> String {
+            let report = run_declared_analyses(&self.circuit);
+            serde_json::to_string(&report).unwrap_or_else(|_| "{}".into())
+        }
+
+        /// Adds a first-class ENIG gold DFT / ICT / Lab DSO testpoint pad onto the board (`board.testpoints[]`).
+        pub fn add_testpoint_json(
+            &mut self,
+            net: &str,
+            x_mm: f64,
+            y_mm: f64,
+            diameter_mm: f64,
+            side_str: &str,
+            kind_str: &str,
+        ) -> String {
+            self.push_undo_internal();
+            let mut idx = 1usize;
+            let id = loop {
+                let cand = format!("TP{idx}");
+                if !self.circuit.board.testpoints.iter().any(|t| t.id == cand) {
+                    break cand;
+                }
+                idx += 1;
+            };
+            let side = if side_str.eq_ignore_ascii_case("bottom") {
+                TestpointSide::Bottom
+            } else {
+                TestpointSide::Top
+            };
+            let kind = match kind_str.trim().to_ascii_lowercase().as_str() {
+                "dso_probe" => TestpointKind::DsoProbe,
+                "pogo_pin" => TestpointKind::PogoPin,
+                "gnd_clip" => TestpointKind::GndClip,
+                _ => TestpointKind::IctNail,
+            };
+            let target_net = if net.trim().is_empty() {
+                self.circuit
+                    .nets
+                    .iter()
+                    .find(|n| !n.is_ground)
+                    .map(|n| n.name.clone())
+                    .unwrap_or_else(|| "GND".into())
+            } else {
+                net.trim().to_string()
+            };
+            self.circuit.board.testpoints.push(TestpointSpec {
+                id: id.clone(),
+                net: target_net.clone(),
+                position_mm: Vec2::new(x_mm, y_mm),
+                diameter_mm: diameter_mm.clamp(0.4, 5.0),
+                side,
+                kind,
+                label: format!("{target_net} Probe"),
+            });
+            self.mesh_dirty = true;
             self.get_circuit_json()
         }
 

@@ -276,6 +276,18 @@
                   <td>Net-bound polygon copper pour zones on <code>top</code>/<code>inner1</code>/<code>inner2</code>/<code>bottom</code> with clearance, thermal relief spokes, and priority — plotted to RS-274X <code>G36/G37</code> and verified by <code>DRC-304</code>.</td>
                 </tr>
                 <tr>
+                  <td><code>testpoints</code></td>
+                  <td><code>Testpoint[]</code></td>
+                  <td><code>[]</code></td>
+                  <td>First-class DFT / ICT bed-of-nails &amp; DSO probe pads (<code>ict_nail</code>, <code>dso_probe</code>, <code>pogo_pin</code>, <code>gnd_clip</code>) — rendered as 3D ENIG gold pads, verified by <code>ERC-407</code> &amp; <code>DRC-305</code> (2.0mm ICT pitch), flashed on Gerbers, and exported to <code>testpoints.csv</code>.</td>
+                </tr>
+                <tr>
+                  <td><code>analyses</code></td>
+                  <td><code>AnalysesSpec</code></td>
+                  <td><code>null</code></td>
+                  <td>Declarative verification plan: PVT <code>corners[]</code> (temp/supply/sigma), <code>monte_carlo</code> yield &amp; Cpk, <code>ac_sweep</code> -3dB bandwidth/peaking, and <code>parametric</code> sweeps — executed via MCP <code>run_declared_analyses</code> or WASM.</td>
+                </tr>
+                <tr>
                   <td><code>spatial_noise_probes</code></td>
                   <td><code>NoiseSource[]</code></td>
                   <td><code>[]</code></td>

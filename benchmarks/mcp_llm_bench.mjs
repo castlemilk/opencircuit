@@ -609,6 +609,126 @@ assertions:
       };
     },
   },
+  {
+    id: "15_canonical_v2_dual_hashes",
+    title: "RFC-8785 Canonical v2 Snapshot: Dual SHA-256 Invariance + Locked Copper",
+    async run(client) {
+      const makeYaml = (title, silk) => `opencircuit: v1
+id: bench_15_canonical
+name: "${title}"
+board:
+  width_mm: 88
+  height_mm: 56
+  silkscreen: "${silk}"
+sources:
+  V1: { kind: dc, voltage: 9V, position: [-28, 0] }
+components:
+  R1: { type: resistor, value: 1kohm, position: [-4, 0] }
+  R2: { type: resistor, value: 2kohm, position: [20, 0] }
+nets:
+  VIN: [V1.+, R1.1]
+  VMID: [R1.2, R2.1]
+  GND: [V1.-, R2.2]
+routing:
+  locked_nets: [VMID]
+  explicit_traces:
+    - { net: VMID, layer: top, width_mm: 0.65, points: [[-4, 0], [8, 0], [20, 0]] }
+`;
+      const r1 = await callTool(client, "build_and_verify_circuit", {
+        yaml_source: makeYaml("Canonical Receipt Rev A", "REV A"),
+        run_simulation: true,
+      });
+      const r2 = await callTool(client, "build_and_verify_circuit", {
+        yaml_source: makeYaml("Canonical Receipt Rev B Cosmetic", "REV B"),
+        run_simulation: true,
+      });
+      const snap = await callTool(client, "export_fabrication", {
+        circuit_id: r2.structuredContent.circuit_id,
+        format: "canonical_v2",
+      });
+      const c1 = r1.structuredContent.canonical;
+      const c2 = r2.structuredContent.canonical;
+      const ok =
+        !r1.isError &&
+        !r2.isError &&
+        !snap.isError &&
+        c1.schema === "opencircuit.design/v2" &&
+        c1.source_sha256.length === 64 &&
+        c1.source_sha256 !== c2.source_sha256 &&
+        c1.sim_semantic_sha256 === c2.sim_semantic_sha256 &&
+        snap.structuredContent.source_sha256 === c2.source_sha256 &&
+        c2.locked_nets.includes("VMID");
+      return {
+        ok,
+        drc_errors: r2.structuredContent.drc_errors,
+        turns: 3,
+        detail: `src_sha changed · sim_sha invariant (${c1.sim_semantic_sha256.slice(0, 10)}…) · ${snap.structuredContent.bytes}B JCS`,
+      };
+    },
+  },
+  {
+    id: "16_ocspec_v2_multiunit_padstacks",
+    title: "ocspec v2: Multi-Unit Dual Op-Amp + Pin-to-Pad Map + Exposed Thermal Pad",
+    async run(client) {
+      const ocspecV2 = `ocspec: v2
+part_id: lm358_dual_wson8_ep
+mpn: LM358DR-EP
+manufacturer: Texas Instruments
+name: Dual Op-Amp WSON-8-EP
+category: Analog IC
+summary: Dual op-amp with Unit A/B/PWR partitions and exposed thermal pad.
+datasheet_url: https://www.ti.com/lit/ds/symlink/lm358.pdf
+simulation: { kind: op_amp, primary_value: 100000, gain: 100000 }
+ratings: { v_supply_min_v: 3.0, v_supply_nom_v: 5.0, v_supply_max_v: 32.0, v_abs_max_v: 36.0, i_max_a: 0.04, p_max_w: 0.8, temp_min_c: -40, temp_max_c: 125, r_theta_ja_c_w: 62.0, esd_hbm_kv: 2.0 }
+tolerances: { tolerance_pct: 1.0, tempco_ppm: 15 }
+package: { name: WSON-8-EP, footprint: soic8, body_style: ic_package, dimensions_mm: [4.0, 4.0, 0.8] }
+pins:
+  - { number: 1, name: OUT1, pin_type: output, description: "Ch A Out", sim_pin: OUT }
+  - { number: 2, name: IN1-, pin_type: input, description: "Ch A -", sim_pin: IN- }
+  - { number: 3, name: IN1+, pin_type: input, description: "Ch A +", sim_pin: IN+ }
+  - { number: 4, name: GND, pin_type: power, description: "Ground" }
+  - { number: 5, name: IN2+, pin_type: input, description: "Ch B +" }
+  - { number: 6, name: IN2-, pin_type: input, description: "Ch B -" }
+  - { number: 7, name: OUT2, pin_type: output, description: "Ch B Out" }
+  - { number: 8, name: VCC, pin_type: power, description: "Supply" }
+  - { number: 9, name: EP, pin_type: thermal, description: "Exposed Thermal Pad" }
+symbol_units:
+  - { unit_id: A, name: "Channel A", pins: [IN1+, IN1-, OUT1] }
+  - { unit_id: B, name: "Channel B", pins: [IN2+, IN2-, OUT2] }
+  - { unit_id: PWR, name: "Power + Thermal", pins: [VCC, GND, EP] }
+padstacks:
+  - { pad_id: "1", shape: round_rect, size_mm: [0.4, 0.8], pos_mm: [-1.8, -1.2] }
+  - { pad_id: "2", shape: round_rect, size_mm: [0.4, 0.8], pos_mm: [-1.8, -0.4] }
+  - { pad_id: "3", shape: round_rect, size_mm: [0.4, 0.8], pos_mm: [-1.8, 0.4] }
+  - { pad_id: "4", shape: round_rect, size_mm: [0.4, 0.8], pos_mm: [-1.8, 1.2] }
+  - { pad_id: "5", shape: round_rect, size_mm: [0.4, 0.8], pos_mm: [1.8, 1.2] }
+  - { pad_id: "6", shape: round_rect, size_mm: [0.4, 0.8], pos_mm: [1.8, 0.4] }
+  - { pad_id: "7", shape: round_rect, size_mm: [0.4, 0.8], pos_mm: [1.8, -0.4] }
+  - { pad_id: "8", shape: round_rect, size_mm: [0.4, 0.8], pos_mm: [1.8, -1.2] }
+  - { pad_id: "EP", shape: thermal_exposed, size_mm: [2.2, 2.2], pos_mm: [0.0, 0.0], paste_ratio: 0.65 }
+pin_to_pad: { OUT1: "1", IN1-: "2", IN1+: "3", GND: "4", IN2+: "5", IN2-: "6", OUT2: "7", VCC: "8", EP: "EP" }
+`;
+      const r = await callTool(client, "ingest_datasheet_to_spec", {
+        raw_content: ocspecV2,
+        place_on_circuit: false,
+      });
+      const sc = r.structuredContent;
+      const ok =
+        !r.isError &&
+        sc.validation.valid === true &&
+        sc.validation.compliance_score_pct === 100 &&
+        sc.spec.ocspec === "v2" &&
+        sc.spec.symbol_units.length === 3 &&
+        sc.spec.padstacks.length === 9 &&
+        sc.spec.pin_to_pad.EP === "EP";
+      return {
+        ok,
+        drc_errors: 0,
+        turns: 1,
+        detail: `ocspec v2 · ${sc.validation.checks_passed}/${sc.validation.checks_total} checks · 3 units · 9 padstacks (incl. EP)`,
+      };
+    },
+  },
 ];
 
 async function main() {

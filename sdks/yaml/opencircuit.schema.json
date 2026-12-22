@@ -322,6 +322,11 @@
               "drill_diameter_mm": { "type": "number", "default": 0.45 }
             }
           }
+        },
+        "locked_nets": {
+          "type": "array",
+          "description": "Nets whose manual copper traces are locked and preserved verbatim across autorouting (EDA-03).",
+          "items": { "type": "string" }
         }
       }
     },

@@ -621,6 +621,20 @@ impl McpServer {
                             "preview": step.chars().take(1000).collect::<String>()
                         }))
                     }
+                    "canonical_v2" => {
+                        let snap = core::build_canonical_snapshot(c);
+                        let snap_val = serde_json::to_value(&snap).unwrap_or(Value::Null);
+                        let canonical_json = core::to_canonical_json(&snap_val);
+                        Ok(json!({
+                            "format": "canonical_v2",
+                            "schema": snap.schema,
+                            "source_sha256": snap.source_sha256,
+                            "sim_semantic_sha256": snap.sim_semantic_sha256,
+                            "bytes": canonical_json.len(),
+                            "snapshot": snap,
+                            "canonical_json": canonical_json
+                        }))
+                    }
                     _ => {
                         let pkg = core::generate_cam_package(c);
                         let files: Vec<Value> = pkg
@@ -949,11 +963,18 @@ impl McpServer {
 
                 let cid = circuit.id.clone();
                 let exported_yaml = core::export_yaml(&circuit).unwrap_or_default();
+                let canonical_snap = core::build_canonical_snapshot(&circuit);
                 let summary = json!({
                     "ok": true,
                     "circuit_id": cid,
                     "name": circuit.name,
                     "active_variant": circuit.active_variant,
+                    "canonical": {
+                        "schema": canonical_snap.schema,
+                        "source_sha256": canonical_snap.source_sha256,
+                        "sim_semantic_sha256": canonical_snap.sim_semantic_sha256,
+                        "locked_nets": canonical_snap.locked_nets,
+                    },
                     "board": {
                         "style": circuit.board.style,
                         "width_mm": circuit.board.width_mm,
@@ -1313,12 +1334,12 @@ fn tool_definitions() -> Vec<Value> {
         }),
         json!({
             "name": "export_fabrication",
-            "description": "Generate manufacturing deliverables: Gerber/Drill/CPL manifest, BOM CSV, SPICE .cir netlist, IPC-2581 XML, or STEP AP214.",
+            "description": "Generate manufacturing & canonical deliverables: Gerber/Drill/CPL manifest, BOM CSV, SPICE .cir netlist, IPC-2581 XML, STEP AP214, or RFC-8785 canonical_v2 snapshot.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
                     "circuit_id": { "type": "string" },
-                    "format": { "type": "string", "enum": ["cam_manifest", "bom_csv", "spice", "ipc2581", "step"], "default": "cam_manifest" }
+                    "format": { "type": "string", "enum": ["cam_manifest", "bom_csv", "spice", "ipc2581", "step", "canonical_v2"], "default": "cam_manifest" }
                 }
             }
         }),
@@ -1453,8 +1474,11 @@ fn opencircuit_spec_payload() -> Value {
                 "net_rules": "Map<NetName, { layer: top|inner1|inner2|bottom, width_mm, clearance_mm, impedance_ohms, max_length_mm, class, via_stitch }>",
                 "diff_pairs": "[{ name, pos, neg, target_zdiff_ohms, spacing_mm, width_mm, layer }]",
                 "explicit_traces": "[{ net, layer, width_mm, points: [[x, y], ...] }]",
-                "explicit_vias": "[{ net_name, position_mm: {x, y}, outer_diameter_mm, drill_diameter_mm }]"
+                "explicit_vias": "[{ net_name, position_mm: {x, y}, outer_diameter_mm, drill_diameter_mm }]",
+                "locked_nets": "[NetName] — nets whose manual copper traces are preserved verbatim across autorouting"
             },
+            "canonical_v2": "Every compiled circuit emits an RFC-8785 `opencircuit.design/v2` snapshot (`export_fabrication(format='canonical_v2')`) with nanometer quantization, durable entity_ids, and dual `source_sha256` / `sim_semantic_sha256` receipts.",
+            "ocspec_v2": "Component specs (`ingest_datasheet_to_spec`) support `ocspec: v2` with multi-unit `symbol_units[]`, explicit `pin_to_pad` maps, and `padstacks[]` (including `thermal_exposed` EP pads).",
             "constraints": "{ fab_profile: jlcpcb_4l_standard|oshpark_2l|pcbway_hdi, min_trace_width_mm, min_clearance_mm, min_edge_clearance_mm, power_net_min_width_mm, min_via_drill_mm, min_annular_ring_mm, waivers: [{ code, target, reason, reviewer }] }",
             "variants": "Map<VariantName, { description, dnp: [RefDes], overrides: Map<RefDes, { value, color, label, part_id, closed }> }>",
             "assertions": "[{ id, kind: net_voltage|max_temp_c|component_current_ma|led_active|total_power_w|drc_clean, net?, component?, target_v?, tolerance_pct?, min_v?, max_v?, max_c?, min_ma?, max_ma?, min_luminance?, max_w?, max_errors? }]",

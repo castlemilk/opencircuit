@@ -7,13 +7,34 @@ use std::collections::BTreeMap;
 /// traces/vias, board `layer_stackup` plane assignments, and RF/Copper Keepout Zones (`DRC-301`).
 pub fn autoroute_board(circuit: &mut Circuit) {
     circuit.rebuild_nets_from_pins();
+    let routing = circuit.routing.clone();
+
+    // 0. Preserve manual copper traces on nets declared in `routing.locked_nets` verbatim (`EDA-03`)
+    let locked_nets_upper: std::collections::HashSet<String> = routing
+        .locked_nets
+        .iter()
+        .map(|s| s.to_ascii_uppercase())
+        .collect();
+    let preserved_locked_traces: Vec<TraceSegment> = if locked_nets_upper.is_empty() {
+        Vec::new()
+    } else {
+        circuit
+            .traces
+            .iter()
+            .filter(|t| locked_nets_upper.contains(&t.net_name.to_ascii_uppercase()))
+            .cloned()
+            .collect()
+    };
+
     circuit.traces.clear();
     circuit.vias.clear();
 
-    let routing = circuit.routing.clone();
-
-    // 1. Always preserve explicit user/LLM-authored copper traces and vias first
+    // 1. Always preserve locked manual copper + explicit user/LLM-authored copper traces and vias first
     let mut explicitly_routed_nets = std::collections::HashSet::new();
+    for lt in preserved_locked_traces {
+        explicitly_routed_nets.insert(lt.net_name.clone());
+        circuit.traces.push(lt);
+    }
     for et in &routing.explicit_traces {
         if et.points.len() >= 2 {
             explicitly_routed_nets.insert(et.net.clone());
@@ -393,5 +414,36 @@ mod keepout_route_tests {
             drc301.is_empty(),
             "expected keepout-aware autorouter + auto-fix to yield 0 DRC-301 errors, got: {drc301:#?}"
         );
+    }
+
+    #[test]
+    fn locked_nets_preserve_manual_copper_verbatim_across_autoroute() {
+        let mut circuit = crate::presets::load_preset("mosfet_led_driver").unwrap();
+        let target_net = circuit.traces[0].net_name.clone();
+        let manual_pts = vec![
+            Vec2::new(-18.5, -12.25),
+            Vec2::new(0.0, -12.25),
+            Vec2::new(14.75, 4.5),
+        ];
+        circuit.traces.retain(|t| t.net_name != target_net);
+        circuit.traces.push(TraceSegment {
+            net_name: target_net.clone(),
+            layer: CopperLayer::Inner2,
+            width_mm: 1.35,
+            points_mm: manual_pts.clone(),
+        });
+        circuit.routing.locked_nets.push(target_net.clone());
+
+        autoroute_board(&mut circuit);
+
+        let preserved: Vec<&TraceSegment> = circuit
+            .traces
+            .iter()
+            .filter(|t| t.net_name == target_net)
+            .collect();
+        assert_eq!(preserved.len(), 1);
+        assert_eq!(preserved[0].layer, CopperLayer::Inner2);
+        assert!((preserved[0].width_mm - 1.35).abs() < 1e-6);
+        assert_eq!(preserved[0].points_mm, manual_pts);
     }
 }

@@ -585,6 +585,9 @@ fn ingest_structured_map(
             pin_pitch_mm,
         },
         pins,
+        symbol_units: Vec::new(),
+        pin_to_pad: BTreeMap::new(),
+        padstacks: Vec::new(),
         key_specs,
     }
 }
@@ -836,6 +839,9 @@ fn ingest_raw_datasheet_text(text: &str, traces: &mut Vec<ExtractedFieldTrace>) 
             pin_pitch_mm,
         },
         pins,
+        symbol_units: Vec::new(),
+        pin_to_pad: BTreeMap::new(),
+        padstacks: Vec::new(),
         key_specs,
     }
 }

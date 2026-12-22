@@ -141,7 +141,54 @@ pub struct SpecPin {
     pub local_pos_mm: Option<[f64; 2]>,
 }
 
-/// Complete declarative OpenCircuit Component Specification (`ocspec/v1`) serializable in YAML & JSON.
+/// Logical symbol unit within a multi-unit component (`ocspec: v2`, e.g. Dual Op-Amp Unit A / Unit B / Supply).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct SpecSymbolUnit {
+    pub unit_id: String,
+    #[serde(default)]
+    pub name: String,
+    pub pins: Vec<String>,
+}
+
+/// Physical PCB copper pad shape for an explicit padstack (`ocspec: v2`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum SpecPadShape {
+    #[default]
+    Rect,
+    Round,
+    Oval,
+    RoundRect,
+    ThermalExposed,
+}
+
+fn default_mask_exp() -> f64 {
+    0.05
+}
+
+fn default_paste_ratio() -> f64 {
+    0.85
+}
+
+/// Explicit physical PCB padstack geometry (`ocspec: v2`, supporting SMD, THT drills, and QFN exposed thermal pads).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct SpecPadstack {
+    pub pad_id: String,
+    #[serde(default)]
+    pub shape: SpecPadShape,
+    /// `[width_mm, height_mm]`
+    pub size_mm: [f64; 2],
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub drill_mm: Option<f64>,
+    #[serde(default)]
+    pub pos_mm: [f64; 2],
+    #[serde(default = "default_mask_exp")]
+    pub solder_mask_expansion_mm: f64,
+    #[serde(default = "default_paste_ratio")]
+    pub paste_ratio: f64,
+}
+
+/// Complete declarative OpenCircuit Component Specification (`ocspec/v1` & `ocspec/v2`) serializable in YAML & JSON.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ComponentSpec {
     #[serde(default = "default_ocspec_version")]
@@ -168,6 +215,15 @@ pub struct ComponentSpec {
     pub tolerances: SpecTolerances,
     pub package: SpecPackage,
     pub pins: Vec<SpecPin>,
+    /// Multi-unit logical symbol partitions (`ocspec: v2`, e.g. Unit A / Unit B / PWR).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub symbol_units: Vec<SpecSymbolUnit>,
+    /// Explicit logical pin name -> physical pad_id map (`ocspec: v2`) preventing footprint swap net corruption.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub pin_to_pad: BTreeMap<String, String>,
+    /// Explicit physical padstack definitions (`ocspec: v2`), including exposed thermal pads (`EP`).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub padstacks: Vec<SpecPadstack>,
     #[serde(default)]
     pub key_specs: BTreeMap<String, String>,
 }
@@ -359,6 +415,9 @@ impl ComponentSpec {
                 pin_pitch_mm,
             },
             pins,
+            symbol_units: Vec::new(),
+            pin_to_pad: BTreeMap::new(),
+            padstacks: Vec::new(),
             key_specs,
         }
     }
@@ -460,9 +519,20 @@ impl ComponentSpec {
                 comp.pins[2].local_position_mm = Vec2::new(pad_x, 0.0);
             }
         }
-        // Apply any explicit pin local positions defined in the spec
+        // Apply any explicit pin local positions defined in the spec or via `ocspec: v2` `pin_to_pad` -> `padstacks`
+        let pad_by_id: BTreeMap<&str, &SpecPadstack> = self
+            .padstacks
+            .iter()
+            .map(|ps| (ps.pad_id.as_str(), ps))
+            .collect();
         for sp in &self.pins {
-            if let Some([lx, ly]) = sp.local_pos_mm {
+            let explicit_xy = sp.local_pos_mm.or_else(|| {
+                self.pin_to_pad
+                    .get(&sp.name)
+                    .and_then(|pad_id| pad_by_id.get(pad_id.as_str()))
+                    .map(|ps| ps.pos_mm)
+            });
+            if let Some([lx, ly]) = explicit_xy {
                 let target_name = sp.sim_pin.as_deref().unwrap_or(&sp.name);
                 if let Some(pin) = comp
                     .pins
@@ -524,6 +594,21 @@ impl ComponentSpec {
             if self.package.has_rf_shield { "true" } else { "false" }.into(),
         );
         comp.metadata.insert("spec_pin_count".into(), self.pins.len().to_string());
+        if !self.symbol_units.is_empty() {
+            comp.metadata
+                .insert("spec_units_count".into(), self.symbol_units.len().to_string());
+        }
+        if !self.padstacks.is_empty() {
+            comp.metadata
+                .insert("spec_padstacks_count".into(), self.padstacks.len().to_string());
+            let has_ep = self
+                .padstacks
+                .iter()
+                .any(|p| p.shape == SpecPadShape::ThermalExposed || p.pad_id.eq_ignore_ascii_case("EP"));
+            if has_ep {
+                comp.metadata.insert("spec_has_exposed_pad".into(), "true".into());
+            }
+        }
         comp
     }
 
@@ -590,10 +675,10 @@ pub fn parse_component_spec(src: &str) -> Result<ComponentSpec, String> {
     }
 }
 
-/// Strictly validates every property of a `ComponentSpec` against the OpenCircuit `ocspec/v1` specification.
+/// Strictly validates every property of a `ComponentSpec` against the OpenCircuit `ocspec/v1` & `ocspec/v2` specification.
 pub fn validate_component_spec(spec: &ComponentSpec) -> SpecValidationReport {
     let mut issues = Vec::new();
-    let checks_total = 12usize;
+    let checks_total = 13usize;
     let mut checks_failed_set = HashSet::new();
 
     let mut fail = |check_id: usize, sev: SpecIssueSeverity, field: &str, msg: String, rem: &str| {
@@ -608,14 +693,15 @@ pub fn validate_component_spec(spec: &ComponentSpec) -> SpecValidationReport {
         });
     };
 
-    // Check 1: Schema version
-    if spec.ocspec.trim() != "v1" {
+    // Check 1: Schema version (`v1` or `v2`)
+    let ver = spec.ocspec.trim();
+    if ver != "v1" && ver != "v2" {
         fail(
             1,
             SpecIssueSeverity::Error,
             "ocspec",
-            format!("Unsupported ocspec version '{}'; expected 'v1'.", spec.ocspec),
-            "Set `ocspec: v1` at the root of the component specification.",
+            format!("Unsupported ocspec version '{}'; expected 'v1' or 'v2'.", spec.ocspec),
+            "Set `ocspec: v1` or `ocspec: v2` at the root of the component specification.",
         );
     }
 
@@ -932,6 +1018,103 @@ pub fn validate_component_spec(spec: &ComponentSpec) -> SpecValidationReport {
         );
     }
 
+    // Check 13: Pillar 7 (`ocspec: v2`) multi-unit symbols, explicit pin-to-pad maps & padstacks
+    let declared_pin_names: HashSet<String> = spec
+        .pins
+        .iter()
+        .map(|p| p.name.to_ascii_uppercase())
+        .collect();
+    if !spec.symbol_units.is_empty() {
+        let mut claimed_pins: HashSet<String> = HashSet::new();
+        for unit in &spec.symbol_units {
+            if unit.unit_id.trim().is_empty() || unit.pins.is_empty() {
+                fail(
+                    13,
+                    SpecIssueSeverity::Error,
+                    "symbol_units",
+                    format!("Symbol unit '{}' must have non-empty unit_id and >= 1 pin.", unit.unit_id),
+                    "Declare each unit with an ID (e.g. `A`, `B`, `PWR`) and its logical pin names.",
+                );
+            }
+            for pname in &unit.pins {
+                let up = pname.to_ascii_uppercase();
+                if !declared_pin_names.contains(&up) {
+                    fail(
+                        13,
+                        SpecIssueSeverity::Error,
+                        "symbol_units",
+                        format!("Symbol unit '{}' references undeclared pin '{}'.", unit.unit_id, pname),
+                        "Every pin in `symbol_units` must match a pin defined in `pins[]`.",
+                    );
+                }
+                if !claimed_pins.insert(up) {
+                    fail(
+                        13,
+                        SpecIssueSeverity::Error,
+                        "symbol_units",
+                        format!("Pin '{}' is assigned to multiple symbol units.", pname),
+                        "Assign each signal pin to a single logical symbol unit (put shared rails in a dedicated `PWR` unit).",
+                    );
+                }
+            }
+        }
+    }
+
+    let mut pad_ids: HashSet<String> = HashSet::new();
+    for ps in &spec.padstacks {
+        if !pad_ids.insert(ps.pad_id.to_ascii_uppercase()) {
+            fail(
+                13,
+                SpecIssueSeverity::Error,
+                "padstacks",
+                format!("Duplicate padstack id '{}'.", ps.pad_id),
+                "Assign a unique `pad_id` to every physical padstack (e.g. `1`, `2`, `EP`).",
+            );
+        }
+        if !(ps.size_mm[0] > 0.0 && ps.size_mm[1] > 0.0) {
+            fail(
+                13,
+                SpecIssueSeverity::Error,
+                "padstacks",
+                format!("Padstack '{}' must have positive size_mm dimensions.", ps.pad_id),
+                "Set positive [width_mm, height_mm] pad copper dimensions.",
+            );
+        }
+        if let Some(drill) = ps.drill_mm {
+            if drill <= 0.0 || drill >= ps.size_mm[0].min(ps.size_mm[1]) {
+                fail(
+                    13,
+                    SpecIssueSeverity::Error,
+                    "padstacks",
+                    format!("Padstack '{}' drill {:.2}mm must be > 0 and smaller than pad size.", ps.pad_id, drill),
+                    "Ensure positive annular ring (drill_mm < min(width_mm, height_mm)).",
+                );
+            }
+        }
+    }
+
+    for (pin_name, pad_id) in &spec.pin_to_pad {
+        let up_pin = pin_name.to_ascii_uppercase();
+        if !declared_pin_names.contains(&up_pin) && up_pin != "EP" {
+            fail(
+                13,
+                SpecIssueSeverity::Error,
+                "pin_to_pad",
+                format!("pin_to_pad maps undeclared logical pin '{}'.", pin_name),
+                "Map only pins declared in `pins[]` (or `EP` for an exposed thermal pad).",
+            );
+        }
+        if !pad_ids.is_empty() && !pad_ids.contains(&pad_id.to_ascii_uppercase()) {
+            fail(
+                13,
+                SpecIssueSeverity::Error,
+                "pin_to_pad",
+                format!("pin_to_pad maps '{}' to unknown padstack '{}'.", pin_name, pad_id),
+                "Ensure every target pad_id exists in `padstacks[]`.",
+            );
+        }
+    }
+
     let checks_passed = checks_total.saturating_sub(checks_failed_set.len());
     let valid = checks_failed_set.is_empty();
     let score = ((checks_passed as f64 / checks_total as f64) * 100.0).round() as u8;
@@ -989,5 +1172,91 @@ mod tests {
         assert!(rep.issues.iter().any(|i| i.field == "ratings.v_abs_max_v"));
         assert!(rep.issues.iter().any(|i| i.field == "package.dimensions_mm"));
         assert!(rep.issues.iter().any(|i| i.field == "pins"));
+    }
+
+    #[test]
+    fn ocspec_v2_multi_unit_symbols_padstacks_and_pin_to_pad_validation() {
+        let yaml = r#"
+ocspec: v2
+part_id: lm358_dual_opamp_ep
+mpn: LM358DR-EP
+manufacturer: Texas Instruments
+name: Dual Operational Amplifier (Multi-Unit + Exposed Thermal Pad)
+category: Analog IC
+summary: Dual low-power op-amp with Unit A, Unit B, Supply partitions and QFN exposed thermal pad.
+datasheet_url: https://www.ti.com/lit/ds/symlink/lm358.pdf
+simulation:
+  kind: op_amp
+  primary_value: 100000
+  gain: 100000
+ratings:
+  v_supply_min_v: 3.0
+  v_supply_nom_v: 5.0
+  v_supply_max_v: 32.0
+  v_abs_max_v: 36.0
+  i_max_a: 0.04
+  p_max_w: 0.8
+  temp_min_c: -40
+  temp_max_c: 125
+  r_theta_ja_c_w: 62.0
+  esd_hbm_kv: 2.0
+tolerances:
+  tolerance_pct: 1.0
+  tempco_ppm: 15
+package:
+  name: WSON-8-EP
+  footprint: soic8
+  body_style: ic_package
+  dimensions_mm: [4.0, 4.0, 0.8]
+pins:
+  - { number: 1, name: OUT1, pin_type: output, description: "Channel A Output", sim_pin: OUT }
+  - { number: 2, name: IN1-, pin_type: input, description: "Channel A Inverting", sim_pin: IN- }
+  - { number: 3, name: IN1+, pin_type: input, description: "Channel A Non-Inverting", sim_pin: IN+ }
+  - { number: 4, name: GND, pin_type: power, description: "Ground" }
+  - { number: 5, name: IN2+, pin_type: input, description: "Channel B Non-Inverting" }
+  - { number: 6, name: IN2-, pin_type: input, description: "Channel B Inverting" }
+  - { number: 7, name: OUT2, pin_type: output, description: "Channel B Output" }
+  - { number: 8, name: VCC, pin_type: power, description: "Positive Supply" }
+  - { number: 9, name: EP, pin_type: thermal, description: "Exposed Thermal Pad (Tie to GND)" }
+symbol_units:
+  - { unit_id: A, name: "Op-Amp Channel A", pins: [IN1+, IN1-, OUT1] }
+  - { unit_id: B, name: "Op-Amp Channel B", pins: [IN2+, IN2-, OUT2] }
+  - { unit_id: PWR, name: "Power & Thermal Pad", pins: [VCC, GND, EP] }
+padstacks:
+  - { pad_id: "1", shape: round_rect, size_mm: [0.4, 0.8], pos_mm: [-1.8, -1.2] }
+  - { pad_id: "2", shape: round_rect, size_mm: [0.4, 0.8], pos_mm: [-1.8, -0.4] }
+  - { pad_id: "3", shape: round_rect, size_mm: [0.4, 0.8], pos_mm: [-1.8, 0.4] }
+  - { pad_id: "4", shape: round_rect, size_mm: [0.4, 0.8], pos_mm: [-1.8, 1.2] }
+  - { pad_id: "5", shape: round_rect, size_mm: [0.4, 0.8], pos_mm: [1.8, 1.2] }
+  - { pad_id: "6", shape: round_rect, size_mm: [0.4, 0.8], pos_mm: [1.8, 0.4] }
+  - { pad_id: "7", shape: round_rect, size_mm: [0.4, 0.8], pos_mm: [1.8, -0.4] }
+  - { pad_id: "8", shape: round_rect, size_mm: [0.4, 0.8], pos_mm: [1.8, -1.2] }
+  - { pad_id: "EP", shape: thermal_exposed, size_mm: [2.2, 2.2], pos_mm: [0.0, 0.0], paste_ratio: 0.65 }
+pin_to_pad:
+  OUT1: "1"
+  IN1-: "2"
+  IN1+: "3"
+  GND: "4"
+  IN2+: "5"
+  IN2-: "6"
+  OUT2: "7"
+  VCC: "8"
+  EP: "EP"
+"#;
+        let mut spec = parse_component_spec(yaml).expect("parse ocspec v2");
+        let rep = validate_component_spec(&spec);
+        assert!(rep.valid && rep.compliance_score_pct == 100, "expected 100% valid ocspec v2: {:?}", rep.issues);
+
+        let comp = spec.to_opencircuit_component("U1", Vec2::new(0.0, 0.0));
+        assert_eq!(comp.metadata.get("ocspec").map(String::as_str), Some("v2"));
+        assert_eq!(comp.metadata.get("spec_units_count").map(String::as_str), Some("3"));
+        assert_eq!(comp.metadata.get("spec_padstacks_count").map(String::as_str), Some("9"));
+        assert_eq!(comp.metadata.get("spec_has_exposed_pad").map(String::as_str), Some("true"));
+
+        // Corrupt pin_to_pad -> validator must reject!
+        spec.pin_to_pad.insert("OUT1".into(), "PAD_MISSING".into());
+        let bad_rep = validate_component_spec(&spec);
+        assert!(!bad_rep.valid);
+        assert!(bad_rep.issues.iter().any(|i| i.field == "pin_to_pad"));
     }
 }

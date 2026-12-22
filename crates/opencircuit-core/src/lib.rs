@@ -1,6 +1,7 @@
 pub mod altium;
 pub mod autorouter;
 pub mod cam;
+pub mod canonical;
 pub mod catalog;
 pub mod component_spec;
 pub mod datasheet_ingest;
@@ -32,11 +33,16 @@ pub use cam::{
     export_gerber_soldermask, export_pick_and_place_csv, generate_cam_package,
     preflight_cam_export, preflight_cam_export_strict, CamFile, CamPackage, CamPreflightError,
 };
+pub use canonical::{
+    build_canonical_snapshot, mm_to_nm, sha256_hex, stamp_durable_entity_ids, to_canonical_json,
+    CanonicalBoard, CanonicalDesignSnapshot, CanonicalNet, CanonicalPart, CanonicalTrace,
+};
 pub use catalog::{component_catalog, find_catalog_part, CatalogPart, CatalogPin, DatasheetSpecs};
 pub use component_spec::{
     infer_package_geometry, parse_component_spec, parse_hex_rgb, validate_component_spec,
-    ComponentSpec, SpecBodyStyle, SpecIssueSeverity, SpecPackage, SpecPin, SpecRatings,
-    SpecSimulationModel, SpecTolerances, SpecValidationIssue, SpecValidationReport,
+    ComponentSpec, SpecBodyStyle, SpecIssueSeverity, SpecPackage, SpecPadShape, SpecPadstack,
+    SpecPin, SpecRatings, SpecSimulationModel, SpecSymbolUnit, SpecTolerances, SpecValidationIssue,
+    SpecValidationReport,
 };
 pub use datasheet_ingest::{
     auto_process_datasheet_to_spec, sample_datasheet_presets, DatasheetIngestResult,

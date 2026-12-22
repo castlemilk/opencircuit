@@ -613,6 +613,9 @@ pub struct RoutingSpec {
     pub explicit_traces: Vec<ExplicitTraceSpec>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub explicit_vias: Vec<Via>,
+    /// Nets whose existing manual copper traces are locked and preserved verbatim across autorouting (`EDA-03`).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub locked_nets: Vec<String>,
 }
 
 fn default_sig_width() -> f64 {
@@ -634,6 +637,7 @@ impl Default for RoutingSpec {
             diff_pairs: Vec::new(),
             explicit_traces: Vec::new(),
             explicit_vias: Vec::new(),
+            locked_nets: Vec::new(),
         }
     }
 }
@@ -649,6 +653,7 @@ impl RoutingSpec {
             && self.diff_pairs.is_empty()
             && self.explicit_traces.is_empty()
             && self.explicit_vias.is_empty()
+            && self.locked_nets.is_empty()
     }
 }
 

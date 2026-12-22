@@ -814,6 +814,7 @@ pub fn compile_yaml_with_variant(
         }
     }
 
+    crate::canonical::stamp_durable_entity_ids(&mut circuit);
     autoroute_board(&mut circuit);
     Ok((circuit, diagnostics))
 }

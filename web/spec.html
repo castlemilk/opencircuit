@@ -243,7 +243,7 @@
                   <td><code>routing</code></td>
                   <td><code>RoutingSpec</code></td>
                   <td>Octilinear auto</td>
-                  <td>Deterministic routing controls: <code>strategy</code>, <code>auto_route</code>, <code>avoid_keepouts</code>, per-net <code>net_rules</code>, <code>diff_pairs</code>, <code>explicit_traces</code>, and <code>explicit_vias</code>.</td>
+                  <td>Deterministic routing controls: <code>strategy</code>, <code>auto_route</code>, <code>avoid_keepouts</code>, per-net <code>net_rules</code>, <code>diff_pairs</code>, <code>explicit_traces</code>, <code>explicit_vias</code>, and manual copper <code>locked_nets</code>.</td>
                 </tr>
                 <tr>
                   <td><code>constraints</code></td>
@@ -517,11 +517,11 @@ sot23 · to220 · soic8 · dip8 · qfp32 · terminal2_p · inductor_shielded</co
           </div>
         </section>
 
-        <!-- 7. OCSPEC/V1 -->
+        <!-- 7. OCSPEC/V1 & V2 -->
         <section id="ocspec" class="spec-sec" aria-labelledby="h-ocspec">
-          <h2 id="h-ocspec" class="ts-title">7. Component Datasheet Spec (<code>ocspec: v1</code>)</h2>
+          <h2 id="h-ocspec" class="ts-title">7. Component Datasheet Spec (<code>ocspec: v1 / v2</code>)</h2>
           <p>
-            Every part in OpenCircuit's 100-component library — and any custom component ingested from a PDF or text datasheet — conforms to <code>ocspec: v1</code>. Validated specs compile directly into simulatable MNA primitives and parametric 3D meshes.
+            Every part in OpenCircuit's 100-component library — and any custom component ingested from a PDF or text datasheet — conforms to <code>ocspec: v1</code> or <code>ocspec: v2</code> (adding multi-unit <code>symbol_units[]</code>, explicit <code>pin_to_pad</code> maps, and physical <code>padstacks[]</code> including exposed thermal pads <code>EP</code>). Validated specs compile directly into simulatable MNA primitives and parametric 3D meshes, and every compiled board emits an RFC-8785 <code>opencircuit.design/v2</code> canonical snapshot with separate <code>source_sha256</code> and <code>sim_semantic_sha256</code> receipts.
           </p>
 
           <div class="spec-table-wrap">

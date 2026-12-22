@@ -1,10 +1,10 @@
 {
-  "timestamp": "2026-12-22T07:33:27.721Z",
+  "timestamp": "2026-12-22T07:42:05.199Z",
   "transport": "stdio (./crates/target/release/opencircuit-engine mcp)",
   "tool_count": 22,
-  "passed": 14,
-  "total": 14,
-  "total_ms": 72.1,
+  "passed": 16,
+  "total": 16,
+  "total_ms": 97.3,
   "briefs": [
     {
       "id": "01_voltage_divider_dc",
@@ -13,7 +13,7 @@
       "drc_errors": 0,
       "turns": 1,
       "detail": "VOUT=6.000V (target 6.00V)",
-      "latency_ms": 5.2
+      "latency_ms": 5.1
     },
     {
       "id": "02_esp32_4l_rf_keepout",
@@ -22,7 +22,7 @@
       "drc_errors": 0,
       "turns": 2,
       "detail": "L1:4/L2:3/L3:1 · READY_FOR_FAB (96)",
-      "latency_ms": 15.6
+      "latency_ms": 6
     },
     {
       "id": "03_hierarchical_modules",
@@ -31,7 +31,7 @@
       "drc_errors": 0,
       "turns": 1,
       "detail": "10 parts · 2 module instances expanded",
-      "latency_ms": 1.7
+      "latency_ms": 2.3
     },
     {
       "id": "04_breadboard_switch_lab",
@@ -40,7 +40,7 @@
       "drc_errors": 0,
       "turns": 1,
       "detail": "style=breadboard · active_leds=1 · P=47.1mW",
-      "latency_ms": 0.7
+      "latency_ms": 1
     },
     {
       "id": "05_rc_filter_emi_bode",
@@ -49,7 +49,7 @@
       "drc_errors": 0,
       "turns": 3,
       "detail": "emitters=1 · health=ok",
-      "latency_ms": 3.8
+      "latency_ms": 9.7
     },
     {
       "id": "06_controlled_z0_diff_pair",
@@ -58,7 +58,7 @@
       "drc_errors": 0,
       "turns": 2,
       "detail": "Z0=50.3Ω · explicit_traces=1 · vias=7",
-      "latency_ms": 1.6
+      "latency_ms": 6.4
     },
     {
       "id": "07_llm_pin_aliases_catalog",
@@ -67,7 +67,7 @@
       "drc_errors": 0,
       "turns": 1,
       "detail": "10 pin aliases normalized · fuzzy esp32_c3_mini resolved",
-      "latency_ms": 1.7
+      "latency_ms": 1.8
     },
     {
       "id": "08_autofix_keepout_detour",
@@ -76,7 +76,7 @@
       "drc_errors": 0,
       "turns": 1,
       "detail": "DRC-301 cleared via autofix (1 actions)",
-      "latency_ms": 1.6
+      "latency_ms": 4
     },
     {
       "id": "09_fmea_fault_and_cam",
@@ -85,7 +85,7 @@
       "drc_errors": 0,
       "turns": 5,
       "detail": "FMEA open→normal + CAM manifest + BOM CSV",
-      "latency_ms": 1.9
+      "latency_ms": 10.9
     },
     {
       "id": "10_adversarial_recovery",
@@ -94,7 +94,7 @@
       "drc_errors": 0,
       "turns": 4,
       "detail": "guided recovery from bad pin + bad part -> 0 DRC",
-      "latency_ms": 2.6
+      "latency_ms": 17.7
     },
     {
       "id": "11_hardware_tdd_assertions",
@@ -103,7 +103,7 @@
       "drc_errors": 0,
       "turns": 1,
       "detail": "5/5 assertions passed (V9, LED, temp, power, DRC)",
-      "latency_ms": 3.4
+      "latency_ms": 2.9
     },
     {
       "id": "12_assembly_variants_dnp",
@@ -112,7 +112,7 @@
       "drc_errors": 0,
       "turns": 1,
       "detail": "variant=production_8v · 3/5 fitted BOM · VOUT=8.00V",
-      "latency_ms": 0.7
+      "latency_ms": 0.8
     },
     {
       "id": "13_typed_domains_and_bridges",
@@ -121,7 +121,7 @@
       "drc_errors": 0,
       "turns": 1,
       "detail": "3 domains · 1 bridge · ERC-405/406 clean · DIG_OUT=1.10V",
-      "latency_ms": 0.6
+      "latency_ms": 3.6
     },
     {
       "id": "14_custom_outline_cutouts_zones",
@@ -130,7 +130,25 @@
       "drc_errors": 0,
       "turns": 2,
       "detail": "5-pt outline · 1 cutout · 2 zones · 11 CAM files · assertions 2/2",
-      "latency_ms": 0.9
+      "latency_ms": 1.1
+    },
+    {
+      "id": "15_canonical_v2_dual_hashes",
+      "title": "RFC-8785 Canonical v2 Snapshot: Dual SHA-256 Invariance + Locked Copper",
+      "ok": true,
+      "drc_errors": 0,
+      "turns": 3,
+      "detail": "src_sha changed · sim_sha invariant (5f6d07fd34…) · 2132B JCS",
+      "latency_ms": 1.7
+    },
+    {
+      "id": "16_ocspec_v2_multiunit_padstacks",
+      "title": "ocspec v2: Multi-Unit Dual Op-Amp + Pin-to-Pad Map + Exposed Thermal Pad",
+      "ok": true,
+      "drc_errors": 0,
+      "turns": 1,
+      "detail": "ocspec v2 · 13/13 checks · 3 units · 9 padstacks (incl. EP)",
+      "latency_ms": 3
     }
   ]
 }

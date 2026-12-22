@@ -1,6 +1,6 @@
 # OpenCircuit Specification Ideation & Evolution RFC (`opencircuit: v1.x -> v2`)
 
-**Status:** Active design RFC — Pillars 1–4 & 6 (`assertions:`, `constraints:`, `variants:`, `domains:`, `bridges:`, `board.outline`, `board.cutouts[]`, `zones[]`) shipped in `opencircuit: v1`; Pillars 5 & 7 target `opencircuit.design/v2` aligned with [ADR-001](./adr-001-design-ir.md).
+**Status:** All 7 Pillars **Shipped** — `opencircuit: v1` + RFC-8785 `opencircuit.design/v2` canonical snapshots + `ocspec: v2` multi-unit padstacks aligned with [ADR-001](./adr-001-design-ir.md).
 
 ---
 
@@ -10,15 +10,15 @@ Today's `opencircuit: v1` already unifies board geometry, 4-layer copper stackup
 
 To become a **category-defining, LLM-native AND production-engineer-grade hardware specification** — bridging declarative hardware authoring with ADR-001's multi-domain Design IR — the spec needs seven concrete pillars:
 
-| # | Pillar | Problem Solved | Target |
+| # | Pillar | Problem Solved | Status |
 |---|---|---|---|
-| **1** | **Executable Hardware Contracts (`assertions:`)** | Specs describe *structure* but not *required electrical/thermal/DRC outcomes*. Enables Test-Driven Hardware Design (TDD) and autonomous LLM self-verification loops. | `v1` (shipped) |
-| **2** | **Assembly Variants & DNP (`variants:`)** | Real PCBs ship multiple SKUs (proto debug vs production 12V/24V) with Do-Not-Populate parts whose copper pads remain intact while BOM/CPL excludes them. | `v1` (shipped) |
-| **3** | **Declarative Board Constraints & Waivers (`constraints:`)** | Fab house rules (JLCPCB 4L vs OSH Park 2L trace/clearance/drill limits) and audited DRC waivers belong in the spec, not hardcoded defaults. | `v1` (shipped) |
-| **4** | **Typed Multi-Domain Bridges (`domains:` & `bridges:`)** | Never silently cast analog voltages to digital bits. Declare explicit `adc_threshold`, `dac_driver`, `schmitt_comparator`, `level_shifter`, and `opto_isolator` boundary models with thresholds, hysteresis, and sampling ticks (`ERC-405/406`). | `v1` (shipped) |
-| **5** | **Durable Entity Identity & Canonical Snapshots** | Separate human authoring YAML from RFC-8785 JCS canonical snapshots with opaque non-recycled UUIDs, separate source vs semantic-sim SHA-256 digests, and lossless manual copper preservation (`ICX-01`, `ICX-02`, `EDA-03`). | `v2` (ADR-001) |
-| **6** | **Non-Rectangular Outlines, Cutouts & Copper Zones** | Closed polygon `board.outline`, internal NPTH/PTH milling `board.cutouts[]`, and net-specific copper pour `zones[]` with priority, clearance & thermal spokes (`DRC-303/304`, `.gko`/`.g1l` RS-274X, 3D geometry). | `v1` (shipped) |
-| **7** | **Multi-Unit Symbols & Explicit Pin-to-Pad Maps (`ocspec: v2`)** | Decouple logical symbol gates (e.g., dual Op-Amp Unit A/B/PWR) from physical package pin numbers, exposed thermal pads (`EP`), and exact padstack shapes (`EDA-02`, `EDA-05`). | `ocspec: v2` |
+| **1** | **Executable Hardware Contracts (`assertions:`)** | Specs describe *structure* but not *required electrical/thermal/DRC outcomes*. Enables Test-Driven Hardware Design (TDD) and autonomous LLM self-verification loops. | Shipped (`v1`) |
+| **2** | **Assembly Variants & DNP (`variants:`)** | Real PCBs ship multiple SKUs (proto debug vs production 12V/24V) with Do-Not-Populate parts whose copper pads remain intact while BOM/CPL excludes them. | Shipped (`v1`) |
+| **3** | **Declarative Board Constraints & Waivers (`constraints:`)** | Fab house rules (JLCPCB 4L vs OSH Park 2L trace/clearance/drill limits) and audited DRC waivers belong in the spec, not hardcoded defaults. | Shipped (`v1`) |
+| **4** | **Typed Multi-Domain Bridges (`domains:` & `bridges:`)** | Never silently cast analog voltages to digital bits. Declare explicit `adc_threshold`, `dac_driver`, `schmitt_comparator`, `level_shifter`, and `opto_isolator` boundary models with thresholds, hysteresis, and sampling ticks (`ERC-405/406`). | Shipped (`v1`) |
+| **5** | **Durable Entity Identity & Canonical Snapshots** | RFC-8785 JCS canonical `opencircuit.design/v2` snapshots (`canonical.rs`), nanometer integer quantization, non-recycled opaque `entity_id`s, separate `source_sha256` vs `sim_semantic_sha256` SHA-256 receipts, and `routing.locked_nets` manual copper preservation (`ICX-01`, `ICX-02`, `EDA-03`). | Shipped (`design/v2`) |
+| **6** | **Non-Rectangular Outlines, Cutouts & Copper Zones** | Closed polygon `board.outline`, internal NPTH/PTH milling `board.cutouts[]`, and net-specific copper pour `zones[]` with priority, clearance & thermal spokes (`DRC-303/304`, `.gko`/`.g1l` RS-274X, 3D geometry). | Shipped (`v1`) |
+| **7** | **Multi-Unit Symbols & Explicit Pin-to-Pad Maps (`ocspec: v2`)** | Decouple logical symbol gates (`symbol_units[]` e.g., Unit A/B/PWR) from physical package padstacks (`padstacks[]`, exposed thermal pads `EP`) via validated `pin_to_pad` maps (`EDA-02`, `EDA-05`). | Shipped (`ocspec: v2`) |
 
 ---
 

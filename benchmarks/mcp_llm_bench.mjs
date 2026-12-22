@@ -390,6 +390,89 @@ nets:
       return { ok, drc_errors: rec.structuredContent.drc_errors, turns: 4, detail: `guided recovery from bad pin + bad part -> 0 DRC` };
     },
   },
+  {
+    id: "11_hardware_tdd_assertions",
+    title: "Hardware TDD: Executable assertions: + constraints:",
+    async run(client) {
+      const yaml = `opencircuit: v1
+id: bench_11_tdd
+name: "Executable Assertions & Fab Profile Board"
+constraints:
+  fab_profile: jlcpcb_4l_standard
+  min_trace_width_mm: 0.15
+sources:
+  V1: { kind: dc, voltage: 9V, position: [-28, 0] }
+components:
+  R1: { type: resistor, value: 330ohm, position: [0, 0] }
+  LED1: { type: led, value: 2.0V, color: emerald, position: [24, 0] }
+nets:
+  V9: [V1.+, R1.1]
+  LED_A: [R1.2, LED1.A]
+  GND: [V1.-, LED1.K]
+assertions:
+  - { id: rail_9v, kind: net_voltage, net: V9, target_v: 9.0, tolerance_pct: 1.0 }
+  - { id: led_on, kind: led_active, component: LED1, min_luminance: 0.1 }
+  - { id: r1_cool, kind: max_temp_c, component: R1, max_c: 95.0 }
+  - { id: pwr_cap, kind: total_power_w, max_w: 0.5 }
+  - { id: drc_zero, kind: drc_clean, max_errors: 0 }
+`;
+      const r = await callTool(client, "build_and_verify_circuit", { yaml_source: yaml, auto_fix_drc: true, run_simulation: true });
+      const sc = r.structuredContent;
+      const a = sc.assertions;
+      const ok = !r.isError && sc.drc_errors === 0 && a.total === 5 && a.all_passed === true;
+      return { ok, drc_errors: sc.drc_errors, turns: 1, detail: `${a.passed}/${a.total} assertions passed (V9, LED, temp, power, DRC)` };
+    },
+  },
+  {
+    id: "12_assembly_variants_dnp",
+    title: "Assembly Variants: DNP BOM/CPL Exclusion + Overrides",
+    async run(client) {
+      const yaml = `opencircuit: v1
+id: bench_12_variants
+name: "Multi-SKU Variant Divider"
+sources:
+  V1: { kind: dc, voltage: 12V, position: [-28, 0] }
+components:
+  R1: { type: resistor, value: 10kohm, position: [-4, 8] }
+  R2: { type: resistor, value: 10kohm, position: [14, -8] }
+  R_DBG: { type: resistor, value: 470ohm, position: [24, 14] }
+  LED_DBG: { type: led, value: 2.0V, position: [34, 14] }
+nets:
+  VIN: [V1.+, R1.1, R_DBG.1]
+  VOUT: [R1.2, R2.1]
+  DBG_A: [R_DBG.2, LED_DBG.A]
+  GND: [V1.-, R2.2, LED_DBG.K]
+variants:
+  production_8v:
+    description: "Production 8V tap, debug LED unpopulated"
+    dnp: [R_DBG, LED_DBG]
+    overrides:
+      R2: { value: 20kohm }
+assertions:
+  - { id: tap_8v, kind: net_voltage, net: VOUT, target_v: 8.0, tolerance_pct: 2.0 }
+  - { id: drc_zero, kind: drc_clean, max_errors: 0 }
+`;
+      const r = await callTool(client, "build_and_verify_circuit", {
+        yaml_source: yaml,
+        variant: "production_8v",
+        auto_fix_drc: true,
+        run_simulation: true,
+      });
+      const sc = r.structuredContent;
+      const ok =
+        !r.isError &&
+        sc.active_variant === "production_8v" &&
+        sc.counts.components === 5 &&
+        sc.counts.fitted_bom_components === 3 &&
+        sc.assertions.all_passed === true;
+      return {
+        ok,
+        drc_errors: sc.drc_errors,
+        turns: 1,
+        detail: `variant=production_8v · 3/5 fitted BOM · VOUT=${sc.simulation.node_voltages_v.VOUT.toFixed(2)}V`,
+      };
+    },
+  },
 ];
 
 async function main() {
@@ -404,7 +487,7 @@ async function main() {
     const tools = await client.rpc("tools/list");
     const toolCount = tools.result.tools.length;
 
-    console.log(`\n◈ OpenCircuit 10-Brief MCP Hardware Synthesis Benchmark`);
+    console.log(`\n◈ OpenCircuit ${BRIEFS.length}-Brief MCP Hardware Synthesis Benchmark`);
     console.log(`  Transport: ${client.transport} · Server: ${init.result.serverInfo.name} · Tools: ${toolCount}`);
     console.log("─".repeat(108));
     console.log(

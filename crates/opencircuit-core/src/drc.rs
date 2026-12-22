@@ -65,10 +65,221 @@ pub struct DrcErcReport {
     pub violations: Vec<RuleViolation>,
 }
 
+/// Resolves effective `DesignRules` from optional `circuit.constraints` (fab profile + overrides).
+pub fn resolve_design_rules_for_circuit(circuit: &Circuit) -> DesignRules {
+    let mut r = DesignRules::default();
+    let Some(c) = &circuit.constraints else {
+        return r;
+    };
+    if let Some(ref prof) = c.fab_profile {
+        match prof.to_ascii_lowercase().as_str() {
+            "jlcpcb_4l_standard" | "jlcpcb" => {
+                r.min_trace_width_mm = 0.13;
+                r.min_clearance_mm = 0.13;
+                r.min_via_drill_mm = 0.30;
+                r.min_annular_ring_mm = 0.125;
+                r.min_edge_clearance_mm = 0.50;
+            }
+            "oshpark_2l" | "oshpark" => {
+                r.min_trace_width_mm = 0.15;
+                r.min_clearance_mm = 0.15;
+                r.min_via_drill_mm = 0.254;
+                r.min_annular_ring_mm = 0.127;
+                r.min_edge_clearance_mm = 0.38;
+            }
+            "pcbway_hdi" | "hdi" => {
+                r.min_trace_width_mm = 0.10;
+                r.min_clearance_mm = 0.10;
+                r.min_via_drill_mm = 0.15;
+                r.min_annular_ring_mm = 0.10;
+                r.min_edge_clearance_mm = 0.40;
+            }
+            _ => {}
+        }
+    }
+    if let Some(v) = c.min_trace_width_mm { r.min_trace_width_mm = v; }
+    if let Some(v) = c.min_clearance_mm { r.min_clearance_mm = v; }
+    if let Some(v) = c.min_edge_clearance_mm { r.min_edge_clearance_mm = v; }
+    if let Some(v) = c.power_net_min_width_mm { r.power_net_min_width_mm = v; }
+    if let Some(v) = c.min_via_drill_mm { r.min_via_drill_mm = v; }
+    if let Some(v) = c.min_annular_ring_mm { r.min_annular_ring_mm = v; }
+    if let Some(v) = c.check_acid_traps { r.check_acid_traps = v; }
+    r
+}
+
 /// Runs full PCB Design Rule Checks (DRC), Electrical Rule Checks (ERC),
-/// Manufacturing DFM checks, and Thermal/Power Integrity verification using default rules.
+/// Manufacturing DFM checks, and Thermal/Power Integrity verification using `circuit.constraints` (or defaults).
 pub fn run_drc_erc(circuit: &Circuit, sim_frame: Option<&SimulationFrame>) -> DrcErcReport {
-    run_drc_erc_with_rules(circuit, sim_frame, &DesignRules::default())
+    let rules = resolve_design_rules_for_circuit(circuit);
+    run_drc_erc_with_rules(circuit, sim_frame, &rules)
+}
+
+/// Evaluates declarative `assertions:` contracts against live MNA simulation & DRC results.
+pub fn evaluate_circuit_assertions(
+    circuit: &Circuit,
+    sim_frame: Option<&SimulationFrame>,
+    drc: &DrcErcReport,
+) -> AssertionReport {
+    let mut outcomes = Vec::with_capacity(circuit.assertions.len());
+    for a in &circuit.assertions {
+        let outcome = match a.kind {
+            AssertionKind::DrcClean => {
+                let max_err = a.max_errors.unwrap_or(0);
+                let passed = drc.error_count <= max_err;
+                AssertionOutcome {
+                    id: a.id.clone(),
+                    kind: a.kind,
+                    passed,
+                    measured: format!("{} error(s)", drc.error_count),
+                    expected: format!("<= {max_err} error(s)"),
+                    detail: if passed {
+                        "DRC/ERC clean".into()
+                    } else {
+                        format!("{} DRC/ERC errors exceed limit {max_err}", drc.error_count)
+                    },
+                }
+            }
+            AssertionKind::NetVoltage => {
+                let net_name = a.net.as_deref().unwrap_or("");
+                if let Some(v) = sim_frame.and_then(|f| f.node_voltages_v.get(net_name)).copied() {
+                    let (passed, expected) = if let Some(target) = a.target_v {
+                        let tol = a.tolerance_pct.unwrap_or(5.0).max(0.01);
+                        let band = (target.abs() * tol * 0.01).max(0.02);
+                        ((v - target).abs() <= band, format!("{target:.3}V ±{tol:.1}%"))
+                    } else {
+                        let lo = a.min_v.unwrap_or(f64::NEG_INFINITY);
+                        let hi = a.max_v.unwrap_or(f64::INFINITY);
+                        (v >= lo && v <= hi, format!("[{lo:.2}V, {hi:.2}V]"))
+                    };
+                    AssertionOutcome {
+                        id: a.id.clone(),
+                        kind: a.kind,
+                        passed,
+                        measured: format!("{v:.3}V"),
+                        expected: expected.clone(),
+                        detail: format!("Net '{net_name}' measured {v:.3}V vs {expected}"),
+                    }
+                } else {
+                    AssertionOutcome {
+                        id: a.id.clone(),
+                        kind: a.kind,
+                        passed: false,
+                        measured: "missing".into(),
+                        expected: format!("net '{net_name}' simulated"),
+                        detail: format!("Net '{net_name}' not found in simulation frame"),
+                    }
+                }
+            }
+            AssertionKind::MaxTempC => {
+                let cid = a.component.as_deref().unwrap_or("");
+                let limit = a.max_c.unwrap_or(85.0);
+                if let Some(st) = sim_frame.and_then(|f| f.component_states.get(cid)) {
+                    let passed = st.temperature_c <= limit;
+                    AssertionOutcome {
+                        id: a.id.clone(),
+                        kind: a.kind,
+                        passed,
+                        measured: format!("{:.1}°C", st.temperature_c),
+                        expected: format!("<= {limit:.1}°C"),
+                        detail: format!("Component '{cid}' junction {:.1}°C vs limit {limit:.1}°C", st.temperature_c),
+                    }
+                } else {
+                    AssertionOutcome {
+                        id: a.id.clone(),
+                        kind: a.kind,
+                        passed: false,
+                        measured: "missing".into(),
+                        expected: format!("<= {limit:.1}°C"),
+                        detail: format!("Component '{cid}' not found in simulation frame"),
+                    }
+                }
+            }
+            AssertionKind::ComponentCurrentMa => {
+                let cid = a.component.as_deref().unwrap_or("");
+                let lo = a.min_ma.unwrap_or(0.0);
+                let hi = a.max_ma.unwrap_or(f64::INFINITY);
+                if let Some(st) = sim_frame.and_then(|f| f.component_states.get(cid)) {
+                    let ma = st.current_a.abs() * 1000.0;
+                    let passed = ma >= lo && ma <= hi;
+                    AssertionOutcome {
+                        id: a.id.clone(),
+                        kind: a.kind,
+                        passed,
+                        measured: format!("{ma:.2}mA"),
+                        expected: format!("[{lo:.2}mA, {hi:.2}mA]"),
+                        detail: format!("Component '{cid}' current {ma:.2}mA"),
+                    }
+                } else {
+                    AssertionOutcome {
+                        id: a.id.clone(),
+                        kind: a.kind,
+                        passed: false,
+                        measured: "missing".into(),
+                        expected: format!("[{lo:.2}mA, {hi:.2}mA]"),
+                        detail: format!("Component '{cid}' not found in simulation frame"),
+                    }
+                }
+            }
+            AssertionKind::LedActive => {
+                let cid = a.component.as_deref().unwrap_or("");
+                let min_lum = a.min_luminance.unwrap_or(0.05);
+                if let Some(st) = sim_frame.and_then(|f| f.component_states.get(cid)) {
+                    let passed = st.luminance >= min_lum;
+                    AssertionOutcome {
+                        id: a.id.clone(),
+                        kind: a.kind,
+                        passed,
+                        measured: format!("lum={:.2}", st.luminance),
+                        expected: format!(">= {min_lum:.2}"),
+                        detail: format!("LED '{cid}' luminance {:.2}", st.luminance),
+                    }
+                } else {
+                    AssertionOutcome {
+                        id: a.id.clone(),
+                        kind: a.kind,
+                        passed: false,
+                        measured: "missing".into(),
+                        expected: format!(">= {min_lum:.2}"),
+                        detail: format!("LED '{cid}' not found in simulation frame"),
+                    }
+                }
+            }
+            AssertionKind::TotalPowerW => {
+                let max_w = a.max_w.unwrap_or(5.0);
+                if let Some(frame) = sim_frame {
+                    let passed = frame.total_power_w <= max_w;
+                    AssertionOutcome {
+                        id: a.id.clone(),
+                        kind: a.kind,
+                        passed,
+                        measured: format!("{:.4}W", frame.total_power_w),
+                        expected: format!("<= {max_w:.3}W"),
+                        detail: format!("Board total power {:.4}W vs budget {max_w:.3}W", frame.total_power_w),
+                    }
+                } else {
+                    AssertionOutcome {
+                        id: a.id.clone(),
+                        kind: a.kind,
+                        passed: false,
+                        measured: "no sim".into(),
+                        expected: format!("<= {max_w:.3}W"),
+                        detail: "Simulation frame unavailable".into(),
+                    }
+                }
+            }
+        };
+        outcomes.push(outcome);
+    }
+    let total = outcomes.len();
+    let passed = outcomes.iter().filter(|o| o.passed).count();
+    let failed = total - passed;
+    AssertionReport {
+        total,
+        passed,
+        failed,
+        all_passed: failed == 0,
+        outcomes,
+    }
 }
 
 fn point_to_segment_dist(p: Vec2, a: Vec2, b: Vec2) -> f64 {
@@ -718,6 +929,27 @@ pub fn run_drc_erc_with_rules(
                     component_id: None,
                     net_name: Some(tf.net_name.clone()),
                 });
+            }
+        }
+    }
+
+    // Apply scoped, audited waivers from `circuit.constraints.waivers` (must have reason + reviewer)
+    if let Some(ref cons) = circuit.constraints {
+        for v in &mut violations {
+            if let Some(w) = cons.waivers.iter().find(|w| {
+                !w.reason.trim().is_empty()
+                    && !w.reviewer.trim().is_empty()
+                    && w.code.eq_ignore_ascii_case(&v.code)
+                    && match w.target.as_deref() {
+                        Some(t) => {
+                            v.component_id.as_deref() == Some(t)
+                                || v.net_name.as_deref() == Some(t)
+                        }
+                        None => true,
+                    }
+            }) {
+                v.severity = RuleSeverity::Info;
+                v.message = format!("{} [WAIVED by {}: {}]", v.message, w.reviewer, w.reason);
             }
         }
     }

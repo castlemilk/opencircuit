@@ -96,10 +96,16 @@ fn estimated_unit_cost(kind: ComponentKind, footprint: PackageFootprint) -> f64 
 }
 
 /// Generates a grouped engineering Bill of Materials (BOM).
+/// Excludes declared Do-Not-Populate (`metadata.dnp == "true"`) variant parts from fitted quantities & cost.
 pub fn generate_bom(circuit: &Circuit) -> BomSummary {
     let mut grouped: BTreeMap<(String, String, String), BomLine> = BTreeMap::new();
+    let mut fitted_count = 0usize;
 
     for comp in &circuit.components {
+        if comp.metadata.get("dnp").map(|v| v == "true").unwrap_or(false) {
+            continue;
+        }
+        fitted_count += 1;
         let val_str = if comp.kind.primary_unit().is_empty() {
             comp.label.clone()
         } else {
@@ -141,7 +147,7 @@ pub fn generate_bom(circuit: &Circuit) -> BomSummary {
 
     BomSummary {
         circuit_name: circuit.name.clone(),
-        total_components: circuit.components.len(),
+        total_components: fitted_count,
         unique_lines: lines.len(),
         estimated_bom_cost_usd,
         estimated_10pc_unit_usd,

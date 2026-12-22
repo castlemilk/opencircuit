@@ -829,6 +829,7 @@ impl McpServer {
                     .get("yaml_source")
                     .and_then(Value::as_str)
                     .ok_or("Missing required argument 'yaml_source'")?;
+                let variant = args.get("variant").and_then(Value::as_str);
                 let auto_fix = args
                     .get("auto_fix_drc")
                     .and_then(Value::as_bool)
@@ -843,18 +844,19 @@ impl McpServer {
                     .unwrap_or(40)
                     .clamp(5, 200) as usize;
 
-                let (mut circuit, diagnostics) = core::compile_yaml(yaml_source).map_err(|e| {
+                let (mut circuit, diagnostics) = core::compile_yaml_with_variant(yaml_source, variant).map_err(|e| {
                     format!(
-                        "OpenCircuit YAML compile error: {e}. Call `get_opencircuit_spec` for exact schema, valid component types, pin names, sources, layers, and routing rules."
+                        "OpenCircuit YAML compile error: {e}. Call `get_opencircuit_spec` for exact schema, valid component types, pin names, sources, layers, routing rules, constraints, variants, and assertions."
                     )
                 })?;
 
-                let drc_before = core::run_drc_erc(&circuit, None);
+                let rules = core::resolve_design_rules_for_circuit(&circuit);
+                let drc_before = core::run_drc_erc_with_rules(&circuit, None, &rules);
                 let mut autofix_report = None;
                 let drc_final = if auto_fix && drc_before.error_count > 0 {
-                    let rep = core::auto_fix_drc_with_rules(&mut circuit, None, &core::DesignRules::default());
+                    let rep = core::auto_fix_drc_with_rules(&mut circuit, None, &rules);
                     autofix_report = Some(rep);
-                    core::run_drc_erc(&circuit, None)
+                    core::run_drc_erc_with_rules(&circuit, None, &rules)
                 } else {
                     drc_before.clone()
                 };
@@ -871,6 +873,7 @@ impl McpServer {
                 }
 
                 // Run transient MNA verification
+                let mut final_frame_opt: Option<core::SimulationFrame> = None;
                 let sim_summary = if run_sim {
                     let mut live = sim::LiveSimulator::new(circuit.clone(), self.sim_config.clone());
                     let dt = self.sim_config.time_step_s;
@@ -878,6 +881,7 @@ impl McpServer {
                     for _ in 0..sim_steps {
                         last_frame = Some(live.step(dt));
                     }
+                    final_frame_opt = last_frame.clone();
                     if let Some(frame) = last_frame {
                         let hottest = frame
                             .component_states
@@ -915,6 +919,14 @@ impl McpServer {
                     json!({ "skipped": true })
                 };
 
+                // Evaluate declarative `assertions:` contracts (Hardware TDD)
+                let assertions_report = core::evaluate_circuit_assertions(
+                    &circuit,
+                    final_frame_opt.as_ref(),
+                    &drc_final,
+                );
+                let bom_summary = core::generate_bom(&circuit);
+
                 // Detect floating / single-pin nets as helpful LLM warnings
                 let mut warnings: Vec<String> = Vec::new();
                 if !circuit.nets.iter().any(|n| n.is_ground) {
@@ -941,6 +953,7 @@ impl McpServer {
                     "ok": true,
                     "circuit_id": cid,
                     "name": circuit.name,
+                    "active_variant": circuit.active_variant,
                     "board": {
                         "style": circuit.board.style,
                         "width_mm": circuit.board.width_mm,
@@ -952,12 +965,14 @@ impl McpServer {
                     },
                     "counts": {
                         "components": circuit.components.len(),
+                        "fitted_bom_components": bom_summary.total_components,
                         "nets": circuit.nets.len(),
                         "traces": circuit.traces.len(),
                         "vias": circuit.vias.len(),
                         "net_rules": circuit.routing.net_rules.len(),
                         "diff_pairs": circuit.routing.diff_pairs.len(),
                         "explicit_traces": circuit.routing.explicit_traces.len(),
+                        "assertions": circuit.assertions.len(),
                         "spatial_noise_probes": circuit.spatial_noise_probes.len(),
                     },
                     "routing": {
@@ -971,6 +986,7 @@ impl McpServer {
                     "drc_errors": drc_final.error_count,
                     "drc_warnings": drc_final.warning_count,
                     "drc_violations": drc_final.violations,
+                    "assertions": assertions_report,
                     "autofix": autofix_report,
                     "simulation": sim_summary,
                     "next_steps": next_steps,
@@ -1376,8 +1392,9 @@ fn tool_definitions() -> Vec<Value> {
                 "type": "object",
                 "properties": {
                     "yaml_source": { "type": "string", "description": "Complete opencircuit: v1 YAML document" },
+                    "variant": { "type": "string", "description": "Optional assembly variant name declared under `variants:` (applies DNP exclusions and overrides)" },
                     "auto_fix_drc": { "type": "boolean", "default": false, "description": "Automatically detour traces around keepouts and fix DRC violations if any occur" },
-                    "run_simulation": { "type": "boolean", "default": true, "description": "Run transient MNA verification and return node voltages & hottest component" },
+                    "run_simulation": { "type": "boolean", "default": true, "description": "Run transient MNA verification and return node voltages, hottest component, and assertion outcomes" },
                     "sim_steps": { "type": "integer", "default": 40 }
                 },
                 "required": ["yaml_source"]
@@ -1428,6 +1445,9 @@ fn opencircuit_spec_payload() -> Value {
                 "explicit_traces": "[{ net, layer, width_mm, points: [[x, y], ...] }]",
                 "explicit_vias": "[{ net_name, position_mm: {x, y}, outer_diameter_mm, drill_diameter_mm }]"
             },
+            "constraints": "{ fab_profile: jlcpcb_4l_standard|oshpark_2l|pcbway_hdi, min_trace_width_mm, min_clearance_mm, min_edge_clearance_mm, power_net_min_width_mm, min_via_drill_mm, min_annular_ring_mm, waivers: [{ code, target, reason, reviewer }] }",
+            "variants": "Map<VariantName, { description, dnp: [RefDes], overrides: Map<RefDes, { value, color, label, part_id, closed }> }>",
+            "assertions": "[{ id, kind: net_voltage|max_temp_c|component_current_ma|led_active|total_power_w|drc_clean, net?, component?, target_v?, tolerance_pct?, min_v?, max_v?, max_c?, min_ma?, max_ma?, min_luminance?, max_w?, max_errors? }]",
             "spatial_noise_probes": "[{ id, label, kind: emi_radiator|thermal_hotspot|ground_bounce|esd_zap, position_mm: {x, y}, radius_mm, amplitude_v, frequency_hz, enabled }]"
         },
         "component_pins": {

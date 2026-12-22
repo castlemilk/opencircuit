@@ -43,8 +43,9 @@ pub use datasheet_ingest::{
     ExtractedFieldTrace, SampleDatasheetPreset,
 };
 pub use drc::{
-    auto_fix_drc_with_rules, run_drc_erc, run_drc_erc_with_rules, DesignRules, DrcAutoFixReport,
-    DrcErcReport, RuleCategory, RuleSeverity, RuleViolation,
+    auto_fix_drc_with_rules, evaluate_circuit_assertions, resolve_design_rules_for_circuit,
+    run_drc_erc, run_drc_erc_with_rules, DesignRules, DrcAutoFixReport, DrcErcReport,
+    RuleCategory, RuleSeverity, RuleViolation,
 };
 pub use eco::{compute_circuit_eco_diff, EcoChange, EcoDiffReport};
 pub use enclosure::{
@@ -85,7 +86,7 @@ pub use stackup::{
     NetIntegrityReport, StackupAnalysis, StackupLayer,
 };
 pub use step_export::export_board_step_ap214;
-pub use yaml_ir::{compile_yaml, export_yaml, YamlCompileError};
+pub use yaml_ir::{compile_yaml, compile_yaml_with_variant, export_yaml, YamlCompileError};
 
 #[cfg(test)]
 mod tests {

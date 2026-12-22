@@ -90,6 +90,17 @@ pub struct YamlModuleUse {
     pub overrides: BTreeMap<String, YamlComponentOverride>,
 }
 
+/// Assembly SKU variant declaring Do-Not-Populate (`dnp`) components and value/part overrides.
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+pub struct YamlVariant {
+    #[serde(default)]
+    pub description: String,
+    #[serde(default)]
+    pub dnp: Vec<String>,
+    #[serde(default)]
+    pub overrides: BTreeMap<String, YamlComponentOverride>,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct YamlDocument {
     #[serde(default = "default_version")]
@@ -120,6 +131,15 @@ pub struct YamlDocument {
     /// Declarative routing logic: per-net layers/widths/impedances, diff pairs, explicit traces & vias.
     #[serde(default, skip_serializing_if = "RoutingSpec::is_default_empty")]
     pub routing: RoutingSpec,
+    /// Declarative board fabrication & DRC rules + audited waivers (`constraints:`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub constraints: Option<BoardConstraints>,
+    /// Assembly SKU variants (`variants:`) supporting DNP parts and per-part overrides.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub variants: BTreeMap<String, YamlVariant>,
+    /// Executable hardware verification assertions (`assertions:`) evaluated against MNA + DRC.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub assertions: Vec<CircuitAssertion>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub spatial_noise_probes: Vec<SpatialNoiseSource>,
 }
@@ -386,6 +406,15 @@ fn compile_source_into_component(
 
 /// Compiles an OpenCircuit YAML source document into a routed `Circuit` + diagnostics.
 pub fn compile_yaml(yaml_source: &str) -> Result<(Circuit, Vec<String>), YamlCompileError> {
+    compile_yaml_with_variant(yaml_source, None)
+}
+
+/// Compiles an OpenCircuit YAML source document, optionally applying a named assembly `variant`
+/// (Do-Not-Populate `dnp` tags + component parameter overrides).
+pub fn compile_yaml_with_variant(
+    yaml_source: &str,
+    variant_name: Option<&str>,
+) -> Result<(Circuit, Vec<String>), YamlCompileError> {
     let mut doc: YamlDocument = serde_yaml::from_str(yaml_source)?;
     let mut diagnostics = Vec::new();
 
@@ -470,6 +499,44 @@ pub fn compile_yaml(yaml_source: &str) -> Result<(Circuit, Vec<String>), YamlCom
         }
     }
 
+    // 0b. Apply optional named assembly `variant` (DNP exclusions & component overrides)
+    let mut active_variant_out: Option<String> = None;
+    if let Some(vname) = variant_name.filter(|s| !s.trim().is_empty()) {
+        let Some(v) = doc.variants.get(vname).cloned() else {
+            let avail: Vec<&str> = doc.variants.keys().map(|k| k.as_str()).collect();
+            return Err(YamlCompileError::InvalidComponent {
+                id: vname.to_string(),
+                message: format!(
+                    "unknown assembly variant '{vname}' (defined variants: {})",
+                    if avail.is_empty() { "none".into() } else { avail.join(", ") }
+                ),
+            });
+        };
+        for (cid, ov) in &v.overrides {
+            if let Some(comp) = doc.components.get_mut(cid) {
+                if let Some(val) = &ov.value { comp.value = Some(val.clone()); }
+                if let Some(col) = &ov.color { comp.color = Some(col.clone()); }
+                if let Some(lbl) = &ov.label { comp.label = Some(lbl.clone()); }
+                if let Some(pid) = &ov.part_id { comp.part_id = Some(pid.clone()); }
+                if let Some(cl) = ov.closed { comp.closed = Some(cl); }
+            }
+        }
+        for dnp_id in &v.dnp {
+            if let Some(comp) = doc.components.get_mut(dnp_id) {
+                comp.metadata.insert("dnp".into(), "true".into());
+                comp.metadata.insert("fault".into(), "open".into());
+            } else {
+                diagnostics.push(format!("Variant '{vname}': DNP component '{dnp_id}' not found"));
+            }
+        }
+        diagnostics.push(format!(
+            "Applied assembly variant '{vname}': {} DNP, {} override(s)",
+            v.dnp.len(),
+            v.overrides.len()
+        ));
+        active_variant_out = Some(vname.to_string());
+    }
+
     let circuit_id = doc
         .id
         .unwrap_or_else(|| format!("oc-{}", &uuid::Uuid::new_v4().to_string()[..8]));
@@ -507,6 +574,9 @@ pub fn compile_yaml(yaml_source: &str) -> Result<(Circuit, Vec<String>), YamlCom
         layer_stackup: stackup,
     };
     circuit.routing = doc.routing;
+    circuit.constraints = doc.constraints;
+    circuit.assertions = doc.assertions;
+    circuit.active_variant = active_variant_out;
     circuit.spatial_noise_probes = doc.spatial_noise_probes;
 
     // Grid auto-placement fallback when position is omitted
@@ -855,6 +925,9 @@ pub fn export_yaml(circuit: &Circuit) -> Result<String, serde_yaml::Error> {
         components,
         nets,
         routing: circuit.routing.clone(),
+        constraints: circuit.constraints.clone(),
+        variants: BTreeMap::new(),
+        assertions: circuit.assertions.clone(),
         spatial_noise_probes: circuit.spatial_noise_probes.clone(),
     };
 
@@ -1072,5 +1145,55 @@ nets:
         let v12 = circuit.nets.iter().find(|n| n.name == "V12").expect("V12 net");
         assert!(v12.connections.iter().any(|c| c == "CH1_RL.1"));
         assert!(v12.connections.iter().any(|c| c == "CH2_RL.1"));
+    }
+
+    #[test]
+    fn assertions_constraints_and_assembly_variants_compile_and_filter_bom_cpl() {
+        let yaml = r#"
+opencircuit: v1
+id: variant_tdd_board
+name: "Variant & Hardware TDD Spec Test"
+constraints:
+  fab_profile: jlcpcb_4l_standard
+  min_trace_width_mm: 0.15
+  waivers:
+    - { code: DRC-102, target: LED_DBG, reason: "Edge-mounted status indicator", reviewer: "hw-lead" }
+sources:
+  V1: { kind: dc, voltage: 12V, position: [-28, 0] }
+components:
+  R1: { type: resistor, value: 10kohm, position: [-4, 8] }
+  R2: { type: resistor, value: 10kohm, position: [14, -8] }
+  R_DBG: { type: resistor, value: 470ohm, position: [24, 14] }
+  LED_DBG: { type: led, value: 2.0V, color: emerald, position: [36, 14] }
+nets:
+  VIN: [V1.+, R1.1, R_DBG.1]
+  VOUT: [R1.2, R2.1]
+  DBG_A: [R_DBG.2, LED_DBG.A]
+  GND: [V1.-, R2.2, LED_DBG.K]
+variants:
+  production:
+    description: "Production SKU omitting debug LED"
+    dnp: [R_DBG, LED_DBG]
+    overrides:
+      R2: { value: 20kohm }
+assertions:
+  - { id: drc_zero, kind: drc_clean, max_errors: 0 }
+  - { id: vout_check, kind: net_voltage, net: VOUT, target_v: 8.0, tolerance_pct: 2.0 }
+"#;
+        let (circuit, diag) = compile_yaml_with_variant(yaml, Some("production")).expect("variant compile");
+        assert_eq!(circuit.active_variant.as_deref(), Some("production"));
+        assert!(diag.iter().any(|d| d.contains("Applied assembly variant 'production'")));
+        // R2 value overridden to 20kohm
+        assert!((circuit.component("R2").unwrap().params.primary_value - 20_000.0).abs() < 1e-6);
+        // DNP parts remain on copper but are excluded from fitted BOM & CPL
+        assert_eq!(circuit.components.len(), 5);
+        let bom = crate::export::generate_bom(&circuit);
+        assert_eq!(bom.total_components, 3); // V1 + R1 + R2 fitted; R_DBG + LED_DBG excluded
+        let cpl = crate::cam::export_pick_and_place_csv(&circuit);
+        assert!(!cpl.contains("LED_DBG") && !cpl.contains("R_DBG"));
+        assert!(cpl.contains("R1") && cpl.contains("R2"));
+        // Constraints + assertions preserved
+        assert_eq!(circuit.constraints.as_ref().unwrap().fab_profile.as_deref(), Some("jlcpcb_4l_standard"));
+        assert_eq!(circuit.assertions.len(), 2);
     }
 }

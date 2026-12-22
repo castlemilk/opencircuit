@@ -246,6 +246,24 @@
                   <td>Deterministic routing controls: <code>strategy</code>, <code>auto_route</code>, <code>avoid_keepouts</code>, per-net <code>net_rules</code>, <code>diff_pairs</code>, <code>explicit_traces</code>, and <code>explicit_vias</code>.</td>
                 </tr>
                 <tr>
+                  <td><code>constraints</code></td>
+                  <td><code>BoardConstraints</code></td>
+                  <td>Standard 4L</td>
+                  <td>Fab house rules (<code>jlcpcb_4l_standard</code>, <code>oshpark_2l</code>, <code>pcbway_hdi</code>), trace/clearance/drill thresholds, and audited DRC <code>waivers</code> (<code>code</code>, <code>target</code>, <code>reason</code>, <code>reviewer</code>).</td>
+                </tr>
+                <tr>
+                  <td><code>variants</code></td>
+                  <td><code>Map&lt;SKU, Variant&gt;</code></td>
+                  <td><code>{}</code></td>
+                  <td>Named assembly SKUs declaring Do-Not-Populate (<code>dnp[]</code>) parts excluded from BOM/CPL (preserving PCB copper) plus component <code>overrides</code>.</td>
+                </tr>
+                <tr>
+                  <td><code>assertions</code></td>
+                  <td><code>Assertion[]</code></td>
+                  <td><code>[]</code></td>
+                  <td>Executable Hardware TDD contracts (<code>net_voltage</code>, <code>max_temp_c</code>, <code>component_current_ma</code>, <code>led_active</code>, <code>total_power_w</code>, <code>drc_clean</code>) verified automatically in MNA + MCP.</td>
+                </tr>
+                <tr>
                   <td><code>spatial_noise_probes</code></td>
                   <td><code>NoiseSource[]</code></td>
                   <td><code>[]</code></td>

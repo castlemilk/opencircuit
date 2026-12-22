@@ -467,6 +467,9 @@ impl From<pb::Circuit> for Circuit {
                 .collect(),
             spatial_noise_probes: Vec::new(),
             routing: RoutingSpec::default(),
+            constraints: None,
+            assertions: Vec::new(),
+            active_variant: None,
             revision: c.revision,
         };
 

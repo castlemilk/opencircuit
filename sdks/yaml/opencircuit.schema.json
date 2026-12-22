@@ -294,6 +294,69 @@
         }
       }
     },
+    "constraints": {
+      "type": "object",
+      "description": "Board fabrication profile, DRC rule thresholds, and audited waivers.",
+      "properties": {
+        "fab_profile": { "type": "string", "enum": ["jlcpcb_4l_standard", "oshpark_2l", "pcbway_hdi"] },
+        "min_trace_width_mm": { "type": "number", "minimum": 0.05 },
+        "min_clearance_mm": { "type": "number", "minimum": 0.05 },
+        "min_edge_clearance_mm": { "type": "number", "minimum": 0.1 },
+        "power_net_min_width_mm": { "type": "number", "minimum": 0.1 },
+        "min_via_drill_mm": { "type": "number", "minimum": 0.1 },
+        "min_annular_ring_mm": { "type": "number", "minimum": 0.05 },
+        "check_acid_traps": { "type": "boolean" },
+        "waivers": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["code", "reason", "reviewer"],
+            "properties": {
+              "code": { "type": "string" },
+              "target": { "type": "string" },
+              "reason": { "type": "string" },
+              "reviewer": { "type": "string" }
+            }
+          }
+        }
+      }
+    },
+    "variants": {
+      "type": "object",
+      "description": "Named assembly SKU variants with Do-Not-Populate lists and component overrides.",
+      "additionalProperties": {
+        "type": "object",
+        "properties": {
+          "description": { "type": "string" },
+          "dnp": { "type": "array", "items": { "type": "string" } },
+          "overrides": { "type": "object" }
+        }
+      }
+    },
+    "assertions": {
+      "type": "array",
+      "description": "Executable electrical, thermal, and DRC verification assertions (Hardware TDD).",
+      "items": {
+        "type": "object",
+        "required": ["id", "kind"],
+        "properties": {
+          "id": { "type": "string" },
+          "kind": { "type": "string", "enum": ["net_voltage", "max_temp_c", "component_current_ma", "led_active", "total_power_w", "drc_clean"] },
+          "net": { "type": "string" },
+          "component": { "type": "string" },
+          "target_v": { "type": "number" },
+          "tolerance_pct": { "type": "number" },
+          "min_v": { "type": "number" },
+          "max_v": { "type": "number" },
+          "max_c": { "type": "number" },
+          "min_ma": { "type": "number" },
+          "max_ma": { "type": "number" },
+          "min_luminance": { "type": "number" },
+          "max_w": { "type": "number" },
+          "max_errors": { "type": "integer", "minimum": 0 }
+        }
+      }
+    },
     "spatial_noise_probes": {
       "type": "array",
       "items": {

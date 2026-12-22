@@ -779,6 +779,101 @@ pub struct SpatialNoiseSource {
     pub enabled: bool,
 }
 
+/// Executable hardware verification assertion declared inside `assertions:` (Hardware TDD).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AssertionKind {
+    NetVoltage,
+    MaxTempC,
+    ComponentCurrentMa,
+    LedActive,
+    TotalPowerW,
+    DrcClean,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct CircuitAssertion {
+    pub id: String,
+    pub kind: AssertionKind,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub net: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub component: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub target_v: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tolerance_pct: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub min_v: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_v: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_c: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub min_ma: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_ma: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub min_luminance: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_w: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_errors: Option<usize>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct AssertionOutcome {
+    pub id: String,
+    pub kind: AssertionKind,
+    pub passed: bool,
+    pub measured: String,
+    pub expected: String,
+    pub detail: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+pub struct AssertionReport {
+    pub total: usize,
+    pub passed: usize,
+    pub failed: usize,
+    pub all_passed: bool,
+    pub outcomes: Vec<AssertionOutcome>,
+}
+
+/// Scoped, audited DRC waiver requiring explicit code, target, reason, and reviewer.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct DrcWaiver {
+    pub code: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub target: Option<String>,
+    pub reason: String,
+    pub reviewer: String,
+}
+
+/// Declarative board fabrication & DRC constraints declared inside `constraints:`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+pub struct BoardConstraints {
+    /// Optional preset fab profile: `jlcpcb_4l_standard` | `oshpark_2l` | `pcbway_hdi`
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fab_profile: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub min_trace_width_mm: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub min_clearance_mm: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub min_edge_clearance_mm: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub power_net_min_width_mm: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub min_via_drill_mm: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub min_annular_ring_mm: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub check_acid_traps: Option<bool>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub waivers: Vec<DrcWaiver>,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Circuit {
     pub id: String,
@@ -793,6 +888,12 @@ pub struct Circuit {
     pub spatial_noise_probes: Vec<SpatialNoiseSource>,
     #[serde(default)]
     pub routing: RoutingSpec,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub constraints: Option<BoardConstraints>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub assertions: Vec<CircuitAssertion>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub active_variant: Option<String>,
     pub revision: u64,
 }
 
@@ -809,6 +910,9 @@ impl Circuit {
             vias: Vec::new(),
             spatial_noise_probes: Vec::new(),
             routing: RoutingSpec::default(),
+            constraints: None,
+            assertions: Vec::new(),
+            active_variant: None,
             revision: 1,
         }
     }

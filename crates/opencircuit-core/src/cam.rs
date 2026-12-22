@@ -443,9 +443,13 @@ pub fn export_excellon_drill(circuit: &Circuit) -> String {
 }
 
 /// Generates an SMT Pick-and-Place Centroid file (.cpl.csv) compatible with JLCPCB / Altium assembly.
+/// Excludes declared Do-Not-Populate (`metadata.dnp == "true"`) variant components while preserving copper pads.
 pub fn export_pick_and_place_csv(circuit: &Circuit) -> String {
     let mut out = String::from("Designator,Val,Package,Mid X(mm),Mid Y(mm),Rotation,Layer\n");
     for comp in &circuit.components {
+        if comp.metadata.get("dnp").map(|v| v == "true").unwrap_or(false) {
+            continue;
+        }
         let pkg = format!("{:?}", comp.footprint);
         let _ = writeln!(
             out,

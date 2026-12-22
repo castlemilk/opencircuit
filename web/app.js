@@ -11071,6 +11071,19 @@ function wireProStudioFeatures() {
   el("btn-sys-apply-yaml")?.addEventListener("click", () => {
     applySystem3dYaml(el("v2-system-yaml")?.value || "", "Live YAML");
   });
+  el("btn-sys-export-step")?.addEventListener("click", () => {
+    if (!state.engine?.export_system_step_ap214) return;
+    try {
+      const src = el("v2-system-yaml")?.value || "";
+      const step = state.engine.export_system_step_ap214(src);
+      const slug = (lastSystemReport?.system_id || "opencircuit_system").replace(/[^a-zA-Z0-9_-]/g, "_");
+      const solidCount = (step.match(/MANIFOLD_SOLID_BREP/g) || []).length;
+      downloadText(`${slug}.assembly.step`, step, "application/step");
+      setWhisper(`Exported multi-board STEP AP214 mechanical assembly (${solidCount} solids · ${(step.length / 1024).toFixed(1)} KB)`);
+    } catch (e) {
+      setWhisper(`System STEP export error: ${e}`);
+    }
+  });
   el("btn-sys-exit-3d")?.addEventListener("click", () => {
     state.engine?.exit_system_3d_mode?.();
     el("v2-system-editor-wrap")?.classList.add("hidden");

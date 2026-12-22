@@ -133,25 +133,63 @@ impl StepBuilder {
     }
 }
 
-/// Exports the assembled PCB and all mounted 3D components as an ISO-10303-21 STEP AP214 `.step` file.
-pub fn export_board_step_ap214(circuit: &Circuit) -> String {
-    let mut sb = StepBuilder::new(circuit.components.len() + 1);
-    let bt = circuit.board.thickness_mm;
+fn connector_envelope_mm(conn: &ConnectorSpec) -> (f64, f64, f64) {
+    let n_pins = conn.pins.len().max(2) as f64;
+    let body_len = (n_pins * conn.family.pitch_mm() + 2.6).clamp(5.0, 32.0);
+    let body_w = match conn.family {
+        ConnectorFamily::Xt60 => 8.0,
+        ConnectorFamily::UsbC => 7.4,
+        ConnectorFamily::TerminalBlock => 7.6,
+        _ => 5.6,
+    };
+    let body_h = match conn.family {
+        ConnectorFamily::UsbC => 3.2,
+        ConnectorFamily::PinHeader => 2.6,
+        _ => 5.8,
+    };
+    (body_w, body_len, body_h)
+}
 
-    // 1. PCB Board Substrate solid (Z from -bt/2 to +bt/2)
+fn append_board_solids(
+    sb: &mut StepBuilder,
+    prefix: &str,
+    circuit: &Circuit,
+    ox: f64,
+    oy: f64,
+    oz: f64,
+    board_rot_deg: f64,
+) {
+    let bt = circuit.board.thickness_mm;
+    let (bs, bc) = (-board_rot_deg.to_radians()).sin_cos();
+    let xform_xy = |lx: f64, ly: f64| -> (f64, f64) { (ox + lx * bc - ly * bs, oy + lx * bs + ly * bc) };
+    let pfx = if prefix.is_empty() {
+        String::new()
+    } else {
+        format!("{}_", prefix.replace('\'', ""))
+    };
+
+    // 1. PCB Board Substrate solid (Z from oz - bt/2 to oz + bt/2)
     sb.add_solid_box(
-        "PCB_SUBSTRATE",
-        0.0,
-        0.0,
-        0.0,
+        &format!("{pfx}PCB_SUBSTRATE"),
+        ox,
+        oy,
+        oz,
         circuit.board.width_mm * 0.5,
         circuit.board.height_mm * 0.5,
         bt * 0.5,
-        0.0,
+        board_rot_deg,
     );
 
-    // 2. Mounted 3D Electronic Component Envelopes seated atop +bt/2
+    // 2. Mounted 3D Electronic Component Envelopes seated atop oz + bt/2 (skip DNP)
     for comp in &circuit.components {
+        if comp
+            .metadata
+            .get("dnp")
+            .map(|v| v.eq_ignore_ascii_case("true"))
+            .unwrap_or(false)
+        {
+            continue;
+        }
         let (hx, hy) = component_courtyard_half(comp);
         let h_mm = match comp.footprint {
             PackageFootprint::To220 => 14.5,
@@ -163,20 +201,68 @@ pub fn export_board_step_ap214(circuit: &Circuit) -> String {
             PackageFootprint::Soic8 | PackageFootprint::Dip8 | PackageFootprint::Qfp32 => 3.2,
             _ => 1.8,
         };
-        let safe_name = format!("{}_{:?}", comp.id, comp.footprint).replace('\'', "");
+        let (wx, wy) = xform_xy(comp.position_mm.x, -comp.position_mm.y);
+        let safe_name = format!("{pfx}{}_{:?}", comp.id, comp.footprint).replace('\'', "");
         sb.add_solid_box(
             &safe_name,
-            comp.position_mm.x,
-            -comp.position_mm.y,
-            bt * 0.5 + h_mm * 0.5,
+            wx,
+            wy,
+            oz + bt * 0.5 + h_mm * 0.5,
             (hx * 0.78).max(0.9),
             (hy * 0.78).max(0.9),
             h_mm * 0.5,
-            comp.rotation_deg,
+            board_rot_deg + comp.rotation_deg,
         );
     }
 
-    let safe_title = circuit.name.replace('\'', "");
+    // 3. Off-board / Board-to-Board Shrouded Connectors (`connectors[]`)
+    for conn in &circuit.connectors {
+        let (bw, bl, bh) = connector_envelope_mm(conn);
+        let (wx, wy) = xform_xy(conn.position_mm.x, -conn.position_mm.y);
+        let cz = match conn.side {
+            ConnectorSide::Bottom => oz - bt * 0.5 - bh * 0.5,
+            ConnectorSide::Top | ConnectorSide::Edge => oz + bt * 0.5 + bh * 0.5,
+        };
+        let safe_name = format!("{pfx}CONN_{}_{:?}", conn.id, conn.family).replace('\'', "");
+        sb.add_solid_box(
+            &safe_name,
+            wx,
+            wy,
+            cz,
+            bw * 0.5,
+            bl * 0.5,
+            bh * 0.5,
+            board_rot_deg + conn.rotation_deg,
+        );
+    }
+
+    // 4. Stacked Mezzanine M3 Brass Standoffs when board sits elevated > 3mm above Z=0
+    if oz > 3.0 {
+        let sx = (circuit.board.width_mm * 0.5 - 4.5).max(8.0);
+        let sy = (circuit.board.height_mm * 0.5 - 4.5).max(8.0);
+        let h = (oz - bt * 0.5).max(1.0);
+        for (idx, (lx, ly)) in [(-sx, -sy), (sx, -sy), (sx, sy), (-sx, sy)]
+            .into_iter()
+            .enumerate()
+        {
+            let (wx, wy) = xform_xy(lx, ly);
+            sb.add_solid_box(
+                &format!("{pfx}M3_STANDOFF_{}", idx + 1),
+                wx,
+                wy,
+                h * 0.5,
+                2.5,
+                2.5,
+                h * 0.5,
+                board_rot_deg,
+            );
+        }
+    }
+}
+
+fn finalize_step_document(file_stem: &str, title: &str, description: &str, sb: &StepBuilder) -> String {
+    let safe_title = title.replace('\'', "");
+    let safe_desc = description.replace('\'', "");
     let solids_list = sb
         .solids
         .iter()
@@ -187,15 +273,15 @@ pub fn export_board_step_ap214(circuit: &Circuit) -> String {
     format!(
         "ISO-10303-21;
 HEADER;
-FILE_DESCRIPTION(('OpenCircuit 3D PCB Mechanical Assembly'),'2;1');
-FILE_NAME('{}.step','2026-12-17T00:00:00',('OpenCircuit'),('OpenCircuit EDA'),'OpenCircuit STEP AP214','OpenCircuit','');
+FILE_DESCRIPTION(('{safe_desc}'),'2;1');
+FILE_NAME('{}.step','2026-12-23T00:00:00',('OpenCircuit'),('OpenCircuit EDA'),'OpenCircuit STEP AP214','OpenCircuit','');
 FILE_SCHEMA(('AUTOMOTIVE_DESIGN {{ 1 0 10303 214 1 1 1 1 }}'));
 ENDSEC;
 DATA;
 #1 = APPLICATION_CONTEXT('automotive design');
 #2 = APPLICATION_PROTOCOL_DEFINITION('international standard','automotive_design',2000,#1);
 #3 = PRODUCT_CONTEXT('',#1,'mechanical');
-#4 = PRODUCT('{safe_title}','{safe_title}','OpenCircuit PCB Assembly',(#3));
+#4 = PRODUCT('{safe_title}','{safe_title}','{safe_desc}',(#3));
 #5 = PRODUCT_DEFINITION_FORMATION('','',#4);
 #6 = PRODUCT_DEFINITION_CONTEXT('part definition',#1,'design');
 #7 = PRODUCT_DEFINITION('design','',#5,#6);
@@ -214,7 +300,89 @@ DATA;
 ENDSEC;
 END-ISO-10303-21;
 ",
-        circuit.id.replace(' ', "_"),
+        file_stem.replace(' ', "_"),
         body = sb.body,
     )
+}
+
+/// Exports the assembled PCB, mounted 3D components, and connectors as an ISO-10303-21 STEP AP214 `.step` file.
+pub fn export_board_step_ap214(circuit: &Circuit) -> String {
+    let mut sb = StepBuilder::new(circuit.components.len() + circuit.connectors.len() + 1);
+    append_board_solids(&mut sb, "", circuit, 0.0, 0.0, 0.0, 0.0);
+    finalize_step_document(
+        &circuit.id,
+        &circuit.name,
+        "OpenCircuit 3D PCB Mechanical Assembly",
+        &sb,
+    )
+}
+
+/// Exports a full multi-board `SystemManifest` (`opencircuit_system: v1` — Pillar 10) as a single combined
+/// ISO-10303-21 STEP AP214 mechanical assembly containing all PCBs at `position_3d_mm` / `rotation_deg`,
+/// all populated 3D components, shrouded connectors, and stacked mezzanine M3 brass standoffs.
+pub fn export_system_step_ap214(manifest: &crate::system::SystemManifest) -> Result<String, String> {
+    let boards = crate::system::compile_system_boards(manifest)?;
+    let est_solids: usize = boards
+        .iter()
+        .map(|(n, c)| {
+            c.components.len() + c.connectors.len() + 1 + if n.position_3d_mm[2] > 3.0 { 4 } else { 0 }
+        })
+        .sum();
+    let mut sb = StepBuilder::new(est_solids.max(4));
+    let mut min_x = f64::INFINITY;
+    let mut max_x = f64::NEG_INFINITY;
+    let mut min_y = f64::INFINITY;
+    let mut max_y = f64::NEG_INFINITY;
+    let mut min_z = f64::INFINITY;
+    let mut max_z = f64::NEG_INFINITY;
+
+    for (node, circuit) in &boards {
+        let ox = node.position_3d_mm[0];
+        let oy = -node.position_3d_mm[1];
+        let oz = node.position_3d_mm[2];
+        let rot_z = node.rotation_deg[2];
+        append_board_solids(&mut sb, &node.id, circuit, ox, oy, oz, rot_z);
+        min_x = min_x.min(ox - circuit.board.width_mm * 0.5);
+        max_x = max_x.max(ox + circuit.board.width_mm * 0.5);
+        min_y = min_y.min(oy - circuit.board.height_mm * 0.5);
+        max_y = max_y.max(oy + circuit.board.height_mm * 0.5);
+        min_z = min_z.min(oz - circuit.board.thickness_mm * 0.5);
+        max_z = max_z.max(oz + circuit.board.thickness_mm * 0.5 + 14.5);
+    }
+
+    let span_x = (max_x - min_x).max(0.0);
+    let span_y = (max_y - min_y).max(0.0);
+    let span_z = (max_z - min_z).max(0.0);
+    let desc = format!(
+        "OpenCircuit Multi-Board 3D System Assembly ({} PCBs, {} solids, {:.1}x{:.1}x{:.1}mm)",
+        boards.len(),
+        sb.solids.len(),
+        span_x,
+        span_y,
+        span_z
+    );
+    Ok(finalize_step_document(&manifest.id, &manifest.name, &desc, &sb))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn system_step_ap214_exports_multi_board_solids_connectors_and_standoffs() {
+        let m = crate::system::parse_system_manifest(
+            crate::system::sample_stacked_mezzanine_system_yaml(),
+        )
+        .unwrap();
+        let step = export_system_step_ap214(&m).unwrap();
+        assert!(step.starts_with("ISO-10303-21;"));
+        assert!(step.trim_end().ends_with("END-ISO-10303-21;"));
+        assert!(step.contains("MANIFOLD_SOLID_BREP('carrier_main_PCB_SUBSTRATE'"));
+        assert!(step.contains("MANIFOLD_SOLID_BREP('remote_sensor_PCB_SUBSTRATE'"));
+        assert!(step.contains("MANIFOLD_SOLID_BREP('carrier_main_CONN_J_REMOTE_JstXh'"));
+        assert!(step.contains("MANIFOLD_SOLID_BREP('remote_sensor_CONN_J1_SENS_JstXh'"));
+        assert!(step.contains("MANIFOLD_SOLID_BREP('remote_sensor_M3_STANDOFF_1'"));
+        assert!(step.contains("MANIFOLD_SOLID_BREP('remote_sensor_M3_STANDOFF_4'"));
+        assert!(step.contains("2 PCBs,"));
+    }
 }

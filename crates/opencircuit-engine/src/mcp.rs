@@ -1124,9 +1124,22 @@ impl McpServer {
                     .map(str::trim)
                     .filter(|s| !s.is_empty())
                     .unwrap_or_else(|| opencircuit_core::sample_dual_board_system_yaml());
+                let include_step = args
+                    .get("include_step")
+                    .and_then(|v| v.as_bool())
+                    .unwrap_or(false);
                 let manifest = opencircuit_core::parse_system_manifest(yaml_src)?;
                 let report = opencircuit_core::compile_and_verify_system(&manifest)?;
-                serde_json::to_value(report).map_err(|e| format!("Serialize error: {e}"))
+                let mut val = serde_json::to_value(report)
+                    .map_err(|e| format!("Serialize error: {e}"))?;
+                if include_step {
+                    let step = opencircuit_core::export_system_step_ap214(&manifest)?;
+                    if let Some(obj) = val.as_object_mut() {
+                        obj.insert("step_bytes".into(), json!(step.len()));
+                        obj.insert("system_step_ap214".into(), json!(step));
+                    }
+                }
+                Ok(val)
             }
             other => Err(format!("Unknown OpenCircuit MCP tool '{other}'")),
         }
@@ -1553,11 +1566,12 @@ fn tool_definitions() -> Vec<Value> {
         }),
         json!({
             "name": "verify_system_assembly",
-            "description": "Compile and verify a multi-board `opencircuit_system: v1` assembly manifest linking multiple OpenCircuit PCBs via cable harnesses: runs SYS-501 continuity/polarity checks, SYS-502 temperature-adjusted ASTM B258 cable IR drop & ampacity checks, computes deterministic `system_sha256`, and emits unified `system_bom_csv` + `system_wirelist_csv`.",
+            "description": "Compile and verify a multi-board `opencircuit_system: v1` assembly manifest linking multiple OpenCircuit PCBs via cable harnesses: runs SYS-501 continuity/polarity checks, SYS-502 temperature-adjusted ASTM B258 cable IR drop & ampacity checks, computes deterministic `system_sha256`, and emits unified `system_bom_csv`, `system_wirelist_csv`, and optional combined ISO-10303-21 AP214 `.step` mechanical assembly.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
-                    "system_yaml": { "type": "string", "description": "Multi-board `opencircuit_system: v1` YAML or JSON manifest (omit to verify the built-in 2-board Industrial Controller + Remote Sensor showcase)" }
+                    "system_yaml": { "type": "string", "description": "Multi-board `opencircuit_system: v1` YAML or JSON manifest (omit to verify the built-in 2-board Industrial Controller + Remote Sensor showcase)" },
+                    "include_step": { "type": "boolean", "default": false, "description": "When true, include combined ISO-10303-21 STEP AP214 multi-board mechanical assembly (`system_step_ap214`) with all PCBs, components, connectors, and brass standoffs" }
                 }
             }
         }),

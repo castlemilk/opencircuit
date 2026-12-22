@@ -3072,6 +3072,21 @@ mod browser {
             self.system_mode
         }
 
+        /// Exports the active multi-board `opencircuit_system: v1` manifest as a combined ISO-10303-21 STEP AP214 mechanical assembly.
+        pub fn export_system_step_ap214(&self, system_yaml: &str) -> Result<String, JsValue> {
+            let src = if system_yaml.trim().is_empty() {
+                self.system_yaml_active
+                    .as_deref()
+                    .unwrap_or_else(|| opencircuit_core::sample_stacked_mezzanine_system_yaml())
+            } else {
+                system_yaml
+            };
+            let manifest = opencircuit_core::parse_system_manifest(src)
+                .map_err(|e| JsValue::from_str(&e))?;
+            opencircuit_core::export_system_step_ap214(&manifest)
+                .map_err(|e| JsValue::from_str(&e))
+        }
+
         fn rebuild_system_3d_scene_internal(
             &mut self,
             system_yaml: &str,

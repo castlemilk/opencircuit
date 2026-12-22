@@ -1160,6 +1160,24 @@ impl eframe::App for OpenCircuitApp {
                             }
                             self.mesh_dirty = true;
                         }
+                        if ui.small_button("📐 System .STEP").clicked() {
+                            let src = if self.system_3d_stacked {
+                                opencircuit_core::sample_stacked_mezzanine_system_yaml()
+                            } else {
+                                opencircuit_core::sample_dual_board_system_yaml()
+                            };
+                            if let Ok(m) = opencircuit_core::parse_system_manifest(src) {
+                                if let Ok(step) = opencircuit_core::export_system_step_ap214(&m) {
+                                    let path = format!("{}.assembly.step", m.id);
+                                    let _ = std::fs::write(&path, &step);
+                                    let solids = step.matches("MANIFOLD_SOLID_BREP").count();
+                                    self.status_toast = format!(
+                                        "Exported multi-board STEP AP214 -> {path} ({solids} solids, {:.1} KB)",
+                                        step.len() as f64 / 1024.0
+                                    );
+                                }
+                            }
+                        }
                         ui.label(
                             RichText::new(&self.lab_stats_summary)
                                 .monospace()

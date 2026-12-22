@@ -510,7 +510,17 @@ impl RenderService for EngineService {
             .state
             .resolve_circuit(&req.circuit_id, req.inline_circuit)?;
         let camera_state: core::CameraState = req.camera.map(Into::into).unwrap_or_default();
-        let settings: core::RenderSettings = req.settings.map(Into::into).unwrap_or_default();
+        let mut settings: core::RenderSettings = req.settings.map(Into::into).unwrap_or_default();
+        settings.width_px = if settings.width_px == 0 {
+            1280
+        } else {
+            settings.width_px.clamp(64, 3840)
+        };
+        settings.height_px = if settings.height_px == 0 {
+            720
+        } else {
+            settings.height_px.clamp(64, 2160)
+        };
         let sim_frame: Option<core::SimulationFrame> = req.sim_frame.map(Into::into);
         let state = self.state.clone();
 
@@ -796,4 +806,172 @@ async fn main() -> Result<()> {
     }
 
     Ok(())
+}
+
+#[cfg(test)]
+mod grpc_e2e_tests {
+    use super::*;
+    use tokio_stream::StreamExt;
+
+    #[tokio::test]
+    async fn grpc_circuit_and_simulation_service_e2e() {
+        let svc = EngineService {
+            state: Arc::new(EngineState::new()),
+        };
+
+        // 1. ListPresets & LoadPreset
+        let presets = svc
+            .list_presets(Request::new(pb::ListPresetsRequest {}))
+            .await
+            .expect("list_presets")
+            .into_inner();
+        assert!(presets.presets.len() >= 8);
+
+        let loaded = svc
+            .load_preset(Request::new(pb::LoadPresetRequest {
+                preset_id: "mosfet_led_driver".into(),
+            }))
+            .await
+            .expect("load_preset")
+            .into_inner();
+        assert!(loaded.circuit.is_some());
+
+        // 2. CompileYaml (with Spec v2 bridges) + ExportYaml roundtrip + ListCircuits
+        let yaml = r#"
+opencircuit: v1
+name: gRPC E2E Schmitt Divider
+components:
+  V1: { type: voltage_source, value: 3.3V }
+  R1: { type: resistor, value: 5k }
+  R2: { type: resistor, value: 10k }
+  R3: { type: resistor, value: 10k }
+nets:
+  VCC: [V1.+, R1.1]
+  SENSE: [R1.2, R2.1]
+  DIG_OUT: [R3.1]
+  GND: [V1.-, R2.2, R3.2]
+domains:
+  SENSE: { kind: analog, voltage_nom_v: 3.3 }
+  DIG_OUT: { kind: digital, voltage_nom_v: 5.0 }
+bridges:
+  - id: BR1
+    kind: schmitt_comparator
+    from_net: SENSE
+    to_net: DIG_OUT
+    v_il_v: 1.0
+    v_ih_v: 2.0
+"#;
+        let compiled = svc
+            .compile_yaml(Request::new(pb::CompileYamlRequest {
+                yaml_source: yaml.into(),
+                persist: true,
+            }))
+            .await
+            .expect("compile_yaml")
+            .into_inner();
+        let circ = compiled.circuit.expect("compiled circuit");
+        let cid = circ.id.clone();
+
+        let exported = svc
+            .export_yaml(Request::new(pb::ExportYamlRequest {
+                circuit_id: cid.clone(),
+            }))
+            .await
+            .expect("export_yaml")
+            .into_inner();
+        assert!(exported.yaml_source.contains("BR1"));
+
+        // 3. EvaluateOperatingPoint (DC) -> verifies active bridge drives ~5.0V on DIG_OUT over gRPC!
+        let dc = svc
+            .evaluate_operating_point(Request::new(pb::EvaluateOperatingPointRequest {
+                circuit_id: cid.clone(),
+                inline_circuit: None,
+                ambient_temp_c: 25.0,
+            }))
+            .await
+            .expect("evaluate_operating_point")
+            .into_inner();
+        let dc_frame = dc.frame.expect("dc frame");
+        let v_dig = *dc_frame.node_voltages_v.get("DIG_OUT").unwrap_or(&0.0);
+        assert!(
+            (v_dig - 5.0).abs() < 0.25,
+            "expected gRPC DC op active bridge DIG_OUT≈5.0V, got {v_dig}"
+        );
+
+        // 4. RunSimulation (Transient + AC Sweep)
+        let sim_res = svc
+            .run_simulation(Request::new(pb::RunSimulationRequest {
+                circuit_id: cid.clone(),
+                inline_circuit: None,
+                config: Some(pb::SimulationConfig {
+                    mode: pb::AnalysisMode::Transient as i32,
+                    time_step_s: 0.005,
+                    duration_s: 0.03,
+                    ambient_temp_c: 25.0,
+                    include_parasitics: true,
+                    include_thermal: true,
+                    ..Default::default()
+                }),
+            }))
+            .await
+            .expect("run_simulation")
+            .into_inner()
+            .result
+            .expect("sim result");
+        assert!(sim_res.frames.len() >= 5);
+
+        // 5. StreamSimulation (Server streaming RPC)
+        let mut stream = svc
+            .stream_simulation(Request::new(pb::StreamSimulationRequest {
+                circuit_id: cid.clone(),
+                inline_circuit: None,
+                config: None,
+                frame_count: 6,
+                target_fps: 0.0,
+            }))
+            .await
+            .expect("stream_simulation")
+            .into_inner();
+        let mut streamed_frames = 0usize;
+        while let Some(item) = stream.next().await {
+            let msg = item.expect("stream frame ok");
+            assert!(msg.frame.is_some());
+            streamed_frames += 1;
+        }
+        assert_eq!(streamed_frames, 6);
+
+        // 6. AutoRouteBoard, DeleteCircuit, and Error Path Validation
+        let routed = svc
+            .auto_route_board(Request::new(pb::AutoRouteBoardRequest {
+                circuit_id: cid.clone(),
+            }))
+            .await
+            .expect("auto_route_board")
+            .into_inner();
+        assert!(routed.circuit.is_some());
+
+        let del = svc
+            .delete_circuit(Request::new(pb::DeleteCircuitRequest {
+                circuit_id: cid.clone(),
+            }))
+            .await
+            .expect("delete_circuit")
+            .into_inner();
+        assert!(del.deleted);
+
+        // Deleted circuit must return NotFound
+        let missing = svc
+            .get_circuit(Request::new(pb::GetCircuitRequest { circuit_id: cid }))
+            .await;
+        assert_eq!(missing.unwrap_err().code(), tonic::Code::NotFound);
+
+        // Malformed YAML must return InvalidArgument (never panic)
+        let bad_yaml = svc
+            .compile_yaml(Request::new(pb::CompileYamlRequest {
+                yaml_source: ":::not valid yaml[[[".into(),
+                persist: false,
+            }))
+            .await;
+        assert_eq!(bad_yaml.unwrap_err().code(), tonic::Code::InvalidArgument);
+    }
 }

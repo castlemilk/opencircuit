@@ -31,6 +31,8 @@ jobs:
         run: cargo check --manifest-path crates/Cargo.toml --target wasm32-unknown-unknown -p opencircuit-wasm
       - name: Run 22-benchmark release checkpoint & anomaly gate
         run: cargo run --manifest-path crates/Cargo.toml --release -p opencircuit-engine -- bench --label ci --fail-on-regression 100
+      - name: Run 16-brief MCP synthesis benchmark
+        run: node benchmarks/mcp_llm_bench.mjs
 
   go-gateway:
     name: Connect-Go Gateway & Go SDK
@@ -42,9 +44,9 @@ jobs:
       - uses: actions/setup-go@v5
         with:
           go-version: "1.24"
-      - name: Test Connect-Go Server
+      - name: Test Connect-Go Server (with race detector & SQLite E2E)
         working-directory: server
-        run: go test ./...
+        run: go test -race ./...
       - name: Test Go SDK
         working-directory: sdks/go
         run: go test ./...
@@ -62,6 +64,8 @@ jobs:
       - name: Build & test TypeScript SDK
         working-directory: sdks/typescript
         run: npm install && npm run build && node --test tests/sdk.test.mjs
+      - name: Run Web Studio & Static Server E2E hardening check
+        run: node scripts/e2e-web-check.mjs
 
   python-sdk:
     name: Python SDK

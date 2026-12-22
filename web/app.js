@@ -9341,13 +9341,13 @@ function scheduleSqliteCmdKSearch(rawQ) {
       state.cmdkSqliteQuery = rawQ;
       state.cmdkSqliteItems = (data.results || []).slice(0, 8).map((r) => ({
         group: "SQLite Workspace DB (Runs · Notes · Revisions)",
-        title: `${r.title || r.id}`,
-        sub: r.snippet || `${r.kind} · ${r.circuitId || r.projectId || ""}`,
+        title: escapeHtml(r.title || r.id),
+        sub: escapeHtml(r.snippet || `${r.kind} · ${r.circuitId || r.projectId || ""}`),
         desc: `Stored in embedded SQLite WAL (${r.kind})`,
-        badge: String(r.kind || "db").toUpperCase(),
+        badge: escapeHtml(String(r.kind || "db").toUpperCase()),
         tag: "SQLITE",
         icon: "layers",
-        action: () => {
+        run: () => {
           if (r.kind === "project" && r.projectId && typeof switchToProject === "function") {
             switchToProject(r.projectId);
           } else {

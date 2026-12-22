@@ -473,6 +473,142 @@ assertions:
       };
     },
   },
+  {
+    id: "13_typed_domains_and_bridges",
+    title: "Mixed-Signal Typed Domains + Explicit Boundary Bridges (ERC-405/406)",
+    async run(client) {
+      const yaml = `opencircuit: v1
+id: bench_13_domains_bridges
+name: "Mixed-Signal Sense + Schmitt Interface"
+domains:
+  V3V3: { kind: power, voltage_nom_v: 3.3 }
+  SENSE_ANALOG: { kind: analog, voltage_nom_v: 3.3 }
+  DIG_OUT: { kind: digital, voltage_nom_v: 3.3, width_bits: 1, clock_domain: SYS_CLK }
+bridges:
+  - id: BR_CMP1
+    kind: schmitt_comparator
+    from_net: SENSE_ANALOG
+    to_net: DIG_OUT
+    v_il_v: 0.9
+    v_ih_v: 2.1
+    hysteresis_v: 0.4
+    sample_period_ns: 25
+sources:
+  V1: { kind: dc, voltage: 3.3V, position: [-30, 0] }
+components:
+  R1: { type: resistor, value: 10kohm, position: [-10, 10] }
+  R2: { type: resistor, value: 10kohm, position: [10, 10] }
+  R3: { type: resistor, value: 10kohm, position: [24, -8] }
+nets:
+  V3V3: [V1.+, R1.1]
+  SENSE_ANALOG: [R1.2, R2.1]
+  DIG_OUT: [R2.2, R3.1]
+  GND: [V1.-, R3.2]
+assertions:
+  - { id: drc_zero, kind: drc_clean, max_errors: 0 }
+  - { id: dig_safe, kind: net_voltage, net: DIG_OUT, min_v: 0.5, max_v: 3.3 }
+`;
+      const r = await callTool(client, "build_and_verify_circuit", {
+        yaml_source: yaml,
+        auto_fix_drc: true,
+        run_simulation: true,
+      });
+      const sc = r.structuredContent;
+      const hasErc405or406 = (sc.drc_violations || []).some((v) => v.code === "ERC-405" || v.code === "ERC-406");
+      const ok =
+        !r.isError &&
+        sc.drc_errors === 0 &&
+        !hasErc405or406 &&
+        sc.counts.domains === 3 &&
+        sc.counts.bridges === 1 &&
+        sc.assertions.all_passed === true;
+      return {
+        ok,
+        drc_errors: sc.drc_errors,
+        turns: 1,
+        detail: `${sc.counts.domains} domains · ${sc.counts.bridges} bridge · ERC-405/406 clean · DIG_OUT=${sc.simulation.node_voltages_v.DIG_OUT.toFixed(2)}V`,
+      };
+    },
+  },
+  {
+    id: "14_custom_outline_cutouts_zones",
+    title: "Non-Rect Outline + Milling Cutouts + Multi-Layer Copper Zones (DRC-303/304)",
+    async run(client) {
+      const yaml = `opencircuit: v1
+id: bench_14_outline_zones
+name: "Chamfered Isolated 4L Board"
+board:
+  width_mm: 100
+  height_mm: 64
+  layers: 4
+  outline: [[-50, -32], [50, -32], [50, 22], [40, 32], [-50, 32]]
+  cutouts:
+    - id: HV_SLOT1
+      label: "Creepage Isolation Slot"
+      center_mm: { x: 0, y: -22 }
+      width_mm: 14
+      height_mm: 2.5
+      plated: false
+layers:
+  - { name: top, role: signal, copper_oz: 1.0 }
+  - { name: inner1, role: ground_plane, net: GND, copper_oz: 1.0 }
+  - { name: inner2, role: power_plane, net: V5, copper_oz: 1.0 }
+  - { name: bottom, role: signal, copper_oz: 1.0 }
+zones:
+  - id: Z_AGND
+    net: GND
+    layer: inner1
+    outline: [[-42, -14], [-6, -14], [-6, 22], [-42, 22]]
+    clearance_mm: 0.30
+    thermal_spokes: true
+    priority: 1
+  - id: Z_V5_ISLAND
+    net: V5
+    layer: inner2
+    outline: [[6, -14], [42, -14], [42, 22], [6, 22]]
+    clearance_mm: 0.30
+    thermal_spokes: true
+    priority: 2
+sources:
+  V1: { kind: dc, voltage: 5V, position: [-28, 6] }
+components:
+  R1: { type: resistor, value: 330ohm, position: [0, 8] }
+  D1: { type: led, value: 2.0V, color: emerald, position: [24, 8] }
+nets:
+  V5: [V1.+, R1.1]
+  LED_A: [R1.2, D1.A]
+  GND: [V1.-, D1.K]
+assertions:
+  - { id: drc_zero, kind: drc_clean, max_errors: 0 }
+  - { id: led_lit, kind: led_active, component: D1, min_luminance: 0.1 }
+`;
+      const r = await callTool(client, "build_and_verify_circuit", {
+        yaml_source: yaml,
+        auto_fix_drc: true,
+        run_simulation: true,
+      });
+      const sc = r.structuredContent;
+      const cam = await callTool(client, "export_fabrication", {
+        circuit_id: sc.circuit_id,
+        format: "cam_manifest",
+      });
+      const files = cam.structuredContent.files || [];
+      const ok =
+        !r.isError &&
+        sc.drc_errors === 0 &&
+        sc.board.outline_vertices === 5 &&
+        sc.board.cutouts === 1 &&
+        sc.board.zones === 2 &&
+        sc.assertions.all_passed === true &&
+        files.length === 11;
+      return {
+        ok,
+        drc_errors: sc.drc_errors,
+        turns: 2,
+        detail: `5-pt outline · 1 cutout · 2 zones · ${files.length} CAM files · assertions ${sc.assertions.passed}/${sc.assertions.total}`,
+      };
+    },
+  },
 ];
 
 async function main() {

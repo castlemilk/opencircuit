@@ -140,6 +140,15 @@ pub struct YamlDocument {
     /// Executable hardware verification assertions (`assertions:`) evaluated against MNA + DRC.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub assertions: Vec<CircuitAssertion>,
+    /// Typed electrical net domains (`domains:`) — analog, digital, power, RF, mixed.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub domains: BTreeMap<String, NetDomainSpec>,
+    /// Explicit cross-domain mixed-signal boundary models (`bridges:`).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub bridges: Vec<DomainBridgeSpec>,
+    /// Net-bound polygon copper pour zones (`zones:`) on top/inner1/inner2/bottom layers.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub zones: Vec<CopperZone>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub spatial_noise_probes: Vec<SpatialNoiseSource>,
 }
@@ -174,6 +183,12 @@ pub struct YamlBoard {
     pub mounting_holes: Vec<MountingHole>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub layer_stackup: Vec<BoardLayerSpec>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub outline: Vec<[f64; 2]>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub cutouts: Vec<BoardCutout>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub zones: Vec<CopperZone>,
 }
 
 fn default_board_w() -> f64 {
@@ -207,6 +222,9 @@ impl Default for YamlBoard {
             keepouts: Vec::new(),
             mounting_holes: Vec::new(),
             layer_stackup: Vec::new(),
+            outline: Vec::new(),
+            cutouts: Vec::new(),
+            zones: Vec::new(),
         }
     }
 }
@@ -556,6 +574,9 @@ pub fn compile_yaml_with_variant(
         doc.board.layers
     };
 
+    let mut merged_zones = doc.board.zones;
+    merged_zones.extend(doc.zones);
+
     circuit.board = BoardConfig {
         width_mm: doc.board.width_mm,
         height_mm: doc.board.height_mm,
@@ -572,11 +593,16 @@ pub fn compile_yaml_with_variant(
         keepouts: doc.board.keepouts,
         mounting_holes: doc.board.mounting_holes,
         layer_stackup: stackup,
+        outline: doc.board.outline,
+        cutouts: doc.board.cutouts,
+        zones: merged_zones,
     };
     circuit.routing = doc.routing;
     circuit.constraints = doc.constraints;
     circuit.assertions = doc.assertions;
     circuit.active_variant = active_variant_out;
+    circuit.net_domains = doc.domains;
+    circuit.bridges = doc.bridges;
     circuit.spatial_noise_probes = doc.spatial_noise_probes;
 
     // Grid auto-placement fallback when position is omitted
@@ -917,6 +943,9 @@ pub fn export_yaml(circuit: &Circuit) -> Result<String, serde_yaml::Error> {
             keepouts: circuit.board.keepouts.clone(),
             mounting_holes: circuit.board.mounting_holes.clone(),
             layer_stackup: Vec::new(),
+            outline: circuit.board.outline.clone(),
+            cutouts: circuit.board.cutouts.clone(),
+            zones: Vec::new(),
         },
         layers: circuit.board.layer_stackup.clone(),
         modules: BTreeMap::new(),
@@ -928,6 +957,9 @@ pub fn export_yaml(circuit: &Circuit) -> Result<String, serde_yaml::Error> {
         constraints: circuit.constraints.clone(),
         variants: BTreeMap::new(),
         assertions: circuit.assertions.clone(),
+        domains: circuit.net_domains.clone(),
+        bridges: circuit.bridges.clone(),
+        zones: circuit.board.zones.clone(),
         spatial_noise_probes: circuit.spatial_noise_probes.clone(),
     };
 
@@ -1195,5 +1227,71 @@ assertions:
         // Constraints + assertions preserved
         assert_eq!(circuit.constraints.as_ref().unwrap().fab_profile.as_deref(), Some("jlcpcb_4l_standard"));
         assert_eq!(circuit.assertions.len(), 2);
+    }
+
+    #[test]
+    fn domains_bridges_custom_outline_cutouts_and_zones_roundtrip() {
+        let yaml = r#"
+opencircuit: v1
+id: mixed_signal_island_pcb
+name: "Mixed-Signal Isolated PCB"
+board:
+  width_mm: 100
+  height_mm: 64
+  layers: 4
+  outline: [[-50, -32], [50, -32], [50, 22], [40, 32], [-50, 32]]
+  cutouts:
+    - id: HV_SLOT1
+      label: "Analog/Digital Isolation Slot"
+      center_mm: { x: 0, y: -22 }
+      width_mm: 12
+      height_mm: 2.5
+      plated: false
+zones:
+  - id: Z_AGND
+    net: GND
+    layer: inner1
+    outline: [[-42, -24], [-8, -24], [-8, 24], [-42, 24]]
+    clearance_mm: 0.3
+    thermal_spokes: true
+    priority: 1
+domains:
+  SENSE_ANALOG: { kind: analog, voltage_nom_v: 3.3 }
+  DIG_CTRL: { kind: digital, voltage_nom_v: 3.3, width_bits: 1, clock_domain: SYS_CLK }
+  V3V3: { kind: power, voltage_nom_v: 3.3 }
+bridges:
+  - id: BR_ADC1
+    kind: schmitt_comparator
+    from_net: SENSE_ANALOG
+    to_net: DIG_CTRL
+    v_il_v: 0.9
+    v_ih_v: 2.1
+    hysteresis_v: 0.4
+    sample_period_ns: 20
+sources:
+  V1: { kind: dc, voltage: 3.3V, position: [-32, 0] }
+components:
+  R1: { type: resistor, value: 10kohm, position: [-14, 10] }
+  R2: { type: resistor, value: 10kohm, position: [14, 10] }
+nets:
+  V3V3: [V1.+, R1.1]
+  SENSE_ANALOG: [R1.2, R2.1]
+  DIG_CTRL: [R2.2]
+  GND: [V1.-]
+"#;
+        let (circuit, _diag) = compile_yaml(yaml).expect("pillar 4+6 yaml compiles");
+        assert_eq!(circuit.board.outline.len(), 5);
+        assert_eq!(circuit.board.cutouts.len(), 1);
+        assert_eq!(circuit.board.zones.len(), 1);
+        assert_eq!(circuit.net_domains.len(), 3);
+        assert_eq!(circuit.bridges.len(), 1);
+
+        let exported = export_yaml(&circuit).expect("export yaml");
+        let (rebuilt, _) = compile_yaml(&exported).expect("re-compile exported yaml");
+        assert_eq!(rebuilt.board.outline.len(), 5);
+        assert_eq!(rebuilt.board.cutouts.len(), 1);
+        assert_eq!(rebuilt.board.zones.len(), 1);
+        assert_eq!(rebuilt.net_domains.len(), 3);
+        assert_eq!(rebuilt.bridges.len(), 1);
     }
 }

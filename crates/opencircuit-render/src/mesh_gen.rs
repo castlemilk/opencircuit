@@ -1917,6 +1917,159 @@ pub fn build_circuit_scene(
         }
     }
 
+    // 4g. Internal PCB Milling Cutouts / Isolation Slots (`board.cutouts[]`) & Custom Outline Accent
+    if !circuit.board.cutouts.is_empty() {
+        let slot_h = bt + 0.18 + y_cu_off * 2.0;
+        let slot_mid_y = 0.0f32;
+        let void_col = [0.025, 0.028, 0.036, 1.0];
+        let void_mat = [0.04, 0.90, 0.0, 3.0];
+        let rim_y = top_y + y_mask_off + 0.07;
+        for cut in &circuit.board.cutouts {
+            let cx = cut.center_mm.x as f32;
+            let cz = cut.center_mm.y as f32;
+            let hw = (cut.width_mm * 0.5).max(0.5) as f32;
+            let hh = (cut.height_mm * 0.5).max(0.5) as f32;
+            // Recessed milled cutout aperture passing cleanly through the FR4 stackup
+            mb.add_box(
+                Vec3::new(cx, slot_mid_y, cz),
+                Vec3::new(hw, slot_h * 0.5, hh),
+                0.0,
+                void_col,
+                [0.0; 3],
+                void_mat,
+                [0.0; 4],
+            );
+            // Crisp milled edge perimeter (ENIG gold if plated, amber-ochre FR4 edge if unplated)
+            let (rim_col, rim_em, rim_mat) = if cut.plated {
+                (gold_color, [0.12, 0.09, 0.02], gold_mat)
+            } else {
+                ([0.82, 0.64, 0.30, 1.0], [0.18, 0.13, 0.04], [0.12, 0.55, 0.0, 5.0])
+            };
+            let rail = 0.16f32;
+            mb.add_box(Vec3::new(cx, rim_y, cz - hh), Vec3::new(hw + rail, 0.06, rail * 0.5), 0.0, rim_col, rim_em, rim_mat, [0.0; 4]);
+            mb.add_box(Vec3::new(cx, rim_y, cz + hh), Vec3::new(hw + rail, 0.06, rail * 0.5), 0.0, rim_col, rim_em, rim_mat, [0.0; 4]);
+            mb.add_box(Vec3::new(cx - hw, rim_y, cz), Vec3::new(rail * 0.5, 0.06, hh + rail), 0.0, rim_col, rim_em, rim_mat, [0.0; 4]);
+            mb.add_box(Vec3::new(cx + hw, rim_y, cz), Vec3::new(rail * 0.5, 0.06, hh + rail), 0.0, rim_col, rim_em, rim_mat, [0.0; 4]);
+        }
+    }
+
+    if circuit.board.outline.len() >= 3 {
+        let edge_y = top_y + y_mask_off + 0.06;
+        let edge_col = [0.92, 0.74, 0.28, 1.0];
+        let edge_em = [0.22, 0.16, 0.04];
+        let edge_mat = [0.65, 0.35, 0.0, 5.0];
+        let pts = &circuit.board.outline;
+        for i in 0..pts.len() {
+            let a = pts[i];
+            let b = pts[(i + 1) % pts.len()];
+            let dx = (b[0] - a[0]) as f32;
+            let dz = (b[1] - a[1]) as f32;
+            let len = dx.hypot(dz);
+            if len < 0.05 {
+                continue;
+            }
+            let mx = (a[0] + b[0]) as f32 * 0.5;
+            let mz = (a[1] + b[1]) as f32 * 0.5;
+            let yaw_edge = -dz.atan2(dx);
+            mb.add_box(
+                Vec3::new(mx, edge_y, mz),
+                Vec3::new(len * 0.5, 0.07, 0.18),
+                yaw_edge,
+                edge_col,
+                edge_em,
+                edge_mat,
+                [0.0; 4],
+            );
+        }
+    }
+
+    // 4h. Net-Bound Polygon Copper Pour Zones (`board.zones[]`) at physical 4-layer Z-heights
+    if !circuit.board.zones.is_empty() && board_style != BoardStyle::Breadboard {
+        let mut sorted_zones: Vec<&CopperZone> = circuit.board.zones.iter().collect();
+        sorted_zones.sort_by_key(|z| z.priority);
+        for zone in sorted_zones {
+            if zone.outline.len() < 3 {
+                continue;
+            }
+            let visible = match zone.layer {
+                CopperLayer::Top => settings.show_top_copper,
+                CopperLayer::Inner1 => settings.show_inner1_copper,
+                CopperLayer::Inner2 => settings.show_inner2_copper,
+                CopperLayer::Bottom => settings.show_bottom_copper,
+            };
+            if !visible {
+                continue;
+            }
+            let zy = match zone.layer {
+                CopperLayer::Top => top_y + 0.012 + y_cu_off,
+                CopperLayer::Inner1 => top_y * 0.36 - 0.012 + y_cu_off * 0.45,
+                CopperLayer::Inner2 => -top_y * 0.36 + 0.012 - y_cu_off * 0.45,
+                CopperLayer::Bottom => -top_y - 0.075 - y_cu_off,
+            };
+            let zone_sel = if selected_nets.contains(zone.net.as_str()) { 0.65f32 } else { 0.0f32 };
+            let z_col = match zone.layer {
+                CopperLayer::Top => [0.76, 0.43, 0.21, 0.88],
+                CopperLayer::Inner1 => [0.18, 0.66, 0.54, 0.86],
+                CopperLayer::Inner2 => [0.84, 0.56, 0.18, 0.86],
+                CopperLayer::Bottom => [0.28, 0.52, 0.74, 0.88],
+            };
+            let z_em = if zone_sel > 0.2 {
+                [z_col[0] * 0.45, z_col[1] * 0.45, z_col[2] * 0.45]
+            } else {
+                [0.0; 3]
+            };
+            let z_mat = [0.84, 0.34, 0.0, 2.0];
+            let flow = [0.0, 0.0, 0.0, zone_sel];
+
+            // Compute polygon centroid for robust double-sided fan fill
+            let n = zone.outline.len() as f32;
+            let cx: f32 = zone.outline.iter().map(|p| p[0] as f32).sum::<f32>() / n;
+            let cz: f32 = zone.outline.iter().map(|p| p[1] as f32).sum::<f32>() / n;
+
+            let c_top = mb.push_vertex(Vec3::new(cx, zy + 0.012, cz), Vec3::Y, z_col, z_em, z_mat, flow);
+            let mut ring_top = Vec::with_capacity(zone.outline.len());
+            for pt in &zone.outline {
+                ring_top.push(mb.push_vertex(
+                    Vec3::new(pt[0] as f32, zy + 0.012, pt[1] as f32),
+                    Vec3::Y,
+                    z_col,
+                    z_em,
+                    z_mat,
+                    flow,
+                ));
+            }
+            for i in 0..ring_top.len() {
+                let next = (i + 1) % ring_top.len();
+                mb.indices.extend_from_slice(&[c_top, ring_top[next], ring_top[i]]);
+                // Backface so zone stays visible when viewing board underside / X-ray
+                mb.indices.extend_from_slice(&[c_top, ring_top[i], ring_top[next]]);
+            }
+
+            // Crisp copper perimeter border along each polygon edge
+            for i in 0..zone.outline.len() {
+                let a = zone.outline[i];
+                let b = zone.outline[(i + 1) % zone.outline.len()];
+                let dx = (b[0] - a[0]) as f32;
+                let dz = (b[1] - a[1]) as f32;
+                let len = dx.hypot(dz);
+                if len < 0.05 {
+                    continue;
+                }
+                let mx = (a[0] + b[0]) as f32 * 0.5;
+                let mz = (a[1] + b[1]) as f32 * 0.5;
+                mb.add_box(
+                    Vec3::new(mx, zy + 0.02, mz),
+                    Vec3::new(len * 0.5, 0.03, 0.14),
+                    -dz.atan2(dx),
+                    z_col,
+                    z_em,
+                    z_mat,
+                    flow,
+                );
+            }
+        }
+    }
+
     // 5. Optional 3D Mechanical Enclosure Wireframe Cage & Ceiling Interference Highlight!
     if settings.enclosure.enabled {
         let enc = &settings.enclosure;
@@ -2908,6 +3061,37 @@ mod tests {
         assert!(
             y_top > y_in1 && y_in1 > y_in2 && y_in2 > y_bot,
             "expected monotonic 4-layer stackup Y heights: top={y_top} > inner1={y_in1} > inner2={y_in2} > bottom={y_bot}"
+        );
+    }
+
+    #[test]
+    fn cutouts_and_copper_zones_generate_3d_geometry() {
+        let mut circuit = opencircuit_core::load_preset("mosfet_led_driver").unwrap();
+        let base_scene = build_circuit_scene(&circuit, None, None, &RenderSettings::default());
+        circuit.board.outline = vec![[-45.0, -30.0], [45.0, -30.0], [45.0, 20.0], [35.0, 30.0], [-45.0, 30.0]];
+        circuit.board.cutouts.push(opencircuit_core::BoardCutout {
+            id: "SLOT1".into(),
+            label: "Isolation Slot".into(),
+            center_mm: opencircuit_core::Vec2::new(0.0, -24.0),
+            width_mm: 12.0,
+            height_mm: 2.5,
+            plated: false,
+        });
+        circuit.board.zones.push(opencircuit_core::CopperZone {
+            id: "Z_AGND".into(),
+            net: "GND".into(),
+            layer: opencircuit_core::CopperLayer::Inner1,
+            outline: vec![[-35.0, -20.0], [-5.0, -20.0], [-5.0, 20.0], [-35.0, 20.0]],
+            clearance_mm: 0.30,
+            thermal_spokes: true,
+            priority: 1,
+        });
+        let rich_scene = build_circuit_scene(&circuit, None, None, &RenderSettings::default());
+        assert!(
+            rich_scene.vertices.len() > base_scene.vertices.len() + 200,
+            "expected outline + cutout + zone to add 3D geometry ({} vs {})",
+            rich_scene.vertices.len(),
+            base_scene.vertices.len()
         );
     }
 }

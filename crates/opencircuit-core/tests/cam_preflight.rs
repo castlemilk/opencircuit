@@ -72,3 +72,44 @@ fn cam_preflight_catches_invalid_drills_unsupported_stackup_and_unresolved_pour(
     c.board.layer_count = 6;
     assert_eq!(preflight_cam_export(&c), Err(CamPreflightError::UnsupportedStackup(6)));
 }
+
+#[test]
+fn gerber_outline_plots_custom_polygon_and_cutouts_and_copper_plots_zones() {
+    use opencircuit_core::{export_gerber_outline, BoardCutout, CopperZone};
+
+    let mut c = Circuit::new("cam_zones_cutouts", "Custom Outline + Zones + Cutouts");
+    c.board.layer_count = 4;
+    c.board.outline = vec![
+        [-40.0, -25.0],
+        [40.0, -25.0],
+        [40.0, 15.0],
+        [25.0, 25.0],
+        [-40.0, 25.0],
+    ];
+    c.board.cutouts.push(BoardCutout {
+        id: "HV_SLOT1".into(),
+        label: "Creepage Isolation Slot".into(),
+        center_mm: Vec2::new(0.0, 0.0),
+        width_mm: 10.0,
+        height_mm: 2.5,
+        plated: false,
+    });
+    c.board.zones.push(CopperZone {
+        id: "AGND_POUR".into(),
+        net: "GND".into(),
+        layer: CopperLayer::Inner1,
+        outline: vec![[-30.0, -18.0], [-5.0, -18.0], [-5.0, 18.0], [-30.0, 18.0]],
+        clearance_mm: 0.30,
+        thermal_spokes: true,
+        priority: 1,
+    });
+
+    let gko = export_gerber_outline(&c);
+    assert!(gko.contains("Custom Polygon Board Outline (5 vertices)"));
+    assert!(gko.contains("Internal Milling Cutout HV_SLOT1"));
+
+    let g1l = export_gerber_copper(&c, CopperLayer::Inner1);
+    let gtl = export_gerber_copper(&c, CopperLayer::Top);
+    assert!(g1l.contains("Copper Zone AGND_POUR") && g1l.contains("G36*") && g1l.contains("G37*"));
+    assert!(!gtl.contains("Copper Zone AGND_POUR"));
+}

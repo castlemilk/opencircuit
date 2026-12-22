@@ -652,6 +652,40 @@ impl RoutingSpec {
     }
 }
 
+/// Internal mechanical milling cutout / slot inside the PCB substrate (`board.cutouts[]`).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct BoardCutout {
+    pub id: String,
+    #[serde(default)]
+    pub label: String,
+    pub center_mm: Vec2,
+    pub width_mm: f64,
+    pub height_mm: f64,
+    #[serde(default)]
+    pub plated: bool,
+}
+
+fn default_zone_clearance() -> f64 {
+    0.25
+}
+
+/// Net-bound polygon copper fill / pour zone on a specific PCB layer (`zones[]`).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct CopperZone {
+    pub id: String,
+    pub net: String,
+    #[serde(default)]
+    pub layer: CopperLayer,
+    /// Polygon vertices in board-local millimeters `[[x, y], ...]` (>= 3 vertices).
+    pub outline: Vec<[f64; 2]>,
+    #[serde(default = "default_zone_clearance")]
+    pub clearance_mm: f64,
+    #[serde(default = "default_true")]
+    pub thermal_spokes: bool,
+    #[serde(default)]
+    pub priority: u32,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct BoardConfig {
     pub width_mm: f64,
@@ -671,6 +705,15 @@ pub struct BoardConfig {
     pub mounting_holes: Vec<MountingHole>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub layer_stackup: Vec<BoardLayerSpec>,
+    /// Optional custom non-rectangular board perimeter polygon `[[x, y], ...]` (>= 3 vertices).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub outline: Vec<[f64; 2]>,
+    /// Internal PCB milling cutouts / isolation slots (`board.cutouts[]`).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub cutouts: Vec<BoardCutout>,
+    /// Net-bound polygon copper pour zones (`zones[]`).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub zones: Vec<CopperZone>,
 }
 
 impl BoardConfig {
@@ -729,6 +772,9 @@ impl Default for BoardConfig {
             keepouts: Vec::new(),
             mounting_holes: Vec::new(),
             layer_stackup: Vec::new(),
+            outline: Vec::new(),
+            cutouts: Vec::new(),
+            zones: Vec::new(),
         }
     }
 }
@@ -874,6 +920,65 @@ pub struct BoardConstraints {
     pub waivers: Vec<DrcWaiver>,
 }
 
+/// Typed electrical signal domain declared inside top-level `domains:` (analog / digital / power / rf / mixed).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum NetDomainKind {
+    #[default]
+    Analog,
+    Digital,
+    Power,
+    Rf,
+    Mixed,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+pub struct NetDomainSpec {
+    #[serde(default)]
+    pub kind: NetDomainKind,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub voltage_nom_v: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub width_bits: Option<u16>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub clock_domain: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub target_z0_ohms: Option<f64>,
+}
+
+/// Explicit mixed-signal / cross-domain interface bridge declared inside top-level `bridges:`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum BridgeKind {
+    #[default]
+    AdcThreshold,
+    DacDriver,
+    SchmittComparator,
+    LevelShifter,
+    OptoIsolator,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct DomainBridgeSpec {
+    pub id: String,
+    #[serde(default)]
+    pub kind: BridgeKind,
+    pub from_net: String,
+    pub to_net: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub v_ref_v: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub v_ih_v: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub v_il_v: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hysteresis_v: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sample_period_ns: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub isolation_kv: Option<f64>,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Circuit {
     pub id: String,
@@ -894,6 +999,10 @@ pub struct Circuit {
     pub assertions: Vec<CircuitAssertion>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub active_variant: Option<String>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub net_domains: BTreeMap<String, NetDomainSpec>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub bridges: Vec<DomainBridgeSpec>,
     pub revision: u64,
 }
 
@@ -913,6 +1022,8 @@ impl Circuit {
             constraints: None,
             assertions: Vec::new(),
             active_variant: None,
+            net_domains: BTreeMap::new(),
+            bridges: Vec::new(),
             revision: 1,
         }
     }

@@ -207,7 +207,7 @@
                   <td><code>board</code></td>
                   <td><code>YamlBoard</code></td>
                   <td>92×64mm 4L PCB</td>
-                  <td>Physical dimensions, substrate style, solder mask, keepouts, and mounting holes.</td>
+                  <td>Physical dimensions, custom polygon <code>outline</code>, substrate style, solder mask, <code>keepouts</code>, internal milling <code>cutouts</code>, and <code>mounting_holes</code>.</td>
                 </tr>
                 <tr>
                   <td><code>layers</code></td>
@@ -262,6 +262,18 @@
                   <td><code>Assertion[]</code></td>
                   <td><code>[]</code></td>
                   <td>Executable Hardware TDD contracts (<code>net_voltage</code>, <code>max_temp_c</code>, <code>component_current_ma</code>, <code>led_active</code>, <code>total_power_w</code>, <code>drc_clean</code>) verified automatically in MNA + MCP.</td>
+                </tr>
+                <tr>
+                  <td><code>domains</code> &amp; <code>bridges</code></td>
+                  <td><code>Map + Bridge[]</code></td>
+                  <td><code>{} / []</code></td>
+                  <td>Typed electrical domains (<code>analog</code>, <code>digital</code>, <code>power</code>, <code>rf</code>, <code>mixed</code>) and explicit cross-domain interface bridges (<code>adc_threshold</code>, <code>schmitt_comparator</code>, <code>level_shifter</code>, <code>opto_isolator</code>) enforced by <code>ERC-405/406</code>.</td>
+                </tr>
+                <tr>
+                  <td><code>zones</code></td>
+                  <td><code>CopperZone[]</code></td>
+                  <td><code>[]</code></td>
+                  <td>Net-bound polygon copper pour zones on <code>top</code>/<code>inner1</code>/<code>inner2</code>/<code>bottom</code> with clearance, thermal relief spokes, and priority — plotted to RS-274X <code>G36/G37</code> and verified by <code>DRC-304</code>.</td>
                 </tr>
                 <tr>
                   <td><code>spatial_noise_probes</code></td>

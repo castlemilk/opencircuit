@@ -233,6 +233,33 @@ pub fn export_gerber_copper(circuit: &Circuit, layer: CopperLayer) -> String {
         let _ = writeln!(out, "G37*");
     }
 
+    // Explicit Net-Bound Copper Pour Zones on this layer (`board.zones[]`)
+    let mut layer_zones: Vec<&CopperZone> = circuit
+        .board
+        .zones
+        .iter()
+        .filter(|z| z.layer == layer && z.outline.len() >= 3)
+        .collect();
+    layer_zones.sort_by_key(|z| z.priority);
+    for zone in layer_zones {
+        let _ = writeln!(
+            out,
+            "G04 Copper Zone {} (Net: {}, Clearance: {:.2}mm, Thermal: {})*",
+            zone.id,
+            zone.net,
+            zone.clearance_mm,
+            if zone.thermal_spokes { "spokes" } else { "solid" }
+        );
+        let _ = writeln!(out, "G36*");
+        let first = zone.outline[0];
+        let _ = writeln!(out, "X{}Y{}D02*", gerber_coord(first[0]), gerber_coord(-first[1]));
+        for pt in &zone.outline[1..] {
+            let _ = writeln!(out, "X{}Y{}D01*", gerber_coord(pt[0]), gerber_coord(-pt[1]));
+        }
+        let _ = writeln!(out, "X{}Y{}D01*", gerber_coord(first[0]), gerber_coord(-first[1]));
+        let _ = writeln!(out, "G37*");
+    }
+
     let _ = writeln!(out, "M02*");
     out
 }
@@ -358,9 +385,9 @@ pub fn export_gerber_silkscreen(circuit: &Circuit) -> String {
     out
 }
 
-/// Generates an RS-274X Gerber Board Outline (.gko) file.
+/// Generates an RS-274X Gerber Board Outline (.gko) file including custom polygon outlines and internal milling cutouts.
 pub fn export_gerber_outline(circuit: &Circuit) -> String {
-    let mut out = String::with_capacity(512);
+    let mut out = String::with_capacity(768);
     let hw = circuit.board.width_mm * 0.5;
     let hh = circuit.board.height_mm * 0.5;
     let _ = writeln!(out, "G04 OpenCircuit Board Outline (GKO) — {}*", circuit.name);
@@ -370,11 +397,41 @@ pub fn export_gerber_outline(circuit: &Circuit) -> String {
     let _ = writeln!(out, "%ADD10C,0.1500*%");
     let _ = writeln!(out, "D10*");
     let _ = writeln!(out, "G01*");
-    let _ = writeln!(out, "X{}Y{}D02*", gerber_coord(-hw), gerber_coord(-hh));
-    let _ = writeln!(out, "X{}Y{}D01*", gerber_coord(hw), gerber_coord(-hh));
-    let _ = writeln!(out, "X{}Y{}D01*", gerber_coord(hw), gerber_coord(hh));
-    let _ = writeln!(out, "X{}Y{}D01*", gerber_coord(-hw), gerber_coord(hh));
-    let _ = writeln!(out, "X{}Y{}D01*", gerber_coord(-hw), gerber_coord(-hh));
+    if circuit.board.outline.len() >= 3 {
+        let _ = writeln!(
+            out,
+            "G04 Custom Polygon Board Outline ({} vertices)*",
+            circuit.board.outline.len()
+        );
+        let first = circuit.board.outline[0];
+        let _ = writeln!(out, "X{}Y{}D02*", gerber_coord(first[0]), gerber_coord(-first[1]));
+        for pt in &circuit.board.outline[1..] {
+            let _ = writeln!(out, "X{}Y{}D01*", gerber_coord(pt[0]), gerber_coord(-pt[1]));
+        }
+        let _ = writeln!(out, "X{}Y{}D01*", gerber_coord(first[0]), gerber_coord(-first[1]));
+    } else {
+        let _ = writeln!(out, "X{}Y{}D02*", gerber_coord(-hw), gerber_coord(-hh));
+        let _ = writeln!(out, "X{}Y{}D01*", gerber_coord(hw), gerber_coord(-hh));
+        let _ = writeln!(out, "X{}Y{}D01*", gerber_coord(hw), gerber_coord(hh));
+        let _ = writeln!(out, "X{}Y{}D01*", gerber_coord(-hw), gerber_coord(hh));
+        let _ = writeln!(out, "X{}Y{}D01*", gerber_coord(-hw), gerber_coord(-hh));
+    }
+    for cut in &circuit.board.cutouts {
+        let cx = cut.center_mm.x;
+        let cy = cut.center_mm.y;
+        let chx = cut.width_mm * 0.5;
+        let chy = cut.height_mm * 0.5;
+        let _ = writeln!(
+            out,
+            "G04 Internal Milling Cutout {} ({}, {:.1}x{:.1}mm)*",
+            cut.id, cut.label, cut.width_mm, cut.height_mm
+        );
+        let _ = writeln!(out, "X{}Y{}D02*", gerber_coord(cx - chx), gerber_coord(-(cy - chy)));
+        let _ = writeln!(out, "X{}Y{}D01*", gerber_coord(cx + chx), gerber_coord(-(cy - chy)));
+        let _ = writeln!(out, "X{}Y{}D01*", gerber_coord(cx + chx), gerber_coord(-(cy + chy)));
+        let _ = writeln!(out, "X{}Y{}D01*", gerber_coord(cx - chx), gerber_coord(-(cy + chy)));
+        let _ = writeln!(out, "X{}Y{}D01*", gerber_coord(cx - chx), gerber_coord(-(cy - chy)));
+    }
     let _ = writeln!(out, "M02*");
     out
 }

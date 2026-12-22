@@ -72,6 +72,37 @@
               "plated": { "type": "boolean", "default": true }
             }
           }
+        },
+        "outline": {
+          "type": "array",
+          "description": "Optional custom non-rectangular board perimeter polygon [[x, y], ...] (>= 3 vertices).",
+          "minItems": 3,
+          "items": {
+            "type": "array",
+            "items": { "type": "number" },
+            "minItems": 2,
+            "maxItems": 2
+          }
+        },
+        "cutouts": {
+          "type": "array",
+          "description": "Internal PCB milling cutouts / creepage isolation slots plotted to Edge.Cuts (.gko) and checked by DRC-303.",
+          "items": {
+            "type": "object",
+            "required": ["id", "center_mm", "width_mm", "height_mm"],
+            "properties": {
+              "id": { "type": "string" },
+              "label": { "type": "string" },
+              "center_mm": {
+                "type": "object",
+                "required": ["x", "y"],
+                "properties": { "x": { "type": "number" }, "y": { "type": "number" } }
+              },
+              "width_mm": { "type": "number", "minimum": 0.5 },
+              "height_mm": { "type": "number", "minimum": 0.5 },
+              "plated": { "type": "boolean", "default": false }
+            }
+          }
         }
       }
     },
@@ -354,6 +385,66 @@
           "min_luminance": { "type": "number" },
           "max_w": { "type": "number" },
           "max_errors": { "type": "integer", "minimum": 0 }
+        }
+      }
+    },
+    "domains": {
+      "type": "object",
+      "description": "Typed electrical signal domains per net (analog, digital, power, rf, mixed) enforced by ERC-406.",
+      "additionalProperties": {
+        "type": "object",
+        "properties": {
+          "kind": { "type": "string", "enum": ["analog", "digital", "power", "rf", "mixed"], "default": "analog" },
+          "voltage_nom_v": { "type": "number" },
+          "width_bits": { "type": "integer", "minimum": 1 },
+          "clock_domain": { "type": "string" },
+          "target_z0_ohms": { "type": "number" }
+        }
+      }
+    },
+    "bridges": {
+      "type": "array",
+      "description": "Explicit mixed-signal cross-domain interface models (ADC, DAC, Schmitt comparator, level shifter, opto-isolator) validated by ERC-405.",
+      "items": {
+        "type": "object",
+        "required": ["id", "from_net", "to_net"],
+        "properties": {
+          "id": { "type": "string" },
+          "kind": { "type": "string", "enum": ["adc_threshold", "dac_driver", "schmitt_comparator", "level_shifter", "opto_isolator"], "default": "adc_threshold" },
+          "from_net": { "type": "string" },
+          "to_net": { "type": "string" },
+          "v_ref_v": { "type": "number" },
+          "v_ih_v": { "type": "number" },
+          "v_il_v": { "type": "number" },
+          "hysteresis_v": { "type": "number" },
+          "sample_period_ns": { "type": "number", "exclusiveMinimum": 0 },
+          "isolation_kv": { "type": "number" }
+        }
+      }
+    },
+    "zones": {
+      "type": "array",
+      "description": "Net-bound polygon copper pour zones plotted as RS-274X G36/G37 fills and verified by DRC-304.",
+      "items": {
+        "type": "object",
+        "required": ["id", "net", "outline"],
+        "properties": {
+          "id": { "type": "string" },
+          "net": { "type": "string" },
+          "layer": { "type": "string", "enum": ["top", "inner1", "inner2", "bottom"], "default": "top" },
+          "outline": {
+            "type": "array",
+            "minItems": 3,
+            "items": {
+              "type": "array",
+              "items": { "type": "number" },
+              "minItems": 2,
+              "maxItems": 2
+            }
+          },
+          "clearance_mm": { "type": "number", "default": 0.25 },
+          "thermal_spokes": { "type": "boolean", "default": true },
+          "priority": { "type": "integer", "minimum": 0, "default": 0 }
         }
       }
     },

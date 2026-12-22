@@ -1,10 +1,10 @@
 {
-  "timestamp": "2026-12-22T07:01:57.771Z",
+  "timestamp": "2026-12-22T07:33:27.721Z",
   "transport": "stdio (./crates/target/release/opencircuit-engine mcp)",
   "tool_count": 22,
-  "passed": 12,
-  "total": 12,
-  "total_ms": 108.8,
+  "passed": 14,
+  "total": 14,
+  "total_ms": 72.1,
   "briefs": [
     {
       "id": "01_voltage_divider_dc",
@@ -13,7 +13,7 @@
       "drc_errors": 0,
       "turns": 1,
       "detail": "VOUT=6.000V (target 6.00V)",
-      "latency_ms": 11.5
+      "latency_ms": 5.2
     },
     {
       "id": "02_esp32_4l_rf_keepout",
@@ -22,7 +22,7 @@
       "drc_errors": 0,
       "turns": 2,
       "detail": "L1:4/L2:3/L3:1 · READY_FOR_FAB (96)",
-      "latency_ms": 20.1
+      "latency_ms": 15.6
     },
     {
       "id": "03_hierarchical_modules",
@@ -31,7 +31,7 @@
       "drc_errors": 0,
       "turns": 1,
       "detail": "10 parts · 2 module instances expanded",
-      "latency_ms": 3.5
+      "latency_ms": 1.7
     },
     {
       "id": "04_breadboard_switch_lab",
@@ -40,7 +40,7 @@
       "drc_errors": 0,
       "turns": 1,
       "detail": "style=breadboard · active_leds=1 · P=47.1mW",
-      "latency_ms": 1.6
+      "latency_ms": 0.7
     },
     {
       "id": "05_rc_filter_emi_bode",
@@ -49,7 +49,7 @@
       "drc_errors": 0,
       "turns": 3,
       "detail": "emitters=1 · health=ok",
-      "latency_ms": 5.5
+      "latency_ms": 3.8
     },
     {
       "id": "06_controlled_z0_diff_pair",
@@ -58,7 +58,7 @@
       "drc_errors": 0,
       "turns": 2,
       "detail": "Z0=50.3Ω · explicit_traces=1 · vias=7",
-      "latency_ms": 8.9
+      "latency_ms": 1.6
     },
     {
       "id": "07_llm_pin_aliases_catalog",
@@ -67,7 +67,7 @@
       "drc_errors": 0,
       "turns": 1,
       "detail": "10 pin aliases normalized · fuzzy esp32_c3_mini resolved",
-      "latency_ms": 2.9
+      "latency_ms": 1.7
     },
     {
       "id": "08_autofix_keepout_detour",
@@ -76,7 +76,7 @@
       "drc_errors": 0,
       "turns": 1,
       "detail": "DRC-301 cleared via autofix (1 actions)",
-      "latency_ms": 8.4
+      "latency_ms": 1.6
     },
     {
       "id": "09_fmea_fault_and_cam",
@@ -85,7 +85,7 @@
       "drc_errors": 0,
       "turns": 5,
       "detail": "FMEA open→normal + CAM manifest + BOM CSV",
-      "latency_ms": 6.4
+      "latency_ms": 1.9
     },
     {
       "id": "10_adversarial_recovery",
@@ -94,7 +94,7 @@
       "drc_errors": 0,
       "turns": 4,
       "detail": "guided recovery from bad pin + bad part -> 0 DRC",
-      "latency_ms": 14.6
+      "latency_ms": 2.6
     },
     {
       "id": "11_hardware_tdd_assertions",
@@ -103,7 +103,7 @@
       "drc_errors": 0,
       "turns": 1,
       "detail": "5/5 assertions passed (V9, LED, temp, power, DRC)",
-      "latency_ms": 2.7
+      "latency_ms": 3.4
     },
     {
       "id": "12_assembly_variants_dnp",
@@ -112,7 +112,25 @@
       "drc_errors": 0,
       "turns": 1,
       "detail": "variant=production_8v · 3/5 fitted BOM · VOUT=8.00V",
-      "latency_ms": 4.6
+      "latency_ms": 0.7
+    },
+    {
+      "id": "13_typed_domains_and_bridges",
+      "title": "Mixed-Signal Typed Domains + Explicit Boundary Bridges (ERC-405/406)",
+      "ok": true,
+      "drc_errors": 0,
+      "turns": 1,
+      "detail": "3 domains · 1 bridge · ERC-405/406 clean · DIG_OUT=1.10V",
+      "latency_ms": 0.6
+    },
+    {
+      "id": "14_custom_outline_cutouts_zones",
+      "title": "Non-Rect Outline + Milling Cutouts + Multi-Layer Copper Zones (DRC-303/304)",
+      "ok": true,
+      "drc_errors": 0,
+      "turns": 2,
+      "detail": "5-pt outline · 1 cutout · 2 zones · 11 CAM files · assertions 2/2",
+      "latency_ms": 0.9
     }
   ]
 }

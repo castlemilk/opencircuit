@@ -492,6 +492,25 @@ pub fn run_drc_erc_with_rules(
                 });
             }
         }
+
+        // --- DRC-303: Component Courtyard Intruding Into Internal Milling Cutout ---
+        for cut in &circuit.board.cutouts {
+            let dx = (comp.position_mm.x - cut.center_mm.x).abs();
+            let dy = (comp.position_mm.y - cut.center_mm.y).abs();
+            if dx < (cw + cut.width_mm * 0.5 - 0.1) && dy < (ch + cut.height_mm * 0.5 - 0.1) {
+                violations.push(RuleViolation {
+                    code: "DRC-303".into(),
+                    category: RuleCategory::Drc,
+                    severity: RuleSeverity::Error,
+                    message: format!(
+                        "Component {} intrudes into PCB milling cutout '{}' ({:.1}×{:.1}mm)",
+                        comp.id, cut.id, cut.width_mm, cut.height_mm
+                    ),
+                    component_id: Some(comp.id.clone()),
+                    net_name: None,
+                });
+            }
+        }
     }
 
     // --- DRC / DFM: Minimum trace width, Power Net-Class width & Acid-Trap Acute Angle checks ---
@@ -628,6 +647,228 @@ pub fn run_drc_erc_with_rules(
                     component_id: None,
                     net_name: Some(trace.net_name.clone()),
                 });
+            }
+        }
+
+        // --- DRC-303: Copper Trace Crossing Internal PCB Milling Cutout ---
+        for cut in &circuit.board.cutouts {
+            let min_x = cut.center_mm.x - cut.width_mm * 0.5 - trace.width_mm * 0.5;
+            let max_x = cut.center_mm.x + cut.width_mm * 0.5 + trace.width_mm * 0.5;
+            let min_y = cut.center_mm.y - cut.height_mm * 0.5 - trace.width_mm * 0.5;
+            let max_y = cut.center_mm.y + cut.height_mm * 0.5 + trace.width_mm * 0.5;
+            if trace
+                .points_mm
+                .windows(2)
+                .any(|seg| segment_intersects_aabb(seg[0], seg[1], min_x, max_x, min_y, max_y))
+            {
+                violations.push(RuleViolation {
+                    code: "DRC-303".into(),
+                    category: RuleCategory::Drc,
+                    severity: RuleSeverity::Error,
+                    message: format!(
+                        "Copper trace '{}' crosses PCB milling cutout '{}'",
+                        trace.net_name, cut.id
+                    ),
+                    component_id: None,
+                    net_name: Some(trace.net_name.clone()),
+                });
+            }
+        }
+    }
+
+    // --- DRC-304: Copper Pour Zones Validation (geometry, net binding & clearance) ---
+    let existing_nets: std::collections::HashSet<&str> =
+        circuit.nets.iter().map(|n| n.name.as_str()).collect();
+    for zone in &circuit.board.zones {
+        if zone.outline.len() < 3 {
+            violations.push(RuleViolation {
+                code: "DRC-304".into(),
+                category: RuleCategory::Drc,
+                severity: RuleSeverity::Error,
+                message: format!(
+                    "Copper zone '{}' has {} vertices (minimum 3 required for a valid polygon)",
+                    zone.id,
+                    zone.outline.len()
+                ),
+                component_id: None,
+                net_name: Some(zone.net.clone()),
+            });
+        }
+        if zone.net.trim().is_empty() || !existing_nets.contains(zone.net.as_str()) {
+            violations.push(RuleViolation {
+                code: "DRC-304".into(),
+                category: RuleCategory::Drc,
+                severity: if zone.net.trim().is_empty() {
+                    RuleSeverity::Error
+                } else {
+                    RuleSeverity::Warning
+                },
+                message: format!(
+                    "Copper zone '{}' references unknown or unconnected net '{}'",
+                    zone.id, zone.net
+                ),
+                component_id: None,
+                net_name: Some(zone.net.clone()),
+            });
+        }
+        if zone.clearance_mm + 1e-4 < rules.min_clearance_mm {
+            violations.push(RuleViolation {
+                code: "DRC-304".into(),
+                category: RuleCategory::Drc,
+                severity: RuleSeverity::Error,
+                message: format!(
+                    "Copper zone '{}' clearance {:.2}mm violates board minimum {:.2}mm",
+                    zone.id, zone.clearance_mm, rules.min_clearance_mm
+                ),
+                component_id: None,
+                net_name: Some(zone.net.clone()),
+            });
+        }
+    }
+
+    // --- ERC-405: Explicit Mixed-Signal Domain Bridges Validation ---
+    for br in &circuit.bridges {
+        if br.from_net == br.to_net {
+            violations.push(RuleViolation {
+                code: "ERC-405".into(),
+                category: RuleCategory::Erc,
+                severity: RuleSeverity::Error,
+                message: format!(
+                    "Domain bridge '{}' connects net '{}' to itself",
+                    br.id, br.from_net
+                ),
+                component_id: None,
+                net_name: Some(br.from_net.clone()),
+            });
+        }
+        if !existing_nets.contains(br.from_net.as_str()) {
+            violations.push(RuleViolation {
+                code: "ERC-405".into(),
+                category: RuleCategory::Erc,
+                severity: RuleSeverity::Error,
+                message: format!(
+                    "Domain bridge '{}' references missing source net '{}'",
+                    br.id, br.from_net
+                ),
+                component_id: None,
+                net_name: Some(br.from_net.clone()),
+            });
+        }
+        if !existing_nets.contains(br.to_net.as_str()) {
+            violations.push(RuleViolation {
+                code: "ERC-405".into(),
+                category: RuleCategory::Erc,
+                severity: RuleSeverity::Error,
+                message: format!(
+                    "Domain bridge '{}' references missing target net '{}'",
+                    br.id, br.to_net
+                ),
+                component_id: None,
+                net_name: Some(br.to_net.clone()),
+            });
+        }
+        if let (Some(vil), Some(vih)) = (br.v_il_v, br.v_ih_v) {
+            if vil >= vih {
+                violations.push(RuleViolation {
+                    code: "ERC-405".into(),
+                    category: RuleCategory::Erc,
+                    severity: RuleSeverity::Error,
+                    message: format!(
+                        "Domain bridge '{}' has invalid logic thresholds: v_il_v ({:.2}V) >= v_ih_v ({:.2}V)",
+                        br.id, vil, vih
+                    ),
+                    component_id: None,
+                    net_name: Some(br.from_net.clone()),
+                });
+            }
+        }
+        if let Some(sp) = br.sample_period_ns {
+            if sp <= 0.0 {
+                violations.push(RuleViolation {
+                    code: "ERC-405".into(),
+                    category: RuleCategory::Erc,
+                    severity: RuleSeverity::Error,
+                    message: format!(
+                        "Domain bridge '{}' has non-positive sample_period_ns ({:.2})",
+                        br.id, sp
+                    ),
+                    component_id: None,
+                    net_name: Some(br.from_net.clone()),
+                });
+            }
+        }
+    }
+
+    // --- ERC-406: Undeclared Analog<->Digital Domain Crossing & Digital Rail Overvoltage ---
+    if !circuit.net_domains.is_empty() {
+        for comp in &circuit.components {
+            let mut analog_nets: Vec<&str> = Vec::new();
+            let mut digital_nets: Vec<&str> = Vec::new();
+            for pin in &comp.pins {
+                if let Some(dom) = circuit.net_domains.get(&pin.net_name) {
+                    match dom.kind {
+                        NetDomainKind::Analog => {
+                            if !analog_nets.contains(&pin.net_name.as_str()) {
+                                analog_nets.push(pin.net_name.as_str());
+                            }
+                        }
+                        NetDomainKind::Digital => {
+                            if !digital_nets.contains(&pin.net_name.as_str()) {
+                                digital_nets.push(pin.net_name.as_str());
+                            }
+                        }
+                        _ => {}
+                    }
+                }
+            }
+            if !analog_nets.is_empty() && !digital_nets.is_empty() {
+                let bridged = analog_nets.iter().any(|an| {
+                    digital_nets.iter().any(|dn| {
+                        circuit.bridges.iter().any(|b| {
+                            (b.from_net == *an && b.to_net == *dn)
+                                || (b.from_net == *dn && b.to_net == *an)
+                        })
+                    })
+                });
+                if !bridged {
+                    violations.push(RuleViolation {
+                        code: "ERC-406".into(),
+                        category: RuleCategory::Erc,
+                        severity: RuleSeverity::Warning,
+                        message: format!(
+                            "Component {} bridges analog net(s) [{}] directly to digital net(s) [{}] without a declared entry in `bridges:`",
+                            comp.id,
+                            analog_nets.join(", "),
+                            digital_nets.join(", ")
+                        ),
+                        component_id: Some(comp.id.clone()),
+                        net_name: Some(digital_nets[0].to_string()),
+                    });
+                }
+            }
+        }
+
+        if let Some(frame) = sim_frame {
+            for (net_name, dom) in &circuit.net_domains {
+                if dom.kind == NetDomainKind::Digital {
+                    if let (Some(v_nom), Some(&v_meas)) =
+                        (dom.voltage_nom_v, frame.node_voltages_v.get(net_name))
+                    {
+                        if v_nom > 0.1 && v_meas.abs() > v_nom * 1.25 {
+                            violations.push(RuleViolation {
+                                code: "ERC-406".into(),
+                                category: RuleCategory::Erc,
+                                severity: RuleSeverity::Error,
+                                message: format!(
+                                    "Digital domain net '{}' measured {:.2}V exceeds 1.25× nominal {:.2}V limit",
+                                    net_name, v_meas, v_nom
+                                ),
+                                component_id: None,
+                                net_name: Some(net_name.clone()),
+                            });
+                        }
+                    }
+                }
             }
         }
     }
@@ -1331,5 +1572,63 @@ mod autofix_tests {
         assert!(report.violations.iter().any(|v| v.code == "DRC-402"), "expected DRC-402 max_length_mm violation");
         assert!(report.violations.iter().any(|v| v.code == "DRC-403"), "expected DRC-403 layer mismatch warning");
         assert!(report.violations.iter().any(|v| v.code == "DRC-404"), "expected DRC-404 impedance/skew warning");
+    }
+
+    #[test]
+    fn domains_bridges_cutouts_and_zones_drc_erc_checks() {
+        let mut circuit = crate::presets::load_preset("mosfet_led_driver").unwrap();
+        // 1. Cutout directly under component 0 -> DRC-303
+        let c0 = circuit.components[0].position_mm;
+        circuit.board.cutouts.push(BoardCutout {
+            id: "SLOT1".into(),
+            label: "HV Isolation Slot".into(),
+            center_mm: c0,
+            width_mm: 8.0,
+            height_mm: 3.0,
+            plated: false,
+        });
+        // 2. Invalid copper zone (2 vertices + too-tight clearance) -> DRC-304
+        circuit.board.zones.push(CopperZone {
+            id: "Z_BAD".into(),
+            net: "GND".into(),
+            layer: CopperLayer::Bottom,
+            outline: vec![[0.0, 0.0], [10.0, 0.0]],
+            clearance_mm: 0.05,
+            thermal_spokes: true,
+            priority: 0,
+        });
+        // 3. Invalid domain bridge (missing target + inverted thresholds) -> ERC-405
+        let n0 = circuit.nets[0].name.clone();
+        circuit.bridges.push(DomainBridgeSpec {
+            id: "BR_BAD".into(),
+            kind: BridgeKind::SchmittComparator,
+            from_net: n0.clone(),
+            to_net: "NONEXISTENT_NET".into(),
+            v_ref_v: None,
+            v_ih_v: Some(1.0),
+            v_il_v: Some(2.0),
+            hysteresis_v: None,
+            sample_period_ns: Some(-5.0),
+            isolation_kv: None,
+        });
+        // 4. Undeclared analog <-> digital crossing across a component -> ERC-406
+        if let Some(comp) = circuit.components.iter().find(|c| c.pins.len() >= 2 && c.pins[0].net_name != c.pins[1].net_name) {
+            let a_net = comp.pins[0].net_name.clone();
+            let d_net = comp.pins[1].net_name.clone();
+            circuit.net_domains.insert(
+                a_net,
+                NetDomainSpec { kind: NetDomainKind::Analog, voltage_nom_v: Some(5.0), ..Default::default() },
+            );
+            circuit.net_domains.insert(
+                d_net,
+                NetDomainSpec { kind: NetDomainKind::Digital, voltage_nom_v: Some(3.3), ..Default::default() },
+            );
+        }
+
+        let report = run_drc_erc(&circuit, None);
+        assert!(report.violations.iter().any(|v| v.code == "DRC-303"), "expected DRC-303 cutout violation");
+        assert!(report.violations.iter().any(|v| v.code == "DRC-304"), "expected DRC-304 copper zone violation");
+        assert!(report.violations.iter().any(|v| v.code == "ERC-405"), "expected ERC-405 invalid bridge violation");
+        assert!(report.violations.iter().any(|v| v.code == "ERC-406"), "expected ERC-406 undeclared domain crossing warning");
     }
 }

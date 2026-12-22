@@ -230,3 +230,26 @@ class OpenCircuitClient:
         if res.get("isError"):
             raise RuntimeError(res.get("content", [{}])[0].get("text", f"MCP tool {name} failed"))
         return res.get("structuredContent", res)
+
+    def get_opencircuit_spec(self) -> Dict[str, Any]:
+        """Fetch the machine-readable `opencircuit: v1` schema and canonical YAML via MCP."""
+        return self.call_mcp_tool("get_opencircuit_spec", {})
+
+    def build_and_verify(
+        self,
+        yaml_source: str,
+        *,
+        auto_fix_drc: bool = True,
+        run_simulation: bool = True,
+        sim_steps: int = 40,
+    ) -> Dict[str, Any]:
+        """Single-call compile, route, transient MNA sim, DRC/ERC & optional auto-fix via MCP."""
+        return self.call_mcp_tool(
+            "build_and_verify_circuit",
+            {
+                "yaml_source": yaml_source,
+                "auto_fix_drc": auto_fix_drc,
+                "run_simulation": run_simulation,
+                "sim_steps": sim_steps,
+            },
+        )

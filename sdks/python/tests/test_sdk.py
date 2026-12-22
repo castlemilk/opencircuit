@@ -56,3 +56,31 @@ def test_python_client_mcp_and_rest_impedance():
         assert tools[0]["name"] == "calculate_trace_impedance"
         res = client.call_mcp_tool("calculate_trace_impedance", {"width_mm": 0.36})
         assert res["z0_ohms"] == 50.1
+        spec = client.get_opencircuit_spec()
+        assert spec is not None
+        built = client.build_and_verify("opencircuit: v1\nname: Test\n")
+        assert built is not None
+
+
+def test_python_extended_spec_layers_sources_catalog_and_routing():
+    yaml_text = (
+        CircuitBuilder("py-4l-driver", "Python 4-Layer Driver")
+        .board(width_mm=100.0, height_mm=68.0, style="pcb", gnd_copper_pour=True)
+        .add_layer("top", role="signal", dielectric_mm=0.2)
+        .add_layer("inner1", role="ground_plane", net="GND")
+        .add_layer("inner2", role="power_plane", net="V12")
+        .add_layer("bottom", role="signal")
+        .add_source("V1", kind="dc", voltage="12V", pos=(-34.0, 14.0))
+        .add_source("PWM1", kind="pwm", amplitude="3.3V", frequency="15kHz", duty_cycle=0.5, pos=(-34.0, -14.0))
+        .add_catalog_part("U1", "esp32_c3_mini_1", (-14.0, -14.0))
+        .add_catalog_part("Q1", "ao3400a", (12.0, 0.0))
+        .add_keepout("KO1", "rf_antenna", (38.0, -22.0), 14.0, 10.0, label="BLE Antenna")
+        .add_net_rule("V12", layer="inner2", width_mm=1.15, via_stitch=True)
+        .add_diff_pair("RF_BUS", "GATE_SIG", "MOS_GATE", target_zdiff_ohms=90.0)
+        .add_explicit_trace("MOS_DRAIN", [(26.0, 16.0), (12.0, 0.0)], width_mm=1.05)
+        .connect("V12", "V1.pos", "Q1.drain")
+        .connect("GND", "V1.neg", "Q1.source")
+        .to_yaml()
+    )
+    for needle in ("layers:", "ground_plane", "sources:", "part_id: esp32_c3_mini_1", "routing:", "net_rules:", "diff_pairs:", "explicit_traces:", "rf_antenna"):
+        assert needle in yaml_text, f"missing {needle} in YAML"

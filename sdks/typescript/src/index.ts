@@ -1,5 +1,18 @@
-export { CircuitBuilder, type BoardOptions } from "./builder.js";
-export { OpenCircuitClient } from "./client.js";
+export {
+  CircuitBuilder,
+  type BoardOptions,
+  type CopperLayerName,
+  type LayerSpec,
+  type SourceSpec,
+  type KeepoutSpec,
+  type MountingHoleSpec,
+  type NoiseProbeSpec,
+  type NetRuleSpec,
+  type DiffPairSpec,
+  type ExplicitTraceSpec,
+  type ExplicitViaSpec,
+} from "./builder.js";
+export { OpenCircuitClient, type ImpedanceInput, type ImpedanceResult } from "./client.js";
 export * from "./gen/opencircuit/v1/circuit_pb.js";
 export * from "./gen/opencircuit/v1/render_pb.js";
 export * from "./gen/opencircuit/v1/service_pb.js";

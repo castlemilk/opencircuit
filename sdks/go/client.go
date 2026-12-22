@@ -183,3 +183,17 @@ func (c *Client) CallMCPTool(ctx context.Context, toolName string, args map[stri
 	}
 	return rpc.Result.StructuredContent, nil
 }
+
+// GetOpenCircuitSpec retrieves the machine-readable `opencircuit: v1` schema & canonical YAML via MCP.
+func (c *Client) GetOpenCircuitSpec(ctx context.Context) (map[string]any, error) {
+	return c.CallMCPTool(ctx, "get_opencircuit_spec", map[string]any{})
+}
+
+// BuildAndVerify compiles, routes, simulates, runs DRC/ERC, and optionally auto-fixes a YAML circuit via MCP.
+func (c *Client) BuildAndVerify(ctx context.Context, yamlSource string, autoFixDRC, runSimulation bool) (map[string]any, error) {
+	return c.CallMCPTool(ctx, "build_and_verify_circuit", map[string]any{
+		"yaml_source":    yamlSource,
+		"auto_fix_drc":   autoFixDRC,
+		"run_simulation": runSimulation,
+	})
+}

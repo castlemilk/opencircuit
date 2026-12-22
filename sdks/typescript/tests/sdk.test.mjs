@@ -57,7 +57,42 @@ test("OpenCircuitClient invokes Streamable HTTP MCP & REST impedance endpoints",
     assert.equal(tools[0].name, "calculate_trace_impedance");
     const out = await client.callMcpTool("calculate_trace_impedance", { width_mm: 0.36 });
     assert.equal(out.z0_ohms, 50.2);
+
+    const spec = await client.getOpenCircuitSpec();
+    assert.ok(spec);
+    const built = await client.buildAndVerify("opencircuit: v1\nname: Test\n");
+    assert.ok(built);
   } finally {
     globalThis.fetch = origFetch;
   }
+});
+
+test("CircuitBuilder emits extended opencircuit: v1 layers, sources, catalog part_id, and routing rules", () => {
+  const yaml = new CircuitBuilder("ts-4l-driver", "TS 4-Layer Driver")
+    .board({ widthMm: 100, heightMm: 68, style: "pcb", gndCopperPour: true })
+    .addLayer({ name: "top", role: "signal", copper_oz: 1.0, dielectric_mm: 0.2 })
+    .addLayer({ name: "inner1", role: "ground_plane", net: "GND" })
+    .addLayer({ name: "inner2", role: "power_plane", net: "V12" })
+    .addLayer({ name: "bottom", role: "signal" })
+    .addSource("V1", { kind: "dc", voltage: "12V", position: [-34, 14] })
+    .addSource("PWM1", { kind: "pwm", amplitude: "3.3V", frequency: "15kHz", duty_cycle: 0.5, position: [-34, -14] })
+    .addCatalogPart("U1", "esp32_c3_mini_1", [-14, -14])
+    .addCatalogPart("Q1", "ao3400a", [12, 0])
+    .addKeepout({ id: "KO1", label: "BLE Antenna", kind: "rf_antenna", center_mm: { x: 38, y: -22 }, width_mm: 14, height_mm: 10 })
+    .addNetRule("V12", { layer: "inner2", width_mm: 1.15, via_stitch: true })
+    .addDiffPair({ name: "RF_BUS", pos: "GATE_SIG", neg: "MOS_GATE", target_zdiff_ohms: 90 })
+    .addExplicitTrace({ net: "MOS_DRAIN", layer: "top", width_mm: 1.05, points: [[26, 16], [12, 0]] })
+    .connect("V12", "V1.pos", "Q1.drain")
+    .connect("GND", "V1.neg", "Q1.source")
+    .toYaml();
+
+  assert.match(yaml, /layers:/);
+  assert.match(yaml, /ground_plane/);
+  assert.match(yaml, /sources:/);
+  assert.match(yaml, /part_id: esp32_c3_mini_1/);
+  assert.match(yaml, /routing:/);
+  assert.match(yaml, /net_rules:/);
+  assert.match(yaml, /diff_pairs:/);
+  assert.match(yaml, /explicit_traces:/);
+  assert.match(yaml, /rf_antenna/);
 });

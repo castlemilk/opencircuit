@@ -2,9 +2,9 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://opencircuit.dev/schemas/opencircuit.v1.schema.json",
   "title": "OpenCircuit Hardware Circuit DSL (v1)",
-  "description": "Declarative hardware circuit, PCB layout, and real-world physical simulation specification for OpenCircuit.",
+  "description": "Declarative hardware circuit, multi-layer copper stackup, first-class sources, catalog part_id resolution, routing rules, keepouts, spatial EMC noise probes, and real-world physical simulation specification for OpenCircuit.",
   "type": "object",
-  "required": ["name", "components"],
+  "required": ["name"],
   "properties": {
     "opencircuit": {
       "type": "string",
@@ -19,21 +19,111 @@
       "properties": {
         "width_mm": { "type": "number", "minimum": 10, "default": 92 },
         "height_mm": { "type": "number", "minimum": 10, "default": 64 },
-        "thickness_mm": { "type": "number", "minimum": 0.4, "default": 1.6 },
+        "thickness_mm": { "type": "number", "minimum": 0.1, "default": 1.6 },
+        "style": {
+          "type": "string",
+          "enum": ["pcb", "breadboard", "perfboard", "flex_fpc"],
+          "default": "pcb"
+        },
         "solder_mask": {
           "type": "string",
           "enum": ["matte_obsidian", "emerald", "cobalt", "crimson", "arctic_white", "amber_polyimide"]
         },
-        "layers": { "type": "integer", "enum": [2, 4, 6, 8], "default": 4 },
+        "layers": { "type": "integer", "enum": [1, 2, 4, 6, 8], "default": 4 },
+        "gnd_copper_pour": { "type": "boolean", "default": false },
         "ambient_temp_c": { "type": "number", "default": 25.0 },
-        "silkscreen": { "type": "string" }
+        "silkscreen": { "type": "string" },
+        "keepouts": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["id", "kind", "center_mm", "width_mm", "height_mm"],
+            "properties": {
+              "id": { "type": "string" },
+              "label": { "type": "string" },
+              "kind": {
+                "type": "string",
+                "enum": ["rf_antenna", "copper_keepout", "courtyard_keepout", "mechanical", "high_voltage"]
+              },
+              "center_mm": {
+                "type": "object",
+                "required": ["x", "y"],
+                "properties": { "x": { "type": "number" }, "y": { "type": "number" } }
+              },
+              "width_mm": { "type": "number", "minimum": 1 },
+              "height_mm": { "type": "number", "minimum": 1 }
+            }
+          }
+        },
+        "mounting_holes": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["id", "position_mm"],
+            "properties": {
+              "id": { "type": "string" },
+              "position_mm": {
+                "type": "object",
+                "required": ["x", "y"],
+                "properties": { "x": { "type": "number" }, "y": { "type": "number" } }
+              },
+              "drill_mm": { "type": "number", "default": 3.2 },
+              "pad_mm": { "type": "number", "default": 6.2 },
+              "plated": { "type": "boolean", "default": true }
+            }
+          }
+        }
+      }
+    },
+    "layers": {
+      "type": "array",
+      "description": "Structured multi-layer copper stackup binding planes to nets.",
+      "items": {
+        "type": "object",
+        "required": ["name"],
+        "properties": {
+          "name": { "type": "string", "enum": ["top", "inner1", "inner2", "bottom"] },
+          "role": { "type": "string", "enum": ["signal", "ground_plane", "power_plane", "mixed"], "default": "signal" },
+          "copper_oz": { "type": "number", "default": 1.0 },
+          "dielectric_mm": { "type": "number", "default": 0.2 },
+          "net": { "type": "string", "description": "Optional bound plane net (e.g. GND or V12)." }
+        }
+      }
+    },
+    "sources": {
+      "type": "object",
+      "description": "First-class DC/AC/PWM/Clock/Current excitation sources.",
+      "additionalProperties": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": ["dc", "pwm", "sine", "square", "pulse", "triangle", "clock", "current"],
+            "default": "dc"
+          },
+          "voltage": { "oneOf": [{ "type": "number" }, { "type": "string" }] },
+          "amplitude": { "oneOf": [{ "type": "number" }, { "type": "string" }] },
+          "current": { "oneOf": [{ "type": "number" }, { "type": "string" }] },
+          "frequency": { "oneOf": [{ "type": "number" }, { "type": "string" }] },
+          "duty_cycle": { "type": "number", "minimum": 0.01, "maximum": 0.99 },
+          "offset": { "oneOf": [{ "type": "number" }, { "type": "string" }] },
+          "position": {
+            "type": "array",
+            "items": { "type": "number" },
+            "minItems": 2,
+            "maxItems": 2
+          },
+          "rotation": { "type": "number" },
+          "label": { "type": "string" },
+          "pins": { "type": "object", "additionalProperties": { "type": "string" } }
+        }
       }
     },
     "components": {
       "type": "object",
       "additionalProperties": {
         "type": "object",
-        "required": ["type"],
+        "anyOf": [{ "required": ["type"] }, { "required": ["part_id"] }],
         "properties": {
           "type": {
             "type": "string",
@@ -43,6 +133,10 @@
               "logic_and", "logic_or", "logic_not", "logic_nand", "logic_xor",
               "clock", "ground", "probe"
             ]
+          },
+          "part_id": {
+            "type": "string",
+            "description": "Catalog part_id or MPN from the 100-part OpenCircuit Hardware Vault (e.g. esp32_c3_mini_1, ao3400a, bme280)."
           },
           "value": { "oneOf": [{ "type": "number" }, { "type": "string" }] },
           "frequency": { "oneOf": [{ "type": "number" }, { "type": "string" }] },
@@ -56,7 +150,7 @@
             "enum": [
               "smd0603", "smd0805", "smd1206", "axial_tht", "electrolytic_radial",
               "led5mm", "led_smd", "sot23", "to220", "soic8", "dip8", "qfp32",
-              "terminal2p", "inductor_shielded"
+              "terminal2p", "terminal2_p", "inductor_shielded"
             ]
           },
           "position": {
@@ -82,6 +176,108 @@
       "additionalProperties": {
         "type": "array",
         "items": { "type": "string", "pattern": "^[^.]+\\.[^.]+$" }
+      }
+    },
+    "routing": {
+      "type": "object",
+      "description": "Declarative autorouter strategy, per-net copper constraints, diff pairs, explicit traces, and stitching vias.",
+      "properties": {
+        "strategy": { "type": "string", "enum": ["octilinear", "manhattan"], "default": "octilinear" },
+        "auto_route": { "type": "boolean", "default": true },
+        "avoid_keepouts": { "type": "boolean", "default": true },
+        "default_signal_width_mm": { "type": "number", "default": 0.45 },
+        "default_power_width_mm": { "type": "number", "default": 0.85 },
+        "net_rules": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "object",
+            "properties": {
+              "layer": { "type": "string", "enum": ["top", "inner1", "inner2", "bottom"] },
+              "width_mm": { "type": "number", "minimum": 0.1 },
+              "clearance_mm": { "type": "number", "minimum": 0.1 },
+              "impedance_ohms": { "type": "number", "minimum": 10 },
+              "max_length_mm": { "type": "number", "minimum": 1 },
+              "class": { "type": "string" },
+              "via_stitch": { "type": "boolean" }
+            }
+          }
+        },
+        "diff_pairs": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["name", "pos", "neg"],
+            "properties": {
+              "name": { "type": "string" },
+              "pos": { "type": "string" },
+              "neg": { "type": "string" },
+              "target_zdiff_ohms": { "type": "number", "default": 90 },
+              "spacing_mm": { "type": "number", "default": 0.2 },
+              "width_mm": { "type": "number", "default": 0.3 },
+              "layer": { "type": "string", "enum": ["top", "inner1", "inner2", "bottom"], "default": "top" }
+            }
+          }
+        },
+        "explicit_traces": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["net", "points"],
+            "properties": {
+              "net": { "type": "string" },
+              "layer": { "type": "string", "enum": ["top", "inner1", "inner2", "bottom"], "default": "top" },
+              "width_mm": { "type": "number", "default": 0.5 },
+              "points": {
+                "type": "array",
+                "minItems": 2,
+                "items": {
+                  "type": "array",
+                  "items": { "type": "number" },
+                  "minItems": 2,
+                  "maxItems": 2
+                }
+              }
+            }
+          }
+        },
+        "explicit_vias": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["net_name", "position_mm"],
+            "properties": {
+              "net_name": { "type": "string" },
+              "position_mm": {
+                "type": "object",
+                "required": ["x", "y"],
+                "properties": { "x": { "type": "number" }, "y": { "type": "number" } }
+              },
+              "outer_diameter_mm": { "type": "number", "default": 1.0 },
+              "drill_diameter_mm": { "type": "number", "default": 0.45 }
+            }
+          }
+        }
+      }
+    },
+    "spatial_noise_probes": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["id", "kind", "position_mm"],
+        "properties": {
+          "id": { "type": "string" },
+          "label": { "type": "string" },
+          "kind": { "type": "string", "enum": ["emi_radiator", "thermal_hotspot", "ground_bounce", "esd_zap"] },
+          "position_mm": {
+            "type": "object",
+            "required": ["x", "y"],
+            "properties": { "x": { "type": "number" }, "y": { "type": "number" } }
+          },
+          "radius_mm": { "type": "number", "default": 18 },
+          "amplitude_v": { "type": "number", "default": 1.2 },
+          "frequency_hz": { "type": "number", "default": 120000 },
+          "enabled": { "type": "boolean", "default": true }
+        }
       }
     }
   }

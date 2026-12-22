@@ -1023,7 +1023,9 @@ pub fn build_circuit_scene(
             .map(|&i| i as f32)
             .unwrap_or(-1.0);
         mb.set_telem_tag(net_slot, -1.0, 0.0);
-        let is_top = trace.layer != CopperLayer::Bottom;
+        let is_top = trace.layer == CopperLayer::Top;
+        let is_bottom = trace.layer == CopperLayer::Bottom;
+        let is_inner = matches!(trace.layer, CopperLayer::Inner1 | CopperLayer::Inner2);
         let (curr_a, volt_v) = flow_by_net
             .get(trace.net_name.as_str())
             .copied()
@@ -1070,11 +1072,14 @@ pub fn build_circuit_scene(
         if is_top && !settings.show_top_copper {
             continue;
         }
-        if !is_top && !settings.show_bottom_copper {
+        if is_bottom && !settings.show_bottom_copper {
+            continue;
+        }
+        if is_inner && !settings.show_top_copper && !settings.show_bottom_copper {
             continue;
         }
 
-        if board_style == BoardStyle::Perfboard && is_top {
+        if board_style == BoardStyle::Perfboard && (is_top || is_inner) {
             if let (Some(first), Some(last)) = (trace.points_mm.first(), trace.points_mm.last()) {
                 let (wire_col, stagger) = jumper_wire_style(&trace.net_name);
                 let span = first.dist(*last) as f32;
@@ -1104,29 +1109,32 @@ pub fn build_circuit_scene(
             continue;
         }
 
-        let y = if is_top {
-            top_y + 0.03 + y_cu_off
-        } else if board_style == BoardStyle::FlexFpc {
-            -0.14 - y_cu_off
-        } else {
-            -top_y - 0.11 - y_cu_off
+        let y = match trace.layer {
+            CopperLayer::Top => top_y + 0.03 + y_cu_off,
+            CopperLayer::Inner1 => top_y * 0.36 + y_cu_off * 0.45,
+            CopperLayer::Inner2 => -top_y * 0.36 - y_cu_off * 0.45,
+            CopperLayer::Bottom => {
+                if board_style == BoardStyle::FlexFpc {
+                    -0.14 - y_cu_off
+                } else {
+                    -top_y - 0.11 - y_cu_off
+                }
+            }
         };
         let trace_color = match board_style {
-            BoardStyle::FlexFpc => {
-                if is_top {
-                    gold_color
-                } else {
-                    [0.78, 0.52, 0.18, 1.0]
-                }
-            }
+            BoardStyle::FlexFpc => match trace.layer {
+                CopperLayer::Top => gold_color,
+                CopperLayer::Inner1 => [0.40, 0.78, 0.68, 1.0],
+                CopperLayer::Inner2 => [0.92, 0.68, 0.28, 1.0],
+                CopperLayer::Bottom => [0.78, 0.52, 0.18, 1.0],
+            },
             BoardStyle::Perfboard => [0.80, 0.84, 0.88, 1.0], // Hand-soldered molten tin underside track
-            _ => {
-                if is_top {
-                    copper_color
-                } else {
-                    [0.35, 0.62, 0.85, 1.0]
-                }
-            }
+            _ => match trace.layer {
+                CopperLayer::Top => copper_color,
+                CopperLayer::Inner1 => [0.22, 0.78, 0.64, 1.0], // Inner1 GND plane copper
+                CopperLayer::Inner2 => [0.94, 0.64, 0.20, 1.0], // Inner2 Power plane copper
+                CopperLayer::Bottom => [0.35, 0.62, 0.85, 1.0], // Bottom signal copper
+            },
         };
         let trace_mat = if board_style == BoardStyle::Perfboard {
             [0.94, 0.22, 0.0, 1.0]
@@ -2855,6 +2863,52 @@ mod tests {
             "expected mounting holes + keepout zones to generate 3D vertices ({} vs {})",
             mech_scene.vertices.len(),
             base_scene.vertices.len()
+        );
+    }
+
+    #[test]
+    fn four_layer_copper_stackup_renders_distinct_physical_z_heights() {
+        let mut circuit = opencircuit_core::Circuit::new("stackup_4l", "4-Layer Stackup Test");
+        circuit.board.layer_count = 4;
+        circuit.traces = vec![
+            opencircuit_core::TraceSegment {
+                net_name: "SIG_TOP".into(),
+                layer: opencircuit_core::CopperLayer::Top,
+                width_mm: 0.4,
+                points_mm: vec![opencircuit_core::Vec2::new(-10.0, 0.0), opencircuit_core::Vec2::new(10.0, 0.0)],
+            },
+            opencircuit_core::TraceSegment {
+                net_name: "GND".into(),
+                layer: opencircuit_core::CopperLayer::Inner1,
+                width_mm: 0.8,
+                points_mm: vec![opencircuit_core::Vec2::new(-10.0, 4.0), opencircuit_core::Vec2::new(10.0, 4.0)],
+            },
+            opencircuit_core::TraceSegment {
+                net_name: "V12".into(),
+                layer: opencircuit_core::CopperLayer::Inner2,
+                width_mm: 1.0,
+                points_mm: vec![opencircuit_core::Vec2::new(-10.0, -4.0), opencircuit_core::Vec2::new(10.0, -4.0)],
+            },
+            opencircuit_core::TraceSegment {
+                net_name: "SIG_BOT".into(),
+                layer: opencircuit_core::CopperLayer::Bottom,
+                width_mm: 0.4,
+                points_mm: vec![opencircuit_core::Vec2::new(-10.0, 8.0), opencircuit_core::Vec2::new(10.0, 8.0)],
+            },
+        ];
+        let scene = build_circuit_scene(&circuit, None, None, &RenderSettings::default());
+        let avg_y = |net: &str| -> f32 {
+            let span = scene.net_spans.iter().find(|s| s.net_name == net).expect("net span");
+            let verts = &scene.vertices[span.start..span.end];
+            verts.iter().map(|v| v.position[1]).sum::<f32>() / (verts.len() as f32)
+        };
+        let y_top = avg_y("SIG_TOP");
+        let y_in1 = avg_y("GND");
+        let y_in2 = avg_y("V12");
+        let y_bot = avg_y("SIG_BOT");
+        assert!(
+            y_top > y_in1 && y_in1 > y_in2 && y_in2 > y_bot,
+            "expected monotonic 4-layer stackup Y heights: top={y_top} > inner1={y_in1} > inner2={y_in2} > bottom={y_bot}"
         );
     }
 }

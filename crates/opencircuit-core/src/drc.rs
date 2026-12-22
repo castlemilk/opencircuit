@@ -421,6 +421,190 @@ pub fn run_drc_erc_with_rules(
         }
     }
 
+    // --- DRC-401..404: Declarative `routing.net_rules`, `routing.diff_pairs`, & stackup plane checks ---
+    let mut routed_length_by_net: std::collections::BTreeMap<String, f64> =
+        std::collections::BTreeMap::new();
+    for tr in &circuit.traces {
+        let len: f64 = tr.points_mm.windows(2).map(|s| s[0].dist(s[1])).sum();
+        *routed_length_by_net.entry(tr.net_name.clone()).or_insert(0.0) += len;
+    }
+
+    let dielectric_for_layer = |layer: CopperLayer| -> (f64, f64) {
+        if let Some(spec) = circuit
+            .board
+            .layer_stackup
+            .iter()
+            .find(|l| l.name == layer)
+        {
+            (spec.dielectric_mm.max(0.05), spec.copper_oz.max(0.5))
+        } else {
+            (0.20, 1.0)
+        }
+    };
+
+    for (rule_net, net_rule) in &circuit.routing.net_rules {
+        let matching_traces: Vec<_> = circuit
+            .traces
+            .iter()
+            .filter(|t| t.net_name.eq_ignore_ascii_case(rule_net))
+            .collect();
+        for tr in &matching_traces {
+            // DRC-401: Declared per-net minimum width check
+            if let Some(req_w) = net_rule.width_mm {
+                if tr.width_mm + 1e-4 < req_w {
+                    violations.push(RuleViolation {
+                        code: "DRC-401".into(),
+                        category: RuleCategory::Drc,
+                        severity: RuleSeverity::Error,
+                        message: format!(
+                            "Trace on net '{}' width {:.2}mm violates net_rules width {:.2}mm",
+                            tr.net_name, tr.width_mm, req_w
+                        ),
+                        component_id: None,
+                        net_name: Some(tr.net_name.clone()),
+                    });
+                }
+            }
+            // DRC-403: Declared per-net preferred layer check
+            if let Some(req_layer) = net_rule.layer {
+                if tr.layer != req_layer {
+                    violations.push(RuleViolation {
+                        code: "DRC-403".into(),
+                        category: RuleCategory::Drc,
+                        severity: RuleSeverity::Warning,
+                        message: format!(
+                            "Net '{}' routed on {:?} instead of net_rules layer {:?}",
+                            tr.net_name, tr.layer, req_layer
+                        ),
+                        component_id: None,
+                        net_name: Some(tr.net_name.clone()),
+                    });
+                }
+            }
+            // DRC-404: Controlled single-ended impedance Z0 check via IPC-2141
+            if let Some(target_z0) = net_rule.impedance_ohms {
+                if target_z0 > 5.0 {
+                    let (dh, oz) = dielectric_for_layer(tr.layer);
+                    let topo = match tr.layer {
+                        CopperLayer::Inner1 | CopperLayer::Inner2 => "stripline",
+                        _ => "microstrip",
+                    };
+                    let imp = crate::stackup::calculate_ipc2141_impedance(
+                        &crate::stackup::ImpedanceCalcInput {
+                            topology: topo.into(),
+                            width_mm: tr.width_mm,
+                            spacing_mm: net_rule.clearance_mm.unwrap_or(0.20),
+                            dielectric_h_mm: dh,
+                            copper_oz: oz,
+                            epsilon_r: 4.2,
+                        },
+                    );
+                    let rel_err = ((imp.z0_ohms - target_z0) / target_z0).abs();
+                    if rel_err > 0.15 {
+                        violations.push(RuleViolation {
+                            code: "DRC-404".into(),
+                            category: RuleCategory::Drc,
+                            severity: RuleSeverity::Warning,
+                            message: format!(
+                                "Net '{}' controlled Z0={:.1}Ω ({}) deviates {:.0}% from target {:.0}Ω (width {:.2}mm; 50Ω target ≈ {:.2}mm)",
+                                tr.net_name,
+                                imp.z0_ohms,
+                                topo,
+                                rel_err * 100.0,
+                                target_z0,
+                                tr.width_mm,
+                                imp.width_for_50ohm_mm
+                            ),
+                            component_id: None,
+                            net_name: Some(tr.net_name.clone()),
+                        });
+                    }
+                }
+            }
+        }
+        // DRC-402: Per-net max routed length budget
+        if let Some(max_len) = net_rule.max_length_mm {
+            let actual_len = routed_length_by_net
+                .iter()
+                .find(|(k, _)| k.eq_ignore_ascii_case(rule_net))
+                .map(|(_, &v)| v)
+                .unwrap_or(0.0);
+            if actual_len > max_len + 1e-3 {
+                violations.push(RuleViolation {
+                    code: "DRC-402".into(),
+                    category: RuleCategory::Drc,
+                    severity: RuleSeverity::Error,
+                    message: format!(
+                        "Net '{}' routed length {:.1}mm exceeds net_rules max_length_mm {:.1}mm",
+                        rule_net, actual_len, max_len
+                    ),
+                    component_id: None,
+                    net_name: Some(rule_net.clone()),
+                });
+            }
+        }
+    }
+
+    // DRC-404: Differential pair skew & Zdiff validation
+    for dp in &circuit.routing.diff_pairs {
+        let len_p = routed_length_by_net
+            .iter()
+            .find(|(k, _)| k.eq_ignore_ascii_case(&dp.pos))
+            .map(|(_, &v)| v);
+        let len_n = routed_length_by_net
+            .iter()
+            .find(|(k, _)| k.eq_ignore_ascii_case(&dp.neg))
+            .map(|(_, &v)| v);
+        if let (Some(lp), Some(ln)) = (len_p, len_n) {
+            let skew = (lp - ln).abs();
+            if skew > 2.5 {
+                violations.push(RuleViolation {
+                    code: "DRC-404".into(),
+                    category: RuleCategory::Drc,
+                    severity: RuleSeverity::Warning,
+                    message: format!(
+                        "Diff pair '{}' ({}/{}) length skew {:.1}mm exceeds 2.5mm matching window ({:.1}mm vs {:.1}mm)",
+                        dp.name, dp.pos, dp.neg, skew, lp, ln
+                    ),
+                    component_id: None,
+                    net_name: Some(dp.pos.clone()),
+                });
+            }
+        }
+        if dp.target_zdiff_ohms > 10.0 {
+            let dp_layer = dp.layer;
+            let (dh, oz) = dielectric_for_layer(dp_layer);
+            let topo = match dp_layer {
+                CopperLayer::Inner1 | CopperLayer::Inner2 => "stripline",
+                _ => "microstrip",
+            };
+            let imp = crate::stackup::calculate_ipc2141_impedance(
+                &crate::stackup::ImpedanceCalcInput {
+                    topology: topo.into(),
+                    width_mm: dp.width_mm,
+                    spacing_mm: dp.spacing_mm,
+                    dielectric_h_mm: dh,
+                    copper_oz: oz,
+                    epsilon_r: 4.2,
+                },
+            );
+            let rel_err = ((imp.z_diff_ohms - dp.target_zdiff_ohms) / dp.target_zdiff_ohms).abs();
+            if rel_err > 0.20 {
+                violations.push(RuleViolation {
+                    code: "DRC-404".into(),
+                    category: RuleCategory::Drc,
+                    severity: RuleSeverity::Warning,
+                    message: format!(
+                        "Diff pair '{}' calculated Zdiff={:.1}Ω deviates {:.0}% from target {:.0}Ω (w={:.2}mm, s={:.2}mm)",
+                        dp.name, imp.z_diff_ohms, rel_err * 100.0, dp.target_zdiff_ohms, dp.width_mm, dp.spacing_mm
+                    ),
+                    component_id: None,
+                    net_name: Some(dp.pos.clone()),
+                });
+            }
+        }
+    }
+
     // --- DFM-203: Via Annular Ring & Minimum Drill Check ---
     for via in &circuit.vias {
         let annular = (via.outer_diameter_mm - via.drill_diameter_mm) * 0.5;
@@ -874,5 +1058,46 @@ mod autofix_tests {
                 .any(|v| v.code == "DFM-302" && v.component_id.as_deref() == Some(circuit.components[1].id.as_str())),
             "expected auto-fix to clear component 1 from mounting hole"
         );
+    }
+
+    #[test]
+    fn routing_rules_diff_pairs_and_impedance_drc_checks() {
+        let mut circuit = crate::presets::load_preset("mosfet_led_driver").unwrap();
+        let target_net = circuit.traces[0].net_name.clone();
+        // Force a narrow width, tight max_length_mm, mismatched layer, and strict Z0 on target_net
+        circuit.routing.net_rules.insert(
+            target_net.clone(),
+            NetRouteRule {
+                layer: Some(CopperLayer::Inner2),
+                width_mm: Some(2.0),
+                clearance_mm: Some(0.2),
+                impedance_ohms: Some(120.0),
+                max_length_mm: Some(1.0),
+                class: Some("high_speed".into()),
+                via_stitch: false,
+            },
+        );
+        // Add a diff pair with intentional skew by pairing two differently lengthed traces
+        if circuit.traces.len() >= 2 {
+            let n1 = circuit.traces[0].net_name.clone();
+            let n2 = circuit.traces[1].net_name.clone();
+            circuit.traces[0].points_mm = vec![Vec2::new(0.0, 0.0), Vec2::new(30.0, 0.0)];
+            circuit.traces[1].points_mm = vec![Vec2::new(0.0, 5.0), Vec2::new(5.0, 5.0)];
+            circuit.routing.diff_pairs.push(DiffPairRule {
+                name: "USB_DP_DM".into(),
+                pos: n1,
+                neg: n2,
+                target_zdiff_ohms: 90.0,
+                spacing_mm: 0.2,
+                width_mm: 0.28,
+                layer: CopperLayer::Top,
+            });
+        }
+
+        let report = run_drc_erc(&circuit, None);
+        assert!(report.violations.iter().any(|v| v.code == "DRC-401"), "expected DRC-401 width rule violation");
+        assert!(report.violations.iter().any(|v| v.code == "DRC-402"), "expected DRC-402 max_length_mm violation");
+        assert!(report.violations.iter().any(|v| v.code == "DRC-403"), "expected DRC-403 layer mismatch warning");
+        assert!(report.violations.iter().any(|v| v.code == "DRC-404"), "expected DRC-404 impedance/skew warning");
     }
 }

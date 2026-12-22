@@ -191,4 +191,22 @@ export class OpenCircuitClient {
     }
     return (body.result?.structuredContent ?? body.result) as T;
   }
+
+  /** Fetches the machine-readable `opencircuit: v1` authoring schema & canonical YAML example via MCP. */
+  async getOpenCircuitSpec(): Promise<Record<string, unknown>> {
+    return this.callMcpTool<Record<string, unknown>>("get_opencircuit_spec", {});
+  }
+
+  /** Single-call compile, route, transient MNA sim, DRC/ERC & optional auto-fix via MCP. */
+  async buildAndVerify(
+    yamlSource: string,
+    opts?: { autoFixDrc?: boolean; runSimulation?: boolean; simSteps?: number },
+  ): Promise<Record<string, unknown>> {
+    return this.callMcpTool<Record<string, unknown>>("build_and_verify_circuit", {
+      yaml_source: yamlSource,
+      auto_fix_drc: opts?.autoFixDrc ?? true,
+      run_simulation: opts?.runSimulation ?? true,
+      sim_steps: opts?.simSteps ?? 40,
+    });
+  }
 }

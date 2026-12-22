@@ -23,18 +23,119 @@ export interface BoardOptions {
   widthMm?: number;
   heightMm?: number;
   thicknessMm?: number;
+  style?: "pcb" | "breadboard" | "perfboard" | "flex_fpc";
   solderMask?: SolderMaskColor;
   layers?: number;
+  gndCopperPour?: boolean;
   ambientTempC?: number;
   silkscreenTitle?: string;
 }
 
+export type CopperLayerName = "top" | "inner1" | "inner2" | "bottom";
+
+export interface LayerSpec {
+  name: CopperLayerName;
+  role?: "signal" | "ground_plane" | "power_plane" | "mixed";
+  copper_oz?: number;
+  dielectric_mm?: number;
+  net?: string;
+}
+
+export interface SourceSpec {
+  kind: "dc" | "pwm" | "sine" | "square" | "pulse" | "triangle" | "clock" | "current";
+  voltage?: number | string;
+  amplitude?: number | string;
+  current?: number | string;
+  frequency?: number | string;
+  duty_cycle?: number;
+  offset?: number | string;
+  position?: [number, number];
+  label?: string;
+}
+
+export interface KeepoutSpec {
+  id: string;
+  label?: string;
+  kind: "rf_antenna" | "copper_keepout" | "courtyard_keepout" | "mechanical" | "high_voltage";
+  center_mm: { x: number; y: number };
+  width_mm: number;
+  height_mm: number;
+}
+
+export interface MountingHoleSpec {
+  id: string;
+  position_mm: { x: number; y: number };
+  drill_mm?: number;
+  pad_mm?: number;
+  plated?: boolean;
+}
+
+export interface NoiseProbeSpec {
+  id: string;
+  label?: string;
+  kind: "emi_radiator" | "thermal_hotspot" | "ground_bounce" | "esd_zap";
+  position_mm: { x: number; y: number };
+  radius_mm?: number;
+  amplitude_v?: number;
+  frequency_hz?: number;
+  enabled?: boolean;
+}
+
+export interface NetRuleSpec {
+  layer?: CopperLayerName;
+  width_mm?: number;
+  clearance_mm?: number;
+  impedance_ohms?: number;
+  max_length_mm?: number;
+  class?: string;
+  via_stitch?: boolean;
+}
+
+export interface DiffPairSpec {
+  name: string;
+  pos: string;
+  neg: string;
+  target_zdiff_ohms?: number;
+  spacing_mm?: number;
+  width_mm?: number;
+  layer?: CopperLayerName;
+}
+
+export interface ExplicitTraceSpec {
+  net: string;
+  layer?: CopperLayerName;
+  width_mm?: number;
+  points: Array<[number, number]>;
+}
+
+export interface ExplicitViaSpec {
+  net_name: string;
+  position_mm: { x: number; y: number };
+  outer_diameter_mm?: number;
+  drill_diameter_mm?: number;
+}
+
 /**
  * Fluent TypeScript Circuit-as-Code Builder producing strongly typed Protobuf
- * `Circuit` messages and human-readable OpenCircuit YAML documents.
+ * `Circuit` messages and full `opencircuit: v1` YAML documents (with layers,
+ * sources, 100-part catalog `part_id`, keepouts, noise probes, and routing rules).
  */
 export class CircuitBuilder {
   private readonly circuit: Circuit;
+  private boardStyle?: "pcb" | "breadboard" | "perfboard" | "flex_fpc";
+  private gndCopperPour?: boolean;
+  private readonly layerStackup: LayerSpec[] = [];
+  private readonly sources: Record<string, SourceSpec> = {};
+  private readonly catalogParts: Record<string, { part_id: string; position: [number, number]; label?: string; value?: number | string }> = {};
+  private readonly keepouts: KeepoutSpec[] = [];
+  private readonly mountingHoles: MountingHoleSpec[] = [];
+  private readonly noiseProbes: NoiseProbeSpec[] = [];
+  private routingStrategy: "octilinear" | "manhattan" = "octilinear";
+  private avoidKeepouts = true;
+  private readonly netRules: Record<string, NetRuleSpec> = {};
+  private readonly diffPairs: DiffPairSpec[] = [];
+  private readonly explicitTraces: ExplicitTraceSpec[] = [];
+  private readonly explicitVias: ExplicitViaSpec[] = [];
 
   constructor(id: string, name: string, description = "") {
     this.circuit = create(CircuitSchema, {
@@ -63,10 +164,68 @@ export class CircuitBuilder {
     if (opts.widthMm !== undefined) b.widthMm = opts.widthMm;
     if (opts.heightMm !== undefined) b.heightMm = opts.heightMm;
     if (opts.thicknessMm !== undefined) b.thicknessMm = opts.thicknessMm;
+    if (opts.style !== undefined) this.boardStyle = opts.style;
     if (opts.solderMask !== undefined) b.solderMask = opts.solderMask;
     if (opts.layers !== undefined) b.layerCount = opts.layers;
+    if (opts.gndCopperPour !== undefined) this.gndCopperPour = opts.gndCopperPour;
     if (opts.ambientTempC !== undefined) b.ambientTempC = opts.ambientTempC;
     if (opts.silkscreenTitle !== undefined) b.silkscreenTitle = opts.silkscreenTitle;
+    return this;
+  }
+
+  addLayer(spec: LayerSpec): this {
+    this.layerStackup.push({ role: "signal", copper_oz: 1.0, ...spec });
+    return this;
+  }
+
+  addSource(id: string, spec: SourceSpec): this {
+    this.sources[id] = { ...spec };
+    return this;
+  }
+
+  addCatalogPart(id: string, partId: string, pos: [number, number], opts?: { label?: string; value?: number | string }): this {
+    this.catalogParts[id] = { part_id: partId, position: pos, ...opts };
+    return this;
+  }
+
+  addKeepout(spec: KeepoutSpec): this {
+    this.keepouts.push({ ...spec });
+    return this;
+  }
+
+  addMountingHole(spec: MountingHoleSpec): this {
+    this.mountingHoles.push({ drill_mm: 3.2, pad_mm: 6.2, plated: true, ...spec });
+    return this;
+  }
+
+  addNoiseProbe(spec: NoiseProbeSpec): this {
+    this.noiseProbes.push({ radius_mm: 18, amplitude_v: 1.2, frequency_hz: 120000, enabled: true, ...spec });
+    return this;
+  }
+
+  routing(opts: { strategy?: "octilinear" | "manhattan"; avoidKeepouts?: boolean }): this {
+    if (opts.strategy) this.routingStrategy = opts.strategy;
+    if (opts.avoidKeepouts !== undefined) this.avoidKeepouts = opts.avoidKeepouts;
+    return this;
+  }
+
+  addNetRule(netName: string, rule: NetRuleSpec): this {
+    this.netRules[netName] = { ...rule };
+    return this;
+  }
+
+  addDiffPair(rule: DiffPairSpec): this {
+    this.diffPairs.push({ target_zdiff_ohms: 90, spacing_mm: 0.2, width_mm: 0.3, layer: "top", ...rule });
+    return this;
+  }
+
+  addExplicitTrace(spec: ExplicitTraceSpec): this {
+    this.explicitTraces.push({ layer: "top", width_mm: 0.5, ...spec });
+    return this;
+  }
+
+  addExplicitVia(spec: ExplicitViaSpec): this {
+    this.explicitVias.push({ outer_diameter_mm: 1.0, drill_diameter_mm: 0.45, ...spec });
     return this;
   }
 
@@ -275,24 +434,57 @@ export class CircuitBuilder {
         label: c.label,
       };
     }
+    for (const [id, cp] of Object.entries(this.catalogParts)) {
+      comps[id] = { ...cp };
+    }
 
     const nets: Record<string, string[]> = {};
     for (const n of this.circuit.nets) {
       nets[n.name] = [...n.connections];
     }
 
-    return stringifyYaml({
+    const boardDoc: Record<string, unknown> = {
+      width_mm: this.circuit.board?.widthMm ?? 92,
+      height_mm: this.circuit.board?.heightMm ?? 64,
+      layers: this.layerStackup.length > 0 ? this.layerStackup.length : (this.circuit.board?.layerCount ?? 4),
+    };
+    if (this.boardStyle) boardDoc.style = this.boardStyle;
+    if (this.gndCopperPour !== undefined) boardDoc.gnd_copper_pour = this.gndCopperPour;
+    if (this.keepouts.length > 0) boardDoc.keepouts = this.keepouts;
+    if (this.mountingHoles.length > 0) boardDoc.mounting_holes = this.mountingHoles;
+
+    const doc: Record<string, unknown> = {
       opencircuit: "v1",
       id: this.circuit.id,
       name: this.circuit.name,
       description: this.circuit.description,
-      board: {
-        width_mm: this.circuit.board?.widthMm ?? 92,
-        height_mm: this.circuit.board?.heightMm ?? 64,
-        layers: this.circuit.board?.layerCount ?? 4,
-      },
-      components: comps,
-      nets,
-    });
+      board: boardDoc,
+    };
+    if (this.layerStackup.length > 0) doc.layers = this.layerStackup;
+    if (Object.keys(this.sources).length > 0) doc.sources = this.sources;
+    doc.components = comps;
+    doc.nets = nets;
+
+    const hasRouting =
+      this.routingStrategy !== "octilinear" ||
+      !this.avoidKeepouts ||
+      Object.keys(this.netRules).length > 0 ||
+      this.diffPairs.length > 0 ||
+      this.explicitTraces.length > 0 ||
+      this.explicitVias.length > 0;
+    if (hasRouting) {
+      const routingDoc: Record<string, unknown> = {
+        strategy: this.routingStrategy,
+        avoid_keepouts: this.avoidKeepouts,
+      };
+      if (Object.keys(this.netRules).length > 0) routingDoc.net_rules = this.netRules;
+      if (this.diffPairs.length > 0) routingDoc.diff_pairs = this.diffPairs;
+      if (this.explicitTraces.length > 0) routingDoc.explicit_traces = this.explicitTraces;
+      if (this.explicitVias.length > 0) routingDoc.explicit_vias = this.explicitVias;
+      doc.routing = routingDoc;
+    }
+    if (this.noiseProbes.length > 0) doc.spatial_noise_probes = this.noiseProbes;
+
+    return stringifyYaml(doc);
   }
 }

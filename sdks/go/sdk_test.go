@@ -69,4 +69,34 @@ func TestClientMCPAndImpedance(t *testing.T) {
 	if out["z0_ohms"].(float64) != 50.4 {
 		t.Fatalf("unexpected mcp result: %v", out)
 	}
+	if _, err := client.GetOpenCircuitSpec(context.Background()); err != nil {
+		t.Fatalf("GetOpenCircuitSpec failed: %v", err)
+	}
+	if _, err := client.BuildAndVerify(context.Background(), "opencircuit: v1\nname: Test\n", true, true); err != nil {
+		t.Fatalf("BuildAndVerify failed: %v", err)
+	}
+}
+
+func TestGoBuilderExtendedSpecYAML(t *testing.T) {
+	yaml := NewCircuit("go-4l-driver", "Go 4-Layer Driver").
+		AddLayer(LayerSpec{Name: "top", Role: "signal", DielectricMm: 0.2}).
+		AddLayer(LayerSpec{Name: "inner1", Role: "ground_plane", Net: "GND"}).
+		AddLayer(LayerSpec{Name: "inner2", Role: "power_plane", Net: "V12"}).
+		AddLayer(LayerSpec{Name: "bottom", Role: "signal"}).
+		AddSource("V1", SourceSpec{Kind: "dc", Voltage: "12V", X: -34, Y: 14}).
+		AddCatalogPart("U1", "esp32_c3_mini_1", -14, -14).
+		AddCatalogPart("Q1", "ao3400a", 12, 0).
+		AddKeepout(KeepoutSpec{ID: "KO1", Label: "BLE Antenna", Kind: "rf_antenna", X: 38, Y: -22, WidthMm: 14, HeightMm: 10}).
+		AddNetRule("V12", NetRuleSpec{Layer: "inner2", WidthMm: 1.15, ViaStitch: true}).
+		AddDiffPair(DiffPairSpec{Name: "RF_BUS", Pos: "GATE_SIG", Neg: "MOS_GATE", TargetZdiffOhms: 90}).
+		AddExplicitTrace(ExplicitTraceSpec{Net: "MOS_DRAIN", Layer: "top", WidthMm: 1.05, Points: [][2]float64{{26, 16}, {12, 0}}}).
+		Connect("V12", "V1.pos", "Q1.drain").
+		Connect("GND", "V1.neg", "Q1.source").
+		ToYAML()
+
+	for _, needle := range []string{"opencircuit: v1", "layers:", "ground_plane", "sources:", "part_id: esp32_c3_mini_1", "routing:", "net_rules:", "diff_pairs:", "explicit_traces:", "rf_antenna"} {
+		if !strings.Contains(yaml, needle) {
+			t.Fatalf("expected %q in generated YAML:\n%s", needle, yaml)
+		}
+	}
 }

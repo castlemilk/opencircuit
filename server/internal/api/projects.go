@@ -354,9 +354,13 @@ func (s *ProjectStore) SwitchBackend(cfg StorageConfig) (StorageCapabilities, er
 		return StorageCapabilities{}, err
 	}
 	s.mu.Lock()
+	prev := s.backend
 	s.backend = next
 	s.config = cfg
 	s.mu.Unlock()
+	if closer, ok := prev.(interface{ Close() error }); ok {
+		_ = closer.Close()
+	}
 	return next.Capabilities(), nil
 }
 
@@ -440,13 +444,26 @@ func (s *ProjectStore) SyncContext(ctx context.Context, incoming WorkspaceState)
 	return b.Sync(ctx, incoming)
 }
 
-// RegisterRoutes exposes /api/v1/projects, /api/v1/workspace/sync, and /api/v1/storage/*.
+// RegisterRoutes exposes /api/v1/projects, /api/v1/workspace/sync, /api/v1/storage/*, and embedded SQLite /api/v1/state/*.
 func (s *ProjectStore) RegisterRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("/api/v1/projects", s.handleProjectsCollection)
 	mux.HandleFunc("/api/v1/projects/", s.handleProjectItem)
 	mux.HandleFunc("/api/v1/workspace/sync", s.handleWorkspaceSync)
 	mux.HandleFunc("/api/v1/storage/status", s.handleStorageStatus)
 	mux.HandleFunc("/api/v1/storage/config", s.handleStorageConfig)
+	mux.HandleFunc("/api/v1/storage/export.sqlite", s.handleExportSQLite)
+	mux.HandleFunc("/api/v1/state/runs", s.handleStateRuns)
+	mux.HandleFunc("/api/v1/state/revisions", s.handleStateRevisions)
+	mux.HandleFunc("/api/v1/state/events", s.handleStateEvents)
+	mux.HandleFunc("/api/v1/state/annotations", s.handleStateAnnotations)
+	mux.HandleFunc("/api/v1/state/search", s.handleStateSearch)
+	mux.HandleFunc("/api/v1/state/stats", s.handleStateStats)
+}
+
+func (s *ProjectStore) stateStore() (EngineeringStateStore, bool) {
+	b, _ := s.activeBackend()
+	st, ok := b.(EngineeringStateStore)
+	return st, ok
 }
 
 func (s *ProjectStore) handleStorageStatus(w http.ResponseWriter, r *http.Request) {
@@ -464,10 +481,251 @@ func (s *ProjectStore) handleStorageStatus(w http.ResponseWriter, r *http.Reques
 		"drivers":      RegisteredStorageDrivers(),
 		"hookCount":    len(hooks),
 	}
+	if st, ok := b.(EngineeringStateStore); ok {
+		if stats, err := st.Stats(r.Context()); err == nil {
+			resp["stateStats"] = stats
+		}
+	}
 	if healthErr != nil {
 		resp["healthError"] = healthErr.Error()
 	}
 	_ = json.NewEncoder(w).Encode(resp)
+}
+
+func (s *ProjectStore) handleExportSQLite(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		http.Error(w, `{"error":"method not allowed"}`, http.StatusMethodNotAllowed)
+		return
+	}
+	st, ok := s.stateStore()
+	if !ok {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusNotImplemented)
+		_ = json.NewEncoder(w).Encode(map[string]any{"ok": false, "error": "active storage driver is not sqlite"})
+		return
+	}
+	raw, err := st.ExportSnapshotBytes(r.Context())
+	if err != nil {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusInternalServerError)
+		_ = json.NewEncoder(w).Encode(map[string]any{"ok": false, "error": err.Error()})
+		return
+	}
+	w.Header().Set("Content-Type", "application/vnd.sqlite3")
+	w.Header().Set("Content-Disposition", `attachment; filename="opencircuit-workspace.sqlite"`)
+	_, _ = w.Write(raw)
+}
+
+func (s *ProjectStore) handleStateRuns(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Content-Type", "application/json")
+	st, ok := s.stateStore()
+	if !ok {
+		_ = json.NewEncoder(w).Encode(map[string]any{"ok": true, "sqlite": false, "runs": []SimRunRecord{}})
+		return
+	}
+	switch r.Method {
+	case http.MethodGet:
+		q := r.URL.Query()
+		runs, err := st.ListSimRuns(r.Context(), q.Get("projectId"), q.Get("circuitId"), 60)
+		if err != nil {
+			w.WriteHeader(http.StatusInternalServerError)
+			_ = json.NewEncoder(w).Encode(map[string]any{"ok": false, "error": err.Error()})
+			return
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{"ok": true, "sqlite": true, "runs": runs})
+	case http.MethodPost:
+		body, err := io.ReadAll(io.LimitReader(r.Body, 4<<20))
+		if err != nil {
+			http.Error(w, `{"error":"failed to read body"}`, http.StatusBadRequest)
+			return
+		}
+		var run SimRunRecord
+		if err := json.Unmarshal(body, &run); err != nil {
+			http.Error(w, `{"error":"invalid run json"}`, http.StatusBadRequest)
+			return
+		}
+		saved, err := st.RecordSimRun(r.Context(), run)
+		if err != nil {
+			w.WriteHeader(http.StatusInternalServerError)
+			_ = json.NewEncoder(w).Encode(map[string]any{"ok": false, "error": err.Error()})
+			return
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{"ok": true, "run": saved})
+	default:
+		http.Error(w, `{"error":"method not allowed"}`, http.StatusMethodNotAllowed)
+	}
+}
+
+func (s *ProjectStore) handleStateRevisions(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Content-Type", "application/json")
+	st, ok := s.stateStore()
+	if !ok {
+		_ = json.NewEncoder(w).Encode(map[string]any{"ok": true, "sqlite": false, "revisions": []ProvenanceRevision{}})
+		return
+	}
+	switch r.Method {
+	case http.MethodGet:
+		q := r.URL.Query()
+		revs, err := st.ListRevisions(r.Context(), q.Get("projectId"), q.Get("circuitId"), 50)
+		if err != nil {
+			w.WriteHeader(http.StatusInternalServerError)
+			_ = json.NewEncoder(w).Encode(map[string]any{"ok": false, "error": err.Error()})
+			return
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{"ok": true, "sqlite": true, "revisions": revs})
+	case http.MethodPost:
+		body, err := io.ReadAll(io.LimitReader(r.Body, 8<<20))
+		if err != nil {
+			http.Error(w, `{"error":"failed to read body"}`, http.StatusBadRequest)
+			return
+		}
+		var rev ProvenanceRevision
+		if err := json.Unmarshal(body, &rev); err != nil {
+			http.Error(w, `{"error":"invalid revision json"}`, http.StatusBadRequest)
+			return
+		}
+		saved, err := st.SaveRevision(r.Context(), rev)
+		if err != nil {
+			w.WriteHeader(http.StatusInternalServerError)
+			_ = json.NewEncoder(w).Encode(map[string]any{"ok": false, "error": err.Error()})
+			return
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{"ok": true, "revision": saved})
+	default:
+		http.Error(w, `{"error":"method not allowed"}`, http.StatusMethodNotAllowed)
+	}
+}
+
+func (s *ProjectStore) handleStateEvents(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Content-Type", "application/json")
+	st, ok := s.stateStore()
+	if !ok {
+		_ = json.NewEncoder(w).Encode(map[string]any{"ok": true, "sqlite": false, "events": []AuditEvent{}})
+		return
+	}
+	switch r.Method {
+	case http.MethodGet:
+		q := r.URL.Query()
+		events, err := st.ListEvents(r.Context(), q.Get("projectId"), q.Get("circuitId"), 60)
+		if err != nil {
+			w.WriteHeader(http.StatusInternalServerError)
+			_ = json.NewEncoder(w).Encode(map[string]any{"ok": false, "error": err.Error()})
+			return
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{"ok": true, "sqlite": true, "events": events})
+	case http.MethodPost:
+		body, err := io.ReadAll(io.LimitReader(r.Body, 1<<20))
+		if err != nil {
+			http.Error(w, `{"error":"failed to read body"}`, http.StatusBadRequest)
+			return
+		}
+		var ev AuditEvent
+		if err := json.Unmarshal(body, &ev); err != nil {
+			http.Error(w, `{"error":"invalid event json"}`, http.StatusBadRequest)
+			return
+		}
+		saved, err := st.LogEvent(r.Context(), ev)
+		if err != nil {
+			w.WriteHeader(http.StatusInternalServerError)
+			_ = json.NewEncoder(w).Encode(map[string]any{"ok": false, "error": err.Error()})
+			return
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{"ok": true, "event": saved})
+	default:
+		http.Error(w, `{"error":"method not allowed"}`, http.StatusMethodNotAllowed)
+	}
+}
+
+func (s *ProjectStore) handleStateAnnotations(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Content-Type", "application/json")
+	st, ok := s.stateStore()
+	if !ok {
+		_ = json.NewEncoder(w).Encode(map[string]any{"ok": true, "sqlite": false, "annotations": []EngineeringAnnotation{}})
+		return
+	}
+	switch r.Method {
+	case http.MethodGet:
+		q := r.URL.Query()
+		anns, err := st.ListAnnotations(r.Context(), q.Get("projectId"), q.Get("circuitId"))
+		if err != nil {
+			w.WriteHeader(http.StatusInternalServerError)
+			_ = json.NewEncoder(w).Encode(map[string]any{"ok": false, "error": err.Error()})
+			return
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{"ok": true, "sqlite": true, "annotations": anns})
+	case http.MethodPost, http.MethodPut:
+		body, err := io.ReadAll(io.LimitReader(r.Body, 1<<20))
+		if err != nil {
+			http.Error(w, `{"error":"failed to read body"}`, http.StatusBadRequest)
+			return
+		}
+		var ann EngineeringAnnotation
+		if err := json.Unmarshal(body, &ann); err != nil {
+			http.Error(w, `{"error":"invalid annotation json"}`, http.StatusBadRequest)
+			return
+		}
+		saved, err := st.UpsertAnnotation(r.Context(), ann)
+		if err != nil {
+			w.WriteHeader(http.StatusInternalServerError)
+			_ = json.NewEncoder(w).Encode(map[string]any{"ok": false, "error": err.Error()})
+			return
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{"ok": true, "annotation": saved})
+	case http.MethodDelete:
+		id := strings.TrimSpace(r.URL.Query().Get("id"))
+		if id == "" {
+			http.Error(w, `{"error":"missing id"}`, http.StatusBadRequest)
+			return
+		}
+		if err := st.DeleteAnnotation(r.Context(), id); err != nil {
+			w.WriteHeader(http.StatusInternalServerError)
+			_ = json.NewEncoder(w).Encode(map[string]any{"ok": false, "error": err.Error()})
+			return
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{"ok": true, "deleted": id})
+	default:
+		http.Error(w, `{"error":"method not allowed"}`, http.StatusMethodNotAllowed)
+	}
+}
+
+func (s *ProjectStore) handleStateSearch(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Content-Type", "application/json")
+	if r.Method != http.MethodGet {
+		http.Error(w, `{"error":"method not allowed"}`, http.StatusMethodNotAllowed)
+		return
+	}
+	st, ok := s.stateStore()
+	if !ok {
+		_ = json.NewEncoder(w).Encode(map[string]any{"ok": true, "sqlite": false, "results": []StateSearchResult{}})
+		return
+	}
+	res, err := st.SearchState(r.Context(), r.URL.Query().Get("q"), 30)
+	if err != nil {
+		w.WriteHeader(http.StatusInternalServerError)
+		_ = json.NewEncoder(w).Encode(map[string]any{"ok": false, "error": err.Error()})
+		return
+	}
+	_ = json.NewEncoder(w).Encode(map[string]any{"ok": true, "sqlite": true, "results": res})
+}
+
+func (s *ProjectStore) handleStateStats(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Content-Type", "application/json")
+	if r.Method != http.MethodGet {
+		http.Error(w, `{"error":"method not allowed"}`, http.StatusMethodNotAllowed)
+		return
+	}
+	st, ok := s.stateStore()
+	if !ok {
+		_ = json.NewEncoder(w).Encode(map[string]any{"ok": false, "sqlite": false})
+		return
+	}
+	stats, err := st.Stats(r.Context())
+	if err != nil {
+		w.WriteHeader(http.StatusInternalServerError)
+		_ = json.NewEncoder(w).Encode(map[string]any{"ok": false, "error": err.Error()})
+		return
+	}
+	_ = json.NewEncoder(w).Encode(map[string]any{"ok": true, "sqlite": true, "stats": stats})
 }
 
 func (s *ProjectStore) handleStorageConfig(w http.ResponseWriter, r *http.Request) {

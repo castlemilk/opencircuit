@@ -17,8 +17,8 @@ import (
 func main() {
 	listenAddr := flag.String("addr", envOr("OPENCIRCUIT_ADDR", "127.0.0.1:8080"), "Connect-Go HTTP/2 listen address")
 	engineURL := flag.String("engine", envOr("OPENCIRCUIT_ENGINE_URL", "http://127.0.0.1:50051"), "Rust opencircuit-engine gRPC address")
-	storageDriver := flag.String("storage-driver", envOr("OPENCIRCUIT_STORAGE_DRIVER", "disk"), "Project storage backend driver: disk | cloud")
-	dataDir := flag.String("data-dir", envOr("OPENCIRCUIT_DATA_DIR", ".opencircuit/workspace"), "Directory for disk project persistence (or hybrid cache in cloud mode)")
+	storageDriver := flag.String("storage-driver", envOr("OPENCIRCUIT_STORAGE_DRIVER", "sqlite"), "Project storage backend driver: sqlite | disk | cloud")
+	dataDir := flag.String("data-dir", envOr("OPENCIRCUIT_DATA_DIR", ".opencircuit/workspace"), "Directory for SQLite/disk project persistence (or hybrid cache in cloud mode)")
 	cloudURL := flag.String("cloud-url", envOr("OPENCIRCUIT_CLOUD_URL", ""), "Remote cloud storage sync endpoint base URL (for -storage-driver=cloud)")
 	cloudToken := flag.String("cloud-token", envOr("OPENCIRCUIT_CLOUD_TOKEN", ""), "Optional Bearer token for cloud storage sync")
 	cloudNamespace := flag.String("cloud-namespace", envOr("OPENCIRCUIT_CLOUD_NAMESPACE", ""), "Optional workspace / team namespace header for cloud storage")

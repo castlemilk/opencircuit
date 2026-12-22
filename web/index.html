@@ -923,6 +923,25 @@
                 </div>
               </div>
 
+              <div id="lab-notebook-section" class="prop-section">
+                <div class="prop-head">
+                  <span class="prop-title">SQLite Lab Notebook &amp; Run Ledger</span>
+                  <div class="inst-controls">
+                    <button id="btn-record-sim-run" class="btn-solid mono" style="padding:2px 8px;font-size:10.5px" title="Record live MNA, Thermal, DRC, Assertion &amp; SHA-256 receipt to SQLite">Record Run</button>
+                    <button id="btn-refresh-lab-db" class="mini-btn mono" title="Refresh SQLite runs, notes &amp; timeline">Refresh</button>
+                  </div>
+                </div>
+                <div id="sqlite-db-meta" class="mono-box" style="font-size:10.5px;margin-bottom:8px">Connecting to embedded SQLite WAL ledger…</div>
+                <div id="sqlite-run-diff" class="mono-box hidden" style="font-size:10.5px;margin-bottom:8px;border-left:2px solid #dc3826"></div>
+                <div id="sqlite-runs-list" class="drc-list mono" style="max-height:145px;overflow-y:auto;margin-bottom:8px"></div>
+                <div style="display:flex;gap:6px;margin-bottom:6px">
+                  <input id="sqlite-note-input" class="swiss-input mono" style="flex:1;font-size:11px" type="text" placeholder="Pin engineering note to board / selected part…" />
+                  <button id="btn-add-sqlite-note" class="mini-btn mono" type="button">Pin Note</button>
+                </div>
+                <div id="sqlite-notes-list" class="drc-list mono" style="max-height:110px;overflow-y:auto;margin-bottom:6px"></div>
+                <div id="sqlite-events-list" class="mono-box" style="font-size:10px;opacity:.82;max-height:82px;overflow-y:auto"></div>
+              </div>
+
               <div class="prop-section">
                 <div class="prop-head">
                   <span class="prop-title">Power &amp; Thermal Budget</span>
@@ -1568,11 +1587,13 @@
       <div id="hub-storage-drawer" class="hub-storage-drawer hidden" aria-label="Storage Provider Configuration">
         <div class="hub-storage-top">
           <div class="mini-seg" id="hub-storage-mode-group" role="radiogroup" aria-label="Storage Backend Mode">
-            <button type="button" data-storage-mode="disk" class="active">Local Disk (:8080)</button>
+            <button type="button" data-storage-mode="sqlite" class="active">SQLite WAL (:8080)</button>
+            <button type="button" data-storage-mode="disk">Flat Disk JSON</button>
             <button type="button" data-storage-mode="cloud">Cloud Sync API</button>
-            <button type="button" data-storage-mode="local">Browser Local Only</button>
+            <button type="button" data-storage-mode="local">Browser Local</button>
           </div>
           <div class="hub-storage-btns">
+            <button type="button" id="btn-storage-export-db" class="mini-btn mono" title="Download portable opencircuit-workspace.sqlite snapshot">Export .sqlite</button>
             <button type="button" id="btn-storage-sync" class="mini-btn mono">Sync Now</button>
             <button type="button" id="btn-storage-apply" class="btn-solid mono" style="padding:4px 10px;font-size:10.5px">Apply Provider</button>
           </div>

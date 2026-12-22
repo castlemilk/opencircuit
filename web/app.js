@@ -727,8 +727,40 @@ const StorageManager = (() => {
   }
 
   function getActiveAdapter() {
-    return adapters.get(config.mode) || adapters.get("disk") || adapters.get("local");
+    return adapters.get(config.mode) || adapters.get("sqlite") || adapters.get("disk") || adapters.get("local");
   }
+
+  // 0. Built-in Embedded SQLite WAL Adapter (Connect-Go Gateway :8080 -> opencircuit.db)
+  registerAdapter("sqlite", {
+    mode: "sqlite",
+    label: "SQLite WAL (:8080)",
+    async saveProject(proj, makeActive) {
+      const res = await fetch(
+        `${WORKSPACE_API_BASE}/api/v1/projects/${encodeURIComponent(proj.id)}?active=${makeActive ? "1" : "0"}`,
+        { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(proj) },
+      );
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const data = await res.json();
+      return { ok: true, mode: data.storage || "sqlite", location: data.storageDir || state.storageDir || ".opencircuit/workspace/opencircuit.db" };
+    },
+    async deleteProject(projectId) {
+      await fetch(`${WORKSPACE_API_BASE}/api/v1/projects/${encodeURIComponent(projectId)}`, { method: "DELETE" });
+    },
+    async syncWorkspace(ws) {
+      const res = await fetch(`${WORKSPACE_API_BASE}/api/v1/workspace/sync`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(ws),
+      });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      return res.json();
+    },
+    async checkStatus() {
+      const res = await fetch(`${WORKSPACE_API_BASE}/api/v1/storage/status`);
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      return res.json();
+    },
+  });
 
   // 1. Built-in Local Disk Adapter (Connect-Go Gateway :8080 -> .opencircuit/workspace)
   registerAdapter("disk", {
@@ -865,13 +897,12 @@ const StorageManager = (() => {
       const prev = { ...config };
       config = { ...config, ...next };
       saveStorageConfigToLocal(config);
-      if (config.mode === "disk") {
-        // Ensure local gateway switches back to disk driver if it was previously pointed at cloud
+      if (config.mode === "sqlite" || config.mode === "disk") {
         try {
           await fetch(`${WORKSPACE_API_BASE}/api/v1/storage/config`, {
             method: "PUT",
             headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ driver: "disk" }),
+            body: JSON.stringify({ driver: config.mode }),
           });
         } catch {}
       } else if (config.mode === "cloud") {
@@ -919,12 +950,14 @@ function updateSaveStatusUi() {
   const txt = el("save-status-text");
   if (pill && txt) {
     pill.classList.toggle("is-dirty", Boolean(state.dirty));
-    pill.classList.toggle("is-disk", !state.dirty && state.storageMode === "disk");
+    pill.classList.toggle("is-disk", !state.dirty && (state.storageMode === "disk" || state.storageMode === "sqlite"));
     pill.classList.toggle("is-cloud", !state.dirty && state.storageMode === "cloud");
     if (state.dirty) {
       setTextFast(txt, "Saving…");
     } else if (state.storageMode === "cloud") {
       setTextFast(txt, "Saved · Cloud");
+    } else if (state.storageMode === "sqlite") {
+      setTextFast(txt, "Saved · SQLite");
     } else if (state.storageMode === "disk") {
       setTextFast(txt, "Saved · Disk");
     } else {
@@ -933,10 +966,12 @@ function updateSaveStatusUi() {
   }
   const hubPill = el("hub-storage-pill");
   if (hubPill) {
-    hubPill.classList.toggle("is-disk", state.storageMode === "disk");
+    hubPill.classList.toggle("is-disk", state.storageMode === "disk" || state.storageMode === "sqlite");
     hubPill.classList.toggle("is-cloud", state.storageMode === "cloud");
     if (state.storageMode === "cloud") {
       setTextFast(hubPill, `Storage: Cloud (${cfg.cloudNamespace || "default"}) ⌄`);
+    } else if (state.storageMode === "sqlite") {
+      setTextFast(hubPill, `Storage: SQLite WAL ⌄`);
     } else if (state.storageMode === "disk") {
       setTextFast(hubPill, `Storage: Disk ⌄`);
     } else {
@@ -947,8 +982,10 @@ function updateSaveStatusUi() {
   if (msgEl) {
     if (state.storageMode === "cloud") {
       setTextFast(msgEl, `Active: Cloud (${cfg.cloudUrl || "custom"} · ns=${cfg.cloudNamespace || "default"}${cfg.cloudViaGateway ? " · hybrid disk cache" : ""})`);
+    } else if (state.storageMode === "sqlite") {
+      setTextFast(msgEl, `Active: Embedded SQLite WAL (${state.storageDir || ".opencircuit/workspace/opencircuit.db"}) via :8080`);
     } else if (state.storageMode === "disk") {
-      setTextFast(msgEl, `Active: Local Disk (${state.storageDir || ".opencircuit/workspace"}) via :8080`);
+      setTextFast(msgEl, `Active: Flat Disk JSON (${state.storageDir || ".opencircuit/workspace"}) via :8080`);
     } else {
       setTextFast(msgEl, `Active: Browser localStorage (${cfg.mode === "local" ? "offline mode" : "gateway offline fallback"})`);
     }
@@ -7054,6 +7091,187 @@ function renderSpecV2Panel() {
   }
 }
 
+async function refreshLabNotebookUi() {
+  const metaEl = el("sqlite-db-meta");
+  const runsEl = el("sqlite-runs-list");
+  const notesEl = el("sqlite-notes-list");
+  const eventsEl = el("sqlite-events-list");
+  if (!metaEl || !runsEl || !notesEl || !eventsEl) return;
+
+  const projId = state.workspace?.activeProjectId || "";
+  const circId = state.circuit?.id || "";
+  const q = new URLSearchParams();
+  if (circId) q.set("circuitId", circId);
+
+  try {
+    const [statsRes, runsRes, notesRes, evRes] = await Promise.all([
+      fetch(`${WORKSPACE_API_BASE}/api/v1/state/stats`),
+      fetch(`${WORKSPACE_API_BASE}/api/v1/state/runs?${q.toString()}`),
+      fetch(`${WORKSPACE_API_BASE}/api/v1/state/annotations?${q.toString()}`),
+      fetch(`${WORKSPACE_API_BASE}/api/v1/state/events?projectId=${encodeURIComponent(projId)}`),
+    ]);
+    const statsData = await statsRes.json();
+    const runsData = await runsRes.json();
+    const notesData = await notesRes.json();
+    const evData = await evRes.json();
+
+    if (statsData.ok && statsData.stats) {
+      const s = statsData.stats;
+      const kb = (s.sizeBytes / 1024).toFixed(1);
+      metaEl.innerHTML =
+        `<strong>SQLite ${escapeHtml((s.journalMode || "wal").toUpperCase())}</strong> · ${kb} KB · ` +
+        `${s.projectsCount} proj · ${s.simRunsCount} runs · ${s.revisionsCount} revs · ${s.annotationsCount} notes`;
+    } else {
+      metaEl.textContent = "SQLite WAL ledger inactive (switch Storage Provider to SQLite WAL)";
+    }
+
+    const runs = runsData.runs || [];
+    if (runs.length === 0) {
+      runsEl.innerHTML = `<div class="mono-box" style="opacity:.75">No recorded runs yet — click <strong>Record Run</strong> to snapshot live MNA, thermal, DRC &amp; SHA-256 provenance.</div>`;
+    } else {
+      runsEl.innerHTML = runs
+        .slice(0, 12)
+        .map((r, i) => {
+          const ts = new Date(r.createdAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+          const badge = r.drcErrors === 0 ? "info" : "error";
+          const shaShort = (r.simSemanticSha256 || "").slice(0, 8);
+          return `<div class="drc-row ${badge}" data-run-idx="${i}" style="cursor:pointer" title="Click to diff against live simulation">
+            <span class="drc-code">${escapeHtml(ts)}</span>
+            <span>${r.peakTempC.toFixed(1)}°C · ${(r.totalPowerW * 1000).toFixed(1)}mW · ${r.drcErrors}E · ${r.assertionsPassed}/${r.assertionsTotal} TDD ${shaShort ? `· <code>${escapeHtml(shaShort)}</code>` : ""}</span>
+          </div>`;
+        })
+        .join("");
+      for (const row of runsEl.querySelectorAll("[data-run-idx]")) {
+        row.onclick = () => {
+          const r = runs[Number(row.dataset.runIdx)];
+          const diffEl = el("sqlite-run-diff");
+          if (!r || !diffEl) return;
+          const liveTemp = Number(state.lastFrame?.peak_temperature_c || 25);
+          const livePwr = Number(state.lastFrame?.total_power_w || 0);
+          let liveSha = "";
+          let liveDrc = state.drcReport?.error_count || 0;
+          try {
+            const v2 = JSON.parse(state.engine.evaluate_assertions_json());
+            liveSha = v2.canonical?.sim_semantic_sha256 || "";
+            liveDrc = v2.drc_errors ?? liveDrc;
+          } catch {}
+          const dT = liveTemp - r.peakTempC;
+          const dP = (livePwr - r.totalPowerW) * 1000;
+          const dDrc = liveDrc - r.drcErrors;
+          const sameSim = liveSha && r.simSemanticSha256 && liveSha === r.simSemanticSha256;
+          diffEl.innerHTML =
+            `<strong>Live vs Run (${escapeHtml(r.label || r.id)})</strong>: ` +
+            `ΔTemp ${dT >= 0 ? "+" : ""}${dT.toFixed(1)}°C · ΔPower ${dP >= 0 ? "+" : ""}${dP.toFixed(1)}mW · ΔDRC ${dDrc >= 0 ? "+" : ""}${dDrc} · ` +
+            `${sameSim ? "✓ sim_sha256 IDENTICAL" : "≠ sim_sha256 CHANGED"}`;
+          diffEl.classList.remove("hidden");
+        };
+      }
+    }
+
+    const notes = notesData.annotations || [];
+    if (notes.length === 0) {
+      notesEl.innerHTML = "";
+    } else {
+      notesEl.innerHTML = notes
+        .map(
+          (n) => `<div class="drc-row ${n.status === "resolved" ? "info" : "warning"}" style="justify-content:space-between;align-items:center">
+            <span><span class="drc-code">${escapeHtml(n.targetId || n.targetType)}</span> ${escapeHtml(n.body)}</span>
+            <button class="mini-btn" data-del-note="${escapeHtml(n.id)}" style="padding:1px 5px;font-size:9.5px">×</button>
+          </div>`,
+        )
+        .join("");
+      for (const btn of notesEl.querySelectorAll("[data-del-note]")) {
+        btn.onclick = async () => {
+          await fetch(`${WORKSPACE_API_BASE}/api/v1/state/annotations?id=${encodeURIComponent(btn.dataset.delNote)}`, {
+            method: "DELETE",
+          });
+          refreshLabNotebookUi();
+        };
+      }
+    }
+
+    const events = evData.events || [];
+    eventsEl.innerHTML =
+      events.length === 0
+        ? "No workspace audit events recorded yet."
+        : events
+            .slice(0, 6)
+            .map((e) => {
+              const t = new Date(e.createdAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+              return `<div>[${escapeHtml(t)}] <strong>${escapeHtml(e.actor)}</strong> · ${escapeHtml(e.summary || e.action)}</div>`;
+            })
+            .join("");
+  } catch {
+    metaEl.textContent = "Gateway :8080 offline — start Connect-Go server for SQLite WAL tracking";
+  }
+}
+
+async function recordCurrentSimRunToSqlite() {
+  if (!state.engine || !state.circuit) return;
+  let v2 = {};
+  try {
+    v2 = JSON.parse(state.engine.evaluate_assertions_json());
+  } catch {}
+  const payload = {
+    projectId: state.workspace?.activeProjectId || "default",
+    circuitId: state.circuit.id || "active",
+    circuitName: state.circuit.name || "Untitled Board",
+    kind: "mna_verify",
+    sourceSha256: v2.canonical?.source_sha256 || "",
+    simSemanticSha256: v2.canonical?.sim_semantic_sha256 || "",
+    activeVariant: v2.active_variant || "",
+    peakTempC: Number(state.lastFrame?.peak_temperature_c || 25),
+    totalPowerW: Number(state.lastFrame?.total_power_w || 0),
+    drcErrors: Number(v2.drc_errors ?? state.drcReport?.error_count ?? 0),
+    drcWarnings: Number(v2.drc_warnings ?? state.drcReport?.warning_count ?? 0),
+    assertionsPassed: Number(v2.assertions?.passed ?? 0),
+    assertionsTotal: Number(v2.assertions?.total ?? 0),
+    noiseEmitters: (state.circuit.spatial_noise_probes || []).length,
+    label: `${state.circuit.name || "Board"} · ${(state.lastFrame?.peak_temperature_c || 25).toFixed(0)}°C`,
+  };
+  try {
+    const res = await fetch(`${WORKSPACE_API_BASE}/api/v1/state/runs`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    setWhisper("Recorded simulation & SHA-256 verification receipt to embedded SQLite WAL");
+    await refreshLabNotebookUi();
+  } catch (err) {
+    setWhisper(`SQLite run record failed: ${err.message}`);
+  }
+}
+
+async function addEngineeringNoteToSqlite() {
+  const input = el("sqlite-note-input");
+  const body = (input?.value || "").trim();
+  if (!body || !state.circuit) return;
+  const sel = state.engine?.selected_component?.() || "";
+  const payload = {
+    projectId: state.workspace?.activeProjectId || "default",
+    circuitId: state.circuit.id || "active",
+    targetType: sel ? "component" : state.highlightedNet ? "net" : "board",
+    targetId: sel || state.highlightedNet || state.circuit.id || "board",
+    body,
+    status: "open",
+    author: "engineer",
+  };
+  try {
+    const res = await fetch(`${WORKSPACE_API_BASE}/api/v1/state/annotations`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    input.value = "";
+    setWhisper("Pinned engineering review note to SQLite WAL");
+    await refreshLabNotebookUi();
+  } catch (err) {
+    setWhisper(`Note save failed: ${err.message}`);
+  }
+}
+
 function renderCamPanel() {
   const pkg = state.camPackage;
   if (!pkg) return;
@@ -10570,6 +10788,21 @@ function wireProStudioFeatures() {
     scheduleLiveMcpPush("add_copper_zone");
     setWhisper("Added Inner1 GND polygon copper pour zone (checked by DRC-304 & plotted to .g1l)");
   });
+
+  // Embedded SQLite WAL Lab Notebook: Record Runs, Compare Deltas, Pin Notes & Export .sqlite
+  el("btn-storage-export-db")?.addEventListener("click", () => {
+    window.open(`${WORKSPACE_API_BASE}/api/v1/storage/export.sqlite`, "_blank", "noopener");
+    setWhisper("Downloading portable opencircuit-workspace.sqlite snapshot");
+  });
+  el("btn-record-sim-run")?.addEventListener("click", () => recordCurrentSimRunToSqlite());
+  el("btn-refresh-lab-db")?.addEventListener("click", () => refreshLabNotebookUi());
+  el("btn-add-sqlite-note")?.addEventListener("click", () => addEngineeringNoteToSqlite());
+  el("sqlite-note-input")?.addEventListener("keydown", (e) => {
+    if (e.key === "Enter") addEngineeringNoteToSqlite();
+  });
+  setTimeout(() => {
+    refreshLabNotebookUi();
+  }, 900);
 
   // Global dismiss for Context Menu & MCP Modal
   window.addEventListener("pointerdown", (e) => {

@@ -24,6 +24,7 @@ enum BottomTab {
     DrcErc,
     BomExport,
     YamlCode,
+    LabNotebook,
 }
 
 pub struct OpenCircuitApp {
@@ -55,6 +56,16 @@ pub struct OpenCircuitApp {
     server_url: String,
     server_status: String,
     status_toast: String,
+
+    // Shared embedded SQLite WAL Lab Notebook (synced via Connect-Go /api/v1/state/*)
+    lab_loaded_once: bool,
+    lab_status: String,
+    lab_stats_summary: String,
+    lab_runs: Vec<serde_json::Value>,
+    lab_notes: Vec<serde_json::Value>,
+    lab_events: Vec<serde_json::Value>,
+    lab_note_input: String,
+    lab_selected_run_idx: Option<usize>,
 }
 
 impl OpenCircuitApp {
@@ -118,6 +129,14 @@ impl OpenCircuitApp {
             server_url: "http://127.0.0.1:8080".into(),
             server_status: "Local Embedded Engine".into(),
             status_toast: "Ready — Drag to Orbit | Right-Drag to Pan | Scroll to Zoom | Click component to Inspect".into(),
+            lab_loaded_once: false,
+            lab_status: "Click Refresh SQLite to load shared WAL ledger".into(),
+            lab_stats_summary: "SQLite WAL · idle".into(),
+            lab_runs: Vec::new(),
+            lab_notes: Vec::new(),
+            lab_events: Vec::new(),
+            lab_note_input: String::new(),
+            lab_selected_run_idx: None,
         }
     }
 
@@ -173,6 +192,184 @@ impl OpenCircuitApp {
             Err(e) => {
                 self.server_status = "Server offline (using local Rust core)".into();
                 self.status_toast = format!("Connect-Go server unreachable: {e}");
+            }
+        }
+    }
+
+    fn lab_http_client(&self) -> Result<reqwest::blocking::Client, reqwest::Error> {
+        reqwest::blocking::Client::builder()
+            .timeout(std::time::Duration::from_secs(2))
+            .build()
+    }
+
+    fn refresh_lab_notebook(&mut self) {
+        let base = self.server_url.trim_end_matches('/').to_string();
+        let client = match self.lab_http_client() {
+            Ok(c) => c,
+            Err(e) => {
+                self.lab_status = format!("HTTP client error: {e}");
+                return;
+            }
+        };
+
+        // 1. Live SQLite WAL health & row counts
+        match client.get(format!("{base}/api/v1/state/stats")).send() {
+            Ok(resp) if resp.status().is_success() => {
+                if let Ok(val) = resp.json::<serde_json::Value>() {
+                    if val.get("sqlite").and_then(|v| v.as_bool()).unwrap_or(false) {
+                        if let Some(st) = val.get("stats") {
+                            let mode = st.get("journalMode").and_then(|v| v.as_str()).unwrap_or("wal");
+                            let proj = st.get("projectsCount").and_then(|v| v.as_i64()).unwrap_or(0);
+                            let runs = st.get("simRunsCount").and_then(|v| v.as_i64()).unwrap_or(0);
+                            let notes = st.get("annotationsCount").and_then(|v| v.as_i64()).unwrap_or(0);
+                            let kb = st.get("sizeBytes").and_then(|v| v.as_i64()).unwrap_or(0) as f64 / 1024.0;
+                            self.lab_stats_summary = format!(
+                                "SQLite ({mode}) · {proj} projects · {runs} runs · {notes} notes · {kb:.1} KB"
+                            );
+                            self.lab_status = "Connected to shared SQLite WAL ✓".into();
+                        }
+                    } else {
+                        self.lab_stats_summary = "Gateway active (non-SQLite driver)".into();
+                        self.lab_status = "Start server with -storage-driver sqlite".into();
+                    }
+                }
+            }
+            Ok(resp) => {
+                self.lab_status = format!("Gateway HTTP {}", resp.status());
+                return;
+            }
+            Err(_) => {
+                self.lab_stats_summary = "SQLite gateway offline".into();
+                self.lab_status = format!("Start gateway at {base} to share SQLite Lab with Browser Studio");
+                return;
+            }
+        }
+
+        // 2. Shared Simulation Runs Ledger
+        if let Ok(resp) = client.get(format!("{base}/api/v1/state/runs")).send() {
+            if let Ok(val) = resp.json::<serde_json::Value>() {
+                if let Some(arr) = val.get("runs").and_then(|v| v.as_array()) {
+                    self.lab_runs = arr.clone();
+                    if self.lab_selected_run_idx.map(|i| i >= self.lab_runs.len()).unwrap_or(false) {
+                        self.lab_selected_run_idx = None;
+                    }
+                }
+            }
+        }
+
+        // 3. Engineering Annotations
+        if let Ok(resp) = client.get(format!("{base}/api/v1/state/annotations")).send() {
+            if let Ok(val) = resp.json::<serde_json::Value>() {
+                if let Some(arr) = val.get("annotations").and_then(|v| v.as_array()) {
+                    self.lab_notes = arr.clone();
+                }
+            }
+        }
+
+        // 4. Workspace Audit Events
+        if let Ok(resp) = client.get(format!("{base}/api/v1/state/events")).send() {
+            if let Ok(val) = resp.json::<serde_json::Value>() {
+                if let Some(arr) = val.get("events").and_then(|v| v.as_array()) {
+                    self.lab_events = arr.clone();
+                }
+            }
+        }
+    }
+
+    fn record_lab_run(&mut self) {
+        let base = self.server_url.trim_end_matches('/').to_string();
+        let client = match self.lab_http_client() {
+            Ok(c) => c,
+            Err(e) => {
+                self.lab_status = format!("HTTP client error: {e}");
+                return;
+            }
+        };
+        let frame = self.simulator.last_frame();
+        let drc = run_drc_erc(&self.circuit, Some(frame));
+        let assertions = evaluate_circuit_assertions(&self.circuit, Some(frame), &drc);
+        let snap = build_canonical_snapshot(&self.circuit);
+        let payload = serde_json::json!({
+            "projectId": format!("desktop-{}", self.active_preset),
+            "circuitId": self.circuit.id,
+            "circuitName": self.circuit.name,
+            "kind": "mna_verify",
+            "sourceSha256": snap.source_sha256,
+            "simSemanticSha256": snap.sim_semantic_sha256,
+            "activeVariant": self.circuit.active_variant.clone().unwrap_or_default(),
+            "peakTempC": frame.peak_temperature_c,
+            "totalPowerW": frame.total_power_w,
+            "drcErrors": drc.error_count,
+            "drcWarnings": drc.warning_count,
+            "assertionsPassed": assertions.passed,
+            "assertionsTotal": assertions.total,
+            "noiseEmitters": self.circuit.spatial_noise_probes.iter().filter(|p| p.enabled).count(),
+            "label": format!("Desktop · {}", self.circuit.name),
+            "notes": format!("Recorded from Native Rust Desktop (t={:.3}s)", frame.time_s),
+        });
+        match client
+            .post(format!("{base}/api/v1/state/runs"))
+            .json(&payload)
+            .send()
+        {
+            Ok(resp) if resp.status().is_success() => {
+                self.status_toast = format!(
+                    "Recorded run in SQLite WAL (sim_sha256: {})",
+                    &snap.sim_semantic_sha256[..10.min(snap.sim_semantic_sha256.len())]
+                );
+                self.refresh_lab_notebook();
+                self.lab_selected_run_idx = if self.lab_runs.is_empty() { None } else { Some(0) };
+            }
+            Ok(resp) => {
+                self.lab_status = format!("Failed to record run: HTTP {}", resp.status());
+            }
+            Err(e) => {
+                self.lab_status = format!("SQLite gateway unreachable: {e}");
+            }
+        }
+    }
+
+    fn pin_lab_note(&mut self) {
+        let body = self.lab_note_input.trim().to_string();
+        if body.is_empty() {
+            return;
+        }
+        let base = self.server_url.trim_end_matches('/').to_string();
+        let client = match self.lab_http_client() {
+            Ok(c) => c,
+            Err(e) => {
+                self.lab_status = format!("HTTP client error: {e}");
+                return;
+            }
+        };
+        let (target_type, target_id) = match &self.selected_component {
+            Some(cid) => ("component", cid.clone()),
+            None => ("board", self.circuit.id.clone()),
+        };
+        let payload = serde_json::json!({
+            "projectId": format!("desktop-{}", self.active_preset),
+            "circuitId": self.circuit.id,
+            "targetType": target_type,
+            "targetId": target_id,
+            "body": body,
+            "status": "open",
+            "author": "desktop",
+        });
+        match client
+            .post(format!("{base}/api/v1/state/annotations"))
+            .json(&payload)
+            .send()
+        {
+            Ok(resp) if resp.status().is_success() => {
+                self.lab_note_input.clear();
+                self.status_toast = format!("Pinned note to {target_type} {target_id} in SQLite WAL");
+                self.refresh_lab_notebook();
+            }
+            Ok(resp) => {
+                self.lab_status = format!("Failed to pin note: HTTP {}", resp.status());
+            }
+            Err(e) => {
+                self.lab_status = format!("SQLite gateway unreachable: {e}");
             }
         }
     }
@@ -810,11 +1007,34 @@ impl eframe::App for OpenCircuitApp {
                     ui.selectable_value(&mut self.bottom_tab, BottomTab::DrcErc, "🛡 DRC / ERC");
                     ui.selectable_value(&mut self.bottom_tab, BottomTab::BomExport, "📦 BOM & SPICE");
                     ui.selectable_value(&mut self.bottom_tab, BottomTab::YamlCode, "📄 YAML Code");
+                    ui.selectable_value(&mut self.bottom_tab, BottomTab::LabNotebook, "🗄 SQLite Lab");
 
                     if self.bottom_tab == BottomTab::BodeAnalyzer {
                         if ui.small_button("⟳ Sweep AC").clicked() {
                             self.ac_results = run_ac_sweep(&self.circuit, &self.sim_config);
                         }
+                    } else if self.bottom_tab == BottomTab::LabNotebook {
+                        if !self.lab_loaded_once {
+                            self.lab_loaded_once = true;
+                            self.refresh_lab_notebook();
+                        }
+                        if ui.small_button("⟳ Refresh SQLite").clicked() {
+                            self.refresh_lab_notebook();
+                        }
+                        if ui.small_button("● Record Run").clicked() {
+                            self.record_lab_run();
+                        }
+                        ui.label(
+                            RichText::new(&self.lab_stats_summary)
+                                .monospace()
+                                .size(11.0)
+                                .color(Color32::from_rgb(34, 211, 238)),
+                        );
+                        ui.label(
+                            RichText::new(&self.lab_status)
+                                .size(11.0)
+                                .color(Color32::from_rgb(148, 163, 184)),
+                        );
                     } else if self.bottom_tab == BottomTab::YamlCode {
                         if ui.small_button("▶ Compile & Apply YAML").clicked() {
                             match compile_yaml(&self.yaml_buffer) {
@@ -953,6 +1173,162 @@ impl eframe::App for OpenCircuitApp {
                                     .desired_width(f32::INFINITY)
                                     .desired_rows(10),
                             );
+                        });
+                    }
+                    BottomTab::LabNotebook => {
+                        let avail = ui.available_size();
+                        let (live_peak_temp, live_total_power, live_drc_errors, live_sim_sha) = {
+                            let lf = self.simulator.last_frame();
+                            let drc = run_drc_erc(&self.circuit, Some(lf));
+                            let snap = build_canonical_snapshot(&self.circuit);
+                            (
+                                lf.peak_temperature_c,
+                                lf.total_power_w,
+                                drc.error_count as i64,
+                                snap.sim_semantic_sha256,
+                            )
+                        };
+                        ui.horizontal_top(|ui| {
+                            // Left column: Shared SQLite WAL Run Ledger + Live Delta Compare
+                            ui.allocate_ui(egui::vec2((avail.x * 0.56).max(260.0), avail.y), |ui| {
+                                ui.vertical(|ui| {
+                                    ui.label(
+                                        RichText::new(format!("RECORDED SIMULATION RUNS ({})", self.lab_runs.len()))
+                                            .strong()
+                                            .size(11.0)
+                                            .color(Color32::from_rgb(148, 163, 184)),
+                                    );
+                                    if let Some(sel_idx) = self.lab_selected_run_idx {
+                                        if let Some(run) = self.lab_runs.get(sel_idx) {
+                                            let r_temp = run.get("peakTempC").and_then(|v| v.as_f64()).unwrap_or(25.0);
+                                            let r_pwr = run.get("totalPowerW").and_then(|v| v.as_f64()).unwrap_or(0.0);
+                                            let r_drc = run.get("drcErrors").and_then(|v| v.as_i64()).unwrap_or(0);
+                                            let r_sha = run.get("simSemanticSha256").and_then(|v| v.as_str()).unwrap_or("");
+                                            let d_temp = live_peak_temp - r_temp;
+                                            let d_pwr = live_total_power - r_pwr;
+                                            let d_drc = live_drc_errors - r_drc;
+                                            let sha_badge = if !r_sha.is_empty() && r_sha == live_sim_sha {
+                                                "sim_sha256 MATCH ✓"
+                                            } else {
+                                                "sim_sha256 CHANGED"
+                                            };
+                                            ui.label(
+                                                RichText::new(format!(
+                                                    "Δ vs Live: Temp {:+.1}°C | Power {:+.3}W | DRC {:+} | {sha_badge}",
+                                                    d_temp, d_pwr, d_drc
+                                                ))
+                                                .monospace()
+                                                .size(11.0)
+                                                .color(Color32::from_rgb(245, 158, 11)),
+                                            );
+                                        }
+                                    }
+                                    egui::ScrollArea::vertical().id_salt("lab_runs_scroll").show(ui, |ui| {
+                                        if self.lab_runs.is_empty() {
+                                            ui.label(
+                                                RichText::new("No recorded runs yet — click '● Record Run' to commit a snapshot with SHA-256 receipts to opencircuit.db.")
+                                                    .size(11.0)
+                                                    .color(Color32::from_rgb(148, 163, 184)),
+                                            );
+                                        }
+                                        for (idx, run) in self.lab_runs.iter().enumerate() {
+                                            let lbl = run.get("label").and_then(|v| v.as_str())
+                                                .filter(|s| !s.is_empty())
+                                                .or_else(|| run.get("circuitName").and_then(|v| v.as_str()))
+                                                .unwrap_or("Run");
+                                            let temp = run.get("peakTempC").and_then(|v| v.as_f64()).unwrap_or(25.0);
+                                            let pwr = run.get("totalPowerW").and_then(|v| v.as_f64()).unwrap_or(0.0);
+                                            let errs = run.get("drcErrors").and_then(|v| v.as_i64()).unwrap_or(0);
+                                            let ap = run.get("assertionsPassed").and_then(|v| v.as_i64()).unwrap_or(0);
+                                            let at = run.get("assertionsTotal").and_then(|v| v.as_i64()).unwrap_or(0);
+                                            let sha = run.get("simSemanticSha256").and_then(|v| v.as_str()).unwrap_or("--------");
+                                            let short_sha = &sha[..8.min(sha.len())];
+                                            let col = if errs == 0 {
+                                                Color32::from_rgb(74, 222, 128)
+                                            } else {
+                                                Color32::from_rgb(251, 113, 133)
+                                            };
+                                            let line = format!(
+                                                "{lbl:<24}  {temp:>5.1}°C  {pwr:>6.3}W  DRC:{errs}  TDD:{ap}/{at}  #{short_sha}"
+                                            );
+                                            let selected = self.lab_selected_run_idx == Some(idx);
+                                            if ui
+                                                .selectable_label(selected, RichText::new(line).monospace().size(11.0).color(col))
+                                                .clicked()
+                                            {
+                                                self.lab_selected_run_idx = Some(idx);
+                                            }
+                                        }
+                                    });
+                                });
+                            });
+
+                            ui.separator();
+
+                            // Right column: Pinned Review Annotations + Audit Events
+                            ui.vertical(|ui| {
+                                let target_hint = self
+                                    .selected_component
+                                    .as_deref()
+                                    .unwrap_or("board");
+                                ui.horizontal(|ui| {
+                                    ui.label(
+                                        RichText::new(format!("NOTES ({}) · Target: {target_hint}", self.lab_notes.len()))
+                                            .strong()
+                                            .size(11.0)
+                                            .color(Color32::from_rgb(148, 163, 184)),
+                                    );
+                                });
+                                let mut pin_clicked = false;
+                                ui.horizontal(|ui| {
+                                    let resp = ui.add(
+                                        egui::TextEdit::singleline(&mut self.lab_note_input)
+                                            .hint_text("Pin review note to SQLite WAL...")
+                                            .desired_width((avail.x * 0.30).max(160.0)),
+                                    );
+                                    if resp.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)) {
+                                        pin_clicked = true;
+                                    }
+                                    if ui.small_button("+ Pin Note").clicked() {
+                                        pin_clicked = true;
+                                    }
+                                });
+                                if pin_clicked {
+                                    self.pin_lab_note();
+                                }
+                                egui::ScrollArea::vertical().id_salt("lab_notes_events_scroll").show(ui, |ui| {
+                                    for note in self.lab_notes.iter().take(12) {
+                                        let target = note.get("targetId").and_then(|v| v.as_str()).unwrap_or("board");
+                                        let author = note.get("author").and_then(|v| v.as_str()).unwrap_or("eng");
+                                        let body = note.get("body").and_then(|v| v.as_str()).unwrap_or("");
+                                        ui.label(
+                                            RichText::new(format!("[{target} · {author}] {body}"))
+                                                .size(11.0)
+                                                .color(Color32::from_rgb(226, 232, 240)),
+                                        );
+                                    }
+                                    if !self.lab_events.is_empty() {
+                                        ui.add_space(4.0);
+                                        ui.label(
+                                            RichText::new(format!("AUDIT TIMELINE ({})", self.lab_events.len()))
+                                                .strong()
+                                                .size(10.5)
+                                                .color(Color32::from_rgb(148, 163, 184)),
+                                        );
+                                        for ev in self.lab_events.iter().take(8) {
+                                            let actor = ev.get("actor").and_then(|v| v.as_str()).unwrap_or("sys");
+                                            let action = ev.get("action").and_then(|v| v.as_str()).unwrap_or("");
+                                            let summary = ev.get("summary").and_then(|v| v.as_str()).unwrap_or("");
+                                            ui.label(
+                                                RichText::new(format!("• {actor}:{action} — {summary}"))
+                                                    .monospace()
+                                                    .size(10.5)
+                                                    .color(Color32::from_rgb(148, 163, 184)),
+                                            );
+                                        }
+                                    }
+                                });
+                            });
                         });
                     }
                 }

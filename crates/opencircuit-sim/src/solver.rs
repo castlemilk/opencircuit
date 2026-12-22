@@ -38,6 +38,23 @@ struct CompiledComp {
     net_indices: Vec<usize>,
 }
 
+/// Pre-compiled mixed-signal / cross-domain interface bridge for active MNA co-simulation.
+#[derive(Debug, Clone)]
+struct CompiledBridge {
+    id: String,
+    kind: BridgeKind,
+    from_node: usize,
+    to_node: usize,
+    v_in_nom: f64,
+    v_hi_out: f64,
+    v_ih: f64,
+    v_il: f64,
+    sample_period_s: f64,
+    high_state: bool,
+    last_sample_t: f64,
+    latched_v_out: f64,
+}
+
 /// Active IEC 61000-4-2 damped oscillatory ESD / EFT impulse transient injected on a net.
 #[derive(Debug, Clone, Copy)]
 struct EsdPulseState {
@@ -59,6 +76,7 @@ pub struct LiveSimulator {
     num_nodes: usize,
     num_vsrc: usize,
     compiled: Vec<CompiledComp>,
+    bridges: Vec<CompiledBridge>,
     memory: Vec<DeviceMemory>,
     has_logic: bool,
     // Pre-allocated reusable scratch buffers (zero heap allocation inside Newton loop!)
@@ -97,6 +115,7 @@ impl LiveSimulator {
             num_nodes: 0,
             num_vsrc: 0,
             compiled: Vec::new(),
+            bridges: Vec::new(),
             memory: Vec::new(),
             has_logic: false,
             a_buf: Vec::new(),
@@ -187,11 +206,39 @@ impl LiveSimulator {
         for (comp, mem) in self.circuit.components.iter().zip(self.memory.iter()) {
             prev_mem.insert(comp.id.clone(), mem.clone());
         }
+        let mut prev_bridges: HashMap<String, (bool, f64, f64)> =
+            HashMap::with_capacity(self.bridges.len());
+        for br in &self.bridges {
+            prev_bridges.insert(
+                br.id.clone(),
+                (br.high_state, br.last_sample_t, br.latched_v_out),
+            );
+        }
+        let mut prev_node_v: HashMap<String, f64> = HashMap::with_capacity(self.node_names.len());
+        for (i, name) in self.node_names.iter().enumerate() {
+            if let Some(&v) = self.last_solution.get(i) {
+                prev_node_v.insert(name.clone(), v);
+            }
+        }
         self.circuit = circuit;
         self.rebuild_topology();
         for (idx, comp) in self.circuit.components.iter().enumerate() {
             if let Some(old) = prev_mem.get(&comp.id) {
                 self.memory[idx] = old.clone();
+            }
+        }
+        for br in &mut self.bridges {
+            if let Some(&(hi, last_t, v_out)) = prev_bridges.get(&br.id) {
+                br.high_state = hi;
+                br.last_sample_t = last_t;
+                br.latched_v_out = v_out;
+            }
+        }
+        for (i, name) in self.node_names.iter().enumerate() {
+            if let Some(&v) = prev_node_v.get(name) {
+                if i < self.last_solution.len() {
+                    self.last_solution[i] = v;
+                }
             }
         }
     }
@@ -201,6 +248,11 @@ impl LiveSimulator {
         let ambient = self.effective_ambient();
         for mem in &mut self.memory {
             *mem = DeviceMemory::new(ambient);
+        }
+        for br in &mut self.bridges {
+            br.high_state = false;
+            br.last_sample_t = f64::NEG_INFINITY;
+            br.latched_v_out = 0.0;
         }
         self.last_solution.fill(0.0);
         self.last_frame = SimulationFrame::default();
@@ -345,6 +397,71 @@ impl LiveSimulator {
         }
         self.num_vsrc = vsrc_idx;
 
+        // Pre-compile active mixed-signal / cross-domain interface bridges (`bridges:`)
+        self.bridges.clear();
+        self.bridges.reserve(self.circuit.bridges.len());
+        for br in &self.circuit.bridges {
+            let from_node = self.net_node(&br.from_net);
+            let to_node = self.net_node(&br.to_net);
+            if from_node == 0 || to_node == 0 || from_node == to_node {
+                continue;
+            }
+            let v_in_nom = self
+                .circuit
+                .net_domains
+                .get(&br.from_net)
+                .and_then(|d| d.voltage_nom_v)
+                .filter(|&v| v > 0.1)
+                .unwrap_or(3.3);
+            let v_to_nom = self
+                .circuit
+                .net_domains
+                .get(&br.to_net)
+                .and_then(|d| d.voltage_nom_v)
+                .filter(|&v| v > 0.1);
+            let v_hi_out = v_to_nom
+                .or_else(|| br.v_ref_v.filter(|&v| v > 0.1))
+                .unwrap_or(3.3);
+            let mid = br
+                .v_ref_v
+                .filter(|&v| v > 0.05 && v < v_in_nom * 1.25)
+                .unwrap_or(v_in_nom * 0.5);
+            let hyst = br.hysteresis_v.filter(|&h| h >= 0.0).unwrap_or_else(|| {
+                match br.kind {
+                    BridgeKind::SchmittComparator => (v_in_nom * 0.24).max(0.30),
+                    _ => (v_in_nom * 0.10).max(0.10),
+                }
+            });
+            let (mut v_il, mut v_ih) = match (br.v_il_v, br.v_ih_v) {
+                (Some(il), Some(ih)) => (il, ih),
+                (None, Some(ih)) => ((ih - hyst).max(0.0), ih),
+                (Some(il), None) => (il, il + hyst),
+                (None, None) => ((mid - 0.5 * hyst).max(0.0), mid + 0.5 * hyst),
+            };
+            if v_ih < v_il {
+                std::mem::swap(&mut v_il, &mut v_ih);
+            }
+            let sample_period_s = br
+                .sample_period_ns
+                .filter(|&ns| ns > 0.0)
+                .map(|ns| ns * 1e-9)
+                .unwrap_or(0.0);
+            self.bridges.push(CompiledBridge {
+                id: br.id.clone(),
+                kind: br.kind,
+                from_node,
+                to_node,
+                v_in_nom,
+                v_hi_out,
+                v_ih,
+                v_il,
+                sample_period_s,
+                high_state: false,
+                last_sample_t: f64::NEG_INFINITY,
+                latched_v_out: 0.0,
+            });
+        }
+
         let total_vars = self.num_nodes + self.num_vsrc;
         self.a_buf = vec![0.0; total_vars * total_vars];
         self.rhs_buf = vec![0.0; total_vars];
@@ -468,11 +585,46 @@ impl LiveSimulator {
         }
     }
 
+    /// Evaluates active mixed-signal `bridges[]` states (Schmitt hysteresis, sampling period,
+    /// level shifting, opto-isolation, and DAC analog driving) from current node voltages `x_buf`.
+    fn eval_bridges(&mut self, time_s: f64, is_dc_op: bool) {
+        for br in &mut self.bridges {
+            if !is_dc_op
+                && br.sample_period_s > 0.0
+                && (time_s - br.last_sample_t) < br.sample_period_s * 0.999
+            {
+                continue;
+            }
+            let v_in = node_v(&self.x_buf, br.from_node);
+            match br.kind {
+                BridgeKind::DacDriver => {
+                    let norm = (v_in / br.v_in_nom.max(0.1)).clamp(0.0, 1.0);
+                    br.latched_v_out = norm * br.v_hi_out;
+                    br.high_state = norm >= 0.5;
+                }
+                BridgeKind::SchmittComparator
+                | BridgeKind::AdcThreshold
+                | BridgeKind::LevelShifter
+                | BridgeKind::OptoIsolator => {
+                    if br.high_state {
+                        if v_in <= br.v_il {
+                            br.high_state = false;
+                        }
+                    } else if v_in >= br.v_ih {
+                        br.high_state = true;
+                    }
+                    br.latched_v_out = if br.high_state { br.v_hi_out } else { 0.0 };
+                }
+            }
+            br.last_sample_t = if is_dc_op { 0.0 } else { time_s };
+        }
+    }
+
     /// Evaluates the DC operating point (steady state: caps open, inductors shorted to DCR),
-    /// settling multi-stage combinational CMOS logic chains cleanly.
+    /// settling multi-stage combinational CMOS logic chains and mixed-signal bridges cleanly.
     pub fn solve_dc_operating_point(&mut self) -> SimulationFrame {
         let mut frame = self.solve_step_internal(0.0, true);
-        if self.has_logic {
+        if self.has_logic || self.bridges.len() > 1 {
             for _ in 0..3 {
                 frame = self.solve_step_internal(0.0, true);
             }
@@ -673,12 +825,30 @@ impl LiveSimulator {
             }
         }
 
+        // Active mixed-signal `bridges[]` co-simulation scheduling:
+        // - On transient steps (or warm-started DC op solves), evaluate immediately from `x_buf`.
+        // - On cold-start DC op (x_buf == 0), let iter 0 solve the passive operating point first
+        //   before evaluating & stamping bridge drivers at iter == 1 so passive dividers aren't
+        //   prematurely clamped to 0V before their steady-state input voltage is known!
+        let mut bridges_active = false;
+        if !self.bridges.is_empty() {
+            let warm_solution = self.x_buf.iter().take(n_nodes).any(|&v| v.abs() > 1e-6);
+            if !is_dc_op || warm_solution {
+                self.eval_bridges(time_s, is_dc_op);
+                bridges_active = true;
+            }
+        }
+
         let mut prev_max_delta = f64::INFINITY;
         let mut adaptive_damp = 1.0f64;
 
         // Newton-Raphson nonlinear loop (ZERO heap allocation: in-place stamping + in-place LU solve!)
         for iter in 0..max_iter {
             iterations = iter + 1;
+            if !self.bridges.is_empty() && !bridges_active && iter >= 1 {
+                self.eval_bridges(time_s, is_dc_op);
+                bridges_active = true;
+            }
             self.a_buf.fill(0.0);
             self.rhs_buf.fill(0.0);
 
@@ -950,6 +1120,16 @@ impl LiveSimulator {
                 }
             }
 
+            // Stamp active mixed-signal / cross-domain interface bridges (high-Z input sense + 30Ω Thevenin driver)
+            if bridges_active {
+                let g_out = 1.0 / 30.0;
+                for br in &self.bridges {
+                    stamp_conductance(a, dim, br.from_node, 0, 1e-7);
+                    stamp_conductance(a, dim, br.to_node, 0, g_out);
+                    stamp_current(rhs, br.to_node, 0, -g_out * br.latched_v_out);
+                }
+            }
+
             if !solve_linear_in_place(
                 &mut self.a_buf,
                 &mut self.rhs_buf,
@@ -990,7 +1170,7 @@ impl LiveSimulator {
                 self.x_buf[i] += (self.x_next_buf[i] - self.x_buf[i]) * adaptive_damp;
             }
 
-            if max_delta < 1e-5 {
+            if max_delta < 1e-5 && (self.bridges.is_empty() || bridges_active) {
                 converged = true;
                 break;
             }
@@ -1638,5 +1818,116 @@ nets:
         let mut s2 = LiveSimulator::new(c, SimulationConfig::default());
         let f2 = s2.solve_dc_operating_point();
         assert!((f2.node_voltages_v["MID"] - 10.0).abs() < 0.15);
+    }
+
+    #[test]
+    fn test_active_mixed_signal_bridge_schmitt_hysteresis_and_level_shifter() {
+        // 1. Schmitt trigger comparator with hysteresis band [v_il = 1.0V, v_ih = 2.0V] driving 3.3V digital output
+        let yaml_schmitt = r#"
+opencircuit: v1
+name: Schmitt Hysteresis Bridge Test
+components:
+  V1: { type: voltage_source, value: 0.5V }
+  R_IN: { type: resistor, value: 1k }
+  R_LOAD: { type: resistor, value: 10k }
+nets:
+  ANALOG_IN: [V1.+, R_IN.1]
+  SENSE: [R_IN.2]
+  DIG_OUT: [R_LOAD.1]
+  GND: [V1.-, R_LOAD.2]
+domains:
+  SENSE: { kind: analog, voltage_nom_v: 3.3 }
+  DIG_OUT: { kind: digital, voltage_nom_v: 3.3 }
+bridges:
+  - id: BR_SCHMITT
+    kind: schmitt_comparator
+    from_net: SENSE
+    to_net: DIG_OUT
+    v_il_v: 1.0
+    v_ih_v: 2.0
+"#;
+        let (mut c, _) = compile_yaml(yaml_schmitt).unwrap();
+        let mut sim = LiveSimulator::new(c.clone(), SimulationConfig::default());
+        let f_lo = sim.solve_dc_operating_point();
+        assert!(
+            f_lo.node_voltages_v["DIG_OUT"] < 0.2,
+            "below v_ih, DIG_OUT should start LOW, got {}",
+            f_lo.node_voltages_v["DIG_OUT"]
+        );
+
+        // Raise input into hysteresis band (1.5V): must STAY LOW!
+        c.component_mut("V1").unwrap().params.primary_value = 1.5;
+        sim.update_circuit(c.clone());
+        let _ = sim.step(0.001);
+        let f_mid_rise = sim.step(0.001);
+        assert!(
+            f_mid_rise.node_voltages_v["DIG_OUT"] < 0.2,
+            "rising inside hysteresis band (1.5V < 2.0V) must remain LOW, got {}",
+            f_mid_rise.node_voltages_v["DIG_OUT"]
+        );
+
+        // Cross above v_ih (2.4V): must flip HIGH to ~3.3V!
+        c.component_mut("V1").unwrap().params.primary_value = 2.4;
+        sim.update_circuit(c.clone());
+        let _ = sim.step(0.001);
+        let f_hi = sim.step(0.001);
+        assert!(
+            (f_hi.node_voltages_v["DIG_OUT"] - 3.3).abs() < 0.15,
+            "above v_ih (2.4V > 2.0V) must flip HIGH (~3.3V), got {}",
+            f_hi.node_voltages_v["DIG_OUT"]
+        );
+
+        // Drop back into hysteresis band (1.5V): must STAY HIGH (true Schmitt hysteresis!)
+        c.component_mut("V1").unwrap().params.primary_value = 1.5;
+        sim.update_circuit(c.clone());
+        let _ = sim.step(0.001);
+        let f_mid_fall = sim.step(0.001);
+        assert!(
+            (f_mid_fall.node_voltages_v["DIG_OUT"] - 3.3).abs() < 0.15,
+            "falling inside hysteresis band (1.5V > 1.0V) must latch HIGH, got {}",
+            f_mid_fall.node_voltages_v["DIG_OUT"]
+        );
+
+        // Drop below v_il (0.7V): must flip back LOW!
+        c.component_mut("V1").unwrap().params.primary_value = 0.7;
+        sim.update_circuit(c.clone());
+        let _ = sim.step(0.001);
+        let f_back_lo = sim.step(0.001);
+        assert!(
+            f_back_lo.node_voltages_v["DIG_OUT"] < 0.2,
+            "below v_il (0.7V < 1.0V) must flip LOW, got {}",
+            f_back_lo.node_voltages_v["DIG_OUT"]
+        );
+
+        // 2. Level shifter translating 1.8V digital input domain to 5.0V output domain rail
+        let yaml_lvl = r#"
+opencircuit: v1
+name: Level Shifter 1V8 to 5V
+components:
+  V1: { type: voltage_source, value: 1.8V }
+  R_IN: { type: resistor, value: 1k }
+  R_LOAD: { type: resistor, value: 10k }
+nets:
+  BUS_1V8: [V1.+, R_IN.1]
+  IN_1V8: [R_IN.2]
+  OUT_5V: [R_LOAD.1]
+  GND: [V1.-, R_LOAD.2]
+domains:
+  IN_1V8: { kind: digital, voltage_nom_v: 1.8 }
+  OUT_5V: { kind: digital, voltage_nom_v: 5.0 }
+bridges:
+  - id: U_SHIFT
+    kind: level_shifter
+    from_net: IN_1V8
+    to_net: OUT_5V
+"#;
+        let (c_lvl, _) = compile_yaml(yaml_lvl).unwrap();
+        let mut s_lvl = LiveSimulator::new(c_lvl, SimulationConfig::default());
+        let f_lvl = s_lvl.solve_dc_operating_point();
+        let v_out = f_lvl.node_voltages_v["OUT_5V"];
+        assert!(
+            (v_out - 5.0).abs() < 0.15,
+            "expected 1.8V->5.0V level shifter to drive ~5.0V on OUT_5V, got {v_out:.3}V"
+        );
     }
 }

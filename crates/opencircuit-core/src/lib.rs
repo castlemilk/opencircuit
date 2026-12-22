@@ -29,8 +29,8 @@ pub use autorouter::autoroute_board;
 pub use cam::{
     build_fab_zip_bytes, export_board_obj, export_excellon_drill, export_gerber_copper,
     export_gerber_outline, export_gerber_paste, export_gerber_silkscreen,
-    export_gerber_soldermask, export_pick_and_place_csv, generate_cam_package, CamFile,
-    CamPackage,
+    export_gerber_soldermask, export_pick_and_place_csv, generate_cam_package,
+    preflight_cam_export, preflight_cam_export_strict, CamFile, CamPackage, CamPreflightError,
 };
 pub use catalog::{component_catalog, find_catalog_part, CatalogPart, CatalogPin, DatasheetSpecs};
 pub use component_spec::{
@@ -195,7 +195,9 @@ nets:
         let mut c = load_preset("mosfet_led_driver").unwrap();
         c.board.gnd_copper_pour = true;
         let pkg = generate_cam_package(&c);
-        assert_eq!(pkg.files.len(), 9);
+        assert_eq!(pkg.files.len(), 11); // 4L board: .gtl, .g1l, .g2l, .gbl + mask/silk/paste/outline/drl/cpl
+        assert!(pkg.files.iter().any(|f| f.filename.ends_with(".g1l")));
+        assert!(pkg.files.iter().any(|f| f.filename.ends_with(".g2l")));
         let gtl = pkg.files.iter().find(|f| f.filename.ends_with(".gtl")).unwrap();
         assert!(gtl.content.contains("%FSLAX34Y34*%"));
         assert!(gtl.content.contains("D03*"));

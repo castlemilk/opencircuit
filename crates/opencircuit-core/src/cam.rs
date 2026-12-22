@@ -29,6 +29,48 @@ pub struct CamPackage {
     pub files: Vec<CamFile>,
 }
 
+/// Preflight safety errors preventing misleading or partial CAM fabrication exports.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum CamPreflightError {
+    #[error("Board dimensions must be positive before CAM export.")]
+    InvalidBoardDimensions,
+    #[error("This board has {0} layers; CAM plotter currently emits up to 4 copper layers (.gtl/.g1l/.g2l/.gbl).")]
+    UnsupportedStackup(u32),
+    #[error("Via {0} needs a positive drill diameter (>= 0.001 mm) strictly smaller than its outer copper pad.")]
+    InvalidDrill(usize),
+    #[error("The GND copper pour is a visual preview without clearance/thermal-relief subtraction.")]
+    UnresolvedPour,
+}
+
+/// Runs core geometric and stackup preflight checks on a board before CAM export.
+pub fn preflight_cam_export(circuit: &Circuit) -> Result<(), CamPreflightError> {
+    if circuit.board.width_mm <= 0.0 || circuit.board.height_mm <= 0.0 {
+        return Err(CamPreflightError::InvalidBoardDimensions);
+    }
+    if circuit.board.layer_count > 4 {
+        return Err(CamPreflightError::UnsupportedStackup(circuit.board.layer_count));
+    }
+    for (idx, via) in circuit.vias.iter().enumerate() {
+        if !via.drill_diameter_mm.is_finite()
+            || !via.outer_diameter_mm.is_finite()
+            || via.drill_diameter_mm < 0.001
+            || via.drill_diameter_mm >= via.outer_diameter_mm
+        {
+            return Err(CamPreflightError::InvalidDrill(idx));
+        }
+    }
+    Ok(())
+}
+
+/// Strict fabrication preflight that also refuses unresolved visual-preview GND pours.
+pub fn preflight_cam_export_strict(circuit: &Circuit) -> Result<(), CamPreflightError> {
+    preflight_cam_export(circuit)?;
+    if circuit.board.gnd_copper_pour {
+        return Err(CamPreflightError::UnresolvedPour);
+    }
+    Ok(())
+}
+
 /// Converts millimeter coordinate to Gerber 3.6 fixed-point integer string (1e-6 mm units -> 1e6 scale? Standard MM 3.4 or 4.6 -> here 4.4 / 3.4: 10_000 units per mm for crisp %FSLAX34Y34*%).
 fn gerber_coord(mm: f64) -> i64 {
     (mm * 10_000.0).round() as i64
@@ -90,13 +132,9 @@ pub fn export_gerber_copper(circuit: &Circuit, layer: CopperLayer) -> String {
         })
     };
 
-    // Register trace widths, via annular rings, and pad diameters
+    // Register trace widths, via annular rings, and pad diameters (strict per-layer separation!)
     for tr in &circuit.traces {
-        let matches = match layer {
-            CopperLayer::Bottom => tr.layer == CopperLayer::Bottom,
-            _ => tr.layer != CopperLayer::Bottom,
-        };
-        if matches {
+        if tr.layer == layer {
             register_ap(tr.width_mm);
         }
     }
@@ -125,15 +163,11 @@ pub fn export_gerber_copper(circuit: &Circuit, layer: CopperLayer) -> String {
         *apertures.get(&key).unwrap_or(&10)
     };
 
-    // Draw traces
+    // Draw traces strictly belonging to `layer`
     let mut active_d = 0usize;
     let _ = writeln!(out, "G01*");
     for tr in &circuit.traces {
-        let matches = match layer {
-            CopperLayer::Bottom => tr.layer == CopperLayer::Bottom,
-            _ => tr.layer != CopperLayer::Bottom,
-        };
-        if !matches || tr.points_mm.len() < 2 {
+        if tr.layer != layer || tr.points_mm.len() < 2 {
             continue;
         }
         let d = lookup_ap(tr.width_mm);
@@ -457,6 +491,31 @@ pub fn generate_cam_package(circuit: &Circuit) -> CamPackage {
         content,
     };
 
+    let mut files = vec![
+        make_file("gtl", "RS-274X", "Top Copper", gtl),
+    ];
+    let has_inner = circuit.board.layer_count >= 4
+        || circuit
+            .traces
+            .iter()
+            .any(|t| matches!(t.layer, CopperLayer::Inner1 | CopperLayer::Inner2));
+    if has_inner {
+        let g1l = export_gerber_copper(circuit, CopperLayer::Inner1);
+        let g2l = export_gerber_copper(circuit, CopperLayer::Inner2);
+        files.push(make_file("g1l", "RS-274X", "Inner 1 Copper", g1l));
+        files.push(make_file("g2l", "RS-274X", "Inner 2 Copper", g2l));
+    }
+    files.extend([
+        make_file("gbl", "RS-274X", "Bottom Copper", gbl),
+        make_file("gts", "RS-274X", "Top Solder Mask", gts),
+        make_file("gbs", "RS-274X", "Bottom Solder Mask", gbs),
+        make_file("gto", "RS-274X", "Top Silkscreen", gto),
+        make_file("gtp", "RS-274X", "Top Solder Paste", gtp),
+        make_file("gko", "RS-274X", "Board Outline", gko),
+        make_file("drl", "Excellon NC", "Plated Drill Holes", drl),
+        make_file("cpl.csv", "SMT Centroid CSV", "Pick & Place Assembly", cpl),
+    ]);
+
     CamPackage {
         circuit_id: circuit.id.clone(),
         board_width_mm: circuit.board.width_mm,
@@ -465,17 +524,7 @@ pub fn generate_cam_package(circuit: &Circuit) -> CamPackage {
         total_pads,
         total_vias: circuit.vias.len(),
         total_drill_hits,
-        files: vec![
-            make_file("gtl", "RS-274X", "Top Copper", gtl),
-            make_file("gbl", "RS-274X", "Bottom Copper", gbl),
-            make_file("gts", "RS-274X", "Top Solder Mask", gts),
-            make_file("gbs", "RS-274X", "Bottom Solder Mask", gbs),
-            make_file("gto", "RS-274X", "Top Silkscreen", gto),
-            make_file("gtp", "RS-274X", "Top Solder Paste", gtp),
-            make_file("gko", "RS-274X", "Board Outline", gko),
-            make_file("drl", "Excellon NC", "Plated Drill Holes", drl),
-            make_file("cpl.csv", "SMT Centroid CSV", "Pick & Place Assembly", cpl),
-        ],
+        files,
     }
 }
 

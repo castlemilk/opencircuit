@@ -414,9 +414,15 @@ impl eframe::App for OpenCircuitApp {
                             let curr_badge = st.map(|s| format!("{:.1}mA", s.current_a.abs() * 1000.0)).unwrap_or_default();
                             let warn = st.map(|s| s.thermal_warning).unwrap_or(false);
 
+                            let mod_tag = comp
+                                .metadata
+                                .get("module_instance")
+                                .map(|m| format!("[{m}] "))
+                                .unwrap_or_default();
                             let text = format!(
-                                "{}{:<5} {:<9} {} {}",
+                                "{}{}{:<5} {:<8} {} {}",
                                 if warn { "🔥 " } else { "" },
+                                mod_tag,
                                 comp.id,
                                 comp.label,
                                 curr_badge,
@@ -459,7 +465,19 @@ impl eframe::App for OpenCircuitApp {
                                     self.probed_nets.remove(&net.name);
                                 }
                             }
-                            ui.label(RichText::new(&net.name).monospace().size(11.0));
+                            let is_hl = self.render_settings.highlighted_net.as_deref() == Some(net.name.as_str());
+                            if ui
+                                .selectable_label(is_hl, RichText::new(&net.name).monospace().size(11.0))
+                                .on_hover_text("Click to cross-probe and highlight net on 3D PCB")
+                                .clicked()
+                            {
+                                self.render_settings.highlighted_net = if is_hl {
+                                    None
+                                } else {
+                                    Some(net.name.clone())
+                                };
+                                self.mesh_dirty = true;
+                            }
                             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                                 ui.label(
                                     RichText::new(format!("{v:+.2}V"))
@@ -494,6 +512,17 @@ impl eframe::App for OpenCircuitApp {
                                 ui.label(RichText::new(comp.kind.display_name()).color(Color32::from_rgb(148, 163, 184)));
                             });
                             ui.label(RichText::new(format!("PN: {}", comp.part_number)).monospace().size(11.0));
+                            if let (Some(inst), Some(mname)) = (
+                                comp.metadata.get("module_instance"),
+                                comp.metadata.get("module"),
+                            ) {
+                                ui.label(
+                                    RichText::new(format!("Module: {inst} ({mname})"))
+                                        .monospace()
+                                        .size(11.0)
+                                        .color(Color32::from_rgb(129, 140, 248)),
+                                );
+                            }
 
                             // Live Physics Readout Card
                             if let Some(s) = st {
@@ -674,6 +703,70 @@ impl eframe::App for OpenCircuitApp {
                             }
                         }
                     });
+
+                    ui.add_space(4.0);
+                    ui.label(
+                        RichText::new("4-LAYER COPPER STACKUP")
+                            .strong()
+                            .size(11.0)
+                            .color(Color32::from_rgb(148, 163, 184)),
+                    );
+                    let cnt_for = |layer: CopperLayer| -> usize {
+                        self.circuit.traces.iter().filter(|t| t.layer == layer).count()
+                    };
+                    let in1_net = self
+                        .circuit
+                        .board
+                        .layer_stackup
+                        .iter()
+                        .find(|l| l.name == CopperLayer::Inner1)
+                        .and_then(|l| l.net.as_deref())
+                        .unwrap_or("GND");
+                    let in2_net = self
+                        .circuit
+                        .board
+                        .layer_stackup
+                        .iter()
+                        .find(|l| l.name == CopperLayer::Inner2)
+                        .and_then(|l| l.net.as_deref())
+                        .unwrap_or("PWR");
+                    let mut layer_changed = false;
+                    layer_changed |= ui
+                        .checkbox(
+                            &mut self.render_settings.show_top_copper,
+                            format!("L1 · Top Copper ({})", cnt_for(CopperLayer::Top)),
+                        )
+                        .changed();
+                    layer_changed |= ui
+                        .checkbox(
+                            &mut self.render_settings.show_inner1_copper,
+                            format!("L2 · Inner 1 [{in1_net}] ({})", cnt_for(CopperLayer::Inner1)),
+                        )
+                        .changed();
+                    layer_changed |= ui
+                        .checkbox(
+                            &mut self.render_settings.show_inner2_copper,
+                            format!("L3 · Inner 2 [{in2_net}] ({})", cnt_for(CopperLayer::Inner2)),
+                        )
+                        .changed();
+                    layer_changed |= ui
+                        .checkbox(
+                            &mut self.render_settings.show_bottom_copper,
+                            format!("L4 · Bottom Copper ({})", cnt_for(CopperLayer::Bottom)),
+                        )
+                        .changed();
+                    layer_changed |= ui
+                        .checkbox(&mut self.render_settings.show_components, "3D Components")
+                        .changed();
+                    layer_changed |= ui
+                        .add(
+                            egui::Slider::new(&mut self.render_settings.layer_explode, 0.0..=1.0)
+                                .text("Stackup Explode"),
+                        )
+                        .changed();
+                    if layer_changed {
+                        self.mesh_dirty = true;
+                    }
 
                     ui.add_space(4.0);
                     ui.checkbox(&mut self.render_settings.show_current_flow, "Animated Current Flow");

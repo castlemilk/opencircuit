@@ -1134,6 +1134,173 @@ impl DeclaredAnalysesSpec {
     }
 }
 
+/// Mounting side for an off-board / board-to-board connector (`connectors[]` — Pillar 9).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum ConnectorSide {
+    #[default]
+    Top,
+    Bottom,
+    Edge,
+}
+
+/// Mechanical & electrical connector family (`connectors[]` — Pillar 9).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum ConnectorFamily {
+    #[default]
+    JstXh,
+    MolexMicroFit,
+    PinHeader,
+    UsbC,
+    Xt60,
+    TerminalBlock,
+    SmaRf,
+    Custom,
+}
+
+impl ConnectorFamily {
+    pub fn label(&self) -> &'static str {
+        match self {
+            Self::JstXh => "JST-XH",
+            Self::MolexMicroFit => "Molex Micro-Fit",
+            Self::PinHeader => "2.54mm Header",
+            Self::UsbC => "USB-C",
+            Self::Xt60 => "XT60 Power",
+            Self::TerminalBlock => "Screw Terminal",
+            Self::SmaRf => "SMA RF",
+            Self::Custom => "Connector",
+        }
+    }
+
+    pub fn pitch_mm(&self) -> f64 {
+        match self {
+            Self::JstXh | Self::PinHeader => 2.54,
+            Self::MolexMicroFit => 3.0,
+            Self::TerminalBlock => 5.08,
+            Self::Xt60 => 7.2,
+            Self::UsbC => 0.5,
+            Self::SmaRf | Self::Custom => 2.54,
+        }
+    }
+}
+
+fn default_pin_max_current_a() -> f64 {
+    3.0
+}
+
+/// Single pin definition inside a board-to-board or cable-harness connector.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ConnectorPinSpec {
+    pub pin: u32,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub name: String,
+    pub net: String,
+    #[serde(default = "default_pin_max_current_a")]
+    pub max_current_a: f64,
+}
+
+/// First-class board-to-board / off-board connector (`connectors:` — Pillar 9).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ConnectorSpec {
+    pub id: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub label: String,
+    #[serde(default)]
+    pub family: ConnectorFamily,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub mpn: String,
+    #[serde(default)]
+    pub position_mm: Vec2,
+    #[serde(default)]
+    pub rotation_deg: f64,
+    #[serde(default)]
+    pub side: ConnectorSide,
+    #[serde(default)]
+    pub pins: Vec<ConnectorPinSpec>,
+}
+
+fn default_wire_awg() -> u8 {
+    24
+}
+
+fn default_wire_color() -> String {
+    "BK".into()
+}
+
+/// Single conductor inside a multi-board cable harness (`harnesses[].wires[]` — Pillar 9).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct WireSpec {
+    pub id: String,
+    pub from_connector: String,
+    pub from_pin: u32,
+    pub to_connector: String,
+    pub to_pin: u32,
+    pub net: String,
+    #[serde(default = "default_wire_awg")]
+    pub awg: u8,
+    /// IEC 60757 color code (`RD`, `BK`, `BU`, `YE`, `GN`, `WH`, `OG`, `VT`, `GY`, `BN`).
+    #[serde(default = "default_wire_color")]
+    pub color: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub twisted_pair_group: Option<String>,
+}
+
+fn default_harness_length_mm() -> f64 {
+    200.0
+}
+
+fn default_harness_jacket() -> String {
+    "PVC".into()
+}
+
+/// Multi-conductor cable / wiring harness interconnecting board connectors (`harnesses:` — Pillar 9).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct HarnessSpec {
+    pub id: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub name: String,
+    #[serde(default = "default_harness_length_mm")]
+    pub length_mm: f64,
+    #[serde(default)]
+    pub shielded: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub shield_net: Option<String>,
+    #[serde(default = "default_harness_jacket")]
+    pub jacket: String,
+    #[serde(default)]
+    pub wires: Vec<WireSpec>,
+}
+
+impl HarnessSpec {
+    /// Annealed copper wire DC resistance (Ω) per ASTM B258 (`ρ = 1.724e-8 Ω·m` at 20°C).
+    pub fn wire_resistance_ohms(awg: u8, length_mm: f64) -> f64 {
+        let clamped_awg = awg.clamp(8, 36) as f64;
+        let diameter_mm = 0.127 * 92.0_f64.powf((36.0 - clamped_awg) / 39.0);
+        let area_m2 = std::f64::consts::PI * (diameter_mm * 0.5e-3).powi(2);
+        let len_m = length_mm.max(0.0) * 1e-3;
+        1.724e-8 * len_m / area_m2.max(1e-12)
+    }
+
+    /// Conservative chassis-wiring copper ampacity (A) for a given AWG gauge.
+    pub fn wire_ampacity_a(awg: u8) -> f64 {
+        match awg {
+            0..=10 => 30.0,
+            11..=12 => 20.0,
+            13..=14 => 15.0,
+            15..=16 => 10.0,
+            17..=18 => 7.0,
+            19..=20 => 5.0,
+            21..=22 => 3.5,
+            23..=24 => 2.1,
+            25..=26 => 1.3,
+            27..=28 => 0.83,
+            29..=30 => 0.52,
+            _ => 0.25,
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Circuit {
     pub id: String,
@@ -1160,6 +1327,10 @@ pub struct Circuit {
     pub bridges: Vec<DomainBridgeSpec>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub analyses: Option<DeclaredAnalysesSpec>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub connectors: Vec<ConnectorSpec>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub harnesses: Vec<HarnessSpec>,
     pub revision: u64,
 }
 
@@ -1182,6 +1353,8 @@ impl Circuit {
             net_domains: BTreeMap::new(),
             bridges: Vec::new(),
             analyses: None,
+            connectors: Vec::new(),
+            harnesses: Vec::new(),
             revision: 1,
         }
     }

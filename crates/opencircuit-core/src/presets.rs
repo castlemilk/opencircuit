@@ -1284,6 +1284,70 @@ pub fn build_mixed_signal_pvt_dft() -> Circuit {
         }),
     });
 
+    // Pillar 9: Off-Board JST-XH Connectors & Shielded Sensor Cable Harness
+    c.connectors = vec![
+        ConnectorSpec {
+            id: "J1_SENS".into(),
+            label: "Analog Sensor In".into(),
+            family: ConnectorFamily::JstXh,
+            mpn: "B3B-XH-A".into(),
+            position_mm: Vec2::new(-43.0, -14.0),
+            rotation_deg: 0.0,
+            side: ConnectorSide::Edge,
+            pins: vec![
+                ConnectorPinSpec { pin: 1, name: "3V3".into(), net: "VCC_3V3".into(), max_current_a: 1.0 },
+                ConnectorPinSpec { pin: 2, name: "SENSE".into(), net: "SENSE_ANALOG".into(), max_current_a: 0.5 },
+                ConnectorPinSpec { pin: 3, name: "GND".into(), net: "GND".into(), max_current_a: 1.5 },
+            ],
+        },
+        ConnectorSpec {
+            id: "J2_IO".into(),
+            label: "5V Digital Status Out".into(),
+            family: ConnectorFamily::JstXh,
+            mpn: "B3B-XH-A".into(),
+            position_mm: Vec2::new(43.0, -14.0),
+            rotation_deg: 0.0,
+            side: ConnectorSide::Edge,
+            pins: vec![
+                ConnectorPinSpec { pin: 1, name: "3V3_REF".into(), net: "VCC_3V3".into(), max_current_a: 1.0 },
+                ConnectorPinSpec { pin: 2, name: "DOUT".into(), net: "DIG_OUT_5V".into(), max_current_a: 0.5 },
+                ConnectorPinSpec { pin: 3, name: "GND".into(), net: "GND".into(), max_current_a: 1.5 },
+            ],
+        },
+    ];
+    c.harnesses = vec![HarnessSpec {
+        id: "H1_BUS_LOOM".into(),
+        name: "250mm Shielded Bench Interconnect".into(),
+        length_mm: 250.0,
+        shielded: true,
+        shield_net: Some("GND".into()),
+        jacket: "Silicone-24AWG".into(),
+        wires: vec![
+            WireSpec {
+                id: "W1".into(),
+                from_connector: "J1_SENS".into(),
+                from_pin: 1,
+                to_connector: "J2_IO".into(),
+                to_pin: 1,
+                net: "VCC_3V3".into(),
+                awg: 24,
+                color: "RD".into(),
+                twisted_pair_group: Some("PWR".into()),
+            },
+            WireSpec {
+                id: "W2".into(),
+                from_connector: "J1_SENS".into(),
+                from_pin: 3,
+                to_connector: "J2_IO".into(),
+                to_pin: 3,
+                net: "GND".into(),
+                awg: 24,
+                color: "BK".into(),
+                twisted_pair_group: Some("PWR".into()),
+            },
+        ],
+    }];
+
     autoroute_board(&mut c);
     c
 }

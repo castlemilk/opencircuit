@@ -11,6 +11,10 @@ export {
   type DiffPairSpec,
   type ExplicitTraceSpec,
   type ExplicitViaSpec,
+  type ConnectorPinSpec,
+  type ConnectorSpec,
+  type WireSpec,
+  type HarnessSpec,
 } from "./builder.js";
 export { OpenCircuitClient, type ImpedanceInput, type ImpedanceResult } from "./client.js";
 export * from "./gen/opencircuit/v1/circuit_pb.js";

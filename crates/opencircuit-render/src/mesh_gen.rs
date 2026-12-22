@@ -2136,6 +2136,133 @@ pub fn build_circuit_scene(
         }
     }
 
+    // 4j. Multi-Board / Off-Board Shrouded Connectors & Cable Harnesses (`connectors[]`, `harnesses[]` — Pillar 9)
+    if !circuit.connectors.is_empty() {
+        let gold_mat = [0.95, 0.18, 0.0, 2.0];
+        let plastic_mat = [0.06, 0.55, 0.0, 1.0];
+        for conn in &circuit.connectors {
+            let y_base = match conn.side {
+                ConnectorSide::Bottom => -top_y - 3.2 - y_cu_off,
+                ConnectorSide::Top | ConnectorSide::Edge => top_y + 0.06 + y_cu_off,
+            };
+            let n_pins = conn.pins.len().max(2);
+            let pitch = conn.family.pitch_mm() as f32;
+            let body_len = (n_pins as f32 * pitch + 2.6).clamp(5.0, 32.0);
+            let body_w = match conn.family {
+                ConnectorFamily::Xt60 => 8.0,
+                ConnectorFamily::UsbC => 7.4,
+                ConnectorFamily::TerminalBlock => 7.6,
+                _ => 5.6,
+            };
+            let body_h = match conn.family {
+                ConnectorFamily::UsbC => 3.2,
+                ConnectorFamily::PinHeader => 2.6,
+                _ => 5.8,
+            };
+            let housing_col = match conn.family {
+                ConnectorFamily::JstXh => [0.93, 0.91, 0.85, 1.0],       // JST natural ivory nylon
+                ConnectorFamily::Xt60 => [0.95, 0.78, 0.14, 1.0],        // XT60 yellow
+                ConnectorFamily::TerminalBlock => [0.10, 0.56, 0.30, 1.0], // Phoenix green
+                ConnectorFamily::UsbC | ConnectorFamily::SmaRf => [0.76, 0.79, 0.84, 1.0], // Metal shell
+                _ => [0.16, 0.17, 0.20, 1.0],                             // Matte black shroud
+            };
+            let rot = conn.rotation_deg.to_radians() as f32;
+            let cx = conn.position_mm.x as f32;
+            let cz = conn.position_mm.y as f32;
+            // Shroud housing
+            mb.add_box(
+                Vec3::new(cx, y_base + body_h * 0.5, cz),
+                Vec3::new(body_w * 0.5, body_h * 0.5, body_len * 0.5),
+                rot,
+                housing_col,
+                [0.02, 0.02, 0.02],
+                plastic_mat,
+                [0.0; 4],
+            );
+            // Gold / tin-plated header pins
+            let (s_r, c_r) = rot.sin_cos();
+            for pi in 0..n_pins {
+                let local_z = (pi as f32 - (n_pins as f32 - 1.0) * 0.5) * pitch;
+                let px = cx - local_z * s_r;
+                let pz = cz + local_z * c_r;
+                let pin_sel = conn
+                    .pins
+                    .get(pi)
+                    .map(|p| selected_nets.contains(p.net.as_str()))
+                    .unwrap_or(false);
+                mb.add_cylinder_y(
+                    Vec3::new(px, y_base + body_h * 0.35, pz),
+                    0.34,
+                    0.34,
+                    body_h * 0.85,
+                    8,
+                    [0.95, 0.82, 0.34, 1.0],
+                    if pin_sel { [0.95, 0.75, 0.2] } else { [0.04, 0.03, 0.0] },
+                    gold_mat,
+                    [0.0, 0.0, 0.0, if pin_sel { 0.8 } else { 0.0 }],
+                );
+            }
+        }
+    }
+
+    if !circuit.harnesses.is_empty() && !circuit.connectors.is_empty() {
+        let wire_mat = [0.08, 0.48, 0.0, 1.0];
+        let iec_color = |code: &str| -> [f32; 4] {
+            match code.to_ascii_uppercase().as_str() {
+                "RD" | "RED" => [0.88, 0.20, 0.18, 1.0],
+                "BK" | "BLK" | "BLACK" => [0.14, 0.15, 0.18, 1.0],
+                "BU" | "BLU" | "BLUE" => [0.18, 0.48, 0.90, 1.0],
+                "YE" | "YEL" | "YELLOW" => [0.95, 0.80, 0.16, 1.0],
+                "GN" | "GRN" | "GREEN" => [0.16, 0.72, 0.38, 1.0],
+                "WH" | "WHT" | "WHITE" => [0.92, 0.93, 0.95, 1.0],
+                "OG" | "ORG" | "ORANGE" => [0.95, 0.48, 0.14, 1.0],
+                "VT" | "VIO" | "PURPLE" => [0.58, 0.30, 0.82, 1.0],
+                _ => [0.55, 0.60, 0.68, 1.0],
+            }
+        };
+        for h in &circuit.harnesses {
+            for (wi, w) in h.wires.iter().enumerate() {
+                let Some(fc) = circuit.connectors.iter().find(|c| c.id == w.from_connector) else { continue };
+                let Some(tc) = circuit.connectors.iter().find(|c| c.id == w.to_connector) else { continue };
+                let p0 = Vec3::new(fc.position_mm.x as f32, top_y + 4.8 + y_cu_off, fc.position_mm.y as f32);
+                let p2 = Vec3::new(tc.position_mm.x as f32, top_y + 4.8 + y_cu_off, tc.position_mm.y as f32);
+                let arc_h = 8.0 + (wi as f32 * 0.9);
+                let mid = Vec3::new(
+                    (p0.x + p2.x) * 0.5,
+                    top_y + 4.8 + arc_h + y_cu_off,
+                    (p0.z + p2.z) * 0.5 - (wi as f32 - h.wires.len() as f32 * 0.5) * 0.7,
+                );
+                let col = iec_color(&w.color);
+                let segs = 10usize;
+                let mut prev = p0;
+                for s in 1..=segs {
+                    let t = s as f32 / segs as f32;
+                    let omt = 1.0 - t;
+                    let cur = Vec3::new(
+                        omt * omt * p0.x + 2.0 * omt * t * mid.x + t * t * p2.x,
+                        omt * omt * p0.y + 2.0 * omt * t * mid.y + t * t * p2.y,
+                        omt * omt * p0.z + 2.0 * omt * t * mid.z + t * t * p2.z,
+                    );
+                    let d = cur - prev;
+                    let len = d.length();
+                    if len > 0.05 {
+                        let c_pos = (prev + cur) * 0.5;
+                        mb.add_box(
+                            c_pos,
+                            Vec3::new(len * 0.52, 0.34, 0.34),
+                            -d.z.atan2(d.x),
+                            col,
+                            [0.02, 0.02, 0.02],
+                            wire_mat,
+                            [0.0; 4],
+                        );
+                    }
+                    prev = cur;
+                }
+            }
+        }
+    }
+
     // 5. Optional 3D Mechanical Enclosure Wireframe Cage & Ceiling Interference Highlight!
     if settings.enclosure.enabled {
         let enc = &settings.enclosure;

@@ -1,6 +1,7 @@
 use crate::layout::{component_courtyard_half, estimate_trace_resistance_ohms};
 use crate::model::*;
 use serde::{Deserialize, Serialize};
+use std::collections::{HashMap, HashSet};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -893,6 +894,270 @@ pub fn run_drc_erc_with_rules(
         }
     }
 
+    // --- ERC-408 & DRC-306: Multi-Board Connectors & Cable Harness Interconnects (Pillar 9) ---
+    if !circuit.connectors.is_empty() || !circuit.harnesses.is_empty() {
+        let half_w = circuit.board.width_mm * 0.5;
+        let half_h = circuit.board.height_mm * 0.5;
+        let mut conn_map: HashMap<&str, &ConnectorSpec> = HashMap::new();
+
+        for conn in &circuit.connectors {
+            if conn_map.insert(conn.id.as_str(), conn).is_some() {
+                violations.push(RuleViolation {
+                    code: "ERC-408".into(),
+                    category: RuleCategory::Erc,
+                    severity: RuleSeverity::Error,
+                    message: format!("Duplicate connector designator '{}'", conn.id),
+                    component_id: Some(conn.id.clone()),
+                    net_name: None,
+                });
+            }
+            let mut seen_pins: HashSet<u32> = HashSet::new();
+            for p in &conn.pins {
+                if !seen_pins.insert(p.pin) {
+                    violations.push(RuleViolation {
+                        code: "ERC-408".into(),
+                        category: RuleCategory::Erc,
+                        severity: RuleSeverity::Error,
+                        message: format!(
+                            "Connector '{}' has duplicate pin number {}",
+                            conn.id, p.pin
+                        ),
+                        component_id: Some(conn.id.clone()),
+                        net_name: Some(p.net.clone()),
+                    });
+                }
+                if !p.net.is_empty() && !existing_nets.contains(p.net.as_str()) {
+                    violations.push(RuleViolation {
+                        code: "ERC-408".into(),
+                        category: RuleCategory::Erc,
+                        severity: RuleSeverity::Error,
+                        message: format!(
+                            "Connector '{}' pin {} references unconnected/missing net '{}'",
+                            conn.id, p.pin, p.net
+                        ),
+                        component_id: Some(conn.id.clone()),
+                        net_name: Some(p.net.clone()),
+                    });
+                }
+            }
+            // Mechanical bounds, cutouts & keepouts (DRC-306)
+            let margin = if matches!(conn.side, ConnectorSide::Edge) {
+                0.0
+            } else {
+                rules.min_edge_clearance_mm
+            };
+            if conn.position_mm.x.abs() > half_w - margin + 1e-4
+                || conn.position_mm.y.abs() > half_h - margin + 1e-4
+            {
+                violations.push(RuleViolation {
+                    code: "DRC-306".into(),
+                    category: RuleCategory::Drc,
+                    severity: RuleSeverity::Error,
+                    message: format!(
+                        "Connector '{}' at ({:.1}, {:.1})mm exceeds board bounds ({:.0}×{:.0}mm)",
+                        conn.id,
+                        conn.position_mm.x,
+                        conn.position_mm.y,
+                        circuit.board.width_mm,
+                        circuit.board.height_mm
+                    ),
+                    component_id: Some(conn.id.clone()),
+                    net_name: None,
+                });
+            }
+            let half_span = ((conn.pins.len().max(2) as f64) * conn.family.pitch_mm() * 0.5).max(2.5);
+            for cut in &circuit.board.cutouts {
+                if (conn.position_mm.x - cut.center_mm.x).abs() < cut.width_mm * 0.5 + 2.0
+                    && (conn.position_mm.y - cut.center_mm.y).abs() < cut.height_mm * 0.5 + 2.0
+                {
+                    violations.push(RuleViolation {
+                        code: "DRC-306".into(),
+                        category: RuleCategory::Drc,
+                        severity: RuleSeverity::Error,
+                        message: format!(
+                            "Connector '{}' ({:.1}mm body) collides with board milling cutout '{}'",
+                            conn.id,
+                            half_span * 2.0,
+                            cut.id
+                        ),
+                        component_id: Some(conn.id.clone()),
+                        net_name: None,
+                    });
+                }
+            }
+            for ko in &circuit.board.keepouts {
+                if (conn.position_mm.x - ko.center_mm.x).abs() < ko.width_mm * 0.5 + 2.0
+                    && (conn.position_mm.y - ko.center_mm.y).abs() < ko.height_mm * 0.5 + 2.0
+                {
+                    violations.push(RuleViolation {
+                        code: "DRC-306".into(),
+                        category: RuleCategory::Drc,
+                        severity: RuleSeverity::Error,
+                        message: format!(
+                            "Connector '{}' intrudes into keepout zone '{}'",
+                            conn.id, ko.id
+                        ),
+                        component_id: Some(conn.id.clone()),
+                        net_name: None,
+                    });
+                }
+            }
+        }
+
+        for h in &circuit.harnesses {
+            if h.shielded {
+                match h.shield_net.as_deref() {
+                    Some(sn) if !sn.is_empty() && existing_nets.contains(sn) => {}
+                    Some(sn) if !sn.is_empty() => {
+                        violations.push(RuleViolation {
+                            code: "ERC-408".into(),
+                            category: RuleCategory::Erc,
+                            severity: RuleSeverity::Warning,
+                            message: format!(
+                                "Shielded harness '{}' references unknown shield_net '{}'",
+                                h.id, sn
+                            ),
+                            component_id: Some(h.id.clone()),
+                            net_name: Some(sn.into()),
+                        });
+                    }
+                    _ => {
+                        violations.push(RuleViolation {
+                            code: "ERC-408".into(),
+                            category: RuleCategory::Erc,
+                            severity: RuleSeverity::Warning,
+                            message: format!(
+                                "Shielded harness '{}' has no shield_net termination specified",
+                                h.id
+                            ),
+                            component_id: Some(h.id.clone()),
+                            net_name: None,
+                        });
+                    }
+                }
+            }
+            for w in &h.wires {
+                let from_c = conn_map.get(w.from_connector.as_str()).copied();
+                let to_c = conn_map.get(w.to_connector.as_str()).copied();
+                if from_c.is_none() {
+                    violations.push(RuleViolation {
+                        code: "ERC-408".into(),
+                        category: RuleCategory::Erc,
+                        severity: RuleSeverity::Error,
+                        message: format!(
+                            "Harness '{}' wire '{}' references unknown from_connector '{}'",
+                            h.id, w.id, w.from_connector
+                        ),
+                        component_id: Some(h.id.clone()),
+                        net_name: Some(w.net.clone()),
+                    });
+                }
+                if to_c.is_none() {
+                    violations.push(RuleViolation {
+                        code: "ERC-408".into(),
+                        category: RuleCategory::Erc,
+                        severity: RuleSeverity::Error,
+                        message: format!(
+                            "Harness '{}' wire '{}' references unknown to_connector '{}'",
+                            h.id, w.id, w.to_connector
+                        ),
+                        component_id: Some(h.id.clone()),
+                        net_name: Some(w.net.clone()),
+                    });
+                }
+                if let Some(fc) = from_c {
+                    match fc.pins.iter().find(|p| p.pin == w.from_pin) {
+                        None => violations.push(RuleViolation {
+                            code: "ERC-408".into(),
+                            category: RuleCategory::Erc,
+                            severity: RuleSeverity::Error,
+                            message: format!(
+                                "Harness '{}' wire '{}' references missing pin {} on '{}'",
+                                h.id, w.id, w.from_pin, fc.id
+                            ),
+                            component_id: Some(h.id.clone()),
+                            net_name: Some(w.net.clone()),
+                        }),
+                        Some(fp) => {
+                            if !fp.net.is_empty() && !w.net.is_empty() && fp.net != w.net {
+                                violations.push(RuleViolation {
+                                    code: "ERC-408".into(),
+                                    category: RuleCategory::Erc,
+                                    severity: RuleSeverity::Error,
+                                    message: format!(
+                                        "Harness '{}' wire '{}' net '{}' mismatches {}.{} net '{}'",
+                                        h.id, w.id, w.net, fc.id, fp.pin, fp.net
+                                    ),
+                                    component_id: Some(h.id.clone()),
+                                    net_name: Some(w.net.clone()),
+                                });
+                            }
+                            let amp = HarnessSpec::wire_ampacity_a(w.awg);
+                            if fp.max_current_a > amp + 1e-6 {
+                                violations.push(RuleViolation {
+                                    code: "ERC-408".into(),
+                                    category: RuleCategory::Erc,
+                                    severity: RuleSeverity::Warning,
+                                    message: format!(
+                                        "Harness '{}' wire '{}' ({} AWG, {:.2}A ampacity) undersized for {}.{} rated {:.2}A",
+                                        h.id, w.id, w.awg, amp, fc.id, fp.pin, fp.max_current_a
+                                    ),
+                                    component_id: Some(h.id.clone()),
+                                    net_name: Some(w.net.clone()),
+                                });
+                            }
+                        }
+                    }
+                }
+                if let Some(tc) = to_c {
+                    match tc.pins.iter().find(|p| p.pin == w.to_pin) {
+                        None => violations.push(RuleViolation {
+                            code: "ERC-408".into(),
+                            category: RuleCategory::Erc,
+                            severity: RuleSeverity::Error,
+                            message: format!(
+                                "Harness '{}' wire '{}' references missing pin {} on '{}'",
+                                h.id, w.id, w.to_pin, tc.id
+                            ),
+                            component_id: Some(h.id.clone()),
+                            net_name: Some(w.net.clone()),
+                        }),
+                        Some(tp) if !tp.net.is_empty() && !w.net.is_empty() && tp.net != w.net => {
+                            violations.push(RuleViolation {
+                                code: "ERC-408".into(),
+                                category: RuleCategory::Erc,
+                                severity: RuleSeverity::Error,
+                                message: format!(
+                                    "Harness '{}' wire '{}' net '{}' mismatches {}.{} net '{}'",
+                                    h.id, w.id, w.net, tc.id, tp.pin, tp.net
+                                ),
+                                component_id: Some(h.id.clone()),
+                                net_name: Some(w.net.clone()),
+                            });
+                        }
+                        _ => {}
+                    }
+                }
+                if w.awg > 28 {
+                    let up = w.net.to_ascii_uppercase();
+                    if up.contains("VCC") || up.contains("VDD") || up.contains("VIN") || up.contains("5V") || up.contains("12V") {
+                        violations.push(RuleViolation {
+                            code: "ERC-408".into(),
+                            category: RuleCategory::Erc,
+                            severity: RuleSeverity::Warning,
+                            message: format!(
+                                "Harness '{}' wire '{}' uses thin {} AWG conductor on power rail '{}'",
+                                h.id, w.id, w.awg, w.net
+                            ),
+                            component_id: Some(h.id.clone()),
+                            net_name: Some(w.net.clone()),
+                        });
+                    }
+                }
+            }
+        }
+    }
+
     // --- ERC-406: Undeclared Analog<->Digital Domain Crossing & Digital Rail Overvoltage ---
     if !circuit.net_domains.is_empty() {
         for comp in &circuit.components {
@@ -1724,5 +1989,72 @@ mod autofix_tests {
         assert!(report.violations.iter().any(|v| v.code == "DRC-304"), "expected DRC-304 copper zone violation");
         assert!(report.violations.iter().any(|v| v.code == "ERC-405"), "expected ERC-405 invalid bridge violation");
         assert!(report.violations.iter().any(|v| v.code == "ERC-406"), "expected ERC-406 undeclared domain crossing warning");
+    }
+
+    #[test]
+    fn drc_catches_connector_and_harness_erc408_drc306_and_exports_wirelist() {
+        let mut circuit = crate::presets::load_preset("mixed_signal_pvt_dft").unwrap();
+        let valid_net = circuit.nets[0].name.clone();
+        // Good connector on board edge + bad connector outside board with missing net
+        circuit.connectors.push(ConnectorSpec {
+            id: "J_GOOD".into(),
+            label: "Sensor Harness".into(),
+            family: ConnectorFamily::JstXh,
+            mpn: "B3B-XH-A".into(),
+            position_mm: Vec2::new(-38.0, 0.0),
+            rotation_deg: 0.0,
+            side: ConnectorSide::Edge,
+            pins: vec![ConnectorPinSpec {
+                pin: 1,
+                name: "SIG".into(),
+                net: valid_net.clone(),
+                max_current_a: 1.5,
+            }],
+        });
+        circuit.connectors.push(ConnectorSpec {
+            id: "J_BAD".into(),
+            label: "Off-Board".into(),
+            family: ConnectorFamily::PinHeader,
+            mpn: "HDR-2P".into(),
+            position_mm: Vec2::new(99.0, 0.0),
+            rotation_deg: 0.0,
+            side: ConnectorSide::Top,
+            pins: vec![ConnectorPinSpec {
+                pin: 1,
+                name: "NC".into(),
+                net: "MISSING_NET_XYZ".into(),
+                max_current_a: 3.0,
+            }],
+        });
+        circuit.harnesses.push(HarnessSpec {
+            id: "H1".into(),
+            name: "Sensor Loom".into(),
+            length_mm: 250.0,
+            shielded: true,
+            shield_net: Some("GND".into()),
+            jacket: "Silicone".into(),
+            wires: vec![WireSpec {
+                id: "W1".into(),
+                from_connector: "J_GOOD".into(),
+                from_pin: 1,
+                to_connector: "J_BAD".into(),
+                to_pin: 99, // missing pin -> ERC-408
+                net: valid_net,
+                awg: 24,
+                color: "RD".into(),
+                twisted_pair_group: Some("TP_A".into()),
+            }],
+        });
+
+        let report = run_drc_erc(&circuit, None);
+        assert!(report.violations.iter().any(|v| v.code == "ERC-408"), "expected ERC-408 harness/connector violation");
+        assert!(report.violations.iter().any(|v| v.code == "DRC-306"), "expected DRC-306 connector out-of-bounds violation");
+
+        let cam = crate::cam::generate_cam_package(&circuit);
+        let wl = cam.files.iter().find(|f| f.filename.ends_with(".wirelist.csv")).expect("wirelist.csv emitted");
+        assert!(wl.content.contains("H1,W1,J_GOOD,1,J_BAD,99"));
+        // 24 AWG 250mm copper wire is ~21.1 mOhm
+        let r_mohm = HarnessSpec::wire_resistance_ohms(24, 250.0) * 1000.0;
+        assert!(r_mohm > 18.0 && r_mohm < 24.0, "expected ~21mOhm, got {r_mohm}");
     }
 }

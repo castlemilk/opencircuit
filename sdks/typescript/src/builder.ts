@@ -214,6 +214,46 @@ export interface DeclaredAnalysesSpec {
   parametric?: { component: string; start_value: number; stop_value: number; steps?: number; target_net?: string };
 }
 
+export interface ConnectorPinSpec {
+  pin: number;
+  name?: string;
+  net: string;
+  max_current_a?: number;
+}
+
+export interface ConnectorSpec {
+  id: string;
+  label?: string;
+  family?: "jst_xh" | "molex_micro_fit" | "pin_header" | "usb_c" | "xt60" | "terminal_block" | "sma_rf" | "custom";
+  mpn?: string;
+  pos: [number, number];
+  rotation_deg?: number;
+  side?: "top" | "bottom" | "edge";
+  pins: ConnectorPinSpec[];
+}
+
+export interface WireSpec {
+  id: string;
+  from_connector: string;
+  from_pin: number;
+  to_connector: string;
+  to_pin: number;
+  net: string;
+  awg?: number;
+  color?: string;
+  twisted_pair_group?: string;
+}
+
+export interface HarnessSpec {
+  id: string;
+  name?: string;
+  length_mm?: number;
+  shielded?: boolean;
+  shield_net?: string;
+  jacket?: string;
+  wires: WireSpec[];
+}
+
 /**
  * Fluent TypeScript Circuit-as-Code Builder producing strongly typed Protobuf
  * `Circuit` messages and full `opencircuit: v1` YAML documents (with layers,
@@ -246,6 +286,8 @@ export class CircuitBuilder {
   private readonly assertions: AssertionSpec[] = [];
   private readonly testpoints: TestpointSpec[] = [];
   private analyses?: DeclaredAnalysesSpec;
+  private readonly connectors: ConnectorSpec[] = [];
+  private readonly harnesses: HarnessSpec[] = [];
 
   constructor(id: string, name: string, description = "") {
     this.circuit = create(CircuitSchema, {
@@ -391,6 +433,16 @@ export class CircuitBuilder {
 
   setAnalyses(spec: DeclaredAnalysesSpec): this {
     this.analyses = { ...spec };
+    return this;
+  }
+
+  addConnector(spec: ConnectorSpec): this {
+    this.connectors.push({ family: "jst_xh", side: "edge", rotation_deg: 0, ...spec });
+    return this;
+  }
+
+  addHarness(spec: HarnessSpec): this {
+    this.harnesses.push({ length_mm: 200, shielded: false, jacket: "PVC", ...spec });
     return this;
   }
 
@@ -660,6 +712,8 @@ export class CircuitBuilder {
     if (this.assertions.length > 0) doc.assertions = this.assertions;
     if (this.testpoints.length > 0) doc.testpoints = this.testpoints;
     if (this.analyses) doc.analyses = this.analyses;
+    if (this.connectors.length > 0) doc.connectors = this.connectors;
+    if (this.harnesses.length > 0) doc.harnesses = this.harnesses;
     if (this.noiseProbes.length > 0) doc.spatial_noise_probes = this.noiseProbes;
 
     return stringifyYaml(doc);

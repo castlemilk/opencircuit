@@ -126,6 +126,30 @@ type DeclaredAnalysesSpec struct {
 	Corners []PvtCornerSpec
 }
 
+type ConnectorPinSpec struct {
+	Pin         int
+	Name, Net   string
+	MaxCurrentA float64
+}
+
+type ConnectorSpec struct {
+	ID, Label, Family, MPN, Side string
+	X, Y, RotationDeg            float64
+	Pins                         []ConnectorPinSpec
+}
+
+type WireSpec struct {
+	ID, FromConnector, ToConnector, Net, Color, TwistedPairGroup string
+	FromPin, ToPin, AWG                                          int
+}
+
+type HarnessSpec struct {
+	ID, Name, ShieldNet, Jacket string
+	LengthMm                    float64
+	Shielded                    bool
+	Wires                       []WireSpec
+}
+
 // CircuitBuilder provides a fluent, strongly typed Go DSL for constructing
 // OpenCircuit Protobuf circuits and full `opencircuit: v1` YAML documents.
 type CircuitBuilder struct {
@@ -155,6 +179,8 @@ type CircuitBuilder struct {
 	assertions     []AssertionSpec
 	testpoints     []TestpointSpec
 	analyses       *DeclaredAnalysesSpec
+	connectors     []ConnectorSpec
+	harnesses      []HarnessSpec
 }
 
 func NewCircuit(id, name string) *CircuitBuilder {
@@ -409,6 +435,28 @@ func (b *CircuitBuilder) AddTestpoint(spec TestpointSpec) *CircuitBuilder {
 func (b *CircuitBuilder) SetAnalyses(spec DeclaredAnalysesSpec) *CircuitBuilder {
 	cp := spec
 	b.analyses = &cp
+	return b
+}
+
+func (b *CircuitBuilder) AddConnector(spec ConnectorSpec) *CircuitBuilder {
+	if spec.Family == "" {
+		spec.Family = "jst_xh"
+	}
+	if spec.Side == "" {
+		spec.Side = "edge"
+	}
+	b.connectors = append(b.connectors, spec)
+	return b
+}
+
+func (b *CircuitBuilder) AddHarness(spec HarnessSpec) *CircuitBuilder {
+	if spec.LengthMm <= 0 {
+		spec.LengthMm = 200
+	}
+	if spec.Jacket == "" {
+		spec.Jacket = "PVC"
+	}
+	b.harnesses = append(b.harnesses, spec)
 	return b
 }
 
@@ -753,6 +801,42 @@ func (b *CircuitBuilder) ToYAML() string {
 			}
 			fmt.Fprintf(&sb, "    - { name: %s, ambient_temp_c: %g, supply_scale: %g, tolerance_sigma: %g }\n",
 				c.Name, c.AmbientTempC, ss, c.ToleranceSigma)
+		}
+	}
+	if len(b.connectors) > 0 {
+		sb.WriteString("connectors:\n")
+		for _, cn := range b.connectors {
+			fmt.Fprintf(&sb, "  - id: %s\n    family: %s\n    pos: [%g, %g]\n    side: %s\n    pins:\n",
+				cn.ID, cn.Family, cn.X, cn.Y, cn.Side)
+			for _, p := range cn.Pins {
+				mc := p.MaxCurrentA
+				if mc <= 0 {
+					mc = 3.0
+				}
+				fmt.Fprintf(&sb, "      - { pin: %d, name: %s, net: %s, max_current_a: %g }\n", p.Pin, p.Name, p.Net, mc)
+			}
+		}
+	}
+	if len(b.harnesses) > 0 {
+		sb.WriteString("harnesses:\n")
+		for _, h := range b.harnesses {
+			fmt.Fprintf(&sb, "  - id: %s\n    length_mm: %g\n    shielded: %v\n", h.ID, h.LengthMm, h.Shielded)
+			if h.ShieldNet != "" {
+				fmt.Fprintf(&sb, "    shield_net: %s\n", h.ShieldNet)
+			}
+			sb.WriteString("    wires:\n")
+			for _, w := range h.Wires {
+				awg := w.AWG
+				if awg == 0 {
+					awg = 24
+				}
+				col := w.Color
+				if col == "" {
+					col = "BK"
+				}
+				fmt.Fprintf(&sb, "      - { id: %s, from_connector: %s, from_pin: %d, to_connector: %s, to_pin: %d, net: %s, awg: %d, color: %s }\n",
+					w.ID, w.FromConnector, w.FromPin, w.ToConnector, w.ToPin, w.Net, awg, col)
+			}
 		}
 	}
 	return sb.String()

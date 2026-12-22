@@ -105,6 +105,15 @@ pub fn run_parametric_sweep(
 /// Runs deterministic Monte Carlo manufacturing tolerance analysis using every component's
 /// `parasitics.tolerance_ratio` (Gaussian Box-Muller perturbation) across `trials` boards!
 pub fn run_monte_carlo(circuit: &Circuit, trials: usize, seed: u64) -> MonteCarloResult {
+    run_monte_carlo_inner(circuit, trials, seed, None).0
+}
+
+fn run_monte_carlo_inner(
+    circuit: &Circuit,
+    trials: usize,
+    seed: u64,
+    capture_target_net: Option<&str>,
+) -> (MonteCarloResult, Vec<f64>, Vec<f64>) {
     let trials = trials.clamp(5, 100);
     let cfg = SimulationConfig {
         mode: AnalysisMode::DcOperatingPoint,
@@ -187,16 +196,21 @@ pub fn run_monte_carlo(circuit: &Circuit, trials: usize, seed: u64) -> MonteCarl
         }
     }
 
+    let mut captured = Vec::new();
     let net_stats = node_names
         .into_iter()
         .zip(net_samples)
         .map(|(name, samples)| {
             let nom = *nom_frame.node_voltages_v.get(&name).unwrap_or(&0.0);
-            summarize_stat(name, nom, &samples)
+            let stat = summarize_stat(name.clone(), nom, &samples);
+            if capture_target_net == Some(name.as_str()) {
+                captured = samples;
+            }
+            stat
         })
         .collect();
 
-    MonteCarloResult {
+    let res = MonteCarloResult {
         trials,
         net_stats,
         total_power: summarize_stat("Total Power (W)".into(), nom_frame.total_power_w, &power_samples),
@@ -205,7 +219,51 @@ pub fn run_monte_carlo(circuit: &Circuit, trials: usize, seed: u64) -> MonteCarl
             nom_frame.peak_temperature_c,
             &temp_samples,
         ),
+    };
+    (res, captured, temp_samples)
+}
+
+/// Single bin inside a Monte Carlo distribution histogram (Pillar 9).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct HistogramBin {
+    pub lo: f64,
+    pub hi: f64,
+    pub count: usize,
+    pub in_spec: bool,
+}
+
+fn build_histogram(samples: &[f64], min_v: Option<f64>, max_v: Option<f64>, bin_count: usize) -> Vec<HistogramBin> {
+    if samples.is_empty() || bin_count == 0 {
+        return Vec::new();
     }
+    let lo = samples.iter().copied().fold(f64::INFINITY, f64::min);
+    let hi = samples.iter().copied().fold(f64::NEG_INFINITY, f64::max);
+    let span = (hi - lo).max(1e-4);
+    let pad = if (hi - lo) < 1e-4 { 0.005 } else { 0.0 };
+    let start = lo - pad;
+    let width = (span + 2.0 * pad) / bin_count as f64;
+
+    let mut counts = vec![0usize; bin_count];
+    for &v in samples {
+        let idx = (((v - start) / width).floor() as isize).clamp(0, (bin_count - 1) as isize) as usize;
+        counts[idx] += 1;
+    }
+
+    (0..bin_count)
+        .map(|i| {
+            let b_lo = start + i as f64 * width;
+            let b_hi = b_lo + width;
+            let mid = 0.5 * (b_lo + b_hi);
+            let in_lo = min_v.map(|l| mid >= l).unwrap_or(true);
+            let in_hi = max_v.map(|u| mid <= u).unwrap_or(true);
+            HistogramBin {
+                lo: b_lo,
+                hi: b_hi,
+                count: counts[i],
+                in_spec: in_lo && in_hi,
+            }
+        })
+        .collect()
 }
 
 fn summarize_stat(name: String, nominal: f64, samples: &[f64]) -> MonteCarloStat {
@@ -257,6 +315,15 @@ pub struct MonteCarloAnalysisOutcome {
     pub target_net: Option<String>,
     pub passed: bool,
     pub cpk: Option<f64>,
+    pub yield_pct: f64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub min_v_limit: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_v_limit: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_temp_limit_c: Option<f64>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub histogram: Vec<HistogramBin>,
     pub target_stat: Option<MonteCarloStat>,
     pub peak_temperature: MonteCarloStat,
     pub total_power: MonteCarloStat,
@@ -373,7 +440,8 @@ pub fn run_declared_analyses(circuit: &Circuit) -> DeclaredAnalysesReport {
 
     // 2. Monte Carlo Yield & Process Capability (Cpk)
     let mc_out = spec.monte_carlo.as_ref().map(|mc| {
-        let res = run_monte_carlo(circuit, mc.trials, mc.seed);
+        let (res, target_samples, temp_samples) =
+            run_monte_carlo_inner(circuit, mc.trials, mc.seed, mc.target_net.as_deref());
         let target_stat = mc
             .target_net
             .as_ref()
@@ -421,14 +489,37 @@ pub fn run_declared_analyses(circuit: &Circuit) -> DeclaredAnalysesReport {
                 ));
             }
         }
+        let mut passing_trials = 0usize;
+        for i in 0..res.trials {
+            let v_ok = if let Some(&v) = target_samples.get(i) {
+                mc.min_v.map(|l| v >= l).unwrap_or(true) && mc.max_v.map(|u| v <= u).unwrap_or(true)
+            } else {
+                mc.target_net.is_none()
+            };
+            let t_ok = mc
+                .max_temp_c
+                .map(|mt| temp_samples.get(i).copied().unwrap_or(25.0) <= mt)
+                .unwrap_or(true);
+            if v_ok && t_ok {
+                passing_trials += 1;
+            }
+        }
+        let yield_pct = if res.trials > 0 {
+            (passing_trials as f64 / res.trials as f64) * 100.0
+        } else {
+            100.0
+        };
+        let histogram = build_histogram(&target_samples, mc.min_v, mc.max_v, 12);
+
         total_checks += 1;
         if passed {
             passed_checks += 1;
         }
         let detail = if notes.is_empty() {
             format!(
-                "{} trials passed{}",
+                "{} trials passed · {:.1}% yield{}",
                 res.trials,
+                yield_pct,
                 cpk.map(|c| format!(" (Cpk={c:.2})")).unwrap_or_default()
             )
         } else {
@@ -439,6 +530,11 @@ pub fn run_declared_analyses(circuit: &Circuit) -> DeclaredAnalysesReport {
             target_net: mc.target_net.clone(),
             passed,
             cpk,
+            yield_pct,
+            min_v_limit: mc.min_v,
+            max_v_limit: mc.max_v,
+            max_temp_limit_c: mc.max_temp_c,
+            histogram,
             target_stat,
             peak_temperature: res.peak_temperature,
             total_power: res.total_power,

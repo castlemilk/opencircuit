@@ -30,7 +30,8 @@ pub use autorouter::autoroute_board;
 pub use cam::{
     build_fab_zip_bytes, export_board_obj, export_excellon_drill, export_gerber_copper,
     export_gerber_outline, export_gerber_paste, export_gerber_silkscreen,
-    export_gerber_soldermask, export_pick_and_place_csv, export_testpoints_csv,
+    export_gerber_soldermask, export_harness_wirelist_csv, export_pick_and_place_csv,
+    export_testpoints_csv,
     generate_cam_package, preflight_cam_export, preflight_cam_export_strict, CamFile, CamPackage,
     CamPreflightError,
 };

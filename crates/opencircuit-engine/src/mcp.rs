@@ -1068,6 +1068,55 @@ impl McpServer {
                     "parametric": report.parametric,
                 }))
             }
+            "inspect_harness_wirelist" => {
+                let cid = self.resolve_circuit_id(args)?;
+                let c = self
+                    .circuits
+                    .get(&cid)
+                    .ok_or_else(|| format!("Circuit '{cid}' not found"))?;
+                let drc = opencircuit_core::run_drc_erc(c, None);
+                let harness_issues: Vec<_> = drc
+                    .violations
+                    .iter()
+                    .filter(|v| v.code == "ERC-408" || v.code == "DRC-306")
+                    .collect();
+                let mut wire_metrics = Vec::new();
+                for h in &c.harnesses {
+                    for w in &h.wires {
+                        let r_ohms = opencircuit_core::model::HarnessSpec::wire_resistance_ohms(
+                            w.awg,
+                            h.length_mm,
+                        );
+                        let amp = opencircuit_core::model::HarnessSpec::wire_ampacity_a(w.awg);
+                        wire_metrics.push(json!({
+                            "harness_id": h.id,
+                            "wire_id": w.id,
+                            "from": format!("{}.{}", w.from_connector, w.from_pin),
+                            "to": format!("{}.{}", w.to_connector, w.to_pin),
+                            "net": w.net,
+                            "awg": w.awg,
+                            "color": w.color,
+                            "length_mm": h.length_mm,
+                            "resistance_mohm": (r_ohms * 1000.0 * 100.0).round() / 100.0,
+                            "ampacity_a": amp,
+                            "v_drop_at_1a_mv": (r_ohms * 1000.0 * 100.0).round() / 100.0,
+                            "shielded": h.shielded,
+                            "twisted_pair": w.twisted_pair_group,
+                        }));
+                    }
+                }
+                let wirelist_csv = opencircuit_core::export_harness_wirelist_csv(c);
+                Ok(json!({
+                    "circuit_id": cid,
+                    "connector_count": c.connectors.len(),
+                    "harness_count": c.harnesses.len(),
+                    "total_wires": wire_metrics.len(),
+                    "erc_drc_clean": harness_issues.is_empty(),
+                    "issues": harness_issues,
+                    "wires": wire_metrics,
+                    "wirelist_csv": wirelist_csv,
+                }))
+            }
             other => Err(format!("Unknown OpenCircuit MCP tool '{other}'")),
         }
     }
@@ -1473,7 +1522,17 @@ fn tool_definitions() -> Vec<Value> {
         }),
         json!({
             "name": "run_declared_analyses",
-            "description": "Execute the circuit's declarative `analyses:` verification plan (PVT operating corners, Monte Carlo yield/Cpk, AC Bode -3dB bandwidth/peaking, and parametric sweeps) and return structured pass/fail outcomes.",
+            "description": "Execute the circuit's declarative `analyses:` verification plan (PVT operating corners, Monte Carlo yield/Cpk + 12-bin histogram, AC Bode -3dB bandwidth/peaking, and parametric sweeps) and return structured pass/fail outcomes.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "circuit_id": { "type": "string", "description": "Target circuit ID (defaults to active circuit)" }
+                }
+            }
+        }),
+        json!({
+            "name": "inspect_harness_wirelist",
+            "description": "Validate multi-board connectors (`connectors:`) and cable harnesses (`harnesses:`) against ERC-408 & DRC-306, compute ASTM B258 copper wire resistance (mΩ) & ampacity, and emit production From-To `wirelist.csv`.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
@@ -1515,6 +1574,8 @@ fn opencircuit_spec_payload() -> Value {
             "zones": "[{ id, net, layer: top|inner1|inner2|bottom, outline: [[x, y], ...], clearance_mm, thermal_spokes, priority }]",
             "testpoints": "[{ id, net, pos: [x, y], diameter_mm, side: top|bottom, kind: ict_nail|dso_probe|pogo_pin|gnd_clip, label }] (verified by ERC-407 & DRC-305 2.0mm ICT pitch; exported to CAM testpoints.csv)",
             "analyses": "{ corners: [{ name, ambient_temp_c, supply_scale, tolerance_sigma }], monte_carlo: { trials, seed, target_net, min_v?, max_v?, max_temp_c? }, ac_sweep: { start_hz, stop_hz, target_net, min_bw_hz?, max_peaking_db? }, parametric: { component, start_value, stop_value, steps, target_net? } }",
+            "connectors": "[{ id, label, family: jst_xh|molex_micro_fit|pin_header|usb_c|xt60|terminal_block|sma_rf|custom, mpn, pos: [x, y], rotation_deg, side: top|bottom|edge, pins: [{ pin, name, net, max_current_a }] }] (verified by ERC-408 & DRC-306)",
+            "harnesses": "[{ id, name, length_mm, shielded, shield_net?, jacket, wires: [{ id, from_connector, from_pin, to_connector, to_pin, net, awg, color, twisted_pair_group? }] }] (ASTM B258 resistance + ampacity + CAM wirelist.csv)",
             "domains": "Map<NetName, { kind: analog|digital|power|rf|mixed, voltage_nom_v?, width_bits?, clock_domain?, target_z0_ohms? }>",
             "bridges": "[{ id, kind: adc_threshold|dac_driver|schmitt_comparator|level_shifter|opto_isolator, from_net, to_net, v_ref_v?, v_ih_v?, v_il_v?, hysteresis_v?, sample_period_ns?, isolation_kv? }]",
             "modules": "Map<ModuleName, { description, ports: [NetName], components: Map<RefDes, Comp>, nets: Map<Net, PinRef[]> }>",
@@ -1651,11 +1712,11 @@ mod tests {
             .unwrap();
         assert_eq!(init["result"]["serverInfo"]["name"], "opencircuit-mcp");
 
-        // 2. Tools list exposes all 23 engineering tools
+        // 2. Tools list exposes all 24 engineering tools
         let tools = srv
             .handle_jsonrpc(&json!({ "jsonrpc": "2.0", "id": 2, "method": "tools/list" }))
             .unwrap();
-        assert_eq!(tools["result"]["tools"].as_array().unwrap().len(), 23);
+        assert_eq!(tools["result"]["tools"].as_array().unwrap().len(), 24);
 
         // 3. Drop an EMI noise component & analyze circuit performance
         let add_emi = srv

@@ -556,6 +556,46 @@ pub fn export_pick_and_place_csv(circuit: &Circuit) -> String {
     out
 }
 
+/// Generates a production From-To Cable Harness Wirelist CSV (`wirelist.csv`) with ASTM B258 copper resistance & ampacity.
+pub fn export_harness_wirelist_csv(circuit: &Circuit) -> String {
+    let mut out = String::with_capacity(512);
+    let _ = writeln!(
+        out,
+        "Harness,WireID,FromConnector,FromPin,ToConnector,ToPin,Net,AWG,Color,Length_mm,Resistance_mOhm,Ampacity_A,TwistedPair,Shielded"
+    );
+    for h in &circuit.harnesses {
+        let shielded = if h.shielded {
+            h.shield_net.as_deref().unwrap_or("YES")
+        } else {
+            "NO"
+        };
+        for w in &h.wires {
+            let r_mohm = HarnessSpec::wire_resistance_ohms(w.awg, h.length_mm) * 1000.0;
+            let amp = HarnessSpec::wire_ampacity_a(w.awg);
+            let tp = w.twisted_pair_group.as_deref().unwrap_or("");
+            let _ = writeln!(
+                out,
+                "{},{},{},{},{},{},{},{},{},{:.1},{:.2},{:.2},{},{}",
+                h.id,
+                w.id,
+                w.from_connector,
+                w.from_pin,
+                w.to_connector,
+                w.to_pin,
+                w.net,
+                w.awg,
+                w.color,
+                h.length_mm,
+                r_mohm,
+                amp,
+                tp,
+                shielded
+            );
+        }
+    }
+    out
+}
+
 /// Generates an ICT Bed-of-Nails / Flying-Probe Testpoint Fixture CSV (`testpoints.csv`).
 pub fn export_testpoints_csv(circuit: &Circuit) -> String {
     let mut out = String::with_capacity(512);
@@ -644,6 +684,10 @@ pub fn generate_cam_package(circuit: &Circuit) -> CamPackage {
     if !circuit.board.testpoints.is_empty() {
         let tp_csv = export_testpoints_csv(circuit);
         files.push(make_file("testpoints.csv", "ICT Fixture CSV", "DFT Testpoints", tp_csv));
+    }
+    if !circuit.harnesses.is_empty() {
+        let wl_csv = export_harness_wirelist_csv(circuit);
+        files.push(make_file("wirelist.csv", "Harness Wirelist CSV", "Cable Harness Interconnects", wl_csv));
     }
 
     CamPackage {

@@ -285,7 +285,13 @@
                   <td><code>analyses</code></td>
                   <td><code>AnalysesSpec</code></td>
                   <td><code>null</code></td>
-                  <td>Declarative verification plan: PVT <code>corners[]</code> (temp/supply/sigma), <code>monte_carlo</code> yield &amp; Cpk, <code>ac_sweep</code> -3dB bandwidth/peaking, and <code>parametric</code> sweeps — executed via MCP <code>run_declared_analyses</code> or WASM.</td>
+                  <td>Declarative verification plan: PVT <code>corners[]</code> (temp/supply/sigma), <code>monte_carlo</code> yield, Cpk &amp; 12-bin histogram, <code>ac_sweep</code> -3dB bandwidth/peaking, and <code>parametric</code> sweeps — executed via MCP <code>run_declared_analyses</code> or Studio PVT/Cpk drawer.</td>
+                </tr>
+                <tr>
+                  <td><code>connectors</code> &amp; <code>harnesses</code></td>
+                  <td><code>Connector[] + Harness[]</code></td>
+                  <td><code>[] / []</code></td>
+                  <td>First-class off-board connectors (<code>jst_xh</code>, <code>molex_micro_fit</code>, <code>usb_c</code>, <code>xt60</code>, <code>terminal_block</code>, <code>sma_rf</code>) and multi-wire shielded cable harnesses — verified by <code>ERC-408</code> &amp; <code>DRC-306</code>, computed for ASTM B258 resistance/ampacity via MCP <code>inspect_harness_wirelist</code>, and exported to CAM <code>wirelist.csv</code>.</td>
                 </tr>
                 <tr>
                   <td><code>spatial_noise_probes</code></td>

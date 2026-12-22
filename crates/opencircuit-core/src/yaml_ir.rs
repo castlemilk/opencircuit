@@ -155,8 +155,61 @@ pub struct YamlDocument {
     /// Declarative PVT corner, Monte Carlo yield/Cpk, AC Bode, and parametric verification plan (`analyses:`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub analyses: Option<DeclaredAnalysesSpec>,
+    /// First-class board-to-board / off-board connectors (`connectors:` — Pillar 9).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub connectors: Vec<YamlConnector>,
+    /// Multi-conductor cable / wiring harnesses interconnecting board connectors (`harnesses:` — Pillar 9).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub harnesses: Vec<HarnessSpec>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub spatial_noise_probes: Vec<SpatialNoiseSource>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct YamlConnector {
+    pub id: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub label: String,
+    #[serde(default)]
+    pub family: ConnectorFamily,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub mpn: String,
+    #[serde(default, alias = "position_mm", alias = "position")]
+    pub pos: Option<YamlPos2>,
+    #[serde(default)]
+    pub rotation_deg: f64,
+    #[serde(default)]
+    pub side: ConnectorSide,
+    #[serde(default)]
+    pub pins: Vec<ConnectorPinSpec>,
+}
+
+impl YamlConnector {
+    fn into_spec(self) -> ConnectorSpec {
+        ConnectorSpec {
+            id: self.id,
+            label: self.label,
+            family: self.family,
+            mpn: self.mpn,
+            position_mm: self.pos.map(|p| p.to_vec2()).unwrap_or_default(),
+            rotation_deg: self.rotation_deg,
+            side: self.side,
+            pins: self.pins,
+        }
+    }
+
+    fn from_spec(c: &ConnectorSpec) -> Self {
+        Self {
+            id: c.id.clone(),
+            label: c.label.clone(),
+            family: c.family,
+            mpn: c.mpn.clone(),
+            pos: Some(YamlPos2::Array([c.position_mm.x, c.position_mm.y])),
+            rotation_deg: c.rotation_deg,
+            side: c.side,
+            pins: c.pins.clone(),
+        }
+    }
 }
 
 /// Flexible `[x, y]` or `{ x, y }` YAML coordinate helper for `testpoints:`.
@@ -680,6 +733,10 @@ pub fn compile_yaml_with_variant(
     };
     circuit.routing = doc.routing;
     circuit.analyses = doc.analyses.filter(|a| !a.is_empty());
+    circuit.connectors = doc.connectors.into_iter().map(YamlConnector::into_spec).collect();
+    circuit.connectors.sort_by(|a, b| a.id.cmp(&b.id));
+    circuit.harnesses = doc.harnesses;
+    circuit.harnesses.sort_by(|a, b| a.id.cmp(&b.id));
     circuit.constraints = doc.constraints;
     circuit.assertions = doc.assertions;
     circuit.active_variant = active_variant_out;
@@ -1051,6 +1108,8 @@ pub fn export_yaml(circuit: &Circuit) -> Result<String, serde_yaml::Error> {
             .map(YamlTestpoint::from_spec)
             .collect(),
         analyses: circuit.analyses.clone(),
+        connectors: circuit.connectors.iter().map(YamlConnector::from_spec).collect(),
+        harnesses: circuit.harnesses.clone(),
         spatial_noise_probes: circuit.spatial_noise_probes.clone(),
     };
 

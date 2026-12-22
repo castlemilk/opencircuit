@@ -68,6 +68,7 @@ pub struct OpenCircuitApp {
     lab_note_input: String,
     lab_selected_run_idx: Option<usize>,
     lab_analyses_summary: String,
+    lab_analyses_report: Option<opencircuit_sim::DeclaredAnalysesReport>,
 }
 
 impl OpenCircuitApp {
@@ -141,6 +142,7 @@ impl OpenCircuitApp {
             lab_note_input: String::new(),
             lab_selected_run_idx: None,
             lab_analyses_summary: String::new(),
+            lab_analyses_report: None,
         }
     }
 
@@ -344,7 +346,7 @@ impl OpenCircuitApp {
             .map(|hz| format!(" · BW={:.1}kHz", hz / 1000.0))
             .unwrap_or_default();
         self.lab_analyses_summary = format!(
-            "Pillar 8: {} {}/{} ({:.1}ms · {} corners{}{})",
+            "Pillar 8/9: {} {}/{} ({:.1}ms · {} corners{}{})",
             if rep.all_passed { "✓ PASS" } else { "✕ FAIL" },
             rep.passed_checks,
             rep.total_checks,
@@ -353,6 +355,7 @@ impl OpenCircuitApp {
             cpk_txt,
             bw_txt
         );
+        self.lab_analyses_report = Some(rep);
         self.status_toast = self.lab_analyses_summary.clone();
     }
 
@@ -1400,6 +1403,53 @@ impl eframe::App for OpenCircuitApp {
                                                 .size(11.0)
                                                 .color(Color32::from_rgb(74, 222, 128)),
                                         );
+                                    }
+                                    if let Some(rep) = &self.lab_analyses_report {
+                                        if let Some(mc) = &rep.monte_carlo {
+                                            let bars: String = mc
+                                                .histogram
+                                                .iter()
+                                                .map(|b| match b.count {
+                                                    0 => '▁',
+                                                    1 => '▂',
+                                                    2 => '▃',
+                                                    3 => '▄',
+                                                    4..=5 => '▆',
+                                                    _ => '█',
+                                                })
+                                                .collect();
+                                            ui.label(
+                                                RichText::new(format!(
+                                                    "MC({}t · {:.1}% yield · Cpk={:.2}): [{}]",
+                                                    mc.trials,
+                                                    mc.yield_pct,
+                                                    mc.cpk.unwrap_or(0.0),
+                                                    bars
+                                                ))
+                                                .monospace()
+                                                .size(10.5)
+                                                .color(Color32::from_rgb(56, 189, 248)),
+                                            );
+                                        }
+                                        for c in &rep.corners {
+                                            ui.label(
+                                                RichText::new(format!(
+                                                    "  {} {:>4.0}°C Vdd={:>3.0}% Peak={:.1}°C {}",
+                                                    c.name,
+                                                    c.ambient_temp_c,
+                                                    c.supply_scale * 100.0,
+                                                    c.peak_temperature_c,
+                                                    if c.passed { "✓" } else { "✕" }
+                                                ))
+                                                .monospace()
+                                                .size(10.0)
+                                                .color(if c.passed {
+                                                    Color32::from_rgb(148, 163, 184)
+                                                } else {
+                                                    Color32::from_rgb(248, 113, 113)
+                                                }),
+                                            );
+                                        }
                                     }
                                     let mut restore_yaml: Option<String> = None;
                                     if !self.lab_revisions.is_empty() {

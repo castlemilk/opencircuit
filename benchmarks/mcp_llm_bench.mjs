@@ -793,6 +793,98 @@ analyses:
       };
     },
   },
+  {
+    id: "18_connectors_harnesses_wirelist_and_histogram",
+    title: "Pillar 9: Multi-Board Connectors, Shielded Harness Wirelist & MC Histogram",
+    async run(client) {
+      const yaml = `opencircuit: v1
+id: bench_pillar9_harness
+name: "Pillar 9 Harness Interconnect & Cpk Bench"
+board:
+  width_mm: 96
+  height_mm: 64
+  layers: 4
+components:
+  V1: { type: voltage_source, value: 5V, position: [-28, 4] }
+  R1: { type: resistor, value: 1k, tolerance: 0.01, position: [-8, 4] }
+  R2: { type: resistor, value: 1k, tolerance: 0.01, position: [10, 4] }
+nets:
+  VCC_5V: [V1.+, R1.1]
+  SENS_OUT: [R1.2, R2.1]
+  GND: [V1.-, R2.2]
+connectors:
+  - id: J1_IN
+    label: "Board A Edge"
+    family: jst_xh
+    mpn: B3B-XH-A
+    pos: [-42, -14]
+    side: edge
+    pins:
+      - { pin: 1, name: 5V, net: VCC_5V, max_current_a: 1.5 }
+      - { pin: 2, name: SENS, net: SENS_OUT, max_current_a: 0.5 }
+      - { pin: 3, name: GND, net: GND, max_current_a: 1.5 }
+  - id: J2_OUT
+    label: "Board B Edge"
+    family: jst_xh
+    mpn: B3B-XH-A
+    pos: [42, -14]
+    side: edge
+    pins:
+      - { pin: 1, name: 5V, net: VCC_5V, max_current_a: 1.5 }
+      - { pin: 2, name: SENS, net: SENS_OUT, max_current_a: 0.5 }
+      - { pin: 3, name: GND, net: GND, max_current_a: 1.5 }
+harnesses:
+  - id: H1_LOOM
+    name: "250mm Shielded Loom"
+    length_mm: 250
+    shielded: true
+    shield_net: GND
+    jacket: Silicone-24AWG
+    wires:
+      - { id: W1, from_connector: J1_IN, from_pin: 1, to_connector: J2_OUT, to_pin: 1, net: VCC_5V, awg: 24, color: RD, twisted_pair_group: PWR }
+      - { id: W2, from_connector: J1_IN, from_pin: 2, to_connector: J2_OUT, to_pin: 2, net: SENS_OUT, awg: 24, color: YE }
+      - { id: W3, from_connector: J1_IN, from_pin: 3, to_connector: J2_OUT, to_pin: 3, net: GND, awg: 24, color: BK, twisted_pair_group: PWR }
+analyses:
+  corners:
+    - { name: cold_low, ambient_temp_c: -10, supply_scale: 0.95, tolerance_sigma: -2.0 }
+    - { name: hot_high, ambient_temp_c: 70, supply_scale: 1.05, tolerance_sigma: 2.0 }
+  monte_carlo: { trials: 25, seed: 7, target_net: SENS_OUT, min_v: 2.40, max_v: 2.60 }
+`;
+      const build = await callTool(client, "build_and_verify_circuit", {
+        yaml_source: yaml,
+        auto_fix_drc: true,
+        run_simulation: true,
+        sim_steps: 15,
+      });
+      const sc = build.structuredContent;
+      const cid = sc.circuit_id;
+      const wl = await callTool(client, "inspect_harness_wirelist", { circuit_id: cid });
+      const wsc = wl.structuredContent;
+      const an = await callTool(client, "run_declared_analyses", { circuit_id: cid });
+      const asc = an.structuredContent;
+      const cam = await callTool(client, "export_fabrication", { circuit_id: cid, format: "cam_manifest" });
+      const hasWlCsv = (cam.structuredContent.files || []).some((f) => String(f.filename).endsWith(".wirelist.csv"));
+      const histBins = asc.monte_carlo?.histogram?.length ?? 0;
+      const ok =
+        !build.isError &&
+        !wl.isError &&
+        !an.isError &&
+        sc.drc_errors === 0 &&
+        wsc.connector_count === 2 &&
+        wsc.harness_count === 1 &&
+        wsc.total_wires === 3 &&
+        wsc.erc_drc_clean === true &&
+        hasWlCsv &&
+        histBins === 12 &&
+        asc.monte_carlo?.yield_pct === 100;
+      return {
+        ok,
+        drc_errors: sc.drc_errors ?? 99,
+        turns: 4,
+        detail: `${wsc.connector_count} conn · ${wsc.total_wires}W wirelist.csv · MC ${histBins}-bin hist (${asc.monte_carlo?.yield_pct ?? 0}% yield)`,
+      };
+    },
+  },
 ];
 
 async function main() {

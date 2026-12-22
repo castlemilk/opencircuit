@@ -473,6 +473,8 @@ impl From<pb::Circuit> for Circuit {
             net_domains: std::collections::BTreeMap::new(),
             bridges: Vec::new(),
             analyses: None,
+            connectors: Vec::new(),
+            harnesses: Vec::new(),
             revision: c.revision,
         };
 

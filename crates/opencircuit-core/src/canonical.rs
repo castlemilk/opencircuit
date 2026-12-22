@@ -237,6 +237,8 @@ pub struct CanonicalBoard {
     pub zone_count: usize,
     pub keepout_count: usize,
     pub testpoint_count: usize,
+    pub connector_count: usize,
+    pub harness_count: usize,
 }
 
 /// Complete deterministic `opencircuit.design/v2` canonical snapshot with dual SHA-256 receipts.
@@ -408,6 +410,8 @@ pub fn build_canonical_snapshot(circuit: &Circuit) -> CanonicalDesignSnapshot {
         zone_count: circuit.board.zones.len(),
         keepout_count: circuit.board.keepouts.len(),
         testpoint_count: circuit.board.testpoints.len(),
+        connector_count: circuit.connectors.len(),
+        harness_count: circuit.harnesses.len(),
     };
 
     // 1. Compute electrical simulation semantic hash (invariant to cosmetic renames & positions!)

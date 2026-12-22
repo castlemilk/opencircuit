@@ -7091,9 +7091,11 @@ function renderSpecV2Panel() {
     const variantTag = data.active_variant ? ` · SKU: ${data.active_variant}` : "";
     const lockedCount = (data.locked_nets || []).length;
     const tpCount = (state.circuit?.board?.testpoints || []).length;
+    const connCount = (state.circuit?.connectors || []).length;
+    const harnCount = (state.circuit?.harnesses || []).length;
     const hasAn = !!state.circuit?.analyses;
     receiptEl.innerHTML =
-      `<div><strong>design/v2</strong>${escapeHtml(variantTag)} · ${data.domains_count} domains · ${data.bridges_count} bridges · ${data.cutouts_count} cutouts · ${data.zones_count} zones · ${tpCount} TPs · ${lockedCount} locked${hasAn ? " · PVT ✓" : ""}</div>` +
+      `<div><strong>design/v2</strong>${escapeHtml(variantTag)} · ${data.domains_count} domains · ${data.bridges_count} bridges · ${data.cutouts_count} cutouts · ${data.zones_count} zones · ${tpCount} TPs · ${connCount} conn · ${harnCount} harness · ${lockedCount} locked${hasAn ? " · PVT ✓" : ""}</div>` +
       `<div style="opacity:.82;margin-top:3px">src_sha256: <code>${escapeHtml(srcHash)}…</code> · sim_sha256: <code>${escapeHtml(simHash)}…</code></div>`;
     syncVariantSelectOptions(data.active_variant || "");
 
@@ -8017,6 +8019,46 @@ function renderSchematicSvg() {
       <circle cx="${tx.toFixed(2)}" cy="${ty.toFixed(2)}" r="${r.toFixed(2)}" fill="#facc15" fill-opacity="0.88" stroke="#a16207" stroke-width="0.38"/>
       <text x="${tx.toFixed(2)}" y="${(ty - r - 1.1).toFixed(2)}" text-anchor="middle" font-size="1.85" font-family="ui-monospace,monospace" font-weight="700" fill="#ca8a04">${escapeHtml(tp.id)} (${escapeHtml(tp.net)})</text>
     </g>`;
+  }
+
+  // Pillar 9: Off-Board Connectors (`connectors[]`) & Shielded Cable Harnesses (`harnesses[]`)
+  const connById = new Map();
+  for (const cn of state.circuit.connectors || []) {
+    connById.set(cn.id, cn);
+    const cx = Number(cn.position_mm?.x ?? 0);
+    const cy = Number(cn.position_mm?.y ?? 0);
+    const np = Math.max(2, (cn.pins || []).length);
+    const hBox = Math.max(5.5, np * 2.5 + 1.8);
+    const wBox = 5.2;
+    out += `<g class="sch-connector" data-conn-id="${escapeHtml(cn.id)}">
+      <rect x="${(cx - wBox * 0.5).toFixed(2)}" y="${(cy - hBox * 0.5).toFixed(2)}" width="${wBox.toFixed(2)}" height="${hBox.toFixed(2)}" rx="0.9" fill="#fef3c7" fill-opacity="0.85" stroke="#b45309" stroke-width="0.45"/>`;
+    for (let pi = 0; pi < np; pi++) {
+      const py = cy - hBox * 0.5 + 2.0 + pi * ((hBox - 4.0) / Math.max(1, np - 1));
+      out += `<circle cx="${cx.toFixed(2)}" cy="${py.toFixed(2)}" r="0.65" fill="#f59e0b" stroke="#78350f" stroke-width="0.25"/>`;
+    }
+    out += `<text x="${cx.toFixed(2)}" y="${(cy - hBox * 0.5 - 1.2).toFixed(2)}" text-anchor="middle" font-size="1.95" font-family="ui-monospace,monospace" font-weight="700" fill="#b45309">${escapeHtml(cn.id)} (${np}P)</text></g>`;
+  }
+  const iecHex = { RD: "#dc2626", BK: "#1e293b", BU: "#2563eb", YE: "#eab308", GN: "#16a34a", WH: "#cbd5e1", OG: "#ea580c", VT: "#7c3aed" };
+  for (const h of state.circuit.harnesses || []) {
+    const wires = h.wires || [];
+    let labelMid = null;
+    wires.forEach((w, wi) => {
+      const fc = connById.get(w.from_connector);
+      const tc = connById.get(w.to_connector);
+      if (!fc || !tc) return;
+      const x1 = Number(fc.position_mm?.x ?? 0);
+      const y1 = Number(fc.position_mm?.y ?? 0);
+      const x2 = Number(tc.position_mm?.x ?? 0);
+      const y2 = Number(tc.position_mm?.y ?? 0);
+      const mx = (x1 + x2) * 0.5;
+      const my = Math.min(y1, y2) - 8.0 - wi * 1.6;
+      if (!labelMid) labelMid = { x: mx, y: my - 1.8 };
+      const stroke = iecHex[String(w.color || "BK").toUpperCase()] || "#475569";
+      out += `<path class="sch-harness" d="M ${x1.toFixed(2)} ${y1.toFixed(2)} Q ${mx.toFixed(2)} ${my.toFixed(2)} ${x2.toFixed(2)} ${y2.toFixed(2)}" fill="none" stroke="${stroke}" stroke-width="0.65" stroke-dasharray="${h.shielded ? "2.4,0.8" : "none"}" opacity="0.88"><title>${escapeHtml(h.id)}.${escapeHtml(w.id)}: ${escapeHtml(w.from_connector)}.${w.from_pin} -> ${escapeHtml(w.to_connector)}.${w.to_pin} (${escapeHtml(w.net)}, ${w.awg} AWG)</title></path>`;
+    });
+    if (labelMid) {
+      out += `<text class="sch-harness-label" x="${labelMid.x.toFixed(2)}" y="${labelMid.y.toFixed(2)}" text-anchor="middle" font-size="1.9" font-family="ui-monospace,monospace" font-weight="700" fill="#0f766e">${escapeHtml(h.id)} · ${Number(h.length_mm || 0).toFixed(0)}mm · ${wires.length}W${h.shielded ? " (SHLD)" : ""}</text>`;
+    }
   }
 
   // Hierarchical Module Sheet Frames (`modules:` / `uses:` instances)
@@ -10927,6 +10969,27 @@ function wireProStudioFeatures() {
     scheduleLiveMcpPush("add_testpoint");
     setWhisper(`Added ENIG gold DFT testpoint on net ${net} (checked by ERC-407 & DRC-305)`);
   });
+  el("btn-add-harness")?.addEventListener("click", () => {
+    if (!state.engine?.add_harness_connector_json || !state.circuit) return;
+    const netA = state.highlightedNet || (state.circuit.nets || []).find((n) => !n.is_ground)?.name || "VCC";
+    state.circuit = JSON.parse(state.engine.add_harness_connector_json("jst_xh", netA, "GND", 250.0));
+    el("yaml-editor").value = state.engine.export_yaml();
+    refreshEngineeringReports();
+    renderSchematicSvg();
+    scheduleLiveMcpPush("add_harness");
+    setWhisper(`Added mated JST-XH connector pair & 250mm shielded harness on ${netA}/GND (ERC-408 & DRC-306 verified)`);
+  });
+  el("btn-export-wirelist")?.addEventListener("click", () => {
+    if (!state.engine?.export_wirelist_csv) return;
+    const csv = state.engine.export_wirelist_csv();
+    if (!csv || csv.trim().split("\n").length <= 1) {
+      setWhisper("No harnesses declared yet — click + Harness Pair or load Mixed-Signal Schmitt Sensor + PVT/DFT Suite");
+      return;
+    }
+    const slug = (state.circuit?.id || "opencircuit").replace(/[^a-zA-Z0-9_-]/g, "_");
+    downloadText(`${slug}.wirelist.csv`, csv, "text/csv");
+    setWhisper(`Exported ASTM B258 From-To harness wirelist (${csv.trim().split("\n").length - 1} conductors)`);
+  });
   el("btn-run-analyses")?.addEventListener("click", () => {
     if (!state.engine?.run_declared_analyses_json) return;
     const box = el("v2-analyses-box");
@@ -10941,20 +11004,144 @@ function wireProStudioFeatures() {
       const status = rep.all_passed
         ? `<strong style="color:#16a34a">✓ ${rep.passed_checks}/${rep.total_checks} PASSED</strong>`
         : `<strong style="color:#dc2626">✕ ${rep.passed_checks}/${rep.total_checks} PASSED</strong>`;
-      const parts = [`${status} (${Number(rep.wall_time_ms || 0).toFixed(1)}ms)`];
-      if (rep.corners?.length) {
-        const okC = rep.corners.filter((c) => c.passed).length;
-        parts.push(`PVT Corners: ${okC}/${rep.corners.length}`);
-      }
+
+      let html = `<div style="display:flex;justify-content:space-between;align-items:center;gap:6px;margin-bottom:6px;flex-wrap:wrap">` +
+        `<span>${status} <span style="opacity:.7">(${Number(rep.wall_time_ms || 0).toFixed(1)}ms)</span></span>`;
       if (rep.monte_carlo) {
-        const cpk = rep.monte_carlo.cpk != null ? `Cpk=${Number(rep.monte_carlo.cpk).toFixed(2)}` : "";
-        parts.push(`MC(${rep.monte_carlo.trials}): ${rep.monte_carlo.passed ? "PASS" : "FAIL"} ${cpk}`);
+        const mc = rep.monte_carlo;
+        const cpkVal = mc.cpk != null ? Number(mc.cpk) : null;
+        const cpkCol = cpkVal == null ? "#64748b" : cpkVal >= 1.67 ? "#16a34a" : cpkVal >= 1.33 ? "#d97706" : "#dc2626";
+        const yld = Number(mc.yield_pct ?? 100).toFixed(1);
+        html += `<span style="display:inline-flex;gap:4px">` +
+          `<span style="padding:1px 5px;border-radius:3px;background:rgba(16,185,129,.12);color:#059669;font-weight:700">Yield ${yld}%</span>` +
+          (cpkVal != null ? `<span style="padding:1px 5px;border-radius:3px;background:rgba(15,23,42,.08);color:${cpkCol};font-weight:700">Cpk ${cpkVal.toFixed(2)}</span>` : "") +
+          `</span>`;
       }
+      html += `</div>`;
+
+      // Interactive SVG Monte Carlo Cpk Histogram (Pillar 9)
+      if (rep.monte_carlo && Array.isArray(rep.monte_carlo.histogram) && rep.monte_carlo.histogram.length > 0) {
+        const mc = rep.monte_carlo;
+        const bins = mc.histogram;
+        const st = mc.target_stat || { mean: 0, std_dev: 0, min: 0, max: 0 };
+        const W = 280;
+        const H = 82;
+        const padL = 10;
+        const padR = 10;
+        const padT = 14;
+        const padB = 18;
+        const plotW = W - padL - padR;
+        const plotH = H - padT - padB;
+        const maxCount = Math.max(1, ...bins.map((b) => b.count || 0));
+        const dMin = Math.min(bins[0].lo, mc.min_v_limit ?? Infinity);
+        const dMax = Math.max(bins[bins.length - 1].hi, mc.max_v_limit ?? -Infinity);
+        const xSpan = Math.max(1e-4, dMax - dMin);
+        const xOf = (v) => padL + ((v - dMin) / xSpan) * plotW;
+
+        let svg = `<svg class="mc-cpk-histogram" viewBox="0 0 ${W} ${H}" style="width:100%;height:auto;display:block;background:rgba(15,23,42,0.03);border:1px solid rgba(148,163,184,0.25);border-radius:4px;margin-bottom:6px">`;
+        // Histogram bars
+        for (const b of bins) {
+          const x0 = xOf(b.lo);
+          const x1 = xOf(b.hi);
+          const bw = Math.max(2, x1 - x0 - 1.2);
+          const bh = (b.count / maxCount) * plotH;
+          const by = padT + (plotH - bh);
+          const fill = b.in_spec ? "#10b981" : "#ef4444";
+          const pct = mc.trials ? ((b.count / mc.trials) * 100).toFixed(0) : "0";
+          svg += `<rect x="${(x0 + 0.6).toFixed(2)}" y="${by.toFixed(2)}" width="${bw.toFixed(2)}" height="${bh.toFixed(2)}" rx="1" fill="${fill}" fill-opacity="0.78"><title>${b.lo.toFixed(4)}V – ${b.hi.toFixed(4)}V: ${b.count}/${mc.trials} trials (${pct}%)</title></rect>`;
+        }
+        // Gaussian bell-curve overlay
+        if (st.std_dev > 1e-9) {
+          const pts = [];
+          const peakGauss = 1.0 / (st.std_dev * Math.sqrt(2 * Math.PI));
+          for (let i = 0; i <= 36; i++) {
+            const vx = dMin + (i / 36) * xSpan;
+            const z = (vx - st.mean) / st.std_dev;
+            const g = (Math.exp(-0.5 * z * z) / (st.std_dev * Math.sqrt(2 * Math.PI))) / peakGauss;
+            const gx = xOf(vx);
+            const gy = padT + plotH - g * plotH * 0.92;
+            pts.push(`${gx.toFixed(1)},${gy.toFixed(1)}`);
+          }
+          svg += `<polyline points="${pts.join(" ")}" fill="none" stroke="#0f172a" stroke-width="1.2" opacity="0.65"/>`;
+        }
+        // LSL / USL spec limit dashed lines
+        if (mc.min_v_limit != null) {
+          const lx = xOf(mc.min_v_limit);
+          svg += `<line x1="${lx.toFixed(1)}" y1="${padT - 4}" x2="${lx.toFixed(1)}" y2="${padT + plotH}" stroke="#dc2626" stroke-width="1.1" stroke-dasharray="2.5,2"/>` +
+            `<text x="${(lx + 2).toFixed(1)}" y="10" font-size="7.5" fill="#dc2626" font-family="ui-monospace,monospace">LSL ${Number(mc.min_v_limit).toFixed(2)}V</text>`;
+        }
+        if (mc.max_v_limit != null) {
+          const ux = xOf(mc.max_v_limit);
+          svg += `<line x1="${ux.toFixed(1)}" y1="${padT - 4}" x2="${ux.toFixed(1)}" y2="${padT + plotH}" stroke="#dc2626" stroke-width="1.1" stroke-dasharray="2.5,2"/>` +
+            `<text x="${Math.min(W - 44, ux - 34).toFixed(1)}" y="10" font-size="7.5" fill="#dc2626" font-family="ui-monospace,monospace">USL ${Number(mc.max_v_limit).toFixed(2)}V</text>`;
+        }
+        // Axis baseline & μ ± 3σ caption
+        svg += `<line x1="${padL}" y1="${padT + plotH}" x2="${W - padR}" y2="${padT + plotH}" stroke="#94a3b8" stroke-width="0.8"/>` +
+          `<text x="${padL}" y="${H - 4}" font-size="7.5" fill="#475569" font-family="ui-monospace,monospace">${escapeHtml(mc.target_net || "Net")} · μ=${Number(st.mean).toFixed(3)}V · σ=${(Number(st.std_dev) * 1000).toFixed(1)}mV (n=${mc.trials})</text></svg>`;
+        html += svg;
+      }
+
+      // Interactive PVT Corner Comparison Table (Pillar 9)
+      if (rep.corners?.length) {
+        const targetNet = rep.monte_carlo?.target_net || rep.ac_sweep?.target_net || Object.keys(rep.corners[0].node_voltages_v || {}).find((k) => k !== "GND") || "";
+        const nomCorner = rep.corners.find((c) => /nom/i.test(c.name)) || rep.corners[Math.floor(rep.corners.length / 2)];
+        const nomV = targetNet ? Number(nomCorner?.node_voltages_v?.[targetNet] ?? 0) : null;
+        html += `<table class="pvt-corner-table" style="width:100%;border-collapse:collapse;font-size:9.5px;margin-bottom:6px">` +
+          `<thead><tr style="border-bottom:1px solid rgba(148,163,184,0.35);text-align:left;opacity:.75">` +
+          `<th style="padding:2px 3px">Corner</th><th style="padding:2px 3px">°C</th><th style="padding:2px 3px">Vdd</th>` +
+          (targetNet ? `<th style="padding:2px 3px">${escapeHtml(targetNet.slice(0, 9))}</th>` : "") +
+          `<th style="padding:2px 3px">Peak</th><th style="padding:2px 3px">St</th></tr></thead><tbody>`;
+        rep.corners.forEach((c, idx) => {
+          const tv = targetNet ? Number(c.node_voltages_v?.[targetNet] ?? 0) : null;
+          const dv = tv != null && nomV != null ? tv - nomV : null;
+          const dvTxt = dv != null && Math.abs(dv) > 1e-4 ? ` (${dv >= 0 ? "+" : ""}${(dv * 1000).toFixed(0)}mV)` : "";
+          html += `<tr class="pvt-corner-row" data-corner-idx="${idx}" style="cursor:pointer;border-bottom:1px solid rgba(148,163,184,0.16)">` +
+            `<td style="padding:2px 3px;font-weight:600">${escapeHtml(c.name)}</td>` +
+            `<td style="padding:2px 3px">${Number(c.ambient_temp_c).toFixed(0)}°</td>` +
+            `<td style="padding:2px 3px">${(Number(c.supply_scale) * 100).toFixed(0)}%</td>` +
+            (tv != null ? `<td style="padding:2px 3px">${tv.toFixed(2)}V<span style="opacity:.65">${dvTxt}</span></td>` : "") +
+            `<td style="padding:2px 3px">${Number(c.peak_temperature_c).toFixed(1)}°</td>` +
+            `<td style="padding:2px 3px;color:${c.passed ? "#16a34a" : "#dc2626"};font-weight:700">${c.passed ? "✓" : "✕"}</td></tr>`;
+        });
+        html += `</tbody></table><div id="pvt-corner-detail" class="hidden" style="font-size:9.5px;padding:4px 6px;margin-bottom:5px;border-radius:3px;background:rgba(15,23,42,0.04);opacity:.9"></div>`;
+      }
+
+      // AC Bode + Parametric strip
+      const footerBits = [];
       if (rep.ac_sweep) {
-        parts.push(`AC BW: ${(Number(rep.ac_sweep.bandwidth_3db_hz || 0) / 1000).toFixed(1)}kHz (${rep.ac_sweep.passed ? "PASS" : "FAIL"})`);
+        footerBits.push(`AC(${escapeHtml(rep.ac_sweep.target_net)}): BW=${(Number(rep.ac_sweep.bandwidth_3db_hz || 0) / 1000).toFixed(1)}kHz · Peak=${Number(rep.ac_sweep.peaking_db || 0).toFixed(2)}dB (${rep.ac_sweep.passed ? "PASS" : "FAIL"})`);
       }
-      box.innerHTML = parts.join(" · ");
-      setWhisper(`Executed Pillar 8 verification plan: ${rep.passed_checks}/${rep.total_checks} checks passed`);
+      if (rep.parametric) {
+        const p = rep.parametric;
+        const vr = p.min_target_v != null && p.max_target_v != null ? ` ${Number(p.min_target_v).toFixed(2)}–${Number(p.max_target_v).toFixed(2)}V` : "";
+        footerBits.push(`Sweep(${escapeHtml(p.component)}, ${p.steps}pts):${vr} · Imax=${Number(p.max_component_current_ma || 0).toFixed(1)}mA`);
+      }
+      if (footerBits.length) {
+        html += `<div style="font-size:9.5px;opacity:.82;line-height:1.4">${footerBits.join("<br>")}</div>`;
+      }
+
+      box.innerHTML = html;
+      // Interactive PVT corner click -> show full net voltages delta vs nominal
+      if (rep.corners?.length) {
+        const nomC = rep.corners.find((c) => /nom/i.test(c.name)) || rep.corners[0];
+        const detailEl = box.querySelector("#pvt-corner-detail");
+        box.querySelectorAll(".pvt-corner-row").forEach((tr) => {
+          tr.addEventListener("click", () => {
+            const c = rep.corners[Number(tr.dataset.cornerIdx)];
+            if (!c || !detailEl) return;
+            const nets = Object.entries(c.node_voltages_v || {})
+              .filter(([k]) => k !== "GND")
+              .map(([k, v]) => {
+                const d = Number(v) - Number(nomC?.node_voltages_v?.[k] ?? v);
+                return `${escapeHtml(k)}=${Number(v).toFixed(3)}V (${d >= 0 ? "+" : ""}${(d * 1000).toFixed(1)}mV)`;
+              })
+              .join(" · ");
+            detailEl.classList.remove("hidden");
+            detailEl.innerHTML = `<strong>${escapeHtml(c.name)}</strong> (${c.assertions_passed}/${c.assertions_total} assert · ${Number(c.total_power_w * 1000).toFixed(1)}mW): ${nets}`;
+          });
+        });
+      }
+      setWhisper(`Executed Pillar 8/9 verification plan: ${rep.passed_checks}/${rep.total_checks} checks passed`);
     } catch (e) {
       if (box) {
         box.classList.remove("hidden");

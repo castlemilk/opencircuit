@@ -2886,6 +2886,114 @@ mod browser {
             self.get_circuit_json()
         }
 
+        /// Adds a mated board-edge connector pair & 2-wire shielded cable harness (`connectors[]`, `harnesses[]` — Pillar 9).
+        pub fn add_harness_connector_json(
+            &mut self,
+            family_str: &str,
+            net_a: &str,
+            net_b: &str,
+            length_mm: f64,
+        ) -> String {
+            self.push_undo_internal();
+            let family = match family_str.trim().to_ascii_lowercase().as_str() {
+                "molex_micro_fit" => ConnectorFamily::MolexMicroFit,
+                "pin_header" => ConnectorFamily::PinHeader,
+                "usb_c" => ConnectorFamily::UsbC,
+                "xt60" => ConnectorFamily::Xt60,
+                "terminal_block" => ConnectorFamily::TerminalBlock,
+                "sma_rf" => ConnectorFamily::SmaRf,
+                _ => ConnectorFamily::JstXh,
+            };
+            let idx = self.circuit.connectors.len() + 1;
+            let hw = self.circuit.board.width_mm * 0.5;
+            let y_slot = (-16.0 + ((idx as f64 - 1.0) * 11.0))
+                .clamp(-(self.circuit.board.height_mm * 0.5 - 6.0), self.circuit.board.height_mm * 0.5 - 6.0);
+            let n1 = if net_a.trim().is_empty() {
+                self.circuit
+                    .nets
+                    .iter()
+                    .find(|n| !n.is_ground)
+                    .map(|n| n.name.clone())
+                    .unwrap_or_else(|| "VCC".into())
+            } else {
+                net_a.trim().to_string()
+            };
+            let n2 = if net_b.trim().is_empty() {
+                "GND".to_string()
+            } else {
+                net_b.trim().to_string()
+            };
+
+            let j_a = format!("J{idx}_A");
+            let j_b = format!("J{idx}_B");
+            self.circuit.connectors.push(ConnectorSpec {
+                id: j_a.clone(),
+                label: format!("{} Left", family.label()),
+                family,
+                mpn: "B2B-XH-A".into(),
+                position_mm: Vec2::new(-(hw - 4.0).max(10.0), y_slot),
+                rotation_deg: 0.0,
+                side: ConnectorSide::Edge,
+                pins: vec![
+                    ConnectorPinSpec { pin: 1, name: "P1".into(), net: n1.clone(), max_current_a: 2.0 },
+                    ConnectorPinSpec { pin: 2, name: "P2".into(), net: n2.clone(), max_current_a: 2.0 },
+                ],
+            });
+            self.circuit.connectors.push(ConnectorSpec {
+                id: j_b.clone(),
+                label: format!("{} Right", family.label()),
+                family,
+                mpn: "B2B-XH-A".into(),
+                position_mm: Vec2::new((hw - 4.0).max(10.0), y_slot),
+                rotation_deg: 0.0,
+                side: ConnectorSide::Edge,
+                pins: vec![
+                    ConnectorPinSpec { pin: 1, name: "P1".into(), net: n1.clone(), max_current_a: 2.0 },
+                    ConnectorPinSpec { pin: 2, name: "P2".into(), net: n2.clone(), max_current_a: 2.0 },
+                ],
+            });
+            let h_id = format!("H{}", self.circuit.harnesses.len() + 1);
+            self.circuit.harnesses.push(HarnessSpec {
+                id: h_id.clone(),
+                name: format!("{:.0}mm Shielded Loom", length_mm.clamp(20.0, 5000.0)),
+                length_mm: length_mm.clamp(20.0, 5000.0),
+                shielded: true,
+                shield_net: Some(n2.clone()),
+                jacket: "Silicone-24AWG".into(),
+                wires: vec![
+                    WireSpec {
+                        id: format!("{h_id}_W1"),
+                        from_connector: j_a.clone(),
+                        from_pin: 1,
+                        to_connector: j_b.clone(),
+                        to_pin: 1,
+                        net: n1,
+                        awg: 24,
+                        color: "RD".into(),
+                        twisted_pair_group: Some("TP1".into()),
+                    },
+                    WireSpec {
+                        id: format!("{h_id}_W2"),
+                        from_connector: j_a,
+                        from_pin: 2,
+                        to_connector: j_b,
+                        to_pin: 2,
+                        net: n2,
+                        awg: 24,
+                        color: "BK".into(),
+                        twisted_pair_group: Some("TP1".into()),
+                    },
+                ],
+            });
+            self.mesh_dirty = true;
+            self.get_circuit_json()
+        }
+
+        /// Exports the From-To Cable Harness Wirelist CSV (`wirelist.csv`).
+        pub fn export_wirelist_csv(&self) -> String {
+            opencircuit_core::export_harness_wirelist_csv(&self.circuit)
+        }
+
         fn push_undo_internal(&mut self) {
             self.undo_stack.push(self.circuit.clone());
             if self.undo_stack.len() > 25 {

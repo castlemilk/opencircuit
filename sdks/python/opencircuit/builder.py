@@ -51,6 +51,8 @@ class CircuitBuilder:
         self._assertions: List[Dict[str, Any]] = []
         self._testpoints: List[Dict[str, Any]] = []
         self._analyses: Optional[Dict[str, Any]] = None
+        self._connectors: List[Dict[str, Any]] = []
+        self._harnesses: List[Dict[str, Any]] = []
 
     def board(
         self,
@@ -402,6 +404,58 @@ class CircuitBuilder:
         self._analyses = an if an else None
         return self
 
+    def add_connector(
+        self,
+        conn_id: str,
+        pos: Tuple[float, float],
+        pins: List[Dict[str, Any]],
+        *,
+        label: str = "",
+        family: str = "jst_xh",
+        mpn: str = "",
+        side: str = "edge",
+        rotation_deg: float = 0.0,
+    ) -> "CircuitBuilder":
+        entry: Dict[str, Any] = {
+            "id": conn_id,
+            "family": family,
+            "pos": [pos[0], pos[1]],
+            "side": side,
+            "rotation_deg": rotation_deg,
+            "pins": pins,
+        }
+        if label:
+            entry["label"] = label
+        if mpn:
+            entry["mpn"] = mpn
+        self._connectors.append(entry)
+        return self
+
+    def add_harness(
+        self,
+        harness_id: str,
+        wires: List[Dict[str, Any]],
+        *,
+        name: str = "",
+        length_mm: float = 200.0,
+        shielded: bool = False,
+        shield_net: Optional[str] = None,
+        jacket: str = "PVC",
+    ) -> "CircuitBuilder":
+        entry: Dict[str, Any] = {
+            "id": harness_id,
+            "length_mm": length_mm,
+            "shielded": shielded,
+            "jacket": jacket,
+            "wires": wires,
+        }
+        if name:
+            entry["name"] = name
+        if shield_net:
+            entry["shield_net"] = shield_net
+        self._harnesses.append(entry)
+        return self
+
     def add_bridge(
         self,
         bridge_id: str,
@@ -679,6 +733,10 @@ class CircuitBuilder:
             doc["testpoints"] = self._testpoints
         if self._analyses:
             doc["analyses"] = self._analyses
+        if self._connectors:
+            doc["connectors"] = self._connectors
+        if self._harnesses:
+            doc["harnesses"] = self._harnesses
         if self._noise_probes:
             doc["spatial_noise_probes"] = self._noise_probes
 

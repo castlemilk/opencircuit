@@ -527,6 +527,75 @@
         }
       }
     },
+    "connectors": {
+      "type": "array",
+      "description": "First-class off-board / board-to-board connectors verified by ERC-408 & DRC-306 (Pillar 9).",
+      "items": {
+        "type": "object",
+        "required": ["id", "pins"],
+        "properties": {
+          "id": { "type": "string" },
+          "label": { "type": "string" },
+          "family": { "type": "string", "enum": ["jst_xh", "molex_micro_fit", "pin_header", "usb_c", "xt60", "terminal_block", "sma_rf", "custom"], "default": "jst_xh" },
+          "mpn": { "type": "string" },
+          "pos": {
+            "oneOf": [
+              { "type": "array", "items": { "type": "number" }, "minItems": 2, "maxItems": 2 },
+              { "type": "object", "required": ["x", "y"], "properties": { "x": { "type": "number" }, "y": { "type": "number" } } }
+            ]
+          },
+          "rotation_deg": { "type": "number", "default": 0 },
+          "side": { "type": "string", "enum": ["top", "bottom", "edge"], "default": "edge" },
+          "pins": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": ["pin", "net"],
+              "properties": {
+                "pin": { "type": "integer", "minimum": 1 },
+                "name": { "type": "string" },
+                "net": { "type": "string" },
+                "max_current_a": { "type": "number", "default": 3.0 }
+              }
+            }
+          }
+        }
+      }
+    },
+    "harnesses": {
+      "type": "array",
+      "description": "Multi-conductor cable / wiring harnesses interconnecting board connectors with ASTM B258 resistance, ampacity, ERC-408 checks, and CAM wirelist.csv export (Pillar 9).",
+      "items": {
+        "type": "object",
+        "required": ["id", "wires"],
+        "properties": {
+          "id": { "type": "string" },
+          "name": { "type": "string" },
+          "length_mm": { "type": "number", "default": 200 },
+          "shielded": { "type": "boolean", "default": false },
+          "shield_net": { "type": "string" },
+          "jacket": { "type": "string", "default": "PVC" },
+          "wires": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": ["id", "from_connector", "from_pin", "to_connector", "to_pin", "net"],
+              "properties": {
+                "id": { "type": "string" },
+                "from_connector": { "type": "string" },
+                "from_pin": { "type": "integer", "minimum": 1 },
+                "to_connector": { "type": "string" },
+                "to_pin": { "type": "integer", "minimum": 1 },
+                "net": { "type": "string" },
+                "awg": { "type": "integer", "minimum": 8, "maximum": 36, "default": 24 },
+                "color": { "type": "string", "default": "BK" },
+                "twisted_pair_group": { "type": "string" }
+              }
+            }
+          }
+        }
+      }
+    },
     "spatial_noise_probes": {
       "type": "array",
       "items": {

@@ -3271,6 +3271,11 @@ mod browser {
             opencircuit_core::export_schematic_drawing_svg(&self.circuit)
         }
 
+        /// Exports a deterministic 3-page ISO-32000 PDF 1.4 vector Print Pack (Schematic + Assembly + BOM/Provenance).
+        pub fn export_print_pack_pdf_bytes(&self) -> Vec<u8> {
+            opencircuit_core::export_print_pack_pdf(&self.circuit)
+        }
+
         /// Exports an entire multi-board `opencircuit_system: v1` assembly as a hierarchical SPICE `.cir`
         /// netlist with per-board `.SUBCKT`s and ASTM B258 harness cable resistances.
         pub fn export_system_spice_netlist(&self, system_yaml: &str) -> Result<String, JsValue> {

@@ -1368,6 +1368,15 @@ impl eframe::App for OpenCircuitApp {
                                     svg.len() as f64 / 1024.0
                                 );
                             }
+                            if ui.small_button("📕 Print Pack .PDF").clicked() {
+                                let pdf = opencircuit_core::export_print_pack_pdf(&self.circuit);
+                                let path = format!("{}.printpack.pdf", self.circuit.id);
+                                let _ = std::fs::write(&path, &pdf);
+                                self.status_toast = format!(
+                                    "Exported 3-page ISO-32000 Print Pack -> {path} ({:.1} KB)",
+                                    pdf.len() as f64 / 1024.0
+                                );
+                            }
                             if ui.small_button("⚡ SPICE .SUBCKT").clicked() {
                                 let sub = opencircuit_core::export_spice_subckt(&self.circuit);
                                 let path = format!("{}.subckt.cir", self.circuit.id);

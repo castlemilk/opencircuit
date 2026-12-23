@@ -5375,6 +5375,18 @@ function bindEvents(canvas) {
     downloadText(`${state.circuit.id}.assembly.svg`, svg, "image/svg+xml");
     setWhisper(`Exported ISO-7200 Production Assembly Drawing (${(svg.length / 1024).toFixed(1)} KB · BOM + RFC-8785 title block)`);
   });
+  el("btn-export-printpack-pdf")?.addEventListener("click", () => {
+    if (!state.engine?.export_print_pack_pdf_bytes) return;
+    const bytes = state.engine.export_print_pack_pdf_bytes();
+    const blob = new Blob([bytes], { type: "application/pdf" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `${state.circuit.id}.printpack.pdf`;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    setWhisper(`Exported 3-page ISO-32000 Print Pack .PDF (${(bytes.length / 1024).toFixed(1)} KB · Schematic + Assembly + BOM/Provenance)`);
+  });
   el("btn-export-yaml").onclick = () => downloadText(`${state.circuit.id}.oc.yaml`, state.engine.export_yaml(), "text/yaml");
   el("btn-save-project").onclick = () => saveCurrentProject();
   el("btn-open-file-export").onclick = () => el("input-kicad-file")?.click();

@@ -641,6 +641,17 @@ impl McpServer {
                             "content": svg
                         }))
                     }
+                    "printpack_pdf" => {
+                        let pdf = core::export_print_pack_pdf(c);
+                        let sha256 = core::sha256_hex(&pdf);
+                        Ok(json!({
+                            "format": "printpack_pdf",
+                            "pages": 3,
+                            "bytes": pdf.len(),
+                            "sha256": sha256,
+                            "header": String::from_utf8_lossy(&pdf[..8.min(pdf.len())])
+                        }))
+                    }
                     "ipc2581" => Ok(json!({
                         "format": "ipc2581",
                         "bytes": core::export_ipc2581_xml(c).len(),
@@ -1546,7 +1557,7 @@ fn tool_definitions() -> Vec<Value> {
                 "type": "object",
                 "properties": {
                     "circuit_id": { "type": "string" },
-                    "format": { "type": "string", "enum": ["cam_manifest", "bom_csv", "spice", "spice_subckt", "assembly_svg", "schematic_svg", "ipc2581", "step", "canonical_v2"], "default": "cam_manifest" }
+                    "format": { "type": "string", "enum": ["cam_manifest", "bom_csv", "spice", "spice_subckt", "assembly_svg", "schematic_svg", "printpack_pdf", "ipc2581", "step", "canonical_v2"], "default": "cam_manifest" }
                 }
             }
         }),

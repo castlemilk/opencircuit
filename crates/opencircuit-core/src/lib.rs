@@ -17,6 +17,7 @@ pub mod kicad;
 pub mod layout;
 pub mod library;
 pub mod model;
+pub mod pdf_export;
 pub mod perf;
 pub mod presets;
 pub mod proto_conv;
@@ -82,6 +83,7 @@ pub use layout::{
 };
 pub use library::{default_footprint_for, default_pins_for, format_si, make_component, parse_si_value};
 pub use model::*;
+pub use pdf_export::export_print_pack_pdf;
 pub use perf::{
     build_stress_circuit, compare_benchmarks, compare_benchmarks_with_threshold,
     format_benchmark_markdown, run_bench, BenchDiffEntry, BenchEntry, BenchSuiteReport,
@@ -437,5 +439,19 @@ nets:
         assert!(sch1.contains("id=\"schematic-symbols\""));
         assert!(sch1.contains("id=\"net-directory\""));
         assert!(sch1.contains("RFC-8785 source_sha256:"));
+
+        // 6. Deterministic 3-page ISO-32000 PDF 1.4 Vector Print Pack (zero external deps)
+        let pdf1 = export_print_pack_pdf(&base);
+        let pdf2 = export_print_pack_pdf(&base);
+        assert_eq!(pdf1, pdf2, "Print Pack PDF must be byte-for-byte deterministic");
+        assert!(pdf1.starts_with(b"%PDF-1.4\n"));
+        assert!(pdf1.ends_with(b"%%EOF\n"));
+        let pdf_txt = String::from_utf8_lossy(&pdf1);
+        assert!(pdf_txt.contains("/Count 3"));
+        assert!(pdf_txt.contains("OPENCIRCUIT | ELECTRICAL SCHEMATIC"));
+        assert!(pdf_txt.contains("OPENCIRCUIT | PCB ASSEMBLY DRAWING"));
+        assert!(pdf_txt.contains("OPENCIRCUIT MANUFACTURING BOM"));
+        let snap = build_canonical_snapshot(&base);
+        assert!(pdf_txt.contains(&snap.source_sha256));
     }
 }

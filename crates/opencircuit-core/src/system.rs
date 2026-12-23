@@ -1335,6 +1335,11 @@ pub fn build_system_release_zip_bytes(
             format!("boards/{bslug}/{bslug}.schematic.svg"),
             sch_svg.into_bytes(),
         );
+        let pdf_bytes = crate::pdf_export::export_print_pack_pdf(circuit);
+        files_map.insert(
+            format!("boards/{bslug}/{bslug}.printpack.pdf"),
+            pdf_bytes,
+        );
         let subckt = crate::export::export_spice_subckt(circuit);
         files_map.insert(
             format!("boards/{bslug}/{bslug}.subckt.cir"),

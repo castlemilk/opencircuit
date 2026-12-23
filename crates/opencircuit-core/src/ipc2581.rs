@@ -5,7 +5,8 @@
 use crate::copper::{copper_items, resolve_pours, ItemKind};
 use crate::export::generate_bom;
 use crate::model::*;
-use crate::pads::{board_holes, HoleKind};
+use crate::footprints::{package_name, placement_angle_deg};
+use crate::pads::{board_holes, component_pads, HoleKind};
 use crate::stackup::build_default_stackup;
 use std::fmt::Write;
 
@@ -159,15 +160,16 @@ pub fn export_ipc2581_xml(circuit: &Circuit) -> String {
     for comp in &circuit.components {
         let _ = writeln!(
             out,
-            r#"        <Component refDes="{}" packageRef="{:?}" part="{}" layerRef="L1_TOP_COPPER" mountType="SMT">"#,
+            r#"        <Component refDes="{}" packageRef="{}" part="{}" layerRef="L1_TOP_COPPER" mountType="{}">"#,
             xml_esc(&comp.id),
-            comp.footprint,
+            xml_esc(&package_name(comp)),
             xml_esc(&comp.part_number),
+            if component_pads(comp).iter().any(|p| p.drill_mm.is_some()) { "THMT" } else { "SMT" },
         );
         let _ = writeln!(
             out,
             r#"          <Xform rotation="{:.1}"/>"#,
-            comp.rotation_deg.rem_euclid(360.0)
+            placement_angle_deg(comp)
         );
         let _ = writeln!(
             out,
@@ -209,13 +211,33 @@ pub fn export_ipc2581_xml(circuit: &Circuit) -> String {
             let _ = writeln!(out, r#"          </Set>"#);
         }
         for pad in items.iter().filter(|i| i.kind != ItemKind::Trace && i.layers.contains(layer)) {
+            // The first side of the core gives a pad its width and its angle.
+            let side = |i: usize| pad.points[i].dist(pad.points[i - 1]) + pad.radius * 2.0;
+            let (turn, shape) = match pad.points.len() {
+                1 => (0.0, format!(r#"<Circle diameter="{:.3}"/>"#, pad.radius * 2.0)),
+                n => {
+                    let (a, b) = (pad.points[0], pad.points[1]);
+                    let turn = (a.y - b.y).atan2(b.x - a.x).to_degrees().rem_euclid(360.0);
+                    let shape = if n == 2 {
+                        format!(r#"<Oval width="{:.4}" height="{:.4}"/>"#, side(1), pad.radius * 2.0)
+                    } else {
+                        format!(
+                            r#"<RectRound width="{:.4}" height="{:.4}" radius="{:.4}" upperRight="true" upperLeft="true" lowerRight="true" lowerLeft="true"/>"#,
+                            side(1),
+                            side(2),
+                            pad.radius
+                        )
+                    };
+                    (turn, shape)
+                }
+            };
+            let xform = if turn == 0.0 { String::new() } else { format!(r#"<Xform rotation="{turn:.3}"/>"#) };
             let _ = writeln!(
                 out,
-                r#"          <Set net="{}"><Features><Location x="{:.4}" y="{:.4}"/><Circle diameter="{:.3}"/></Features></Set>"#,
+                r#"          <Set net="{}"><Features>{xform}<Location x="{:.4}" y="{:.4}"/>{shape}</Features></Set>"#,
                 xml_esc(&pad.net),
-                pad.points[0].x,
-                -pad.points[0].y,
-                pad.radius * 2.0
+                pad.at.x,
+                -pad.at.y,
             );
         }
         let _ = writeln!(out, r#"        </LayerFeature>"#);

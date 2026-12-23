@@ -9,7 +9,7 @@ id: signoff_planes
 name: "Hand-routed board with two planes"
 board: { width_mm: 60, height_mm: 40, layers: 4, style: pcb }
 components:
-  V1: { type: voltage_source, value: 5V, footprint: axial_tht, position: [-16, 0] }
+  V1: { type: voltage_source, value: 5V, footprint: terminal2_p, position: [-16, 0] }
   R1: { type: resistor, value: 1k, footprint: axial_tht, position: [0, 0] }
   LED1: { type: led, value: 2V, footprint: led5mm, position: [16, 0] }
 nets:

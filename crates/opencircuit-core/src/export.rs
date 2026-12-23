@@ -111,7 +111,7 @@ pub fn generate_bom(circuit: &Circuit) -> BomSummary {
         } else {
             format_si(comp.params.primary_value, comp.kind.primary_unit())
         };
-        let fp_str = format!("{:?}", comp.footprint);
+        let fp_str = crate::footprints::package_name(comp);
         let key = (comp.part_number.clone(), val_str.clone(), fp_str.clone());
         let unit = estimated_unit_cost(comp.kind, comp.footprint);
         let (lcsc, digikey, stock, lifecycle) = distributor_catalog_info(comp.kind, &comp.part_number);

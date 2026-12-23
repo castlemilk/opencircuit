@@ -77,6 +77,9 @@ routing:
     V12: { layer: inner2, width_mm: 1.15, class: power, via_stitch: true }
     MOS_GATE: { layer: top, width_mm: 0.35, impedance_ohms: 50, clearance_mm: 0.4 }
   explicit_traces:
-    - { net: MOS_DRAIN, layer: top, width_mm: 1.05, points: [[26, 16], [18, 16], [12, 0]] }
+    - { net: MOS_DRAIN, layer: top, width_mm: 1.05, points: [[27.5, 16], [27.5, -0.94], [12, -0.94]] }
   explicit_vias:
     - { net_name: GND, position_mm: { x: 0, y: 0 }, outer_diameter_mm: 1.1, drill_diameter_mm: 0.5 }
+zones:
+  - { id: GND_PLANE, net: GND, layer: inner1, outline: [[-49, -33], [49, -33], [49, 33], [-49, 33]] }
+  - { id: V12_PLANE, net: V12, layer: inner2, outline: [[-49, -33], [49, -33], [49, 33], [-49, 33]] }

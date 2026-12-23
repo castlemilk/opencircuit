@@ -25,18 +25,79 @@ pub enum PadOwner {
     Testpoint,
 }
 
-/// One round pad. A pad with a hole is plated through and has copper on every layer.
+/// One pad: a rectangle with rounded corners, which is a circle or an oval when the corners are round enough.
+/// A pad with a hole is plated through and has copper on every layer.
 #[derive(Debug, Clone, PartialEq)]
 pub struct BoardPad {
-    /// "R1.1", "J1.2", "MH3" or "TP1".
+    /// "R1.1", "J1.2", "MH3" or "TP1"; "U1 pad 5" when no pin of the design is on it.
     pub label: String,
     /// Empty when nothing is assigned to the pad.
     pub net: String,
     pub owner: PadOwner,
     pub position_mm: Vec2,
-    pub diameter_mm: f64,
+    /// Width and height before `rotation_deg`.
+    pub size_mm: Vec2,
+    pub corner_mm: f64,
+    /// Clockwise on the board as drawn, like a part's own rotation.
+    pub rotation_deg: f64,
     pub drill_mm: Option<f64>,
     pub layers: Vec<CopperLayer>,
+    /// Label of the pad this one is joined to inside the part, as the two leads on each side of a push button are.
+    pub joined_inside: Option<String>,
+    /// Whether the stencil opens over it.
+    pub paste: bool,
+}
+
+/// Solid copper: every point within `radius` of a filled core, which is a point, a line or a rectangle.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct Rounded {
+    pub core: Vec<Vec2>,
+    pub radius: f64,
+}
+
+impl BoardPad {
+    fn round(label: String, net: String, owner: PadOwner, position_mm: Vec2, diameter_mm: f64) -> Self {
+        Self {
+            label,
+            net,
+            owner,
+            position_mm,
+            size_mm: Vec2::new(diameter_mm, diameter_mm),
+            corner_mm: diameter_mm * 0.5,
+            rotation_deg: 0.0,
+            drill_mm: None,
+            layers: Vec::new(),
+            joined_inside: None,
+            paste: false,
+        }
+    }
+
+    pub fn is_round(&self) -> bool {
+        self.size_mm.x - 2.0 * self.corner_mm < 1e-6 && self.size_mm.y - 2.0 * self.corner_mm < 1e-6
+    }
+
+    /// Shorter side.
+    pub fn narrow_mm(&self) -> f64 {
+        self.size_mm.x.min(self.size_mm.y)
+    }
+
+    pub(crate) fn copper(&self) -> Rounded {
+        // A sharp corner is drawn with a 0.01 mm radius, since no Gerber line can be 0 wide.
+        let radius = self.corner_mm.max(0.01).min(self.narrow_mm() * 0.5);
+        let hx = self.size_mm.x * 0.5 - radius;
+        let hy = self.size_mm.y * 0.5 - radius;
+        let corners: &[(f64, f64)] = match (hx > 5e-7, hy > 5e-7) {
+            (false, false) => &[(0.0, 0.0)],
+            (true, false) => &[(-1.0, 0.0), (1.0, 0.0)],
+            (false, true) => &[(0.0, -1.0), (0.0, 1.0)],
+            (true, true) => &[(-1.0, -1.0), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)],
+        };
+        let core = corners
+            .iter()
+            .map(|(x, y)| Vec2::new(x * hx, y * hy).rotate_deg(self.rotation_deg).add(self.position_mm))
+            .collect();
+        Rounded { core, radius }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -73,8 +134,8 @@ pub struct BoardHole {
     pub plated: bool,
 }
 
-/// Hole for one lead of a through-hole package, `None` for a surface-mount one.
-pub(crate) fn lead_drill_mm(fp: PackageFootprint) -> Option<f64> {
+/// Hole for one lead of a through-hole part whose real pads aren't known, `None` for a surface-mount one.
+fn placeholder_drill_mm(fp: PackageFootprint) -> Option<f64> {
     match fp {
         PackageFootprint::AxialTht
         | PackageFootprint::ElectrolyticRadial
@@ -90,6 +151,26 @@ pub(crate) fn lead_drill_mm(fp: PackageFootprint) -> Option<f64> {
         | PackageFootprint::Soic8
         | PackageFootprint::Qfp32
         | PackageFootprint::InductorShielded => None,
+    }
+}
+
+/// Pad diameter of a part whose real pads aren't known.
+fn placeholder_pad_mm(fp: PackageFootprint) -> f64 {
+    match fp {
+        PackageFootprint::Smd0603 => 0.95,
+        PackageFootprint::Smd0805 => 1.25,
+        PackageFootprint::Smd1206 => 1.55,
+        PackageFootprint::LedSmd => 1.30,
+        PackageFootprint::Sot23 => 0.90,
+        PackageFootprint::Soic8 => 0.85,
+        PackageFootprint::Qfp32 => 0.60,
+        PackageFootprint::InductorShielded => 2.40,
+        PackageFootprint::AxialTht => 1.80,
+        PackageFootprint::ElectrolyticRadial => 1.90,
+        PackageFootprint::Led5mm => 1.80,
+        PackageFootprint::To220 => 1.95,
+        PackageFootprint::Dip8 => 1.60,
+        PackageFootprint::Terminal2P => 2.40,
     }
 }
 
@@ -148,61 +229,94 @@ pub(crate) fn connector_pads(conn: &ConnectorSpec) -> Vec<BoardPad> {
     conn.pins
         .iter()
         .enumerate()
-        .map(|(i, pin)| BoardPad {
-            label: format!("{}.{}", conn.id, pin.pin),
-            net: pin.net.trim().to_string(),
-            owner: PadOwner::Connector,
-            position_mm: connector_pin_local_mm(conn, i).rotate_deg(conn.rotation_deg).add(conn.position_mm),
-            diameter_mm: pad,
-            drill_mm: Some(drill),
-            layers: ALL_LAYERS.to_vec(),
+        .map(|(i, pin)| {
+            let at = connector_pin_local_mm(conn, i).rotate_deg(conn.rotation_deg).add(conn.position_mm);
+            let label = format!("{}.{}", conn.id, pin.pin);
+            BoardPad {
+                drill_mm: Some(drill),
+                layers: ALL_LAYERS.to_vec(),
+                ..BoardPad::round(label, pin.net.trim().to_string(), PadOwner::Connector, at, pad)
+            }
+        })
+        .collect()
+}
+
+/// Pads of one part: those of its real package, or round placeholders on its pins when that isn't known.
+pub fn component_pads(comp: &Component) -> Vec<BoardPad> {
+    let layers = |drill: Option<f64>| if drill.is_some() { ALL_LAYERS.to_vec() } else { vec![CopperLayer::Top] };
+    let world = |p: Vec2| p.rotate_deg(comp.rotation_deg).add(comp.position_mm);
+    let Ok(pattern) = crate::footprints::land_pattern(comp) else {
+        let drill_mm = placeholder_drill_mm(comp.footprint);
+        return comp
+            .pins
+            .iter()
+            .map(|pin| BoardPad {
+                drill_mm,
+                layers: layers(drill_mm),
+                paste: drill_mm.is_none(),
+                ..BoardPad::round(
+                    format!("{}.{}", comp.id, pin.name),
+                    pin.net_name.clone(),
+                    PadOwner::Component,
+                    world(pin.local_position_mm),
+                    placeholder_pad_mm(comp.footprint),
+                )
+            })
+            .collect();
+    };
+    pattern
+        .lands
+        .iter()
+        .enumerate()
+        .map(|(i, land)| {
+            let pin = pattern.pins.iter().find(|(_, l)| pattern.lands[*l].number == land.number);
+            let (label, net, joined_inside) = match pin {
+                Some((name, first)) => {
+                    let net = comp.pins.iter().find(|p| p.name == *name).map_or(String::new(), |p| p.net_name.clone());
+                    let label = format!("{}.{name}", comp.id);
+                    if *first == i {
+                        (label, net, None)
+                    } else {
+                        (format!("{label} (second pad {})", land.number), net, Some(label))
+                    }
+                }
+                None => (format!("{} pad {}", comp.id, land.number), String::new(), None),
+            };
+            BoardPad {
+                label,
+                net,
+                owner: PadOwner::Component,
+                position_mm: world(pattern.local_mm(i)),
+                size_mm: land.size_mm,
+                corner_mm: land.corner_mm,
+                rotation_deg: comp.rotation_deg + pattern.turn_deg,
+                drill_mm: land.drill_mm,
+                layers: layers(land.drill_mm),
+                joined_inside,
+                paste: land.drill_mm.is_none() && !pattern.bare,
+            }
         })
         .collect()
 }
 
 /// Every pad on the board except the rings of vias.
 pub fn board_pads(circuit: &Circuit) -> Vec<BoardPad> {
-    let mut pads = Vec::new();
-    for comp in &circuit.components {
-        let (diameter_mm, _) = crate::cam::pad_size_for_footprint(comp.footprint);
-        let drill_mm = lead_drill_mm(comp.footprint);
-        for pin in &comp.pins {
-            let (x, y) = crate::cam::component_pin_world_mm(comp, pin);
-            pads.push(BoardPad {
-                label: format!("{}.{}", comp.id, pin.name),
-                net: pin.net_name.clone(),
-                owner: PadOwner::Component,
-                position_mm: Vec2::new(x, y),
-                diameter_mm,
-                drill_mm,
-                layers: if drill_mm.is_some() { ALL_LAYERS.to_vec() } else { vec![CopperLayer::Top] },
-            });
-        }
-    }
+    let mut pads: Vec<BoardPad> = circuit.components.iter().flat_map(component_pads).collect();
     pads.extend(circuit.connectors.iter().flat_map(connector_pads));
     for h in circuit.board.mounting_holes.iter().filter(|h| h.plated && h.pad_mm > h.drill_mm) {
         pads.push(BoardPad {
-            label: h.id.clone(),
-            net: String::new(),
-            owner: PadOwner::MountingHole,
-            position_mm: h.position_mm,
-            diameter_mm: h.pad_mm,
             drill_mm: Some(h.drill_mm),
             layers: ALL_LAYERS.to_vec(),
+            ..BoardPad::round(h.id.clone(), String::new(), PadOwner::MountingHole, h.position_mm, h.pad_mm)
         });
     }
     for tp in &circuit.board.testpoints {
         pads.push(BoardPad {
-            label: tp.id.clone(),
-            net: tp.net.clone(),
-            owner: PadOwner::Testpoint,
-            position_mm: tp.position_mm,
-            diameter_mm: tp.diameter_mm,
-            drill_mm: None,
             layers: vec![match tp.side {
                 TestpointSide::Top => CopperLayer::Top,
                 TestpointSide::Bottom => CopperLayer::Bottom,
             }],
+            ..BoardPad::round(tp.id.clone(), tp.net.clone(), PadOwner::Testpoint, tp.position_mm, tp.diameter_mm)
         });
     }
     pads
@@ -274,8 +388,8 @@ pub fn board_holes(circuit: &Circuit) -> Vec<BoardHole> {
                 kind,
                 position_mm: pad.position_mm,
                 drill_mm,
-                ring_mm: pad.diameter_mm,
-                keepout_mm: pad.diameter_mm,
+                ring_mm: pad.size_mm.x.min(pad.size_mm.y),
+                keepout_mm: pad.size_mm.x.max(pad.size_mm.y),
                 plated: true,
             });
         }
@@ -372,10 +486,21 @@ pub fn check_drill_files(circuit: &Circuit, plated: &str, unplated: Option<&str>
         want(&format!("Via {}", i + 1), v.position_mm, v.drill_diameter_mm, true);
     }
     for comp in &circuit.components {
-        if let Some(drill) = lead_drill_mm(comp.footprint) {
-            for pin in &comp.pins {
-                let at = pin.local_position_mm.rotate_deg(comp.rotation_deg).add(comp.position_mm);
-                want(&format!("{}.{}", comp.id, pin.name), at, drill, true);
+        let world = |p: Vec2| p.rotate_deg(comp.rotation_deg).add(comp.position_mm);
+        match crate::footprints::land_pattern(comp) {
+            Ok(pattern) => {
+                for (i, land) in pattern.lands.iter().enumerate() {
+                    if let Some(drill) = land.drill_mm {
+                        want(&format!("Pad {} of {}", land.number, comp.id), world(pattern.local_mm(i)), drill, true);
+                    }
+                }
+            }
+            Err(_) => {
+                for pin in &comp.pins {
+                    if let Some(drill) = placeholder_drill_mm(comp.footprint) {
+                        want(&format!("{}.{}", comp.id, pin.name), world(pin.local_position_mm), drill, true);
+                    }
+                }
             }
         }
     }

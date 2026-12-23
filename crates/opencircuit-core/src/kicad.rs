@@ -5,7 +5,8 @@
 use crate::autorouter::autoroute_board;
 use crate::library::{default_footprint_for, make_component, parse_si_value};
 use crate::model::*;
-use crate::pads::{connector_pads, lead_drill_mm, mounting_holes};
+use crate::footprints::{fit_pins, land_pattern, placement_angle_deg, Land, LandPattern, LANDS_KEY, PINOUT_KEY};
+use crate::pads::{component_pads, connector_pads, mounting_holes, BoardPad};
 use std::collections::HashMap;
 
 #[derive(Debug, Clone)]
@@ -207,6 +208,10 @@ pub fn import_kicad_pcb(src: &str) -> Result<Circuit, String> {
     let mut net_by_id: HashMap<i64, String> = HashMap::new();
     for node in root.children("net") {
         if let (Some(id), Some(name)) = (node.arg_f64(1), node.arg_str(2)) {
+            // Net 0 is KiCad's word for no net at all.
+            if id == 0.0 {
+                continue;
+            }
             let clean = if name.trim().is_empty() {
                 format!("N{}", id as i64)
             } else {
@@ -363,7 +368,6 @@ pub fn import_kicad_pcb(src: &str) -> Result<Circuit, String> {
 
         let kind = infer_kind_from_ref_and_fp(&refdes, fp_name, &val_str);
         let mut comp = make_component(&refdes, kind, Vec2::new(x - cx, y - cy));
-        comp.rotation_deg = kicad_angle(rot);
         comp.footprint = infer_footprint(fp_name, kind);
         if !val_str.is_empty() {
             comp.label = val_str.clone();
@@ -371,8 +375,14 @@ pub fn import_kicad_pcb(src: &str) -> Result<Circuit, String> {
                 comp.params.primary_value = parsed;
             }
         }
+        if let Some(mpn) = fp.children("property").find(|p| p.arg_str(1) == Some("MPN")).and_then(|p| p.arg_str(2)) {
+            comp.part_number = mpn.to_string();
+        } else if crate::library::pin_names(kind).len() > 3 && val_str.chars().any(|c| c.is_ascii_digit()) {
+            // The value of a chip is its part number, and that decides its pinout.
+            comp.part_number = val_str.clone();
+        }
 
-        // Map KiCad pads onto component pins
+        // KiCad pads by number: the net of each, and where it is
         let mut pad_nets: Vec<(String, String)> = Vec::new();
         for pad in fp.children("pad") {
             let pnum = pad.arg_str(1).unwrap_or("1").to_string();
@@ -385,15 +395,13 @@ pub fn import_kicad_pcb(src: &str) -> Result<Circuit, String> {
                         .or_else(|| n.arg_f64(1).and_then(|id| net_by_id.get(&(id as i64)).cloned()))
                 })
                 .unwrap_or_default();
-            if !net_name.is_empty() {
-                pad_nets.push((pnum, net_name));
-            }
+            pad_nets.push((pnum, net_name));
         }
-
+        take_kicad_pads(&mut comp, fp_name, &read_kicad_lands(fp, rot), Vec2::new(x - cx, y - cy), rot);
+        let numbers: Vec<String> = (0..comp.pins.len()).map(|i| kicad_pin_number(&comp, i)).collect();
         for (i, pin) in comp.pins.iter_mut().enumerate() {
-            if let Some((_, net)) = pad_nets.get(i) {
-                pin.net_name = net.clone();
-            }
+            let numbered = pad_nets.iter().find(|(n, _)| *n == numbers[i] || *n == pin.name);
+            pin.net_name = numbered.or(pad_nets.get(i)).map(|(_, net)| net.clone()).unwrap_or_default();
         }
 
         circuit.components.push(comp);
@@ -522,39 +530,41 @@ pub fn sample_kicad_pcb() -> &'static str {
   (net 3 "ANODE_B")
   (net 4 "GND")
   (gr_rect (start 100 70) (end 180 120) (layer "Edge.Cuts") (width 0.15))
-  (footprint "TerminalBlock:TerminalBlock_2P" (layer "F.Cu") (at 114 95)
+  (footprint "TerminalBlock:TerminalBlock_bornier-2_P5.08mm" (layer "F.Cu") (at 114 92.46 270)
     (property "Reference" "V1") (property "Value" "5V")
-    (pad "1" thru_hole circle (at 0 -2.5) (size 1.8 1.8) (net 1 "VCC"))
-    (pad "2" thru_hole circle (at 0 2.5) (size 1.8 1.8) (net 4 "GND"))
+    (pad "1" thru_hole rect (at 0 0 270) (size 3 3) (drill 1.52) (layers "*.Cu" "*.Mask") (net 1 "VCC"))
+    (pad "2" thru_hole circle (at 5.08 0 270) (size 3 3) (drill 1.52) (layers "*.Cu" "*.Mask") (net 4 "GND"))
   )
-  (footprint "Resistor_SMD:R_0805" (layer "F.Cu") (at 138 84)
+  (footprint "Resistor_SMD:R_0805_2012Metric" (layer "F.Cu") (at 138 84)
     (property "Reference" "R1") (property "Value" "220R")
-    (pad "1" smd rect (at -1.0 0) (size 1.0 1.2) (net 1 "VCC"))
-    (pad "2" smd rect (at 1.0 0) (size 1.0 1.2) (net 2 "ANODE_A"))
+    (pad "1" smd roundrect (at -0.9125 0) (size 1.025 1.4) (layers "F.Cu" "F.Paste" "F.Mask") (roundrect_rratio 0.243902) (net 1 "VCC"))
+    (pad "2" smd roundrect (at 0.9125 0) (size 1.025 1.4) (layers "F.Cu" "F.Paste" "F.Mask") (roundrect_rratio 0.243902) (net 2 "ANODE_A"))
   )
-  (footprint "Resistor_SMD:R_0805" (layer "F.Cu") (at 138 106)
+  (footprint "Resistor_SMD:R_0805_2012Metric" (layer "F.Cu") (at 138 106)
     (property "Reference" "R2") (property "Value" "330R")
-    (pad "1" smd rect (at -1.0 0) (size 1.0 1.2) (net 1 "VCC"))
-    (pad "2" smd rect (at 1.0 0) (size 1.0 1.2) (net 3 "ANODE_B"))
+    (pad "1" smd roundrect (at -0.9125 0) (size 1.025 1.4) (layers "F.Cu" "F.Paste" "F.Mask") (roundrect_rratio 0.243902) (net 1 "VCC"))
+    (pad "2" smd roundrect (at 0.9125 0) (size 1.025 1.4) (layers "F.Cu" "F.Paste" "F.Mask") (roundrect_rratio 0.243902) (net 3 "ANODE_B"))
   )
-  (footprint "LED_THT:LED_D5.0mm" (layer "F.Cu") (at 164 84)
+  (footprint "LED_THT:LED_D5.0mm" (layer "F.Cu") (at 165.27 84 180)
     (property "Reference" "LED1") (property "Value" "2.1V")
-    (pad "1" thru_hole circle (at -1.27 0) (size 1.7 1.7) (net 2 "ANODE_A"))
-    (pad "2" thru_hole circle (at 1.27 0) (size 1.7 1.7) (net 4 "GND"))
+    (pad "1" thru_hole rect (at 0 0 180) (size 1.8 1.8) (drill 0.9) (layers "*.Cu" "*.Mask") (net 4 "GND"))
+    (pad "2" thru_hole circle (at 2.54 0 180) (size 1.8 1.8) (drill 0.9) (layers "*.Cu" "*.Mask") (net 2 "ANODE_A"))
   )
-  (footprint "LED_THT:LED_D5.0mm" (layer "F.Cu") (at 164 106)
+  (footprint "LED_THT:LED_D5.0mm" (layer "F.Cu") (at 165.27 106 180)
     (property "Reference" "LED2") (property "Value" "2.0V")
-    (pad "1" thru_hole circle (at -1.27 0) (size 1.7 1.7) (net 3 "ANODE_B"))
-    (pad "2" thru_hole circle (at 1.27 0) (size 1.7 1.7) (net 4 "GND"))
+    (pad "1" thru_hole rect (at 0 0 180) (size 1.8 1.8) (drill 0.9) (layers "*.Cu" "*.Mask") (net 4 "GND"))
+    (pad "2" thru_hole circle (at 2.54 0 180) (size 1.8 1.8) (drill 0.9) (layers "*.Cu" "*.Mask") (net 3 "ANODE_B"))
   )
-  (segment (start 114 92.5) (end 126 92.5) (width 0.8) (layer "F.Cu") (net 1))
-  (segment (start 126 92.5) (end 134 84) (width 0.8) (layer "F.Cu") (net 1))
-  (segment (start 126 92.5) (end 134 106) (width 0.8) (layer "F.Cu") (net 1))
-  (segment (start 142 84) (end 161 84) (width 0.6) (layer "F.Cu") (net 2))
-  (segment (start 142 106) (end 161 106) (width 0.6) (layer "F.Cu") (net 3))
-  (segment (start 166 84) (end 166 106) (width 0.8) (layer "B.Cu") (net 4))
-  (segment (start 166 106) (end 114 97.5) (width 0.8) (layer "B.Cu") (net 4))
-  (via (at 166 95) (size 0.9) (drill 0.35) (net 4))
+  (segment (start 114 92.46) (end 126 92.46) (width 0.8) (layer "F.Cu") (net 1))
+  (segment (start 126 92.46) (end 137.0875 84) (width 0.8) (layer "F.Cu") (net 1))
+  (segment (start 126 92.46) (end 137.0875 106) (width 0.8) (layer "F.Cu") (net 1))
+  (segment (start 138.9125 84) (end 162.73 84) (width 0.6) (layer "F.Cu") (net 2))
+  (segment (start 138.9125 106) (end 162.73 106) (width 0.6) (layer "F.Cu") (net 3))
+  (segment (start 165.27 84) (end 165.27 106) (width 0.8) (layer "B.Cu") (net 4))
+  (segment (start 165.27 106) (end 160.27 111) (width 0.8) (layer "B.Cu") (net 4))
+  (segment (start 160.27 111) (end 127.46 111) (width 0.8) (layer "B.Cu") (net 4))
+  (segment (start 127.46 111) (end 114 97.54) (width 0.8) (layer "B.Cu") (net 4))
+  (via (at 165.27 95) (size 0.9) (drill 0.35) (net 4))
   (zone (net 4) (net_name "GND") (layer "B.Cu"))
 )"#
 }
@@ -577,37 +587,152 @@ fn deterministic_uuid(seed: &str) -> String {
     )
 }
 
-fn kicad_footprint_name(fp: PackageFootprint, kind: ComponentKind) -> &'static str {
-    match fp {
-        PackageFootprint::Smd0603 => match kind {
-            ComponentKind::Capacitor => "Capacitor_SMD:C_0603_1608Metric",
-            ComponentKind::Inductor => "Inductor_SMD:L_0603_1608Metric",
-            ComponentKind::Led => "LED_SMD:LED_0603_1608Metric",
-            _ => "Resistor_SMD:R_0603_1608Metric",
-        },
-        PackageFootprint::Smd0805 => match kind {
-            ComponentKind::Capacitor => "Capacitor_SMD:C_0805_2012Metric",
-            ComponentKind::Inductor => "Inductor_SMD:L_0805_2012Metric",
-            ComponentKind::Led => "LED_SMD:LED_0805_2012Metric",
-            _ => "Resistor_SMD:R_0805_2012Metric",
-        },
-        PackageFootprint::Smd1206 => match kind {
-            ComponentKind::Capacitor => "Capacitor_SMD:C_1206_3216Metric",
-            ComponentKind::Diode => "Diode_SMD:D_1206_3216Metric",
-            _ => "Resistor_SMD:R_1206_3216Metric",
-        },
-        PackageFootprint::AxialTht => "Resistor_THT:R_Axial_DIN0207_L6.3mm_D2.5mm_P10.16mm_Horizontal",
-        PackageFootprint::ElectrolyticRadial => "Capacitor_THT:CP_Radial_D8.0mm_P3.50mm",
-        PackageFootprint::Led5mm => "LED_THT:LED_D5.0mm",
-        PackageFootprint::LedSmd => "LED_SMD:LED_0805_2012Metric",
-        PackageFootprint::Sot23 => "Package_TO_SOT_SMD:SOT-23",
-        PackageFootprint::To220 => "Package_TO_SOT_THT:TO-220-3_Vertical",
-        PackageFootprint::Soic8 => "Package_SO:SOIC-8_3.9x4.9mm_P1.27mm",
-        PackageFootprint::Dip8 => "Package_DIP:DIP-8_W7.62mm",
-        PackageFootprint::Qfp32 => "Package_QFP:LQFP-32_7x7mm_P0.8mm",
-        PackageFootprint::Terminal2P => "TerminalBlock:TerminalBlock_bornier-2_P5.08mm",
-        PackageFootprint::InductorShielded => "Inductor_SMD:L_Bourns_SRR1260",
+/// KiCad footprint of a part, or one of OpenCircuit's own for pads that no library footprint has.
+fn kicad_footprint_name(comp: &Component) -> String {
+    match land_pattern(comp) {
+        Ok(p) if !p.kicad.is_empty() => p.kicad,
+        Ok(p) => format!("OpenCircuit:{}", kicad_file_name(&p.package)),
+        Err(_) => format!("OpenCircuit:Placeholder_{:?}", comp.footprint),
     }
+}
+
+/// Pads of a `(footprint ...)`, in its own frame. `None` when one has no plain position and size, or sits at an odd
+/// angle to the footprint.
+fn read_kicad_lands(fp: &SExpr, fp_angle: f64) -> Option<Vec<Land>> {
+    let mut lands = Vec::new();
+    for pad in fp.children("pad").filter(|p| p.arg_str(2) != Some("np_thru_hole")) {
+        let at = pad.child("at")?;
+        let (w, h) = pad.child("size").and_then(|s| Some((s.arg_f64(1)?, s.arg_f64(2)?)))?;
+        let turn = (at.arg_f64(3).unwrap_or(fp_angle) - fp_angle).rem_euclid(180.0);
+        let size_mm = match turn {
+            t if !(0.01..=179.99).contains(&t) => Vec2::new(w, h),
+            t if (t - 90.0).abs() < 0.01 => Vec2::new(h, w),
+            _ => return None,
+        };
+        let narrow = w.min(h);
+        let corner_mm = match pad.arg_str(3) {
+            Some("circle" | "oval") => narrow * 0.5,
+            Some("roundrect") => narrow * pad.child("roundrect_rratio").and_then(|r| r.arg_f64(1)).unwrap_or(0.25).clamp(0.0, 0.5),
+            _ => 0.0,
+        };
+        lands.push(Land {
+            number: pad.arg_str(1)?.to_string(),
+            at_mm: Vec2::new(at.arg_f64(1)?, at.arg_f64(2)?),
+            size_mm,
+            corner_mm,
+            drill_mm: pad.child("drill").and_then(|d| d.arg_f64(1)),
+        });
+    }
+    (!lands.is_empty()).then_some(lands)
+}
+
+/// Gives an imported part the pads its file has: the library's when they are the same, else the file's own.
+/// Sets its position and rotation to match, since KiCad may count both from somewhere else on the part.
+fn take_kicad_pads(comp: &mut Component, fp_name: &str, lands: &Option<Vec<Land>>, at: Vec2, angle: f64) {
+    comp.rotation_deg = kicad_angle(angle);
+    let placeholder = fp_name.starts_with("OpenCircuit:Placeholder");
+    let known = land_pattern(comp);
+    let Some(lands) = lands.as_ref().filter(|_| !placeholder) else {
+        if let Ok(p) = &known {
+            comp.rotation_deg = (kicad_angle(angle) - p.turn_deg).rem_euclid(360.0);
+        }
+        if !placeholder {
+            take_kicad_package(comp, fp_name);
+        }
+        fit_pins(comp);
+        return;
+    };
+    let mean = |lands: &[Land]| {
+        let sum = lands.iter().fold(Vec2::default(), |m, l| m.add(l.at_mm));
+        Vec2::new(sum.x / lands.len() as f64, sum.y / lands.len() as f64)
+    };
+    // Where the middle of an OpenCircuit part is in the file's footprint.
+    let of_pads = mean(lands);
+    let middle = known.as_ref().map_or(of_pads, |p| {
+        let own = mean(&p.lands);
+        Vec2::new(of_pads.x - own.x, of_pads.y - own.y)
+    });
+    comp.position_mm = middle.rotate_deg(kicad_angle(angle)).add(at);
+
+    let same = |p: &LandPattern| {
+        let near = |a: Vec2, b: Vec2| a.dist(b) < 0.02;
+        p.lands.len() == lands.len()
+            && p.lands.iter().all(|a| {
+                lands.iter().any(|b| {
+                    let local = Vec2::new(b.at_mm.x - middle.x, b.at_mm.y - middle.y);
+                    a.number == b.number && near(a.at_mm, local) && near(a.size_mm, b.size_mm) && a.drill_mm.is_some() == b.drill_mm.is_some()
+                })
+            })
+    };
+    match known {
+        Ok(p) if same(&p) => comp.rotation_deg = (kicad_angle(angle) - p.turn_deg).rem_euclid(360.0),
+        known => {
+            let own: Vec<Land> = lands
+                .iter()
+                .map(|l| Land { at_mm: Vec2::new(l.at_mm.x - middle.x, l.at_mm.y - middle.y), ..l.clone() })
+                .collect();
+            if let Ok(json) = serde_json::to_string(&own) {
+                comp.metadata.insert(LANDS_KEY.into(), json);
+            }
+            let name = fp_name.rsplit(':').next().unwrap_or(fp_name);
+            comp.metadata.insert("package".into(), name.to_string());
+            if let Ok(p) = known {
+                let pinout: Vec<String> = p.pins.iter().map(|(pin, l)| format!("{pin}={}", p.lands[*l].number)).collect();
+                comp.metadata.insert(PINOUT_KEY.into(), pinout.join(", "));
+            }
+        }
+    }
+    fit_pins(comp);
+}
+
+/// Notes the package an imported part names, unless it is the one OpenCircuit gives that part anyway.
+fn take_kicad_package(comp: &mut Component, fp_name: &str) {
+    if fp_name.trim().is_empty() || fp_name.starts_with("OpenCircuit:Placeholder") {
+        return;
+    }
+    comp.metadata.insert("package".into(), fp_name.to_string());
+    if land_pattern(comp).is_ok() {
+        comp.metadata.remove("package");
+    }
+}
+
+fn kicad_file_name(s: &str) -> String {
+    s.chars().map(|c| if c.is_ascii_alphanumeric() || matches!(c, '-' | '.') { c } else { '_' }).collect()
+}
+
+/// Pad number of a pin on its KiCad footprint. Placeholder pads are numbered in pin order.
+fn kicad_pin_number(comp: &Component, pin: usize) -> String {
+    land_pattern(comp)
+        .ok()
+        .and_then(|p| p.pins.iter().find(|(name, _)| *name == comp.pins[pin].name).map(|(_, l)| p.lands[*l].number.clone()))
+        .unwrap_or_else(|| (pin + 1).to_string())
+}
+
+/// One pad of a part, in the frame of its KiCad footprint. `angle` is the part's, which KiCad repeats on each pad.
+fn kicad_pad(number: &str, pad: &BoardPad, at: Vec2, angle: f64, net: &str) -> String {
+    let (w, h) = (pad.size_mm.x, pad.size_mm.y);
+    let half = pad.narrow_mm() * 0.5;
+    let (shape, ratio) = if pad.is_round() {
+        ("circle", String::new())
+    } else if pad.corner_mm >= half - 1e-6 {
+        ("oval", String::new())
+    } else if pad.corner_mm < 1e-6 {
+        ("rect", String::new())
+    } else {
+        ("roundrect", format!(" (roundrect_rratio {:.6})", pad.corner_mm * 0.5 / half))
+    };
+    let (kind, layers) = match pad.drill_mm {
+        Some(d) => ("thru_hole", format!("(drill {d:.3}) (layers \"*.Cu\" \"*.Mask\")")),
+        None if pad.paste => ("smd", "(layers \"F.Cu\" \"F.Paste\" \"F.Mask\")".to_string()),
+        None => ("smd", "(layers \"F.Cu\" \"F.Mask\")".to_string()),
+    };
+    let turned = if angle == 0.0 { String::new() } else { format!(" {angle:.1}") };
+    format!(
+        "    (pad \"{}\" {kind} {shape} (at {:.4} {:.4}{turned}) (size {w:.4} {h:.4}) {layers}{ratio} {net})",
+        kicad_escape(number),
+        at.x,
+        at.y
+    )
 }
 
 fn kicad_symbol_lib_id(kind: ComponentKind) -> &'static str {
@@ -792,7 +917,8 @@ pub(crate) fn export_kicad_pcb_with_snapshot(
 
     // Footprints (components)
     for comp in &circuit.components {
-        let fp_name = kicad_footprint_name(comp.footprint, comp.kind);
+        let fp_name = kicad_footprint_name(comp);
+        let angle = placement_angle_deg(comp);
         let dnp = is_dnp_comp(comp);
         let uid = deterministic_uuid(&format!("{}:fp:{}", circuit.id, comp.id));
         let _ = writeln!(
@@ -804,7 +930,7 @@ pub(crate) fn export_kicad_pcb_with_snapshot(
             "    (at {:.3} {:.3} {:.1})",
             kx(comp.position_mm.x),
             ky(comp.position_mm.y),
-            kicad_angle(comp.rotation_deg)
+            angle
         );
         let _ = writeln!(
             out,
@@ -826,22 +952,17 @@ pub(crate) fn export_kicad_pcb_with_snapshot(
         if dnp {
             out.push_str("    (attr smd dnp exclude_from_bom)\n");
         }
-        let (pad_mm, _) = crate::cam::pad_size_for_footprint(comp.footprint);
-        let drill_mm = lead_drill_mm(comp.footprint);
-        for (pi, pin) in comp.pins.iter().enumerate() {
-            let nid = net_ids.get(&pin.net_name).copied().unwrap_or(0);
-            let nname = if nid > 0 { pin.net_name.as_str() } else { "" };
-            let pnum = pi + 1;
-            let (x, y) = (pin.local_position_mm.x, pin.local_position_mm.y);
-            let (shape, layers) = match drill_mm {
-                Some(d) => ("thru_hole", format!("(drill {d:.2}) (layers \"*.Cu\" \"*.Mask\")")),
-                None => ("smd", "(layers \"F.Cu\" \"F.Paste\" \"F.Mask\")".to_string()),
+        let net_of = |net: &str| {
+            let id = net_ids.get(net).copied().unwrap_or(0);
+            format!("(net {id} \"{}\")", if id > 0 { kicad_escape(net) } else { String::new() })
+        };
+        let pattern = land_pattern(comp).ok();
+        for (i, pad) in component_pads(comp).iter().enumerate() {
+            let (number, at) = match &pattern {
+                Some(p) => (p.lands[i].number.clone(), p.lands[i].at_mm),
+                None => ((i + 1).to_string(), comp.pins[i].local_position_mm),
             };
-            let _ = writeln!(
-                out,
-                "    (pad \"{pnum}\" {shape} circle (at {x:.3} {y:.3}) (size {pad_mm:.2} {pad_mm:.2}) {layers} (net {nid} \"{}\"))",
-                kicad_escape(nname)
-            );
+            let _ = writeln!(out, "{}", kicad_pad(&number, pad, at, angle, &net_of(&pad.net)));
         }
         out.push_str("  )\n");
     }
@@ -879,8 +1000,8 @@ pub(crate) fn export_kicad_pcb_with_snapshot(
                 conn.pins[i].pin,
                 local.x,
                 local.y,
-                pad.diameter_mm,
-                pad.diameter_mm,
+                pad.size_mm.x,
+                pad.size_mm.y,
                 pad.drill_mm.unwrap_or(0.0),
                 net_ids.get(&pad.net).copied().unwrap_or(0),
                 kicad_escape(&pad.net)
@@ -1056,7 +1177,7 @@ pub(crate) fn export_kicad_sch_with_snapshot(
     circuit: &Circuit,
     snap: &crate::canonical::CanonicalDesignSnapshot,
 ) -> String {
-    use std::collections::{BTreeMap, BTreeSet};
+    use std::collections::BTreeMap;
     use std::fmt::Write;
 
     let mut out = String::with_capacity(14 * 1024);
@@ -1079,15 +1200,37 @@ pub(crate) fn export_kicad_sch_with_snapshot(
     let _ = writeln!(out, "  )");
 
     // Collect distinct library symbol IDs used in this schematic
-    let mut used_libs: BTreeSet<&'static str> = BTreeSet::new();
+    // One symbol for each kind of part and pad numbering, so that a symbol pin and its footprint pad share a number.
+    let mut symbols: BTreeMap<&'static str, Vec<String>> = BTreeMap::new();
+    let mut symbol_of: Vec<String> = Vec::new();
     for comp in &circuit.components {
-        used_libs.insert(kicad_symbol_lib_id(comp.kind));
+        let mut pins = String::new();
+        for (pi, pin) in comp.pins.iter().enumerate() {
+            let (x, turn) = if pi == 0 { (-5.08, 0) } else { (5.08, 180) };
+            let y = if pi >= 2 { -2.54 * (pi as f64 - 1.0) } else { 0.0 };
+            let _ = write!(
+                pins,
+                " (pin passive line (at {x} {y} {turn}) (length 2.54) (name \"{}\") (number \"{}\"))",
+                kicad_escape(&pin.name),
+                kicad_escape(&kicad_pin_number(comp, pi))
+            );
+        }
+        let base = kicad_symbol_lib_id(comp.kind);
+        let known = symbols.entry(base).or_default();
+        let nth = known.iter().position(|p| *p == pins).unwrap_or_else(|| {
+            known.push(pins);
+            known.len() - 1
+        });
+        symbol_of.push(if nth == 0 { base.to_string() } else { format!("{base}_{nth}") });
     }
     out.push_str("  (lib_symbols\n");
-    for lib_id in &used_libs {
+    for (lib_id, pins) in symbols.iter().flat_map(|(base, all)| {
+        all.iter().enumerate().map(move |(n, pins)| (if n == 0 { base.to_string() } else { format!("{base}_{n}") }, pins))
+    }) {
+        let unit = lib_id.split_once(':').map_or(lib_id.as_str(), |(_, name)| name);
         let _ = writeln!(
             out,
-            "    (symbol \"{lib_id}\" (in_bom yes) (on_board yes)\n      (property \"Reference\" \"U\" (at 0 2.54 0) (effects (font (size 1.27 1.27))))\n      (property \"Value\" \"{lib_id}\" (at 0 -2.54 0) (effects (font (size 1.27 1.27))))\n      (symbol \"{lib_id}_0_1\" (rectangle (start -2.54 -2.54) (end 2.54 2.54) (stroke (width 0.254)) (fill (type background))))\n      (symbol \"{lib_id}_1_1\" (pin passive line (at -5.08 0 0) (length 2.54) (name \"1\") (number \"1\")) (pin passive line (at 5.08 0 180) (length 2.54) (name \"2\") (number \"2\")))\n    )"
+            "    (symbol \"{lib_id}\" (in_bom yes) (on_board yes)\n      (property \"Reference\" \"U\" (at 0 2.54 0) (effects (font (size 1.27 1.27))))\n      (property \"Value\" \"{lib_id}\" (at 0 -2.54 0) (effects (font (size 1.27 1.27))))\n      (symbol \"{unit}_0_1\" (rectangle (start -2.54 -2.54) (end 2.54 2.54) (stroke (width 0.254)) (fill (type background))))\n      (symbol \"{unit}_1_1\"{pins})\n    )"
         );
     }
     out.push_str("  )\n");
@@ -1099,11 +1242,10 @@ pub(crate) fn export_kicad_sch_with_snapshot(
 
     let mut net_anchors: BTreeMap<String, Vec<(f64, f64)>> = BTreeMap::new();
 
-    for comp in &circuit.components {
+    for (comp, lib_id) in circuit.components.iter().zip(&symbol_of) {
         let cx = sx(comp.position_mm.x);
         let cy = sy(comp.position_mm.y);
-        let lib_id = kicad_symbol_lib_id(comp.kind);
-        let fp_name = kicad_footprint_name(comp.footprint, comp.kind);
+        let fp_name = kicad_footprint_name(comp);
         let dnp = is_dnp_comp(comp);
         let uid = deterministic_uuid(&format!("{}:sch_sym:{}", circuit.id, comp.id));
 
@@ -1140,7 +1282,7 @@ pub(crate) fn export_kicad_sch_with_snapshot(
             );
         }
         for (pi, pin) in comp.pins.iter().enumerate() {
-            let pnum = pi + 1;
+            let pnum = kicad_pin_number(comp, pi);
             let _ = writeln!(
                 out,
                 "    (pin \"{pnum}\" (uuid \"{}\"))",
@@ -1387,6 +1529,8 @@ pub fn import_kicad_sch(src: &str) -> Result<Circuit, String> {
         if !mpn.is_empty() {
             comp.part_number = mpn;
         }
+        take_kicad_package(&mut comp, &fp_str);
+        fit_pins(&mut comp);
         if dnp {
             comp.metadata.insert("dnp".into(), "true".into());
         }

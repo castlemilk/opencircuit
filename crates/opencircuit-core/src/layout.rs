@@ -46,6 +46,13 @@ pub fn component_courtyard_half(comp: &Component) -> (f64, f64) {
         PackageFootprint::Terminal2P => (4.8, 6.2),
         PackageFootprint::InductorShielded => (5.6, 5.6),
     };
+    // A few real packages reach further than the footprint choice they share.
+    let (w, h) = crate::footprints::land_pattern(comp).map_or((w, h), |p| {
+        p.lands.iter().enumerate().fold((w, h), |(w, h): (f64, f64), (i, land)| {
+            let (at, size) = (p.local_mm(i), land.size_mm.rotate_deg(p.turn_deg));
+            (w.max(at.x.abs() + size.x.abs() * 0.5 + 0.25), h.max(at.y.abs() + size.y.abs() * 0.5 + 0.25))
+        })
+    });
     let rot = (comp.rotation_deg.rem_euclid(180.0) - 90.0).abs();
     if rot < 45.0 {
         (h, w)

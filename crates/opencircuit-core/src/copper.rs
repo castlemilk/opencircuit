@@ -15,7 +15,7 @@
 use crate::autorouter::is_jumper_wire;
 use crate::drc::{resolve_design_rules_for_circuit, DesignRules};
 use crate::model::*;
-use crate::pads::{board_holes, board_pads, mounting_holes, PadOwner};
+use crate::pads::{board_holes, board_pads, mounting_holes, PadOwner, Rounded};
 use i_overlay::core::fill_rule::FillRule;
 use i_overlay::core::overlay::{Overlay, ShapeType};
 use i_overlay::core::overlay_rule::OverlayRule;
@@ -205,7 +205,8 @@ pub(crate) enum ItemKind {
     MountingRing,
 }
 
-/// A disc (one point) or a round-ended stroke, exactly as the Gerber file draws it.
+/// One pad, via or trace exactly as the Gerber file draws it: everything within `radius` of `points`, which are a
+/// point, a line, or the corners of a filled shape.
 #[derive(Debug, Clone)]
 pub(crate) struct CopperItem {
     pub net: String,
@@ -214,6 +215,14 @@ pub(crate) struct CopperItem {
     pub layers: Vec<CopperLayer>,
     pub points: Vec<Vec2>,
     pub radius: f64,
+    /// `points` go round a filled shape rather than along a line.
+    pub filled: bool,
+    /// Middle of the copper.
+    pub at: Vec2,
+    /// Clockwise turn of a pad's own sides.
+    pub turn_deg: f64,
+    /// Label of the pad this one is joined to inside its part.
+    pub joined_inside: Option<String>,
 }
 
 impl CopperItem {
@@ -223,7 +232,29 @@ impl CopperItem {
 
     fn segments(&self) -> impl Iterator<Item = (Vec2, Vec2)> + '_ {
         let n = self.points.len();
-        (0..n.max(2) - 1).map(move |i| (self.points[i], self.points[(i + 1).min(n - 1)]))
+        let count = if self.filled { n } else { n.max(2) - 1 };
+        (0..count).map(move |i| (self.points[i], self.points[(i + 1) % n]))
+    }
+
+    /// Whether `p` lies in the filled middle, which the segments only go round.
+    fn core_contains(&self, p: Vec2) -> bool {
+        self.filled && crate::autorouter::point_in_polygon(p, &self.points)
+    }
+
+    /// Distance from the copper's edge to `p`; negative inside.
+    fn distance_to(&self, p: Vec2) -> f64 {
+        if self.core_contains(p) {
+            return -self.radius;
+        }
+        self.segments().map(|(a, b)| point_segment(p, a, b)).fold(f64::INFINITY, f64::min) - self.radius
+    }
+
+    /// Everything within `grow` of the copper, as shapes to cut out.
+    fn grown(&self, grow: f64, out: &mut Vec<Contour>) {
+        if self.filled {
+            out.push(ccw(&self.points));
+        }
+        stroke_cuts(&self.points, self.radius + grow, self.filled, out);
     }
 
     fn takes_thermal(&self) -> bool {
@@ -252,11 +283,17 @@ pub(crate) fn copper_items(circuit: &Circuit) -> Vec<CopperItem> {
             label,
             kind: ItemKind::Trace,
             layers: vec![t.layer],
+            at: t.points_mm[0],
             points: t.points_mm.clone(),
             radius: exported_aperture_mm(t.width_mm) * 0.5,
+            filled: false,
+            turn_deg: 0.0,
+            joined_inside: None,
         });
     }
     for pad in board_pads(circuit) {
+        let copper = pad.copper();
+        let radius = if pad.is_round() { exported_aperture_mm(pad.size_mm.x) * 0.5 } else { copper.radius };
         items.push(CopperItem {
             net: own_net(&pad.net, &pad.label),
             kind: match pad.owner {
@@ -266,8 +303,12 @@ pub(crate) fn copper_items(circuit: &Circuit) -> Vec<CopperItem> {
             },
             label: pad.label,
             layers: pad.layers,
-            points: vec![pad.position_mm],
-            radius: exported_aperture_mm(pad.diameter_mm) * 0.5,
+            filled: copper.core.len() > 2,
+            radius,
+            points: copper.core,
+            at: pad.position_mm,
+            turn_deg: pad.rotation_deg,
+            joined_inside: pad.joined_inside,
         });
     }
     for (i, v) in circuit.vias.iter().enumerate() {
@@ -279,6 +320,10 @@ pub(crate) fn copper_items(circuit: &Circuit) -> Vec<CopperItem> {
             layers: LAYERS.to_vec(),
             points: vec![v.position_mm],
             radius: exported_aperture_mm(v.outer_diameter_mm) * 0.5,
+            filled: false,
+            at: v.position_mm,
+            turn_deg: 0.0,
+            joined_inside: None,
         });
     }
     items
@@ -457,6 +502,28 @@ fn segment_segment(a: Vec2, b: Vec2, c: Vec2, d: Vec2) -> (f64, Vec2) {
     .unwrap_or((f64::INFINITY, a))
 }
 
+impl Rounded {
+    fn sides(&self) -> impl Iterator<Item = (Vec2, Vec2)> + '_ {
+        let n = self.core.len();
+        (0..n).map(move |i| (self.core[i], self.core[(i + 1) % n]))
+    }
+
+    /// Distance from this copper's edge to the line from `a` to `b`; negative when they overlap.
+    pub(crate) fn distance_to_line(&self, a: Vec2, b: Vec2) -> f64 {
+        if self.core.len() > 2 && crate::autorouter::point_in_polygon(a, &self.core) {
+            return -self.radius;
+        }
+        self.sides().map(|(c, d)| segment_segment(a, b, c, d).0).fold(f64::INFINITY, f64::min) - self.radius
+    }
+
+    /// Distance between the edges of two pieces of copper; negative when they overlap.
+    pub(crate) fn gap_to(&self, other: &Rounded) -> f64 {
+        let inside = other.core.len() > 2 && crate::autorouter::point_in_polygon(self.core[0], &other.core);
+        let apart = other.sides().map(|(a, b)| self.distance_to_line(a, b)).fold(f64::INFINITY, f64::min);
+        if inside { -self.radius - other.radius } else { apart - other.radius }
+    }
+}
+
 /// Distance from an item's copper to the nearest pour copper (negative when they overlap).
 fn item_to_polygon(item: &CopperItem, poly: &PourPolygon) -> f64 {
     if item.points.iter().any(|&p| poly.contains(p)) {
@@ -464,6 +531,9 @@ fn item_to_polygon(item: &CopperItem, poly: &PourPolygon) -> f64 {
     }
     let mut best = f64::INFINITY;
     for (a, b) in poly.edges() {
+        if item.core_contains(a) {
+            return -item.radius;
+        }
         for (c, d) in item.segments() {
             best = best.min(segment_segment(a, b, c, d).0);
         }
@@ -670,7 +740,7 @@ fn resolve_zone(
             continue;
         }
         let c = base_clearance.max(net_clearance(circuit, &item.net)) + GRID_GUARD_MM;
-        stroke_cuts(&item.points, item.radius + c, false, &mut cuts);
+        item.grown(c, &mut cuts);
     }
     for hi in jobs[..index].iter().filter(|z| z.net != job.net) {
         let c = base_clearance.max(hi.clearance_mm).max(net_clearance(circuit, &hi.net)) + GRID_GUARD_MM;
@@ -691,11 +761,11 @@ fn resolve_zone(
     let plane = if thermal.is_empty() {
         allowed.clone()
     } else {
-        let discs: Vec<Contour> = thermal
-            .iter()
-            .map(|p| capsule(p.points[0], p.points[0], p.radius + gap))
-            .collect();
-        combine(&allowed, &discs, OverlayRule::Difference)
+        let mut relief: Vec<Contour> = Vec::new();
+        for pad in &thermal {
+            pad.grown(gap, &mut relief);
+        }
+        combine(&allowed, &relief, OverlayRule::Difference)
     };
     let plane = drop_narrow_copper(&plane, MIN_POUR_WIDTH_MM.max(rules.min_trace_width_mm));
 
@@ -745,29 +815,35 @@ fn resolve_zone(
 }
 
 fn fit_spokes(pad: &CopperItem, gap: f64, turn_deg: f64, plane: &EdgeIndex, allowed: &EdgeIndex) -> Vec<Vec<Vec2>> {
-    let c = pad.points[0];
-    let half = (THERMAL_SPOKE_WIDTH_MM * 0.5).min(pad.radius * 0.8);
-    let reach = pad.radius + gap + THERMAL_SPOKE_OVERLAP_MM;
-    let at = |deg: f64, along: f64, across: f64| Vec2::new(along, across).rotate_deg(deg).add(c);
+    let at = |deg: f64, along: f64, across: f64| Vec2::new(along, across).rotate_deg(deg).add(pad.at);
+    // How far out the edge of the copper, grown by `grow`, is in a direction. A pad has one edge each way.
+    let edge = |deg: f64, grow: f64| {
+        let (mut inside, mut outside) = (0.0, 1.0);
+        while pad.distance_to(at(deg, outside, 0.0)) < grow {
+            outside *= 2.0;
+        }
+        for _ in 0..40 {
+            let middle = (inside + outside) * 0.5;
+            if pad.distance_to(at(deg, middle, 0.0)) < grow { inside = middle } else { outside = middle }
+        }
+        outside
+    };
+    let narrowest = edge(pad.turn_deg, 0.0).min(edge(pad.turn_deg + 90.0, 0.0));
+    let half = (THERMAL_SPOKE_WIDTH_MM * 0.5).min(narrowest * 0.8);
     (0..4)
-        .map(|q| turn_deg + 90.0 * q as f64)
-        .filter(|&deg| {
+        .map(|q| pad.turn_deg + turn_deg + 90.0 * q as f64)
+        .filter_map(|deg| {
+            let near = edge(deg, 0.0);
+            let reach = edge(deg, gap) + THERMAL_SPOKE_OVERLAP_MM;
             // The far end sits on the plane, and both sides stay clear of other nets the whole way.
             let lands = [-half, 0.0, half].iter().all(|&s| plane.contains(at(deg, reach - 0.02, s)));
-            let steps = ((reach - pad.radius) / 0.05).ceil() as usize;
-            lands
+            let steps = ((reach - near) / 0.05).ceil() as usize;
+            let fits = lands
                 && (0..=steps).all(|k| {
-                    let along = pad.radius + (reach - pad.radius) * k as f64 / steps as f64;
+                    let along = near + (reach - near) * k as f64 / steps as f64;
                     allowed.contains(at(deg, along, -half)) && allowed.contains(at(deg, along, half))
-                })
-        })
-        .map(|deg| {
-            vec![
-                at(deg, 0.0, -half),
-                at(deg, reach, -half),
-                at(deg, reach, half),
-                at(deg, 0.0, half),
-            ]
+                });
+            fits.then(|| vec![at(deg, 0.0, -half), at(deg, reach, -half), at(deg, reach, half), at(deg, 0.0, half)])
         })
         .collect()
 }
@@ -915,6 +991,14 @@ pub fn audit_resolved_copper(circuit: &Circuit, resolved: &ResolvedCopper) -> Co
                 *e = Near { gap, at };
             }
         });
+        // Copper wholly inside the filled middle of a pad touches no side of it.
+        for (i, pad) in items.iter().enumerate().filter(|(_, i)| i.filled && i.on(layer)) {
+            for (j, item) in items.iter().enumerate().filter(|(j, o)| *j != i && o.on(layer)) {
+                if let Some(&p) = item.points.iter().find(|&&p| pad.core_contains(p)) {
+                    near.insert((i.min(j), i.max(j)), Near { gap: -pad.radius - item.radius, at: p });
+                }
+            }
+        }
         // An item wholly inside pour copper touches no edge of it.
         for &p in &polys {
             let Some(poly) = pieces[p].poly else { continue };
@@ -953,10 +1037,17 @@ pub fn audit_resolved_copper(circuit: &Circuit, resolved: &ResolvedCopper) -> Co
         }
     }
 
+    // Two leads that are one piece of metal inside the part.
+    for (i, item) in items.iter().enumerate() {
+        if let Some(other) = item.joined_inside.as_ref().and_then(|l| items.iter().position(|o| o.label == *l)) {
+            joined.join(i, other);
+        }
+    }
+
     // Insulated jumper wires join the pads at their two ends, whatever they pass over.
     for t in circuit.traces.iter().filter(|t| is_jumper_wire(circuit.board.style, t.layer)) {
         let (Some(&a), Some(&b)) = (t.points_mm.first(), t.points_mm.last()) else { continue };
-        let pad = |p: Vec2| items.iter().position(|i| i.net == t.net_name && i.takes_thermal() && i.points[0].dist(p) < i.radius);
+        let pad = |p: Vec2| items.iter().position(|i| i.net == t.net_name && i.takes_thermal() && i.distance_to(p) < 0.0);
         if let (Some(i), Some(j)) = (pad(a), pad(b)) {
             joined.join(i, j);
         }
@@ -1017,10 +1108,14 @@ pub fn audit_resolved_copper(circuit: &Circuit, resolved: &ResolvedCopper) -> Co
             layers: Vec::new(),
             points: vec![hole.position_mm],
             radius: drill_r,
+            filled: false,
+            at: hole.position_mm,
+            turn_deg: 0.0,
+            joined_inside: None,
         };
         let mut hit: BTreeSet<&str> = items
             .iter()
-            .filter(|i| i.segments().any(|(a, b)| point_segment(hole.position_mm, a, b) < i.radius + drill_r))
+            .filter(|i| i.distance_to(hole.position_mm) < drill_r)
             .map(|i| i.net.as_str())
             .collect();
         for pour in &resolved.pours {
@@ -1057,6 +1152,11 @@ pub fn audit_resolved_copper(circuit: &Circuit, resolved: &ResolvedCopper) -> Co
             .filter_map(crate::pads::connector_without_pads)
             .map(|why| unresolved(None, "", why)),
     );
+    findings.extend(circuit.components.iter().filter_map(|c| {
+        let detail = crate::footprints::pad_fault(c)?;
+        Some(CopperFinding { at_mm: place(c.position_mm), ..unresolved(Some(CopperLayer::Top), "", detail) })
+    }));
+    findings.extend(unpowered_chips(circuit).into_iter().map(|(net, detail)| unresolved(None, &net, detail)));
     findings.extend(hole_faults(circuit).into_iter().map(|(at, detail)| CopperFinding {
         kind: CopperFindingKind::HoleFault,
         layer: None,
@@ -1086,6 +1186,27 @@ pub fn audit_resolved_copper(circuit: &Circuit, resolved: &ResolvedCopper) -> Co
         hole_faults: count(&[K::HoleFault]),
         findings,
     }
+}
+
+/// Chips with a supply pin that no source, connector or other part feeds: the net and one sentence each.
+fn unpowered_chips(circuit: &Circuit) -> Vec<(String, String)> {
+    let supply = |pin: &str| matches!(pin, "VCC" | "GND" | "V+" | "V-");
+    let mut fed: BTreeSet<&str> = circuit.connectors.iter().flat_map(|c| &c.pins).map(|p| p.net.trim()).collect();
+    for comp in &circuit.components {
+        fed.extend(comp.pins.iter().filter(|p| !supply(&p.name)).map(|p| p.net_name.as_str()));
+    }
+    fed.remove("");
+    let mut out = Vec::new();
+    for comp in &circuit.components {
+        for pin in comp.pins.iter().filter(|p| supply(&p.name) && !fed.contains(p.net_name.as_str())) {
+            let why = match pin.net_name.as_str() {
+                "" => "has no net".to_string(),
+                net => format!("is on net '{net}', which nothing else feeds"),
+            };
+            out.push((pin.net_name.clone(), format!("{} gets no power: its supply pin {} {why}.", comp.id, pin.name)));
+        }
+    }
+    out
 }
 
 /// Holes that can't be drilled as the design means them, and differences between the drill files and the design.

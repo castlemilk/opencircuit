@@ -1,5 +1,6 @@
 use crate::layout::{component_courtyard_half, estimate_trace_resistance_ohms};
 use crate::model::*;
+use crate::pads::{component_pads, BoardPad, Rounded};
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
 
@@ -283,6 +284,9 @@ pub fn evaluate_circuit_assertions(
     }
 }
 
+/// Two parts' pads closer than this leave less than 0.1 mm of solder mask between their openings.
+const MIN_PAD_GAP_MM: f64 = 0.2;
+
 fn point_to_segment_dist(p: Vec2, a: Vec2, b: Vec2) -> f64 {
     let vx = b.x - a.x;
     let vy = b.y - a.y;
@@ -515,16 +519,17 @@ pub fn run_drc_erc_with_rules(
     }
 
     // --- DRC / DFM: Minimum trace width, Power Net-Class width & Acid-Trap Acute Angle checks ---
-    let mut pad_world: Vec<(&str, &str, Vec2)> = Vec::new();
-    for comp in &circuit.components {
-        for pin in &comp.pins {
-            let wp = pin
-                .local_position_mm
-                .rotate_deg(comp.rotation_deg)
-                .add(comp.position_mm);
-            pad_world.push((comp.id.as_str(), pin.net_name.as_str(), wp));
-        }
-    }
+    // Every pad as it is etched, with how far it reaches from its middle.
+    let pad_world: Vec<(&str, BoardPad, Rounded, f64)> = circuit
+        .components
+        .iter()
+        .flat_map(|comp| component_pads(comp).into_iter().map(move |pad| (comp.id.as_str(), pad)))
+        .map(|(id, pad)| {
+            let copper = pad.copper();
+            let reach = pad.size_mm.x.hypot(pad.size_mm.y) * 0.5;
+            (id, pad, copper, reach)
+        })
+        .collect();
 
     for trace in &circuit.traces {
         if trace.width_mm < rules.min_trace_width_mm {
@@ -592,15 +597,19 @@ pub fn run_drc_erc_with_rules(
         }
 
         // Trace-to-pad clearance violation against non-net pads on Top Copper (DRC-106)
-        if trace.layer == CopperLayer::Top {
-            let min_center_dist = 0.65 + trace.width_mm * 0.5 + rules.min_clearance_mm;
+        if trace.layer == CopperLayer::Top && !crate::autorouter::is_jumper_wire(circuit.board.style, trace.layer) {
+            let half_width = trace.width_mm * 0.5;
             'seg_check: for seg in trace.points_mm.windows(2) {
-                for &(cid, pnet, ppos) in &pad_world {
-                    if pnet == trace.net_name {
+                for (cid, pad, copper, reach) in &pad_world {
+                    let near = half_width + rules.min_clearance_mm;
+                    if pad.net == trace.net_name
+                        || !pad.layers.contains(&CopperLayer::Top)
+                        || point_to_segment_dist(pad.position_mm, seg[0], seg[1]) > reach + near
+                    {
                         continue;
                     }
-                    let d = point_to_segment_dist(ppos, seg[0], seg[1]);
-                    if d < min_center_dist {
+                    let gap = copper.distance_to_line(seg[0], seg[1]) - half_width;
+                    if gap < rules.min_clearance_mm - 1e-6 {
                         violations.push(RuleViolation {
                             code: "DRC-106".into(),
                             category: RuleCategory::Drc,
@@ -608,7 +617,7 @@ pub fn run_drc_erc_with_rules(
                             message: format!(
                                 "Trace '{}' passes within {:.2}mm of {} pad (rule {:.2}mm — try Shove Clear)",
                                 trace.net_name,
-                                (d - 0.65 - trace.width_mm * 0.5).max(0.0),
+                                gap.max(0.0),
                                 cid,
                                 rules.min_clearance_mm
                             ),
@@ -1441,20 +1450,24 @@ pub fn run_drc_erc_with_rules(
         let mut sliver_hits = 0usize;
         for i in 0..pad_world.len() {
             for j in (i + 1)..pad_world.len() {
-                if pad_world[i].0 == pad_world[j].0 || pad_world[i].1 == pad_world[j].1 {
+                let ((id_a, pad_a, copper_a, reach_a), (id_b, pad_b, copper_b, reach_b)) = (&pad_world[i], &pad_world[j]);
+                if id_a == id_b
+                    || pad_a.net == pad_b.net
+                    || pad_a.position_mm.dist(pad_b.position_mm) > reach_a + reach_b + MIN_PAD_GAP_MM
+                {
                     continue;
                 }
-                let center_d = pad_world[i].2.dist(pad_world[j].2);
-                if center_d < 1.35 {
+                let gap = copper_a.gap_to(copper_b);
+                if gap < MIN_PAD_GAP_MM {
                     violations.push(RuleViolation {
                         code: "DFM-202".into(),
                         category: RuleCategory::Dfm,
                         severity: RuleSeverity::Warning,
                         message: format!(
-                            "Solder-mask bridge risk between {} and {} pads ({:.2}mm pitch)",
-                            pad_world[i].0, pad_world[j].0, center_d
+                            "Solder-mask bridge risk between {} and {} pads ({:.2}mm apart)",
+                            id_a, id_b, gap.max(0.0)
                         ),
-                        component_id: Some(pad_world[i].0.to_string()),
+                        component_id: Some(id_a.to_string()),
                         net_name: None,
                     });
                     sliver_hits += 1;

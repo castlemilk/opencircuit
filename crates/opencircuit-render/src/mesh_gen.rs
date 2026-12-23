@@ -1233,13 +1233,9 @@ pub fn build_circuit_scene(
 
         // Component landing pads (ENIG gold on PCB/Flex, molten tin solder fillets on Perfboard, nickel spring-clip sockets on Breadboard)
         if settings.show_top_copper {
-            for pin in &comp.pins {
-                let wp = pin
-                    .local_position_mm
-                    .rotate_deg(comp.rotation_deg)
-                    .add(comp.position_mm);
-                let pad_sel = if selected_nets.contains(pin.net_name.as_str()) { 0.6 } else { sel_flag };
-                let pad_pos = Vec3::new(wp.x as f32, top_y + y_cu_off + 0.06, wp.y as f32);
+            for pad in component_pads(comp) {
+                let pad_sel = if selected_nets.contains(pad.net.as_str()) { 0.6 } else { sel_flag };
+                let pad_pos = Vec3::new(pad.position_mm.x as f32, top_y + y_cu_off + 0.06, pad.position_mm.y as f32);
                 match board_style {
                     BoardStyle::Breadboard => {
                         // Nickel-silver spring clip socket rim + vertical insertion pin
@@ -1250,7 +1246,13 @@ pub fn build_circuit_scene(
                         mb.add_cylinder_y(pad_pos - Vec3::Y * 0.03, 1.05, 0.55, 0.32, 10, [0.84, 0.86, 0.90, 1.0], [0.0; 3], [0.94, 0.18, temp_norm * 0.5, 2.0], [0.0, 0.0, 0.0, pad_sel]);
                     }
                     _ => {
-                        mb.add_box(pad_pos, Vec3::new(0.95, 0.07, 0.95), yaw, gold_color, [0.0; 3], [0.95, 0.18, temp_norm * 0.6, 2.0], [0.0, 0.0, 0.0, pad_sel]);
+                        let (material, flow) = ([0.95, 0.18, temp_norm * 0.6, 2.0], [0.0, 0.0, 0.0, pad_sel]);
+                        let half = Vec3::new(pad.size_mm.x as f32 * 0.5, 0.07, pad.size_mm.y as f32 * 0.5);
+                        if pad.is_round() {
+                            mb.add_cylinder_y(pad_pos - Vec3::Y * 0.07, half.x, half.x, 0.14, 20, gold_color, [0.0; 3], material, flow);
+                        } else {
+                            mb.add_box(pad_pos, half, -(pad.rotation_deg as f32).to_radians(), gold_color, [0.0; 3], material, flow);
+                        }
                     }
                 }
             }
@@ -2803,9 +2805,9 @@ fn add_component_geometry(
     let half = match comp.footprint {
         PackageFootprint::Smd0603 | PackageFootprint::Smd0805 | PackageFootprint::Smd1206 => {
             let (hx, hy, hz) = match comp.footprint {
-                PackageFootprint::Smd0603 => (1.5, 0.55, 0.85),
-                PackageFootprint::Smd0805 => (2.0, 0.70, 1.10),
-                _ => (2.6, 0.85, 1.35),
+                PackageFootprint::Smd0603 => (0.8, 0.23, 0.4),
+                PackageFootprint::Smd0805 => (1.0, 0.28, 0.63),
+                _ => (1.6, 0.3, 0.8),
             };
             // Ceramic body
             let body_col = if comp.kind == ComponentKind::Diode {
@@ -2877,12 +2879,12 @@ fn add_component_geometry(
             // Sculpted shielded ferrite power inductor
             let h = 4.6;
             let ferrite = [0.16, 0.17, 0.20, 1.0];
-            mb.add_box(base + Vec3::Y * (h * 0.5), Vec3::new(4.2, h * 0.5, 4.2), yaw, ferrite, hot_emissive, [0.22, 0.45, temp_norm, 3.0], flow);
+            mb.add_box(base + Vec3::Y * (h * 0.5), Vec3::new(6.2, h * 0.5, 6.2), yaw, ferrite, hot_emissive, [0.22, 0.45, temp_norm, 3.0], flow);
             // Inner copper coil band visible on rim
-            mb.add_cylinder_y(base + Vec3::Y * 0.6, 3.6, 3.6, h - 1.2, 20, [0.76, 0.38, 0.16, 1.0], hot_emissive, [0.88, 0.28, temp_norm, 2.0], flow);
+            mb.add_cylinder_y(base + Vec3::Y * 0.6, 5.3, 5.3, h - 1.2, 20, [0.76, 0.38, 0.16, 1.0], hot_emissive, [0.88, 0.28, temp_norm, 2.0], flow);
             // Top chamfered ferrite shield disc
-            mb.add_cylinder_y(base + Vec3::Y * (h - 0.5), 3.7, 3.3, 0.8, 20, [0.24, 0.25, 0.29, 1.0], hot_emissive, [0.30, 0.38, temp_norm, 3.0], flow);
-            Vec3::new(4.5, h * 0.5, 4.5)
+            mb.add_cylinder_y(base + Vec3::Y * (h - 0.5), 5.4, 4.9, 0.8, 20, [0.24, 0.25, 0.29, 1.0], hot_emissive, [0.30, 0.38, temp_norm, 3.0], flow);
+            Vec3::new(6.4, h * 0.5, 6.4)
         }
         PackageFootprint::Led5mm | PackageFootprint::LedSmd => {
             // Tactile glowing LED with semiconductor die, reflector base, and optical translucent dome!
@@ -2948,7 +2950,7 @@ fn add_component_geometry(
             let rot = Mat3::from_rotation_y(yaw);
             // 3 metallic leads rising from pads
             for lx in [-2.54f32, 0.0, 2.54] {
-                mb.add_box(base + rot * Vec3::new(lx, 1.6, 1.4), Vec3::new(0.32, 1.6, 0.22), yaw, silver, [0.0; 3], silver_mat, flow);
+                mb.add_box(base + rot * Vec3::new(lx, 1.6, 0.0), Vec3::new(0.32, 1.6, 0.22), yaw, silver, [0.0; 3], silver_mat, flow);
             }
             // Molded dark epoxy MOSFET body
             mb.add_box(base + rot * Vec3::new(0.0, 5.2, 0.5), Vec3::new(4.6, 3.2, 1.8), yaw, epoxy_dark, hot_emissive, epoxy_mat, flow);
@@ -2960,36 +2962,34 @@ fn add_component_geometry(
         }
         PackageFootprint::Sot23 => {
             let rot = Mat3::from_rotation_y(yaw);
-            mb.add_box(base + Vec3::Y * 0.85, Vec3::new(1.8, 0.7, 1.1), yaw, epoxy_dark, hot_emissive, epoxy_mat, flow);
-            for (lx, lz) in [(-1.2f32, 1.35f32), (1.2, 1.35), (0.0, -1.35)] {
-                mb.add_box(base + rot * Vec3::new(lx, 0.35, lz), Vec3::new(0.32, 0.35, 0.45), yaw, silver, [0.0; 3], silver_mat, flow);
+            mb.add_box(base + Vec3::Y * 0.6, Vec3::new(1.45, 0.48, 0.65), yaw, epoxy_dark, hot_emissive, epoxy_mat, flow);
+            for (lx, lz) in [(-0.95f32, 0.95f32), (0.95, 0.95), (0.0, -0.95)] {
+                mb.add_box(base + rot * Vec3::new(lx, 0.25, lz), Vec3::new(0.2, 0.12, 0.35), yaw, silver, [0.0; 3], silver_mat, flow);
             }
             Vec3::new(2.2, 1.1, 2.0)
         }
         PackageFootprint::Soic8 | PackageFootprint::Dip8 | PackageFootprint::Qfp32 => {
             // Sleek IC chip package with gull-wing metallic leads + Pin-1 recessed dot!
             let rot = Mat3::from_rotation_y(yaw);
-            let (hx, hy, hz, pins_per_side) = match comp.footprint {
-                PackageFootprint::Qfp32 => (5.0, 1.1, 5.0, 6),
-                PackageFootprint::Dip8 => (4.5, 1.8, 3.2, 4),
-                _ => (3.0, 1.05, 3.4, 4),
+            // Rows of pins as on the real package: 14-pin gates are longer than 8-pin op-amps.
+            let pins = land_pattern(comp).map_or(8, |p| p.lands.len());
+            let (hx, hy, hz, pitch, pins_per_side) = match comp.footprint {
+                PackageFootprint::Qfp32 => (3.5f32, 0.7f32, 3.5f32, 0.8f32, 8),
+                PackageFootprint::Dip8 => (3.2, 1.7, pins as f32 * 0.635 - 0.2, 2.54, pins / 2),
+                _ => (1.95, 0.7, pins as f32 * 0.3175 - 0.1, 1.27, pins / 2),
             };
+            let lead_x = hx + if comp.footprint == PackageFootprint::Dip8 { 0.45 } else { 0.55 };
             // IC epoxy body
             mb.add_box(base + Vec3::Y * (hy + 0.3), Vec3::new(hx, hy, hz), yaw, epoxy_dark, hot_emissive, epoxy_mat, flow);
             // Laser-etched Pin 1 circle dot on top-left corner
-            mb.add_cylinder_y(base + rot * Vec3::new(-hx * 0.62, hy * 2.0 + 0.32, -hz * 0.62), 0.42, 0.42, 0.08, 12, [0.78, 0.82, 0.86, 1.0], [0.0; 3], [0.1, 0.5, temp_norm, 5.0], flow);
+            mb.add_cylinder_y(base + rot * Vec3::new(-hx * 0.62, hy * 2.0 + 0.32, -hz * 0.72), 0.3, 0.3, 0.08, 12, [0.78, 0.82, 0.86, 1.0], [0.0; 3], [0.1, 0.5, temp_norm, 5.0], flow);
             // Silver metallic gull-wing leads along left & right flanks
             for side in [-1.0f32, 1.0] {
                 for p in 0..pins_per_side {
-                    let t = if pins_per_side > 1 {
-                        (p as f32 / (pins_per_side - 1) as f32) * 2.0 - 1.0
-                    } else {
-                        0.0
-                    };
-                    let pz = t * (hz * 0.72);
+                    let pz = (p as f32 - (pins_per_side as f32 - 1.0) * 0.5) * pitch;
                     mb.add_box(
-                        base + rot * Vec3::new(side * (hx + 0.65), 0.42, pz),
-                        Vec3::new(0.70, 0.20, 0.26),
+                        base + rot * Vec3::new(side * lead_x, 0.3, pz),
+                        Vec3::new(0.55, 0.12, pitch * 0.16),
                         yaw,
                         silver,
                         [0.0; 3],
@@ -2998,7 +2998,7 @@ fn add_component_geometry(
                     );
                 }
             }
-            Vec3::new(hx + 1.1, hy + 0.4, hz + 0.6)
+            Vec3::new(hx + 1.1, hy + 0.4, hz + 0.3)
         }
         PackageFootprint::Terminal2P => {
             // Precision industrial power/signal terminal block with brass screw terminals

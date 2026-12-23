@@ -15,7 +15,8 @@ mod grid;
 use crate::drc::resolve_design_rules_for_circuit;
 use crate::model::*;
 use crate::pads::{self, PadOwner};
-use grid::{point_in_polygon, segment_segment_dist, NetTask, Obstacle, Problem, Shape, Style, Terminal, MULT_PREFERRED};
+pub(crate) use grid::point_in_polygon;
+use grid::{segment_segment_dist, NetTask, Obstacle, Problem, Shape, Style, Terminal, MULT_PREFERRED};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
@@ -250,7 +251,11 @@ struct Pad {
     net: String,
     label: String,
     pos: Vec2,
+    /// Half its narrower side.
     radius: f64,
+    shape: Shape,
+    /// Pad the part joins this one to inside, so no track has to.
+    joined_inside: Option<String>,
     /// `None` = every layer.
     layer: Option<CopperLayer>,
 }
@@ -267,10 +272,19 @@ fn board_pads(circuit: &Circuit) -> Vec<Pad> {
                 _ if p.drill_mm.is_some() || all_through => None,
                 _ => Some(p.layers[0]),
             },
+            radius: p.narrow_mm() * 0.5,
+            shape: {
+                let copper = p.copper();
+                match copper.core[..] {
+                    [a, b] => Shape::Track { a, b, r: copper.radius },
+                    [a, b, c, d] => Shape::Pad { core: [a, b, c, d], r: copper.radius },
+                    _ => Shape::Disc { c: p.position_mm, r: copper.radius },
+                }
+            },
+            joined_inside: p.joined_inside,
             net: p.net,
             label: p.label,
             pos: p.position_mm,
-            radius: p.diameter_mm * 0.5,
         })
         .collect()
 }
@@ -316,7 +330,7 @@ fn route_copper(circuit: &mut Circuit, layers: &[CopperLayer], wanted: impl Fn(&
         .map(|p| {
             let mut terminals: Vec<Terminal> = pads
                 .iter()
-                .filter(|pad| pad.net == p.net)
+                .filter(|pad| pad.net == p.net && pad.joined_inside.is_none())
                 .map(|pad| Terminal {
                     label: pad.label.clone(),
                     pos: pad.pos,
@@ -359,7 +373,7 @@ fn route_copper(circuit: &mut Circuit, layers: &[CopperLayer], wanted: impl Fn(&
     for pad in &pads {
         obstacles.push(Obstacle {
             label: pad.label.clone(),
-            shape: Shape::Disc { c: pad.pos, r: pad.radius },
+            shape: pad.shape,
             layers: pad.layer.map_or(all_layers, layer_bit),
             net: index.get(&pad.net).copied(),
             clearance: gap_of(&pad.net),
@@ -545,7 +559,7 @@ fn layer_costs(circuit: &Circuit, plan: &NetPlan, layers: &[CopperLayer]) -> [u3
 fn lay_jumpers(circuit: &mut Circuit, hand_routed: &HashSet<String>, wanted: impl Fn(&str) -> bool) {
     let pads = board_pads(circuit);
     for (i, plan) in route_plans(circuit).into_iter().enumerate() {
-        let points: Vec<Vec2> = pads.iter().filter(|p| p.net == plan.net).map(|p| p.pos).collect();
+        let points: Vec<Vec2> = pads.iter().filter(|p| p.net == plan.net && p.joined_inside.is_none()).map(|p| p.pos).collect();
         if points.len() < 2 || hand_routed.contains(&plan.net) || !wanted(&plan.net) {
             continue;
         }
@@ -623,7 +637,7 @@ fn connection_count(circuit: &Circuit) -> usize {
     let mut pins: BTreeMap<String, usize> = BTreeMap::new();
     let known = net_names(circuit);
     let padless = padless_pins(circuit).into_iter().map(|(_, net, _)| net);
-    for net in board_pads(circuit).into_iter().map(|p| p.net).chain(padless).filter(|n| known.contains(n)) {
+    for net in board_pads(circuit).into_iter().filter(|p| p.joined_inside.is_none()).map(|p| p.net).chain(padless).filter(|n| known.contains(n)) {
         *pins.entry(net).or_default() += 1;
     }
     pins.values().map(|n| n - 1).sum()
@@ -638,14 +652,25 @@ pub fn open_connections(circuit: &Circuit) -> Vec<OpenConnection> {
         shape: Shape,
         layer: Option<CopperLayer>,
     }
-    let radius = |s: &Shape| match *s {
-        Shape::Disc { r, .. } | Shape::Track { r, .. } => r,
-        Shape::Rect { .. } => 0.0,
-    };
     let ends = |s: &Shape| match *s {
         Shape::Disc { c, .. } => (c, c),
         Shape::Track { a, b, .. } => (a, b),
         Shape::Rect { min, max } => (min, max),
+        Shape::Pad { core, .. } => {
+            let middle = Vec2::new((core[0].x + core[2].x) * 0.5, (core[0].y + core[2].y) * 0.5);
+            (middle, middle)
+        }
+    };
+    let gap = |a: &Shape, b: &Shape| {
+        let ((a0, a1), (b0, b1)) = (ends(a), ends(b));
+        match (a, b) {
+            (Shape::Pad { core, .. }, Shape::Pad { core: other, .. }) => {
+                (0..4).map(|i| grid::core_dist(core, other[i], other[(i + 1) % 4])).fold(grid::core_dist(other, core[0], core[0]), f64::min)
+            }
+            (Shape::Pad { core, .. }, _) => grid::core_dist(core, b0, b1),
+            (_, Shape::Pad { core, .. }) => grid::core_dist(core, a0, a1),
+            _ => segment_segment_dist(a0, a1, b0, b1),
+        }
     };
     let mut by_net: BTreeMap<&str, (Vec<&Pad>, Vec<Item>, Vec<(usize, usize)>)> = BTreeMap::new();
     let pads = board_pads(circuit);
@@ -654,13 +679,20 @@ pub fn open_connections(circuit: &Circuit) -> Vec<OpenConnection> {
         by_net.insert(n, Default::default());
     }
     for p in &pads {
-        if let Some(e) = by_net.get_mut(p.net.as_str()) {
+        if let Some(e) = by_net.get_mut(p.net.as_str()).filter(|_| p.joined_inside.is_none()) {
             e.0.push(p);
         }
     }
     for e in by_net.values_mut() {
-        let discs: Vec<Item> = e.0.iter().map(|p| Item { shape: Shape::Disc { c: p.pos, r: p.radius }, layer: p.layer }).collect();
-        e.1.extend(discs);
+        let own: Vec<Item> = e.0.iter().map(|p| Item { shape: p.shape, layer: p.layer }).collect();
+        e.1.extend(own);
+    }
+    for p in &pads {
+        let (Some(first), Some(e)) = (&p.joined_inside, by_net.get_mut(p.net.as_str())) else { continue };
+        if let Some(i) = e.0.iter().position(|o| o.label == *first) {
+            e.2.push((i, e.1.len()));
+            e.1.push(Item { shape: p.shape, layer: p.layer });
+        }
     }
     for t in &circuit.traces {
         let Some(e) = by_net.get_mut(t.net_name.as_str()) else { continue };
@@ -716,12 +748,15 @@ pub fn open_connections(circuit: &Circuit) -> Vec<OpenConnection> {
                     continue;
                 }
                 let (b0, b1) = ends(&b.shape);
-                let reach = radius(&a.shape) + radius(&b.shape);
-                let apart = |p: f64, q: f64, r: f64, s: f64| p.min(q) - r.max(s) > reach || r.min(s) - p.max(q) > reach;
+                let reach = a.shape.radius() + b.shape.radius();
+                // A pad is looked up by its middle here, so allow for its corners.
+                let corners = |s: &Shape| if let Shape::Pad { core, .. } = s { core[0].dist(core[2]) * 0.5 } else { 0.0 };
+                let span = reach + corners(&a.shape) + corners(&b.shape);
+                let apart = |p: f64, q: f64, r: f64, s: f64| p.min(q) - r.max(s) > span || r.min(s) - p.max(q) > span;
                 if apart(a0.x, a1.x, b0.x, b1.x) || apart(a0.y, a1.y, b0.y, b1.y) {
                     continue;
                 }
-                if segment_segment_dist(a0, a1, b0, b1) < reach - 1e-6 {
+                if gap(&a.shape, &b.shape) < reach - 1e-6 {
                     join(i, j);
                 }
             }

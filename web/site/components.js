@@ -414,7 +414,7 @@
         <div><dt>Dimensions</dt><dd>${dims}</dd></div>
         <div><dt>Pin pitch</dt><dd>${fmtNum(part.package?.pin_pitch_mm, "mm")}</dd></div>
         <div><dt>RF shield can</dt><dd>${part.package?.has_rf_shield ? "Integrated metallic can" : "None"}</dd></div>
-        <div><dt>Body finish</dt><dd><span class="det-swatch" style="background:${escapeHtml(part.package?.body_color_hex || "#191c22")}"></span>${escapeHtml(part.package?.body_color_hex || "—")}</dd></div>
+        <div><dt>Body finish</dt><dd><span class="det-swatch" style="background:${escapeHtml(part.package?.body_color_hex || "var(--part)")}"></span>${escapeHtml(part.package?.body_color_hex || "—")}</dd></div>
         <div><dt>Parasitics</dt><dd>ESR ${part.simulation?.esr_ohms ?? 0} Ω · ESL ${part.simulation?.esl_nh ?? 0} nH</dd></div>
       </dl>
 

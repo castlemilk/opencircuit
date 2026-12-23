@@ -1,4 +1,4 @@
 from .builder import CircuitBuilder, SystemBuilder
-from .client import OpenCircuitClient
+from .client import ExportArtifactResult, OpenCircuitClient
 
-__all__ = ["CircuitBuilder", "SystemBuilder", "OpenCircuitClient"]
+__all__ = ["CircuitBuilder", "SystemBuilder", "OpenCircuitClient", "ExportArtifactResult"]

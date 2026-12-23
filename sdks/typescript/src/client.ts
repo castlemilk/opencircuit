@@ -39,6 +39,48 @@ export interface ImpedanceResult {
   ampacity_10c_a: number;
 }
 
+export type ExportFormat =
+  | "pdf"
+  | "ibom"
+  | "schematic-svg"
+  | "assembly-svg"
+  | "kicad-sch"
+  | "kicad-pcb"
+  | "spice"
+  | "spice-subckt"
+  | "step"
+  | "ipc2581"
+  | "bom"
+  | "cam-zip"
+  | "canonical-v2";
+
+export interface ExportArtifactRequest {
+  preset?: string;
+  source?: string;
+  format?: ExportFormat | string;
+  filename?: string;
+}
+
+export interface ExportArtifactResult {
+  bytes: Uint8Array;
+  contentType: string;
+  sha256: string;
+  format: string;
+}
+
+export interface DiffCircuitsRequest {
+  base_preset?: string;
+  head_preset?: string;
+  base_source?: string;
+  head_source?: string;
+  format?: "json" | "markdown";
+}
+
+export interface DiffCircuitsResult {
+  impact_class: string;
+  [key: string]: unknown;
+}
+
 export class OpenCircuitClient {
   public readonly baseUrl: string;
   public readonly circuits: Client<typeof CircuitService>;
@@ -154,6 +196,43 @@ export class OpenCircuitClient {
     });
     if (!res.ok) throw new Error(`POST /api/v1/impedance failed: HTTP ${res.status}`);
     return (await res.json()) as ImpedanceResult;
+  }
+
+  /** Exports any of the 13 production hardware formats via POST /api/v1/export with SHA-256 provenance. */
+  async exportArtifact(req: ExportArtifactRequest): Promise<ExportArtifactResult> {
+    const res = await fetch(`${this.baseUrl}/api/v1/export`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(req),
+    });
+    if (!res.ok) {
+      const detail = await res.text().catch(() => "");
+      throw new Error(`POST /api/v1/export failed: HTTP ${res.status}${detail ? ` (${detail})` : ""}`);
+    }
+    const buf = new Uint8Array(await res.arrayBuffer());
+    return {
+      bytes: buf,
+      contentType: res.headers.get("content-type") ?? "application/octet-stream",
+      sha256: res.headers.get("x-opencircuit-sha256") ?? "",
+      format: res.headers.get("x-opencircuit-format") ?? String(req.format ?? "pdf"),
+    };
+  }
+
+  /** Runs a Structural Hardware ECO Diff & Dual RFC-8785 Hash Impact Report via POST /api/v1/diff. */
+  async diffCircuits(req: DiffCircuitsRequest): Promise<DiffCircuitsResult | string> {
+    const res = await fetch(`${this.baseUrl}/api/v1/diff`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(req),
+    });
+    if (!res.ok) {
+      const detail = await res.text().catch(() => "");
+      throw new Error(`POST /api/v1/diff failed: HTTP ${res.status}${detail ? ` (${detail})` : ""}`);
+    }
+    if (req.format === "markdown") {
+      return await res.text();
+    }
+    return (await res.json()) as DiffCircuitsResult;
   }
 
   /** Lists available Streamable HTTP MCP tools on POST /mcp. */

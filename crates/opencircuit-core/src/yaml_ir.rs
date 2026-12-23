@@ -1,5 +1,6 @@
 use crate::autorouter::autoroute_board;
 use crate::catalog::find_catalog_part;
+use crate::footprints::fit_pins;
 use crate::library::{default_footprint_for, default_pins_for, format_si, make_component, parse_si_value};
 use crate::model::*;
 use serde::{Deserialize, Serialize};
@@ -901,6 +902,8 @@ pub fn compile_yaml_with_variant(
         if !yc.metadata.is_empty() {
             comp.metadata.extend(yc.metadata);
         }
+        // The part number and metadata can decide the pads, so this comes after both.
+        fit_pins(&mut comp);
 
         // Inline component pin-to-net bindings (with intelligent alias resolution)
         for (pin_name, net_name) in yc.pins {

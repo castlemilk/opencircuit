@@ -86,71 +86,83 @@ fn gerber_coord(mm: f64) -> i64 {
     (mm * 10_000.0).round() as i64
 }
 
-pub(crate) fn pad_size_for_footprint(fp: PackageFootprint) -> (f64, bool) {
-    // Returns (diameter_mm, is_through_hole)
-    match fp {
-        PackageFootprint::Smd0603 => (0.95, false),
-        PackageFootprint::Smd0805 => (1.25, false),
-        PackageFootprint::Smd1206 => (1.55, false),
-        PackageFootprint::LedSmd => (1.30, false),
-        PackageFootprint::Sot23 => (0.90, false),
-        PackageFootprint::Soic8 => (0.85, false),
-        PackageFootprint::Qfp32 => (0.60, false),
-        PackageFootprint::InductorShielded => (2.40, false),
-        PackageFootprint::AxialTht => (1.80, true),
-        PackageFootprint::ElectrolyticRadial => (1.90, true),
-        PackageFootprint::Led5mm => (1.80, true),
-        PackageFootprint::To220 => (1.95, true),
-        PackageFootprint::Dip8 => (1.60, true),
-        PackageFootprint::Terminal2P => (2.40, true),
-    }
-}
-
-pub(crate) fn component_pin_world_mm(comp: &Component, pin: &Pin) -> (f64, f64) {
-    let wp = pin
-        .local_position_mm
-        .rotate_deg(comp.rotation_deg)
-        .add(comp.position_mm);
-    (wp.x, wp.y)
-}
-
-/// Round apertures of one Gerber file, in steps of 0.01 mm.
+/// Apertures of one Gerber file: circles in steps of 0.01 mm, and one macro aperture for each other pad shape.
 #[derive(Default)]
 struct Apertures {
-    /// Diameter in 0.01 mm to D-code.
-    codes: BTreeMap<i64, usize>,
+    /// Definition to D-code.
+    codes: BTreeMap<String, usize>,
     active: usize,
 }
 
-impl Apertures {
-    fn key(diam_mm: f64) -> i64 {
-        (exported_aperture_mm(diam_mm) * 100.0).round() as i64
-    }
+/// A pad with straight sides as KiCad writes one: the filled core, then a round line along each side of it.
+/// A pad turned to an odd angle needs a macro anyway, and this one form covers every pad.
+const PAD_MACRO: &str = "%AMRoundRect*\n\
+0 Corner radius, then the four corners of the core*\n\
+4,1,4,$2,$3,$4,$5,$6,$7,$8,$9,$2,$3,0*\n\
+20,1,$1+$1,$2,$3,$4,$5,0*\n\
+20,1,$1+$1,$4,$5,$6,$7,0*\n\
+20,1,$1+$1,$6,$7,$8,$9,0*\n\
+20,1,$1+$1,$8,$9,$2,$3,0*\n\
+1,1,$1+$1,$2,$3*\n\
+1,1,$1+$1,$4,$5*\n\
+1,1,$1+$1,$6,$7*\n\
+1,1,$1+$1,$8,$9*%";
+/// The same for an oval, whose core is a line.
+const OVAL_MACRO: &str = "%AMOval*\n\
+0 End radius, then the two ends of the core*\n\
+20,1,$1+$1,$2,$3,$4,$5,0*\n\
+1,1,$1+$1,$2,$3*\n\
+1,1,$1+$1,$4,$5*%";
 
-    fn add(&mut self, diam_mm: f64) {
+fn circle_aperture(diam_mm: f64) -> String {
+    format!("C,{:.4}", exported_aperture_mm(diam_mm))
+}
+
+/// Aperture for a pad's copper grown by `grow_mm` on every side.
+fn pad_aperture(pad: &BoardPad, grow_mm: f64) -> String {
+    if pad.is_round() {
+        return circle_aperture(exported_aperture_mm(pad.size_mm.x) + grow_mm * 2.0);
+    }
+    let copper = pad.copper();
+    let mut def = format!("{},{:.4}", if copper.core.len() == 2 { "Oval" } else { "RoundRect" }, copper.radius + grow_mm);
+    for p in &copper.core {
+        // Adding zero turns -0 into 0.
+        let on_file = |v: f64| gerber_coord(v) as f64 / 10_000.0 + 0.0;
+        let _ = write!(def, "X{:.4}X{:.4}", on_file(p.x - pad.position_mm.x), on_file(pad.position_mm.y - p.y));
+    }
+    def
+}
+
+impl Apertures {
+    fn add(&mut self, definition: String) {
         let next = self.codes.len() + 10;
-        self.codes.entry(Self::key(diam_mm)).or_insert(next);
+        self.codes.entry(definition).or_insert(next);
     }
 
     fn write_table(&self, out: &mut String) {
-        let mut table: Vec<(usize, i64)> = self.codes.iter().map(|(&k, &d)| (d, k)).collect();
+        for (name, text) in [("Oval,", OVAL_MACRO), ("RoundRect,", PAD_MACRO)] {
+            if self.codes.keys().any(|k| k.starts_with(name)) {
+                let _ = writeln!(out, "{text}");
+            }
+        }
+        let mut table: Vec<(usize, &String)> = self.codes.iter().map(|(k, &d)| (d, k)).collect();
         table.sort_unstable();
-        for (code, key) in table {
-            let _ = writeln!(out, "%ADD{code}C,{:.4}*%", key as f64 / 100.0);
+        for (code, definition) in table {
+            let _ = writeln!(out, "%ADD{code}{definition}*%");
         }
     }
 
-    /// Switches to the aperture of this size, which `add` must have seen before the table was written.
-    fn select(&mut self, out: &mut String, diam_mm: f64) {
-        let code = self.codes[&Self::key(diam_mm)];
+    /// Switches to an aperture that `add` must have seen before the table was written.
+    fn select(&mut self, out: &mut String, definition: &str) {
+        let code = self.codes[definition];
         if code != self.active {
             let _ = writeln!(out, "D{code}*");
             self.active = code;
         }
     }
 
-    fn flash(&mut self, out: &mut String, diam_mm: f64, at: Vec2) {
-        self.select(out, diam_mm);
+    fn flash(&mut self, out: &mut String, definition: &str, at: Vec2) {
+        self.select(out, definition);
         let _ = writeln!(out, "X{}Y{}D03*", gerber_coord(at.x), gerber_coord(-at.y));
     }
 }
@@ -204,13 +216,13 @@ pub(crate) fn export_gerber_copper_resolved(circuit: &Circuit, layer: CopperLaye
     let on_layer = |p: &&BoardPad| p.layers.contains(&layer);
     let mut apertures = Apertures::default();
     for tr in circuit.traces.iter().filter(|t| t.layer == layer) {
-        apertures.add(tr.width_mm);
+        apertures.add(circle_aperture(tr.width_mm));
     }
     for via in &circuit.vias {
-        apertures.add(via.outer_diameter_mm);
+        apertures.add(circle_aperture(via.outer_diameter_mm));
     }
     for pad in pads.iter().filter(on_layer) {
-        apertures.add(pad.diameter_mm);
+        apertures.add(pad_aperture(pad, 0.0));
     }
     apertures.write_table(&mut out);
 
@@ -235,7 +247,7 @@ pub(crate) fn export_gerber_copper_resolved(circuit: &Circuit, layer: CopperLaye
         if tr.layer != layer || tr.points_mm.len() < 2 {
             continue;
         }
-        apertures.select(&mut out, tr.width_mm);
+        apertures.select(&mut out, &circle_aperture(tr.width_mm));
         let _ = writeln!(out, "G04 Net {}*", tr.net_name);
         let p0 = tr.points_mm[0];
         let _ = writeln!(out, "X{}Y{}D02*", gerber_coord(p0.x), gerber_coord(-p0.y));
@@ -251,7 +263,7 @@ pub(crate) fn export_gerber_copper_resolved(circuit: &Circuit, layer: CopperLaye
             let _ = writeln!(out, "G04 {title}*");
         }
         for pad in group {
-            apertures.flash(out, pad.diameter_mm, pad.position_mm);
+            apertures.flash(out, &pad_aperture(pad, 0.0), pad.position_mm);
         }
     };
     flash_pads(&mut out, PadOwner::Component, "Component Pads");
@@ -261,7 +273,7 @@ pub(crate) fn export_gerber_copper_resolved(circuit: &Circuit, layer: CopperLaye
     if !circuit.vias.is_empty() {
         let _ = writeln!(out, "G04 Via Annular Rings*");
         for via in &circuit.vias {
-            apertures.flash(&mut out, via.outer_diameter_mm, via.position_mm);
+            apertures.flash(&mut out, &circle_aperture(via.outer_diameter_mm), via.position_mm);
         }
     }
 
@@ -269,50 +281,51 @@ pub(crate) fn export_gerber_copper_resolved(circuit: &Circuit, layer: CopperLaye
     out
 }
 
-/// A Gerber file that holds nothing but round flashes.
-fn flash_layer(circuit: &Circuit, title: &str, flashes: &[(f64, Vec2)]) -> String {
+/// A Gerber file that holds nothing but flashes.
+fn flash_layer(circuit: &Circuit, title: &str, flashes: &[(String, Vec2)]) -> String {
     let mut out = String::with_capacity(2048);
     let _ = writeln!(out, "G04 OpenCircuit RS-274X {title} — {}*", circuit.name);
     let _ = writeln!(out, "%FSLAX34Y34*%");
     let _ = writeln!(out, "%MOMM*%");
     let _ = writeln!(out, "%LPD*%");
     let mut apertures = Apertures::default();
-    for (diam, _) in flashes {
-        apertures.add(*diam);
+    for (aperture, _) in flashes {
+        apertures.add(aperture.clone());
     }
     apertures.write_table(&mut out);
-    for (diam, at) in flashes {
-        apertures.flash(&mut out, *diam, *at);
+    for (aperture, at) in flashes {
+        apertures.flash(&mut out, aperture, *at);
     }
     let _ = writeln!(out, "M02*");
     out
 }
 
-/// Generates RS-274X Solder Mask opening layer (.gts Top or .gbs Bottom, +0.10mm mask expansion).
+/// Generates RS-274X Solder Mask opening layer (.gts Top or .gbs Bottom, 0.05 mm wider than the copper on every side).
 /// Opens every pad on that side and every unplated hole. Vias stay covered.
 pub fn export_gerber_soldermask(circuit: &Circuit, layer: CopperLayer) -> String {
-    const EXPANSION_MM: f64 = 0.10;
+    const MARGIN_MM: f64 = 0.05;
     let tag = if layer == CopperLayer::Bottom { "Bottom Solder Mask (GBS)" } else { "Top Solder Mask (GTS)" };
-    let mut openings: Vec<(f64, Vec2)> = board_pads(circuit)
+    let mut openings: Vec<(String, Vec2)> = board_pads(circuit)
         .iter()
         .filter(|p| p.layers.contains(&layer))
-        .map(|p| (exported_aperture_mm(p.diameter_mm) + EXPANSION_MM, p.position_mm))
+        .map(|p| (pad_aperture(p, MARGIN_MM), p.position_mm))
         .collect();
     openings.extend(
         board_holes(circuit)
             .iter()
             .filter(|h| !h.plated)
-            .map(|h| (h.drill_mm + EXPANSION_MM, h.position_mm)),
+            .map(|h| (circle_aperture(h.drill_mm + MARGIN_MM * 2.0), h.position_mm)),
     );
     flash_layer(circuit, tag, &openings)
 }
 
-/// Generates RS-274X Top SMT Solder Paste Stencil layer (.gtp — surface-mount component pads only).
+/// Generates RS-274X Top SMT Solder Paste Stencil layer (.gtp — surface-mount component pads only), each opening
+/// the size of its pad: the assembler reduces it to suit the stencil.
 pub fn export_gerber_paste(circuit: &Circuit) -> String {
-    let openings: Vec<(f64, Vec2)> = board_pads(circuit)
+    let openings: Vec<(String, Vec2)> = board_pads(circuit)
         .iter()
-        .filter(|p| p.owner == PadOwner::Component && p.drill_mm.is_none())
-        .map(|p| (p.diameter_mm * 0.92, p.position_mm))
+        .filter(|p| p.paste)
+        .map(|p| (pad_aperture(p, 0.0), p.position_mm))
         .collect();
     flash_layer(circuit, "Top Solder Paste (GTP)", &openings)
 }
@@ -438,6 +451,7 @@ fn write_excellon(circuit: &Circuit, plated: bool, holes: &[&BoardHole]) -> Stri
 }
 
 /// Generates an SMT Pick-and-Place Centroid file (.cpl.csv) compatible with JLCPCB / Altium assembly.
+/// Rotation is anticlockwise from the KiCad footprint named by [`crate::footprints::land_pattern`].
 /// Excludes declared Do-Not-Populate (`metadata.dnp == "true"`) variant components while preserving copper pads.
 pub fn export_pick_and_place_csv(circuit: &Circuit) -> String {
     let mut out = String::from("Designator,Val,Package,Mid X(mm),Mid Y(mm),Rotation,Layer\n");
@@ -445,7 +459,7 @@ pub fn export_pick_and_place_csv(circuit: &Circuit) -> String {
         if comp.metadata.get("dnp").map(|v| v == "true").unwrap_or(false) {
             continue;
         }
-        let pkg = format!("{:?}", comp.footprint);
+        let pkg = crate::footprints::package_name(comp);
         let _ = writeln!(
             out,
             "{},\"{}\",{},{:.3},{:.3},{:.1},Top",
@@ -454,7 +468,7 @@ pub fn export_pick_and_place_csv(circuit: &Circuit) -> String {
             pkg,
             comp.position_mm.x,
             -comp.position_mm.y,
-            comp.rotation_deg.rem_euclid(360.0)
+            crate::footprints::placement_angle_deg(comp)
         );
     }
     out

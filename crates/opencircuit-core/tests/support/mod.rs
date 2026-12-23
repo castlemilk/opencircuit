@@ -4,6 +4,10 @@
 //! on top of each other. This looks only at tracks and vias the router placed, and adds the board edge,
 //! slots and keepouts. It shares no code with the router.
 
+#![allow(dead_code)]
+
+pub mod lands;
+
 use opencircuit_core::*;
 
 #[derive(Clone, Debug)]
@@ -30,26 +34,6 @@ pub struct Findings {
     pub open: Vec<String>,
 }
 
-fn pad(fp: PackageFootprint) -> (f64, bool) {
-    use PackageFootprint::*;
-    match fp {
-        Smd0603 => (0.95, false),
-        Smd0805 => (1.25, false),
-        Smd1206 => (1.55, false),
-        LedSmd => (1.30, false),
-        Sot23 => (0.90, false),
-        Soic8 => (0.85, false),
-        Qfp32 => (0.60, false),
-        InductorShielded => (2.40, false),
-        AxialTht => (1.80, true),
-        ElectrolyticRadial => (1.90, true),
-        Led5mm => (1.80, true),
-        To220 => (1.95, true),
-        Dip8 => (1.60, true),
-        Terminal2P => (2.40, true),
-    }
-}
-
 fn point_seg(p: Vec2, a: Vec2, b: Vec2) -> f64 {
     let (dx, dy) = (b.x - a.x, b.y - a.y);
     let l2 = dx * dx + dy * dy;
@@ -74,12 +58,16 @@ pub fn conductors(c: &Circuit) -> Vec<Conductor> {
     let mut out = Vec::new();
     let through = matches!(c.board.style, BoardStyle::Breadboard | BoardStyle::Perfboard);
     for comp in &c.components {
-        let (d, tht) = pad(comp.footprint);
-        for pin in &comp.pins {
-            let p = pin.local_position_mm.rotate_deg(comp.rotation_deg).add(comp.position_mm);
-            let id = format!("{}.{}", comp.id, pin.name);
-            let net = if pin.net_name.is_empty() { format!("(no net) {id}") } else { pin.net_name.clone() };
-            out.push(Conductor { net, what: id, a: p, b: p, r: d * 0.5, layer: if tht || through { None } else { Some(CopperLayer::Top) }, routed: false });
+        for (i, pad) in lands::pads(comp).iter().enumerate() {
+            let pin = comp.pins.iter().find(|p| p.name == pad.pin);
+            assert!(pin.is_some() || pad.pin.is_empty(), "{} has no pin {}", comp.id, pad.pin);
+            // Both leads of a push button's side carry one name, so they count as joined.
+            let id = if pad.pin.is_empty() { format!("{} spare {i}", comp.id) } else { format!("{}.{}", comp.id, pad.pin) };
+            let net = pin.map(|p| p.net_name.clone()).filter(|n| !n.is_empty()).unwrap_or(format!("(no net) {id}"));
+            let layer = if pad.drill.is_some() || through { None } else { Some(CopperLayer::Top) };
+            for (a, b, r) in lands::strokes(comp, pad) {
+                out.push(Conductor { net: net.clone(), what: id.clone(), a, b, r, layer, routed: false });
+            }
         }
     }
     for conn in &c.connectors {
@@ -211,8 +199,10 @@ fn open_links(all: &[Conductor]) -> Vec<String> {
         let items: Vec<&Conductor> = all.iter().filter(|q| q.net == net).collect();
         let mut group: Vec<usize> = (0..items.len()).collect();
         for i in 1..items.len() {
-            if items[i].what.starts_with("jumper") && items[i].what == items[i - 1].what {
-                group[i] = group[i - 1];
+            // The ends of a jumper, and the strokes of one pad.
+            let whole = !["track", "via"].iter().any(|w| items[i].what.starts_with(w));
+            if let Some(j) = (0..i).find(|&j| whole && items[i].what == items[j].what) {
+                group[i] = group[j];
             }
         }
         for i in 0..items.len() {

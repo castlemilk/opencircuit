@@ -313,6 +313,10 @@ fn assert_pour_gaps(c: &Circuit, clearance: f64, owner: impl Fn(CopperLayer, (f6
 // ---------------------------------------------------------------- boards
 
 fn part(id: &str, fp: PackageFootprint, x: f64, y: f64, pitch: f64, nets: [&str; 2]) -> Component {
+    // Plain round pads at the given pitch, so that the numbers below stay easy to follow.
+    let (size, drill) = if fp == PackageFootprint::Smd1206 { (1.55, None) } else { (1.8, Some(0.9)) };
+    let land = |number: &str, x: f64| Land { number: number.into(), at_mm: Vec2::new(x, 0.0), size_mm: Vec2::new(size, size), corner_mm: size * 0.5, drill_mm: drill };
+    let lands = serde_json::to_string(&[land("1", -pitch * 0.5), land("2", pitch * 0.5)]).unwrap();
     let pin = |name: &str, dx: f64, net: &str| Pin { name: name.into(), local_position_mm: Vec2::new(dx, 0.0), net_name: net.into() };
     Component {
         id: id.into(),
@@ -324,7 +328,7 @@ fn part(id: &str, fp: PackageFootprint, x: f64, y: f64, pitch: f64, nets: [&str;
         params: ComponentParams::default(),
         pins: vec![pin("1", -pitch * 0.5, nets[0]), pin("2", pitch * 0.5, nets[1])],
         part_number: String::new(),
-        metadata: BTreeMap::new(),
+        metadata: BTreeMap::from([("lands".into(), lands), ("pinout".into(), "1=1, 2=2".into())]),
     }
 }
 

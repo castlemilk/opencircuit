@@ -10,6 +10,17 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Fixed — Parts get the pads of their real package
+- **Land patterns** (`opencircuit-core::footprints`): pads used to be round and spread around made-up pin positions, so a 0603's two pads sat 4 mm apart. Each package now has its real pads, with place, size, corner radius, drill and pad number taken from the KiCad 7 footprint library. This covers 0603, 0805, 1206 and 2512 chips, SOD-123, SMA, SMB, PLCC-2, SRR1260 inductors, SOT-23, SOIC-8/14/16, LQFP-32, DIP-8/14/16, TO-220, DO-41, axial and radial leads, 5 mm LEDs, 6 mm push buttons, 5.08 mm terminals and test pads.
+- **Every export draws them**: Gerber copper, mask and paste, Excellon, IPC-2581, KiCad (with KiCad's own footprint names and pad numbers) and the 3D board, all from one list. The router, thermal spokes, copper check and pad rules (`DRC-106`, `DFM-202`) measure from the real pad edges.
+- **Placement file**: angles count anticlockwise from the package's KiCad orientation, as assembly houses expect. They used to run the other way.
+- **Pin to pad**: op-amps, logic gates, transistors, diodes and other parts with a usual pinout connect to the right pad number. Metadata `package`, `pinout` and `lands` override the choice for one part. KiCad and `ocspec` imports keep their own pads where these differ.
+
+### Changed — Chips need power, and unknown packages block sign-off
+- Logic gates have `VCC` and `GND` pins, and op-amps use their supply pins. `audit_copper` reports a chip whose supply pin has no source.
+- A part whose package or pinout isn't in the library keeps placeholder pads for viewing, and blocks fabrication until its `lands` are given. That includes modules such as the ESP32, QFN, SOT-223 and TO-92.
+- The example boards and presets were moved, powered and re-routed to fit. The ESP32 example is blocked by its module's pads.
+
 ### Fixed — The auto-router no longer shorts nets
 - **Clearance-aware maze router** (`opencircuit-core::autorouter`): the old router drew each connection by its shape alone and ran through other nets' pads, traces and vias. Every track, via and stub now keeps the board's clearance (or the net's own, if larger) from other nets, holes, keepouts, slots and the board edge, and changes layer through vias when it has to. The same board always routes the same way.
 - **Kept as drawn**: locked nets keep their vias as well as their traces, and re-routing no longer stacks a second copy of explicit traces.

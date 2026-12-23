@@ -404,6 +404,8 @@ impl Component {
             && self.rotation_deg == other.rotation_deg
             && self.footprint == other.footprint
             && self.pins == other.pins
+            && (self.part_number == other.part_number && self.metadata == other.metadata
+                || crate::footprints::land_pattern(self) == crate::footprints::land_pattern(other))
     }
 
     pub fn pin_world_position(&self, pin_name: &str) -> Option<Vec2> {
@@ -1377,8 +1379,10 @@ impl Circuit {
         self.components.iter_mut().find(|c| c.id == id)
     }
 
-    /// Synchronizes `Net.connections` from `Component.pins[*].net_name`.
+    /// Synchronizes `Net.connections` from `Component.pins[*].net_name`, after putting every part's pins on the
+    /// pads of its package: a changed footprint moves them, and a design saved by an older version has them elsewhere.
     pub fn rebuild_nets_from_pins(&mut self) {
+        self.components.iter_mut().for_each(crate::footprints::fit_pins);
         let mut net_map: BTreeMap<String, Vec<String>> = BTreeMap::new();
         for comp in &self.components {
             for pin in &comp.pins {

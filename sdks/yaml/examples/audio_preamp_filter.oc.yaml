@@ -19,6 +19,11 @@ components:
     offset: 1.5V
     waveform: sine
     position: [-34, 0]
+  V2:
+    type: voltage_source
+    value: 12V
+    label: "12V VCC"
+    position: [-34, 16]
   R1:
     type: resistor
     value: 1k
@@ -55,4 +60,5 @@ nets:
   FB: [U1.IN-, R2.2, R3.1]
   VOUT: [U1.OUT, R2.1, R4.1]
   LED_A: [R4.2, LED1.A]
-  GND: [V1.-, C1.-, R3.2, LED1.K, U1.V-]
+  VCC: [V2.+, U1.V+]
+  GND: [V1.-, V2.-, C1.-, R3.2, LED1.K, U1.V-]

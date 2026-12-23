@@ -503,7 +503,8 @@ export class CircuitBuilder {
     pos: [number, number],
     footprint: PackageFootprint = PackageFootprint.SMD_1206,
   ): this {
-    const span = footprint === PackageFootprint.AXIAL_THT ? 5.0 : 2.2;
+    // The engine puts the pins on the pads of the real package; these are where they end up.
+    const span = footprint === PackageFootprint.AXIAL_THT ? 5.08 : 1.4625;
     this.circuit.components.push(
       create(ComponentSchema, {
         id,
@@ -542,8 +543,8 @@ export class CircuitBuilder {
           parasitics: create(ParasiticSpecSchema, { esrOhms }),
         }),
         pins: [
-          create(PinSchema, { name: "+", localPositionMm: create(Vec2Schema, { x: -1.8, y: 0 }) }),
-          create(PinSchema, { name: "-", localPositionMm: create(Vec2Schema, { x: 1.8, y: 0 }) }),
+          create(PinSchema, { name: "+", localPositionMm: create(Vec2Schema, { x: -1.75, y: 0 }) }),
+          create(PinSchema, { name: "-", localPositionMm: create(Vec2Schema, { x: 1.75, y: 0 }) }),
         ],
       }),
     );
@@ -570,8 +571,8 @@ export class CircuitBuilder {
           emissionColor: create(ColorRgbaSchema, { r: rgb[0], g: rgb[1], b: rgb[2], a: 1 }),
         }),
         pins: [
-          create(PinSchema, { name: "A", localPositionMm: create(Vec2Schema, { x: -1.6, y: 0 }) }),
-          create(PinSchema, { name: "K", localPositionMm: create(Vec2Schema, { x: 1.6, y: 0 }) }),
+          create(PinSchema, { name: "A", localPositionMm: create(Vec2Schema, { x: -1.27, y: 0 }) }),
+          create(PinSchema, { name: "K", localPositionMm: create(Vec2Schema, { x: 1.27, y: 0 }) }),
         ],
       }),
     );
@@ -592,9 +593,9 @@ export class CircuitBuilder {
           gain,
         }),
         pins: [
-          create(PinSchema, { name: "G", localPositionMm: create(Vec2Schema, { x: -2.54, y: 1.8 }) }),
-          create(PinSchema, { name: "D", localPositionMm: create(Vec2Schema, { x: 0, y: -1.8 }) }),
-          create(PinSchema, { name: "S", localPositionMm: create(Vec2Schema, { x: 2.54, y: 1.8 }) }),
+          create(PinSchema, { name: "G", localPositionMm: create(Vec2Schema, { x: -2.54, y: 0 }) }),
+          create(PinSchema, { name: "D", localPositionMm: create(Vec2Schema, { x: 0, y: 0 }) }),
+          create(PinSchema, { name: "S", localPositionMm: create(Vec2Schema, { x: 2.54, y: 0 }) }),
         ],
       }),
     );

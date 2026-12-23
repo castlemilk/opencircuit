@@ -43,6 +43,18 @@ pub(super) enum Shape {
     Disc { c: Vec2, r: f64 },
     Track { a: Vec2, b: Vec2, r: f64 },
     Rect { min: Vec2, max: Vec2 },
+    /// Everything within `r` of a filled four-cornered core, turned any way.
+    Pad { core: [Vec2; 4], r: f64 },
+}
+
+impl Shape {
+    /// Radius of its corners.
+    pub(super) fn radius(&self) -> f64 {
+        match *self {
+            Shape::Disc { r, .. } | Shape::Track { r, .. } | Shape::Pad { r, .. } => r,
+            Shape::Rect { .. } => 0.0,
+        }
+    }
 }
 
 /// Copper or mechanical feature the router must stay clear of.
@@ -64,6 +76,7 @@ pub(super) struct Obstacle {
 pub(super) struct Terminal {
     pub label: String,
     pub pos: Vec2,
+    /// Largest circle that fits in the pad: how wide a track can be and still land inside it.
     pub radius: f64,
     pub layers: u8,
 }
@@ -165,13 +178,21 @@ pub(super) fn segment_segment_dist(a: Vec2, b: Vec2, c: Vec2, d: Vec2) -> f64 {
         .min(point_segment_dist(d, a, b))
 }
 
+/// Distance from the line `a`-`b` to a filled four-cornered shape; 0 when they meet.
+pub(super) fn core_dist(core: &[Vec2; 4], a: Vec2, b: Vec2) -> f64 {
+    if point_in_polygon(a, core) {
+        return 0.0;
+    }
+    (0..4).map(|i| segment_segment_dist(a, b, core[i], core[(i + 1) % 4])).fold(f64::INFINITY, f64::min)
+}
+
 fn rect_dist(p: Vec2, min: Vec2, max: Vec2) -> f64 {
     let dx = (min.x - p.x).max(p.x - max.x).max(0.0);
     let dy = (min.y - p.y).max(p.y - max.y).max(0.0);
     dx.hypot(dy)
 }
 
-pub(super) fn point_in_polygon(p: Vec2, poly: &[Vec2]) -> bool {
+pub(crate) fn point_in_polygon(p: Vec2, poly: &[Vec2]) -> bool {
     let mut inside = false;
     let mut j = poly.len() - 1;
     for i in 0..poly.len() {
@@ -282,6 +303,12 @@ impl Grid {
         match *shape {
             Shape::Disc { c, r } => fill(c, c, &|p| p.dist(c), r + reach),
             Shape::Rect { min, max } => fill(min, max, &|p| rect_dist(p, min, max), reach),
+            Shape::Pad { core, r } => {
+                let along = |f: fn(f64, f64) -> f64, v: fn(&Vec2) -> f64| core.iter().map(v).reduce(f).unwrap_or(0.0);
+                let min = Vec2::new(along(f64::min, |p| p.x), along(f64::min, |p| p.y));
+                let max = Vec2::new(along(f64::max, |p| p.x), along(f64::max, |p| p.y));
+                fill(min, max, &|p| core_dist(&core, p, p), r + reach)
+            }
             Shape::Track { a, b, r } => {
                 // Short pieces keep the bounding boxes of long diagonals small. Pieces overlap, so a
                 // cell can be visited twice; adding and removing visit the same cells, so counts balance.
@@ -1382,6 +1409,7 @@ fn track_gap(shape: &Shape, a: Vec2, b: Vec2) -> f64 {
     match *shape {
         Shape::Disc { c, r } => point_segment_dist(c, a, b) - r,
         Shape::Track { a: c, b: d, r } => segment_segment_dist(a, b, c, d) - r,
+        Shape::Pad { ref core, r } => core_dist(core, a, b) - r,
         // Only ever asked about hops shorter than a grid step, so the ends decide.
         Shape::Rect { min, max } => rect_dist(a, min, max).min(rect_dist(b, min, max)),
     }
@@ -1431,10 +1459,7 @@ fn path_geometry(grid: &Grid, cells: usize, manhattan: bool, p: &Path) -> Geomet
 
 fn stamp_obstacle(grid: &Grid, cells: usize, layers: usize, map: &mut ClassMap, o: &Obstacle, delta: i32) {
     let gap = map.style.clearance.max(o.clearance);
-    let radius = match o.shape {
-        Shape::Disc { r, .. } | Shape::Track { r, .. } => r,
-        Shape::Rect { .. } => 0.0,
-    };
+    let radius = o.shape.radius();
     let reach = grid.guard(radius + map.style.width * 0.5 + gap) - radius;
     let mut hit: Vec<usize> = Vec::new();
     grid.each_cell(&o.shape, reach, &mut |c| hit.push(c));

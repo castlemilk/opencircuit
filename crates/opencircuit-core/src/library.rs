@@ -124,201 +124,61 @@ pub fn default_footprint_for(kind: ComponentKind) -> PackageFootprint {
     }
 }
 
-pub fn default_pins_for(kind: ComponentKind, footprint: PackageFootprint) -> Vec<Pin> {
+/// Pins of each kind of part, in order, with the net a new one starts on.
+pub(crate) fn pin_names(kind: ComponentKind) -> &'static [(&'static str, &'static str)] {
+    use ComponentKind as K;
     match kind {
-        ComponentKind::Resistor
-        | ComponentKind::Inductor
-        | ComponentKind::Switch => {
-            let span = match footprint {
-                PackageFootprint::Smd0603 => 1.2,
-                PackageFootprint::Smd0805 => 1.6,
-                PackageFootprint::Smd1206 => 2.2,
-                PackageFootprint::AxialTht => 5.0,
-                PackageFootprint::InductorShielded => 3.4,
-                _ => 2.5,
-            };
-            vec![
-                Pin {
-                    name: "1".into(),
-                    local_position_mm: Vec2::new(-span, 0.0),
-                    net_name: String::new(),
-                },
-                Pin {
-                    name: "2".into(),
-                    local_position_mm: Vec2::new(span, 0.0),
-                    net_name: String::new(),
-                },
-            ]
-        }
-        ComponentKind::Capacitor => {
-            let span = match footprint {
-                PackageFootprint::ElectrolyticRadial => 1.8,
-                PackageFootprint::Smd0805 => 1.6,
-                PackageFootprint::Smd1206 => 2.2,
-                _ => 2.0,
-            };
-            vec![
-                Pin {
-                    name: "+".into(),
-                    local_position_mm: Vec2::new(-span, 0.0),
-                    net_name: String::new(),
-                },
-                Pin {
-                    name: "-".into(),
-                    local_position_mm: Vec2::new(span, 0.0),
-                    net_name: String::new(),
-                },
-            ]
-        }
-        ComponentKind::VoltageSource | ComponentKind::CurrentSource | ComponentKind::Clock => {
-            let (p_pos, n_pos) = match footprint {
-                PackageFootprint::Qfp32 => (Vec2::new(5.6, -1.8), Vec2::new(-5.6, 1.8)),
-                PackageFootprint::Dip8 => (Vec2::new(5.1, -1.5), Vec2::new(-5.1, 1.5)),
-                PackageFootprint::Soic8 => (Vec2::new(3.6, -1.5), Vec2::new(-3.6, 1.5)),
-                PackageFootprint::Sot23 => (Vec2::new(1.5, -1.4), Vec2::new(-1.5, 1.4)),
-                PackageFootprint::To220 => (Vec2::new(2.54, 1.8), Vec2::new(-2.54, 1.8)),
-                _ => (Vec2::new(0.0, -2.54), Vec2::new(0.0, 2.54)),
-            };
-            vec![
-                Pin {
-                    name: "+".into(),
-                    local_position_mm: p_pos,
-                    net_name: String::new(),
-                },
-                Pin {
-                    name: "-".into(),
-                    local_position_mm: n_pos,
-                    net_name: "GND".into(),
-                },
-            ]
-        }
-        ComponentKind::Diode | ComponentKind::Led => {
-            let span = match footprint {
-                PackageFootprint::Led5mm => 1.6,
-                _ => 2.0,
-            };
-            vec![
-                Pin {
-                    name: "A".into(),
-                    local_position_mm: Vec2::new(-span, 0.0),
-                    net_name: String::new(),
-                },
-                Pin {
-                    name: "K".into(),
-                    local_position_mm: Vec2::new(span, 0.0),
-                    net_name: String::new(),
-                },
-            ]
-        }
-        ComponentKind::MosfetN | ComponentKind::MosfetP => {
-            let pitch = match footprint {
-                PackageFootprint::To220 => 2.54,
-                _ => 1.5,
-            };
-            vec![
-                Pin {
-                    name: "G".into(),
-                    local_position_mm: Vec2::new(-pitch, 1.8),
-                    net_name: String::new(),
-                },
-                Pin {
-                    name: "D".into(),
-                    local_position_mm: Vec2::new(0.0, -1.8),
-                    net_name: String::new(),
-                },
-                Pin {
-                    name: "S".into(),
-                    local_position_mm: Vec2::new(pitch, 1.8),
-                    net_name: String::new(),
-                },
-            ]
-        }
-        ComponentKind::BjtNpn => vec![
-            Pin {
-                name: "B".into(),
-                local_position_mm: Vec2::new(-1.5, 1.2),
-                net_name: String::new(),
-            },
-            Pin {
-                name: "C".into(),
-                local_position_mm: Vec2::new(0.0, -1.4),
-                net_name: String::new(),
-            },
-            Pin {
-                name: "E".into(),
-                local_position_mm: Vec2::new(1.5, 1.2),
-                net_name: String::new(),
-            },
-        ],
-        ComponentKind::OpAmp => vec![
-            Pin {
-                name: "IN+".into(),
-                local_position_mm: Vec2::new(-3.2, -1.27),
-                net_name: String::new(),
-            },
-            Pin {
-                name: "IN-".into(),
-                local_position_mm: Vec2::new(-3.2, 1.27),
-                net_name: String::new(),
-            },
-            Pin {
-                name: "OUT".into(),
-                local_position_mm: Vec2::new(3.2, 0.0),
-                net_name: String::new(),
-            },
-            Pin {
-                name: "V+".into(),
-                local_position_mm: Vec2::new(0.0, -2.8),
-                net_name: "VCC".into(),
-            },
-            Pin {
-                name: "V-".into(),
-                local_position_mm: Vec2::new(0.0, 2.8),
-                net_name: "GND".into(),
-            },
-        ],
-        ComponentKind::LogicAnd
-        | ComponentKind::LogicOr
-        | ComponentKind::LogicNand
-        | ComponentKind::LogicXor => vec![
-            Pin {
-                name: "A".into(),
-                local_position_mm: Vec2::new(-3.2, -1.27),
-                net_name: String::new(),
-            },
-            Pin {
-                name: "B".into(),
-                local_position_mm: Vec2::new(-3.2, 1.27),
-                net_name: String::new(),
-            },
-            Pin {
-                name: "Y".into(),
-                local_position_mm: Vec2::new(3.2, 0.0),
-                net_name: String::new(),
-            },
-        ],
-        ComponentKind::LogicNot => vec![
-            Pin {
-                name: "A".into(),
-                local_position_mm: Vec2::new(-3.2, 0.0),
-                net_name: String::new(),
-            },
-            Pin {
-                name: "Y".into(),
-                local_position_mm: Vec2::new(3.2, 0.0),
-                net_name: String::new(),
-            },
-        ],
-        ComponentKind::Ground | ComponentKind::Probe => vec![Pin {
-            name: "1".into(),
-            local_position_mm: Vec2::new(0.0, 0.0),
-            net_name: if kind == ComponentKind::Ground {
-                "GND".into()
-            } else {
-                String::new()
-            },
-        }],
+        K::Resistor | K::Inductor | K::Switch => &[("1", ""), ("2", "")],
+        K::Capacitor => &[("+", ""), ("-", "")],
+        K::VoltageSource | K::CurrentSource | K::Clock => &[("+", ""), ("-", "GND")],
+        K::Diode | K::Led => &[("A", ""), ("K", "")],
+        K::MosfetN | K::MosfetP => &[("G", ""), ("D", ""), ("S", "")],
+        K::BjtNpn => &[("B", ""), ("C", ""), ("E", "")],
+        K::OpAmp => &[("IN+", ""), ("IN-", ""), ("OUT", ""), ("V+", "VCC"), ("V-", "GND")],
+        K::LogicAnd | K::LogicOr | K::LogicNand | K::LogicXor => &[("A", ""), ("B", ""), ("Y", ""), ("VCC", "VCC"), ("GND", "GND")],
+        K::LogicNot => &[("A", ""), ("Y", ""), ("VCC", "VCC"), ("GND", "GND")],
+        K::Ground => &[("1", "GND")],
+        K::Probe => &[("1", "")],
     }
+}
+
+/// Pins of a new part, each on its pad. A combination with no known pads gets evenly spread placeholders, which
+/// the copper audit reports.
+pub fn default_pins_for(kind: ComponentKind, footprint: PackageFootprint) -> Vec<Pin> {
+    let names = pin_names(kind);
+    let left = names.len().div_ceil(2);
+    let half_x = match footprint {
+        PackageFootprint::Qfp32 => 5.6,
+        PackageFootprint::Dip8 => 5.1,
+        PackageFootprint::Soic8 => 3.6,
+        _ => 2.5,
+    };
+    let pins = names
+        .iter()
+        .enumerate()
+        .map(|(i, (name, net))| {
+            let (x, row, rows) = if i < left { (-half_x, i, left) } else { (half_x, i - left, names.len() - left) };
+            Pin {
+                name: name.to_string(),
+                local_position_mm: Vec2::new(x, (row as f64 - (rows as f64 - 1.0) * 0.5) * 2.54),
+                net_name: net.to_string(),
+            }
+        })
+        .collect();
+    let mut comp = Component {
+        id: String::new(),
+        label: String::new(),
+        kind,
+        footprint,
+        position_mm: Vec2::default(),
+        rotation_deg: 0.0,
+        params: ComponentParams::default(),
+        pins,
+        part_number: String::new(),
+        metadata: BTreeMap::new(),
+    };
+    crate::footprints::fit_pins(&mut comp);
+    comp.pins
 }
 
 pub fn make_component(

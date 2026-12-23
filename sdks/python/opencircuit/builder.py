@@ -536,7 +536,8 @@ class CircuitBuilder:
         *,
         footprint: int = circuit_pb2.PACKAGE_FOOTPRINT_SMD_1206,
     ) -> "CircuitBuilder":
-        span = 5.0 if footprint == circuit_pb2.PACKAGE_FOOTPRINT_AXIAL_THT else 2.2
+        # The engine puts the pins on the pads of the real package; these are where they end up.
+        span = 5.08 if footprint == circuit_pb2.PACKAGE_FOOTPRINT_AXIAL_THT else 1.4625
         self._circuit.components.append(
             circuit_pb2.Component(
                 id=comp_id,
@@ -581,8 +582,8 @@ class CircuitBuilder:
                     parasitics=circuit_pb2.ParasiticSpec(esr_ohms=esr_ohms),
                 ),
                 pins=[
-                    circuit_pb2.Pin(name="+", local_position_mm=circuit_pb2.Vec2(x=-1.8, y=0.0)),
-                    circuit_pb2.Pin(name="-", local_position_mm=circuit_pb2.Vec2(x=1.8, y=0.0)),
+                    circuit_pb2.Pin(name="+", local_position_mm=circuit_pb2.Vec2(x=-1.75, y=0.0)),
+                    circuit_pb2.Pin(name="-", local_position_mm=circuit_pb2.Vec2(x=1.75, y=0.0)),
                 ],
             )
         )
@@ -610,8 +611,8 @@ class CircuitBuilder:
                     emission_color=circuit_pb2.ColorRgba(r=rgb[0], g=rgb[1], b=rgb[2], a=1.0),
                 ),
                 pins=[
-                    circuit_pb2.Pin(name="A", local_position_mm=circuit_pb2.Vec2(x=-1.6, y=0.0)),
-                    circuit_pb2.Pin(name="K", local_position_mm=circuit_pb2.Vec2(x=1.6, y=0.0)),
+                    circuit_pb2.Pin(name="A", local_position_mm=circuit_pb2.Vec2(x=-1.27, y=0.0)),
+                    circuit_pb2.Pin(name="K", local_position_mm=circuit_pb2.Vec2(x=1.27, y=0.0)),
                 ],
             )
         )

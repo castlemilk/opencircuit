@@ -11,6 +11,7 @@ pub mod drawing;
 pub mod eco;
 pub mod enclosure;
 pub mod export;
+pub mod footprints;
 pub mod hierarchy;
 pub mod ipc2581;
 pub mod ir_preview;
@@ -75,6 +76,7 @@ pub use export::{
     export_spice_netlist, export_spice_subckt, export_system_spice_netlist, generate_bom, BomLine,
     BomSummary,
 };
+pub use footprints::{fit_pins, land_pattern, package_name, pad_fault, placement_angle_deg, Land, LandPattern};
 pub use hierarchy::{
     instantiate_subcircuit_block, list_subcircuit_blocks, InstantiateBlockReport,
     SubCircuitBlockMeta,
@@ -90,7 +92,7 @@ pub use layout::{
 };
 pub use library::{default_footprint_for, default_pins_for, format_si, make_component, parse_si_value};
 pub use model::*;
-pub use pads::{board_holes, board_pads, check_drill_files, connector_without_pads, BoardHole, BoardPad, HoleKind, PadOwner};
+pub use pads::{board_holes, board_pads, check_drill_files, component_pads, connector_without_pads, BoardHole, BoardPad, HoleKind, PadOwner};
 pub use pdf_export::export_print_pack_pdf;
 pub use perf::{
     build_stress_circuit, compare_benchmarks, compare_benchmarks_with_threshold,
@@ -273,7 +275,7 @@ nets:
         let circuit = import_kicad_pcb(sample_kicad_pcb()).expect("sample kicad_pcb must import");
         assert_eq!(circuit.name, "KiCad 8 · 5V Dual LED Status Board");
         assert_eq!(circuit.components.len(), 5);
-        assert_eq!(circuit.traces.len(), 7);
+        assert_eq!(circuit.traces.len(), 9);
         assert_eq!(circuit.vias.len(), 1);
         assert!(circuit.board.gnd_copper_pour);
         assert!((circuit.board.width_mm - 80.0).abs() < 0.1);
@@ -386,7 +388,7 @@ nets:
         // 3. Altium ASCII .PcbDoc Importer
         let alt = import_altium_ascii(sample_altium_ascii()).expect("altium sample must import");
         assert_eq!(alt.components.len(), 5);
-        assert_eq!(alt.traces.len(), 5);
+        assert_eq!(alt.traces.len(), 7);
         assert_eq!(alt.vias.len(), 1);
         assert!(alt.board.gnd_copper_pour);
     }

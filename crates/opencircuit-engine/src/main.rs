@@ -113,6 +113,17 @@ enum Commands {
         #[command(subcommand)]
         action: SystemCommands,
     },
+    /// Export any single-board circuit/preset to PDF print pack, SVG drawings, KiCad 8/9, SPICE, STEP, IPC-2581, BOM, CAM ZIP, or Canonical v2 JSON.
+    Export {
+        /// Path to a `.yaml` circuit file or preset id (e.g. `mixed_signal_pvt_dft`, `mosfet_led_driver`).
+        target: String,
+        /// Format: `pdf` | `schematic-svg` | `assembly-svg` | `kicad-sch` | `kicad-pcb` | `spice` | `spice-subckt` | `step` | `ipc2581` | `bom` | `cam-zip` | `canonical-v2`.
+        #[arg(short, long, default_value = "pdf")]
+        format: String,
+        /// Output file path (defaults to `<circuit_id>.<ext>`).
+        #[arg(short, long)]
+        out: Option<PathBuf>,
+    },
 }
 
 #[derive(Subcommand)]
@@ -873,8 +884,78 @@ async fn main() -> Result<()> {
         Commands::System { action } => {
             run_system_cli(action)?;
         }
+        Commands::Export {
+            target,
+            format,
+            out,
+        } => {
+            run_export_cli(&target, &format, out)?;
+        }
     }
 
+    Ok(())
+}
+
+fn run_export_cli(target: &str, format: &str, out: Option<PathBuf>) -> Result<()> {
+    let circuit = load_target_circuit(target)?;
+    let slug = circuit.id.replace(' ', "_");
+    let (default_ext, bytes): (&str, Vec<u8>) = match format.trim().to_ascii_lowercase().as_str() {
+        "pdf" | "printpack-pdf" | "printpack" => {
+            ("printpack.pdf", core::export_print_pack_pdf(&circuit))
+        }
+        "schematic-svg" | "sch-svg" => (
+            "schematic.svg",
+            core::export_schematic_drawing_svg(&circuit).into_bytes(),
+        ),
+        "assembly-svg" | "asm-svg" => (
+            "assembly.svg",
+            core::export_assembly_drawing_svg(&circuit).into_bytes(),
+        ),
+        "kicad-sch" | "kicad_sch" => (
+            "kicad_sch",
+            core::export_kicad_sch(&circuit).into_bytes(),
+        ),
+        "kicad-pcb" | "kicad_pcb" => (
+            "kicad_pcb",
+            core::export_kicad_pcb(&circuit).into_bytes(),
+        ),
+        "spice" | "cir" => ("cir", core::export_spice_netlist(&circuit).into_bytes()),
+        "spice-subckt" | "subckt" => (
+            "subckt.cir",
+            core::export_spice_subckt(&circuit).into_bytes(),
+        ),
+        "step" | "ap214" => (
+            "step",
+            core::export_board_step_ap214(&circuit).into_bytes(),
+        ),
+        "ipc2581" | "xml" => (
+            "ipc2581.xml",
+            core::export_ipc2581_xml(&circuit).into_bytes(),
+        ),
+        "bom" | "bom-csv" => ("bom.csv", core::export_bom_csv(&circuit).into_bytes()),
+        "cam-zip" | "gerber-zip" | "fab-zip" => (
+            "fab_cam.zip",
+            core::build_fab_zip_bytes(&circuit),
+        ),
+        "canonical-v2" | "canonical" => {
+            let snap = core::build_canonical_snapshot(&circuit);
+            let val = serde_json::to_value(&snap)?;
+            ("canonical.v2.json", core::to_canonical_json(&val).into_bytes())
+        }
+        other => anyhow::bail!(
+            "Unknown export format '{other}'. Expected one of: pdf, schematic-svg, assembly-svg, kicad-sch, kicad-pcb, spice, spice-subckt, step, ipc2581, bom, cam-zip, canonical-v2"
+        ),
+    };
+    let path = out.unwrap_or_else(|| PathBuf::from(format!("{slug}.{default_ext}")));
+    let digest = core::sha256_hex(&bytes);
+    std::fs::write(&path, &bytes)?;
+    println!(
+        "✓ Exported {} ({:.1} KB, sha256={}…) -> {}",
+        format,
+        bytes.len() as f64 / 1024.0,
+        &digest[..12],
+        path.display()
+    );
     Ok(())
 }
 
@@ -1324,6 +1405,19 @@ bridges:
         let cir = std::fs::read_to_string(&spice_path).unwrap();
         assert!(cir.contains(".SUBCKT OC_BRD_CARRIER_MAIN"));
         assert!(cir.contains("R_H_"));
+
+        // Verify unified single-board `export` CLI across PDF, KiCad SCH/PCB & SPICE SUBCKT
+        let pdf_out = dir.join("board.printpack.pdf");
+        run_export_cli("mixed_signal_pvt_dft", "pdf", Some(pdf_out.clone())).unwrap();
+        assert!(std::fs::read(&pdf_out).unwrap().starts_with(b"%PDF-1.4\n"));
+
+        let ksch_out = dir.join("board.kicad_sch");
+        run_export_cli("mixed_signal_pvt_dft", "kicad-sch", Some(ksch_out.clone())).unwrap();
+        assert!(std::fs::read_to_string(&ksch_out).unwrap().starts_with("(kicad_sch\n"));
+
+        let kpcb_out = dir.join("board.kicad_pcb");
+        run_export_cli("mixed_signal_pvt_dft", "kicad-pcb", Some(kpcb_out.clone())).unwrap();
+        assert!(std::fs::read_to_string(&kpcb_out).unwrap().starts_with("(kicad_pcb\n"));
 
         let _ = std::fs::remove_dir_all(&dir);
     }

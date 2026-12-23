@@ -1340,6 +1340,16 @@ pub fn build_system_release_zip_bytes(
             format!("boards/{bslug}/{bslug}.printpack.pdf"),
             pdf_bytes,
         );
+        let ksch = crate::kicad::export_kicad_sch(circuit);
+        files_map.insert(
+            format!("boards/{bslug}/{bslug}.kicad_sch"),
+            ksch.into_bytes(),
+        );
+        let kpcb = crate::kicad::export_kicad_pcb(circuit);
+        files_map.insert(
+            format!("boards/{bslug}/{bslug}.kicad_pcb"),
+            kpcb.into_bytes(),
+        );
         let subckt = crate::export::export_spice_subckt(circuit);
         files_map.insert(
             format!("boards/{bslug}/{bslug}.subckt.cir"),

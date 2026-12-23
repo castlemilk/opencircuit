@@ -1377,6 +1377,24 @@ impl eframe::App for OpenCircuitApp {
                                     pdf.len() as f64 / 1024.0
                                 );
                             }
+                            if ui.small_button("🧩 KiCad .SCH").clicked() {
+                                let sch = opencircuit_core::export_kicad_sch(&self.circuit);
+                                let path = format!("{}.kicad_sch", self.circuit.id);
+                                let _ = std::fs::write(&path, &sch);
+                                self.status_toast = format!(
+                                    "Exported KiCad 8/9 Schematic -> {path} ({:.1} KB)",
+                                    sch.len() as f64 / 1024.0
+                                );
+                            }
+                            if ui.small_button("🟢 KiCad .PCB").clicked() {
+                                let pcb = opencircuit_core::export_kicad_pcb(&self.circuit);
+                                let path = format!("{}.kicad_pcb", self.circuit.id);
+                                let _ = std::fs::write(&path, &pcb);
+                                self.status_toast = format!(
+                                    "Exported KiCad 8/9 PCB Layout -> {path} ({:.1} KB)",
+                                    pcb.len() as f64 / 1024.0
+                                );
+                            }
                             if ui.small_button("⚡ SPICE .SUBCKT").clicked() {
                                 let sub = opencircuit_core::export_spice_subckt(&self.circuit);
                                 let path = format!("{}.subckt.cir", self.circuit.id);

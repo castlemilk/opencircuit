@@ -5363,6 +5363,18 @@ function bindEvents(canvas) {
     downloadText(`${state.circuit.id}.subckt.cir`, subckt, "text/plain");
     setWhisper(`Exported hierarchical SPICE .SUBCKT (${(subckt.length / 1024).toFixed(1)} KB)`);
   });
+  el("btn-export-kicad-sch")?.addEventListener("click", () => {
+    if (!state.engine?.export_kicad_sch) return;
+    const sch = state.engine.export_kicad_sch();
+    downloadText(`${state.circuit.id}.kicad_sch`, sch, "text/plain");
+    setWhisper(`Exported KiCad 8/9 Schematic .kicad_sch (${(sch.length / 1024).toFixed(1)} KB)`);
+  });
+  el("btn-export-kicad-pcb")?.addEventListener("click", () => {
+    if (!state.engine?.export_kicad_pcb) return;
+    const pcb = state.engine.export_kicad_pcb();
+    downloadText(`${state.circuit.id}.kicad_pcb`, pcb, "text/plain");
+    setWhisper(`Exported KiCad 8/9 PCB Layout .kicad_pcb (${(pcb.length / 1024).toFixed(1)} KB)`);
+  });
   el("btn-export-schematic-svg")?.addEventListener("click", () => {
     if (!state.engine?.export_schematic_drawing_svg) return;
     const svg = state.engine.export_schematic_drawing_svg();

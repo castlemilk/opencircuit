@@ -3276,6 +3276,16 @@ mod browser {
             opencircuit_core::export_print_pack_pdf(&self.circuit)
         }
 
+        /// Exports a deterministic KiCad 8/9 `.kicad_sch` S-expression schematic.
+        pub fn export_kicad_sch(&self) -> String {
+            opencircuit_core::export_kicad_sch(&self.circuit)
+        }
+
+        /// Exports a deterministic KiCad 8/9 `.kicad_pcb` S-expression board layout.
+        pub fn export_kicad_pcb(&self) -> String {
+            opencircuit_core::export_kicad_pcb(&self.circuit)
+        }
+
         /// Exports an entire multi-board `opencircuit_system: v1` assembly as a hierarchical SPICE `.cir`
         /// netlist with per-board `.SUBCKT`s and ASTM B258 harness cable resistances.
         pub fn export_system_spice_netlist(&self, system_yaml: &str) -> Result<String, JsValue> {

@@ -467,3 +467,556 @@ pub fn sample_kicad_pcb() -> &'static str {
   (zone (net 4) (net_name "GND") (layer "B.Cu"))
 )"#
 }
+
+fn kicad_escape(s: &str) -> String {
+    s.replace('\\', "\\\\").replace('"', "\\\"")
+}
+
+/// Deterministic RFC-4122-shaped UUID derived from SHA-256 so exported `.kicad_sch` and `.kicad_pcb`
+/// files are 100% reproducible across runs and clean in version control.
+fn deterministic_uuid(seed: &str) -> String {
+    let h = crate::canonical::sha256_hex(seed.as_bytes());
+    format!(
+        "{}-{}-4{}-8{}-{}",
+        &h[0..8],
+        &h[8..12],
+        &h[13..16],
+        &h[17..20],
+        &h[20..32]
+    )
+}
+
+fn kicad_footprint_name(fp: PackageFootprint, kind: ComponentKind) -> &'static str {
+    match fp {
+        PackageFootprint::Smd0603 => match kind {
+            ComponentKind::Capacitor => "Capacitor_SMD:C_0603_1608Metric",
+            ComponentKind::Inductor => "Inductor_SMD:L_0603_1608Metric",
+            ComponentKind::Led => "LED_SMD:LED_0603_1608Metric",
+            _ => "Resistor_SMD:R_0603_1608Metric",
+        },
+        PackageFootprint::Smd0805 => match kind {
+            ComponentKind::Capacitor => "Capacitor_SMD:C_0805_2012Metric",
+            ComponentKind::Inductor => "Inductor_SMD:L_0805_2012Metric",
+            ComponentKind::Led => "LED_SMD:LED_0805_2012Metric",
+            _ => "Resistor_SMD:R_0805_2012Metric",
+        },
+        PackageFootprint::Smd1206 => match kind {
+            ComponentKind::Capacitor => "Capacitor_SMD:C_1206_3216Metric",
+            ComponentKind::Diode => "Diode_SMD:D_1206_3216Metric",
+            _ => "Resistor_SMD:R_1206_3216Metric",
+        },
+        PackageFootprint::AxialTht => "Resistor_THT:R_Axial_DIN0207_L6.3mm_D2.5mm_P10.16mm_Horizontal",
+        PackageFootprint::ElectrolyticRadial => "Capacitor_THT:CP_Radial_D8.0mm_P3.50mm",
+        PackageFootprint::Led5mm => "LED_THT:LED_D5.0mm",
+        PackageFootprint::LedSmd => "LED_SMD:LED_0805_2012Metric",
+        PackageFootprint::Sot23 => "Package_TO_SOT_SMD:SOT-23",
+        PackageFootprint::To220 => "Package_TO_SOT_THT:TO-220-3_Vertical",
+        PackageFootprint::Soic8 => "Package_SO:SOIC-8_3.9x4.9mm_P1.27mm",
+        PackageFootprint::Dip8 => "Package_DIP:DIP-8_W7.62mm",
+        PackageFootprint::Qfp32 => "Package_QFP:LQFP-32_7x7mm_P0.8mm",
+        PackageFootprint::Terminal2P => "TerminalBlock:TerminalBlock_bornier-2_P5.08mm",
+        PackageFootprint::InductorShielded => "Inductor_SMD:L_Bourns_SRR1260",
+    }
+}
+
+fn kicad_symbol_lib_id(kind: ComponentKind) -> &'static str {
+    match kind {
+        ComponentKind::Resistor => "Device:R",
+        ComponentKind::Capacitor => "Device:C",
+        ComponentKind::Inductor => "Device:L",
+        ComponentKind::Diode => "Device:D",
+        ComponentKind::Led => "Device:LED",
+        ComponentKind::MosfetN => "Device:Q_NMOS_GSD",
+        ComponentKind::MosfetP => "Device:Q_PMOS_GSD",
+        ComponentKind::BjtNpn => "Device:Q_NPN_CBE",
+        ComponentKind::OpAmp => "Amplifier_Operational:LM358",
+        ComponentKind::Switch => "Switch:SW_SPST",
+        ComponentKind::VoltageSource | ComponentKind::Clock => "Simulation_SPICE:VDC",
+        ComponentKind::CurrentSource => "Simulation_SPICE:IDC",
+        ComponentKind::LogicAnd => "74xx:74HC08",
+        ComponentKind::LogicOr => "74xx:74HC32",
+        ComponentKind::LogicNot => "74xx:74HC04",
+        ComponentKind::LogicNand => "74xx:74HC00",
+        ComponentKind::LogicXor => "74xx:74HC86",
+        ComponentKind::Ground => "power:GND",
+        ComponentKind::Probe => "Connector:TestPoint",
+    }
+}
+
+fn kicad_layer_name(layer: CopperLayer) -> &'static str {
+    match layer {
+        CopperLayer::Top => "F.Cu",
+        CopperLayer::Inner1 => "In1.Cu",
+        CopperLayer::Inner2 => "In2.Cu",
+        CopperLayer::Bottom => "B.Cu",
+    }
+}
+
+fn is_dnp_comp(comp: &Component) -> bool {
+    comp.metadata
+        .get("dnp")
+        .map(|v| matches!(v.trim().to_ascii_lowercase().as_str(), "true" | "1" | "yes"))
+        .unwrap_or(false)
+}
+
+/// Exports an OpenCircuit `Circuit` as a deterministic KiCad 8/9 `.kicad_pcb` S-expression board
+/// (Edge.Cuts outline & cutouts, 4-layer stackup, nets, footprints with pads & DNP flags, copper segments,
+/// vias, mounting holes, keepout zones, and copper pour zones) that round-trips cleanly through `import_kicad_pcb`.
+pub fn export_kicad_pcb(circuit: &Circuit) -> String {
+    use std::collections::BTreeMap;
+    use std::fmt::Write;
+
+    let mut out = String::with_capacity(16 * 1024);
+    let ox = 150.0_f64; // Standard KiCad A4 board center offset (mm)
+    let oy = 100.0_f64;
+    let kx = |x: f64| ox + x;
+    let ky = |y: f64| oy + y;
+
+    let snap = crate::canonical::build_canonical_snapshot(circuit);
+    let _ = writeln!(out, "(kicad_pcb");
+    let _ = writeln!(out, "  (version 20240108)");
+    let _ = writeln!(out, "  (generator \"opencircuit\")");
+    let _ = writeln!(out, "  (generator_version \"0.10\")");
+    let _ = writeln!(out, "  (general (thickness {:.2}))", circuit.board.thickness_mm);
+    let _ = writeln!(out, "  (paper \"A4\")");
+    let _ = writeln!(out, "  (title_block");
+    let _ = writeln!(out, "    (title \"{}\")", kicad_escape(&circuit.name));
+    let _ = writeln!(out, "    (comment 1 \"OpenCircuit ID: {}\")", kicad_escape(&circuit.id));
+    let _ = writeln!(out, "    (comment 2 \"RFC-8785 source_sha256: {}\")", &snap.source_sha256[..16]);
+    let _ = writeln!(out, "  )");
+
+    out.push_str("  (layers\n");
+    out.push_str("    (0 \"F.Cu\" signal)\n");
+    if circuit.board.layer_count >= 4 {
+        out.push_str("    (1 \"In1.Cu\" power)\n");
+        out.push_str("    (2 \"In2.Cu\" power)\n");
+    }
+    out.push_str("    (31 \"B.Cu\" signal)\n");
+    out.push_str("    (36 \"B.SilkS\" user \"B.Silkscreen\")\n");
+    out.push_str("    (37 \"F.SilkS\" user \"F.Silkscreen\")\n");
+    out.push_str("    (38 \"B.Mask\" user)\n");
+    out.push_str("    (39 \"F.Mask\" user)\n");
+    out.push_str("    (44 \"Edge.Cuts\" user)\n");
+    out.push_str("    (46 \"B.CrtYd\" user \"B.Courtyard\")\n");
+    out.push_str("    (47 \"F.CrtYd\" user \"F.Courtyard\")\n");
+    out.push_str("  )\n");
+
+    // Deterministic sorted net table: (net 0 "") + 1..N
+    let mut net_ids: BTreeMap<String, usize> = BTreeMap::new();
+    let _ = writeln!(out, "  (net 0 \"\")");
+    for (idx, net) in circuit.nets.iter().enumerate() {
+        let nid = idx + 1;
+        net_ids.insert(net.name.clone(), nid);
+        let _ = writeln!(out, "  (net {nid} \"{}\")", kicad_escape(&net.name));
+    }
+
+    // Board outline on Edge.Cuts
+    let hw = circuit.board.width_mm * 0.5;
+    let hh = circuit.board.height_mm * 0.5;
+    if circuit.board.outline.len() >= 3 {
+        let n = circuit.board.outline.len();
+        for i in 0..n {
+            let a = circuit.board.outline[i];
+            let b = circuit.board.outline[(i + 1) % n];
+            let _ = writeln!(
+                out,
+                "  (gr_line (start {:.3} {:.3}) (end {:.3} {:.3}) (stroke (width 0.15) (type solid)) (layer \"Edge.Cuts\") (uuid \"{}\"))",
+                kx(a[0]),
+                ky(a[1]),
+                kx(b[0]),
+                ky(b[1]),
+                deterministic_uuid(&format!("{}:edge:{i}", circuit.id))
+            );
+        }
+    } else {
+        let _ = writeln!(
+            out,
+            "  (gr_rect (start {:.3} {:.3}) (end {:.3} {:.3}) (stroke (width 0.15) (type solid)) (fill none) (layer \"Edge.Cuts\") (uuid \"{}\"))",
+            kx(-hw),
+            ky(-hh),
+            kx(hw),
+            ky(hh),
+            deterministic_uuid(&format!("{}:edge_rect", circuit.id))
+        );
+    }
+
+    // Internal cutouts on Edge.Cuts
+    for cut in &circuit.board.cutouts {
+        let _ = writeln!(
+            out,
+            "  (gr_rect (start {:.3} {:.3}) (end {:.3} {:.3}) (stroke (width 0.15) (type solid)) (fill none) (layer \"Edge.Cuts\") (uuid \"{}\"))",
+            kx(cut.center_mm.x - cut.width_mm * 0.5),
+            ky(cut.center_mm.y - cut.height_mm * 0.5),
+            kx(cut.center_mm.x + cut.width_mm * 0.5),
+            ky(cut.center_mm.y + cut.height_mm * 0.5),
+            deterministic_uuid(&format!("{}:cutout:{}", circuit.id, cut.id))
+        );
+    }
+
+    // Footprints (components)
+    for comp in &circuit.components {
+        let fp_name = kicad_footprint_name(comp.footprint, comp.kind);
+        let dnp = is_dnp_comp(comp);
+        let uid = deterministic_uuid(&format!("{}:fp:{}", circuit.id, comp.id));
+        let _ = writeln!(
+            out,
+            "  (footprint \"{fp_name}\" (layer \"F.Cu\") (uuid \"{uid}\")"
+        );
+        let _ = writeln!(
+            out,
+            "    (at {:.3} {:.3} {:.1})",
+            kx(comp.position_mm.x),
+            ky(comp.position_mm.y),
+            comp.rotation_deg
+        );
+        let _ = writeln!(
+            out,
+            "    (property \"Reference\" \"{}\" (at 0 -2.5 0) (layer \"F.SilkS\"))",
+            kicad_escape(&comp.id)
+        );
+        let _ = writeln!(
+            out,
+            "    (property \"Value\" \"{}\" (at 0 2.5 0) (layer \"F.Fab\"))",
+            kicad_escape(&comp.label)
+        );
+        if !comp.part_number.is_empty() {
+            let _ = writeln!(
+                out,
+                "    (property \"MPN\" \"{}\" (at 0 4.0 0) (layer \"F.Fab\"))",
+                kicad_escape(&comp.part_number)
+            );
+        }
+        if dnp {
+            out.push_str("    (attr smd dnp exclude_from_bom)\n");
+        }
+        let is_tht = matches!(
+            comp.footprint,
+            PackageFootprint::AxialTht
+                | PackageFootprint::ElectrolyticRadial
+                | PackageFootprint::Led5mm
+                | PackageFootprint::To220
+                | PackageFootprint::Dip8
+                | PackageFootprint::Terminal2P
+        );
+        for (pi, pin) in comp.pins.iter().enumerate() {
+            let nid = net_ids.get(&pin.net_name).copied().unwrap_or(0);
+            let nname = if nid > 0 { pin.net_name.as_str() } else { "" };
+            let pnum = pi + 1;
+            if is_tht {
+                let _ = writeln!(
+                    out,
+                    "    (pad \"{pnum}\" thru_hole circle (at {:.3} {:.3}) (size 1.7 1.7) (drill 1.0) (layers \"*.Cu\" \"*.Mask\") (net {nid} \"{}\"))",
+                    pin.local_position_mm.x,
+                    pin.local_position_mm.y,
+                    kicad_escape(nname)
+                );
+            } else {
+                let _ = writeln!(
+                    out,
+                    "    (pad \"{pnum}\" smd rect (at {:.3} {:.3}) (size 1.0 1.2) (layers \"F.Cu\" \"F.Paste\" \"F.Mask\") (net {nid} \"{}\"))",
+                    pin.local_position_mm.x,
+                    pin.local_position_mm.y,
+                    kicad_escape(nname)
+                );
+            }
+        }
+        out.push_str("  )\n");
+    }
+
+    // Connectors
+    for conn in &circuit.connectors {
+        let uid = deterministic_uuid(&format!("{}:conn:{}", circuit.id, conn.id));
+        let pitch = conn.family.pitch_mm();
+        let n = conn.pins.len().max(1);
+        let _ = writeln!(
+            out,
+            "  (footprint \"Connector_PinHeader_2.54mm:PinHeader_1x{:02}_P{:.2}mm_Vertical\" (layer \"F.Cu\") (uuid \"{uid}\")",
+            n, pitch
+        );
+        let _ = writeln!(
+            out,
+            "    (at {:.3} {:.3} {:.1})",
+            kx(conn.position_mm.x),
+            ky(conn.position_mm.y),
+            conn.rotation_deg
+        );
+        let _ = writeln!(
+            out,
+            "    (property \"Reference\" \"{}\" (at 0 -3.0 0) (layer \"F.SilkS\"))",
+            kicad_escape(&conn.id)
+        );
+        let _ = writeln!(
+            out,
+            "    (property \"Value\" \"{}\" (at 0 3.0 0) (layer \"F.Fab\"))",
+            kicad_escape(&conn.label)
+        );
+        for (i, pin) in conn.pins.iter().enumerate() {
+            let lx = (i as f64 - (n as f64 - 1.0) * 0.5) * pitch;
+            let nid = net_ids.get(&pin.net).copied().unwrap_or(0);
+            let nname = if nid > 0 { pin.net.as_str() } else { "" };
+            let _ = writeln!(
+                out,
+                "    (pad \"{}\" thru_hole circle (at {:.3} 0) (size 1.7 1.7) (drill 1.0) (layers \"*.Cu\" \"*.Mask\") (net {nid} \"{}\"))",
+                pin.pin,
+                lx,
+                kicad_escape(nname)
+            );
+        }
+        out.push_str("  )\n");
+    }
+
+    // Mounting Holes
+    for mh in &circuit.board.mounting_holes {
+        let uid = deterministic_uuid(&format!("{}:mh:{}", circuit.id, mh.id));
+        let pad_kind = if mh.plated { "thru_hole" } else { "np_thru_hole" };
+        let _ = writeln!(
+            out,
+            "  (footprint \"MountingHole:MountingHole_{:.1}mm\" (layer \"F.Cu\") (uuid \"{uid}\") (at {:.3} {:.3})",
+            mh.drill_mm,
+            kx(mh.position_mm.x),
+            ky(mh.position_mm.y)
+        );
+        let _ = writeln!(
+            out,
+            "    (property \"Reference\" \"{}\" (at 0 -4.0 0) (layer \"F.SilkS\"))",
+            kicad_escape(&mh.id)
+        );
+        let _ = writeln!(
+            out,
+            "    (pad \"1\" {pad_kind} circle (at 0 0) (size {:.2} {:.2}) (drill {:.2}) (layers \"*.Cu\" \"*.Mask\"))",
+            mh.pad_mm, mh.pad_mm, mh.drill_mm
+        );
+        out.push_str("  )\n");
+    }
+
+    // Copper trace segments
+    let mut seg_idx = 0usize;
+    for tr in &circuit.traces {
+        let nid = net_ids.get(&tr.net_name).copied().unwrap_or(0);
+        let lname = kicad_layer_name(tr.layer);
+        for pair in tr.points_mm.windows(2) {
+            seg_idx += 1;
+            let _ = writeln!(
+                out,
+                "  (segment (start {:.3} {:.3}) (end {:.3} {:.3}) (width {:.3}) (layer \"{lname}\") (net {nid}) (uuid \"{}\"))",
+                kx(pair[0].x),
+                ky(pair[0].y),
+                kx(pair[1].x),
+                ky(pair[1].y),
+                tr.width_mm,
+                deterministic_uuid(&format!("{}:seg:{seg_idx}", circuit.id))
+            );
+        }
+    }
+
+    // Vias
+    for (vi, via) in circuit.vias.iter().enumerate() {
+        let nid = net_ids.get(&via.net_name).copied().unwrap_or(0);
+        let _ = writeln!(
+            out,
+            "  (via (at {:.3} {:.3}) (size {:.3}) (drill {:.3}) (layers \"F.Cu\" \"B.Cu\") (net {nid}) (uuid \"{}\"))",
+            kx(via.position_mm.x),
+            ky(via.position_mm.y),
+            via.outer_diameter_mm,
+            via.drill_diameter_mm,
+            deterministic_uuid(&format!("{}:via:{vi}", circuit.id))
+        );
+    }
+
+    // Keepout zones
+    for ko in &circuit.board.keepouts {
+        let x0 = kx(ko.center_mm.x - ko.width_mm * 0.5);
+        let y0 = ky(ko.center_mm.y - ko.height_mm * 0.5);
+        let x1 = kx(ko.center_mm.x + ko.width_mm * 0.5);
+        let y1 = ky(ko.center_mm.y + ko.height_mm * 0.5);
+        let _ = writeln!(
+            out,
+            "  (zone (net 0) (net_name \"\") (layers \"F.Cu\" \"B.Cu\") (uuid \"{}\") (keepout (tracks not_allowed) (vias not_allowed) (pads allowed) (copperpour not_allowed) (footprints allowed)) (polygon (pts (xy {x0:.2} {y0:.2}) (xy {x1:.2} {y0:.2}) (xy {x1:.2} {y1:.2}) (xy {x0:.2} {y1:.2}))))",
+            deterministic_uuid(&format!("{}:ko:{}", circuit.id, ko.id))
+        );
+    }
+
+    // GND Copper Pour
+    if circuit.board.gnd_copper_pour {
+        let gnd_nid = net_ids.get("GND").copied().unwrap_or(0);
+        let _ = writeln!(
+            out,
+            "  (zone (net {gnd_nid}) (net_name \"GND\") (layer \"B.Cu\") (uuid \"{}\") (polygon (pts (xy {:.2} {:.2}) (xy {:.2} {:.2}) (xy {:.2} {:.2}) (xy {:.2} {:.2}))))",
+            deterministic_uuid(&format!("{}:gnd_pour", circuit.id)),
+            kx(-hw + 0.5),
+            ky(-hh + 0.5),
+            kx(hw - 0.5),
+            ky(-hh + 0.5),
+            kx(hw - 0.5),
+            ky(hh - 0.5),
+            kx(-hw + 0.5),
+            ky(hh - 0.5)
+        );
+    }
+
+    out.push_str(")\n");
+    out
+}
+
+/// Exports an OpenCircuit `Circuit` as a deterministic KiCad 8/9 `.kicad_sch` S-expression schematic
+/// with embedded `lib_symbols`, placed component symbols (RefDes, Value, Footprint, MPN, DNP),
+/// connector blocks, global net labels, orthogonal wires, and RFC-8785 provenance metadata.
+pub fn export_kicad_sch(circuit: &Circuit) -> String {
+    use std::collections::{BTreeMap, BTreeSet};
+    use std::fmt::Write;
+
+    let snap = crate::canonical::build_canonical_snapshot(circuit);
+    let mut out = String::with_capacity(14 * 1024);
+
+    let _ = writeln!(out, "(kicad_sch");
+    let _ = writeln!(out, "  (version 20231120)");
+    let _ = writeln!(out, "  (generator \"opencircuit\")");
+    let _ = writeln!(out, "  (generator_version \"0.10\")");
+    let _ = writeln!(
+        out,
+        "  (uuid \"{}\")",
+        deterministic_uuid(&format!("{}:sch_root", circuit.id))
+    );
+    let _ = writeln!(out, "  (paper \"A4\")");
+    let _ = writeln!(out, "  (title_block");
+    let _ = writeln!(out, "    (title \"{}\")", kicad_escape(&circuit.name));
+    let _ = writeln!(out, "    (comment 1 \"OpenCircuit ID: {}\")", kicad_escape(&circuit.id));
+    let _ = writeln!(out, "    (comment 2 \"source_sha256: {}\")", &snap.source_sha256[..16]);
+    let _ = writeln!(out, "    (comment 3 \"sim_semantic_sha256: {}\")", &snap.sim_semantic_sha256[..16]);
+    let _ = writeln!(out, "  )");
+
+    // Collect distinct library symbol IDs used in this schematic
+    let mut used_libs: BTreeSet<&'static str> = BTreeSet::new();
+    for comp in &circuit.components {
+        used_libs.insert(kicad_symbol_lib_id(comp.kind));
+    }
+    out.push_str("  (lib_symbols\n");
+    for lib_id in &used_libs {
+        let _ = writeln!(
+            out,
+            "    (symbol \"{lib_id}\" (in_bom yes) (on_board yes)\n      (property \"Reference\" \"U\" (at 0 2.54 0) (effects (font (size 1.27 1.27))))\n      (property \"Value\" \"{lib_id}\" (at 0 -2.54 0) (effects (font (size 1.27 1.27))))\n      (symbol \"{lib_id}_0_1\" (rectangle (start -2.54 -2.54) (end 2.54 2.54) (stroke (width 0.254)) (fill (type background))))\n      (symbol \"{lib_id}_1_1\" (pin passive line (at -5.08 0 0) (length 2.54) (name \"1\") (number \"1\")) (pin passive line (at 5.08 0 180) (length 2.54) (name \"2\") (number \"2\")))\n    )"
+        );
+    }
+    out.push_str("  )\n");
+
+    // Map board mm coordinates onto KiCad A4 schematic grid (2.54mm multiples)
+    let snap254 = |v: f64| (v / 2.54).round() * 2.54;
+    let sx = |x_mm: f64| snap254(148.5 + x_mm * 1.8).clamp(25.4, 271.78);
+    let sy = |y_mm: f64| snap254(105.0 + y_mm * 1.8).clamp(25.4, 185.42);
+
+    let mut net_anchors: BTreeMap<String, Vec<(f64, f64)>> = BTreeMap::new();
+
+    for comp in &circuit.components {
+        let cx = sx(comp.position_mm.x);
+        let cy = sy(comp.position_mm.y);
+        let lib_id = kicad_symbol_lib_id(comp.kind);
+        let fp_name = kicad_footprint_name(comp.footprint, comp.kind);
+        let dnp = is_dnp_comp(comp);
+        let uid = deterministic_uuid(&format!("{}:sch_sym:{}", circuit.id, comp.id));
+
+        let _ = writeln!(
+            out,
+            "  (symbol (lib_id \"{lib_id}\") (at {cx:.2} {cy:.2} 0) (unit 1) (exclude_from_sim {}) (in_bom {}) (on_board yes) (dnp {}) (uuid \"{uid}\")",
+            if dnp { "yes" } else { "no" },
+            if dnp { "no" } else { "yes" },
+            if dnp { "yes" } else { "no" }
+        );
+        let _ = writeln!(
+            out,
+            "    (property \"Reference\" \"{}\" (at {:.2} {:.2} 0) (effects (font (size 1.27 1.27))))",
+            kicad_escape(&comp.id),
+            cx,
+            cy - 3.81
+        );
+        let _ = writeln!(
+            out,
+            "    (property \"Value\" \"{}\" (at {:.2} {:.2} 0) (effects (font (size 1.27 1.27))))",
+            kicad_escape(&comp.label),
+            cx,
+            cy + 3.81
+        );
+        let _ = writeln!(
+            out,
+            "    (property \"Footprint\" \"{fp_name}\" (at {cx:.2} {cy:.2} 0) (effects (font (size 1.27 1.27)) hide))"
+        );
+        if !comp.part_number.is_empty() {
+            let _ = writeln!(
+                out,
+                "    (property \"MPN\" \"{}\" (at {cx:.2} {cy:.2} 0) (effects (font (size 1.27 1.27)) hide))",
+                kicad_escape(&comp.part_number)
+            );
+        }
+        for (pi, pin) in comp.pins.iter().enumerate() {
+            let pnum = pi + 1;
+            let _ = writeln!(
+                out,
+                "    (pin \"{pnum}\" (uuid \"{}\"))",
+                deterministic_uuid(&format!("{}:sch_pin:{}:{pnum}", circuit.id, comp.id))
+            );
+            let px = if pi == 0 { cx - 5.08 } else { cx + 5.08 };
+            let py = if pi >= 2 { cy + 2.54 * (pi as f64 - 1.0) } else { cy };
+            if !pin.net_name.trim().is_empty() {
+                net_anchors
+                    .entry(pin.net_name.clone())
+                    .or_default()
+                    .push((px, py));
+            }
+        }
+        out.push_str("  )\n");
+    }
+
+    // Orthogonal Manhattan wires + global net labels for every net
+    let mut wire_idx = 0usize;
+    let mut lbl_idx = 0usize;
+    for (net_name, pts) in &net_anchors {
+        let mut sorted = pts.clone();
+        sorted.sort_by(|a, b| a.0.total_cmp(&b.0).then_with(|| a.1.total_cmp(&b.1)));
+        let is_gnd = net_name.eq_ignore_ascii_case("GND") || net_name == "0";
+        if !is_gnd {
+            for pair in sorted.windows(2) {
+                let (x1, y1) = pair[0];
+                let (x2, y2) = pair[1];
+                let mx = snap254((x1 + x2) * 0.5);
+                wire_idx += 1;
+                let _ = writeln!(
+                    out,
+                    "  (wire (pts (xy {x1:.2} {y1:.2}) (xy {mx:.2} {y1:.2})) (stroke (width 0) (type default)) (uuid \"{}\"))",
+                    deterministic_uuid(&format!("{}:wire_h1:{wire_idx}", circuit.id))
+                );
+                if (y1 - y2).abs() > 0.01 {
+                    wire_idx += 1;
+                    let _ = writeln!(
+                        out,
+                        "  (wire (pts (xy {mx:.2} {y1:.2}) (xy {mx:.2} {y2:.2})) (stroke (width 0) (type default)) (uuid \"{}\"))",
+                        deterministic_uuid(&format!("{}:wire_v:{wire_idx}", circuit.id))
+                    );
+                }
+                wire_idx += 1;
+                let _ = writeln!(
+                    out,
+                    "  (wire (pts (xy {mx:.2} {y2:.2}) (xy {x2:.2} {y2:.2})) (stroke (width 0) (type default)) (uuid \"{}\"))",
+                    deterministic_uuid(&format!("{}:wire_h2:{wire_idx}", circuit.id))
+                );
+            }
+        }
+        // Place clean net labels at anchor points
+        let label_targets: Vec<(f64, f64)> = if is_gnd {
+            sorted.clone()
+        } else {
+            sorted.first().copied().into_iter().collect()
+        };
+        for (lx, ly) in label_targets {
+            lbl_idx += 1;
+            let _ = writeln!(
+                out,
+                "  (global_label \"{}\" (shape passive) (at {lx:.2} {ly:.2} 0) (effects (font (size 1.27 1.27))) (uuid \"{}\"))",
+                kicad_escape(net_name),
+                deterministic_uuid(&format!("{}:glabel:{lbl_idx}", circuit.id))
+            );
+        }
+    }
+
+    out.push_str("  (sheet_instances (path \"/\" (page \"1\")))\n");
+    out.push_str(")\n");
+    out
+}

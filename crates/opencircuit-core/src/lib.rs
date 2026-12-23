@@ -75,7 +75,7 @@ pub use hierarchy::{
     SubCircuitBlockMeta,
 };
 pub use ipc2581::export_ipc2581_xml;
-pub use kicad::{import_kicad_pcb, sample_kicad_pcb};
+pub use kicad::{export_kicad_pcb, export_kicad_sch, import_kicad_pcb, sample_kicad_pcb};
 pub use layout::{
     component_courtyard_half, compute_hpwl_mm, compute_total_trace_length_mm,
     count_courtyard_overlaps, estimate_trace_resistance_ohms, optimize_placement,
@@ -453,5 +453,21 @@ nets:
         assert!(pdf_txt.contains("OPENCIRCUIT MANUFACTURING BOM"));
         let snap = build_canonical_snapshot(&base);
         assert!(pdf_txt.contains(&snap.source_sha256));
+
+        // 7. Bidirectional KiCad 8/9 (.kicad_sch + .kicad_pcb -> re-import round-trip)
+        let ksch1 = export_kicad_sch(&base);
+        let ksch2 = export_kicad_sch(&base);
+        assert_eq!(ksch1, ksch2, "KiCad schematic must be deterministic");
+        assert!(ksch1.starts_with("(kicad_sch\n"));
+        assert!(ksch1.contains("(version 20231120)"));
+        assert!(ksch1.contains("(lib_symbols"));
+        assert!(ksch1.contains("(global_label "));
+
+        let kpcb1 = export_kicad_pcb(&base);
+        let kpcb2 = export_kicad_pcb(&base);
+        assert_eq!(kpcb1, kpcb2, "KiCad PCB must be deterministic");
+        assert!(kpcb1.starts_with("(kicad_pcb\n"));
+        let reimported = import_kicad_pcb(&kpcb1).expect("exported .kicad_pcb must round-trip cleanly");
+        assert!(reimported.components.len() >= base.components.len());
     }
 }

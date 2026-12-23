@@ -652,6 +652,22 @@ impl McpServer {
                             "header": String::from_utf8_lossy(&pdf[..8.min(pdf.len())])
                         }))
                     }
+                    "kicad_sch" => {
+                        let content = core::export_kicad_sch(c);
+                        Ok(json!({
+                            "format": "kicad_sch",
+                            "bytes": content.len(),
+                            "content": content
+                        }))
+                    }
+                    "kicad_pcb" => {
+                        let content = core::export_kicad_pcb(c);
+                        Ok(json!({
+                            "format": "kicad_pcb",
+                            "bytes": content.len(),
+                            "content": content
+                        }))
+                    }
                     "ipc2581" => Ok(json!({
                         "format": "ipc2581",
                         "bytes": core::export_ipc2581_xml(c).len(),
@@ -1557,7 +1573,7 @@ fn tool_definitions() -> Vec<Value> {
                 "type": "object",
                 "properties": {
                     "circuit_id": { "type": "string" },
-                    "format": { "type": "string", "enum": ["cam_manifest", "bom_csv", "spice", "spice_subckt", "assembly_svg", "schematic_svg", "printpack_pdf", "ipc2581", "step", "canonical_v2"], "default": "cam_manifest" }
+                    "format": { "type": "string", "enum": ["cam_manifest", "bom_csv", "spice", "spice_subckt", "assembly_svg", "schematic_svg", "printpack_pdf", "kicad_sch", "kicad_pcb", "ipc2581", "step", "canonical_v2"], "default": "cam_manifest" }
                 }
             }
         }),

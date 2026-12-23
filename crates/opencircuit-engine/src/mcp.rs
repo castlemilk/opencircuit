@@ -1132,6 +1132,10 @@ impl McpServer {
                     .get("include_dossier")
                     .and_then(|v| v.as_bool())
                     .unwrap_or(false);
+                let include_release_bundle = args
+                    .get("include_release_bundle")
+                    .and_then(|v| v.as_bool())
+                    .unwrap_or(false);
                 let manifest = opencircuit_core::parse_system_manifest(yaml_src)?;
                 let mut sim_thermal = std::collections::HashMap::new();
                 if let Ok(raw_boards) = opencircuit_core::compile_system_boards(&manifest) {
@@ -1158,6 +1162,16 @@ impl McpServer {
                 } else {
                     None
                 };
+                let bundle_summary = if include_release_bundle {
+                    let (_zip, summary) = opencircuit_core::build_system_release_zip_bytes(
+                        &manifest,
+                        Some(yaml_src),
+                        Some(&sim_thermal),
+                    )?;
+                    Some(summary)
+                } else {
+                    None
+                };
                 let mut val = serde_json::to_value(report)
                     .map_err(|e| format!("Serialize error: {e}"))?;
                 if include_step {
@@ -1170,6 +1184,11 @@ impl McpServer {
                 if let Some(md) = dossier_md {
                     if let Some(obj) = val.as_object_mut() {
                         obj.insert("system_signoff_md".into(), json!(md));
+                    }
+                }
+                if let Some(bs) = bundle_summary {
+                    if let Some(obj) = val.as_object_mut() {
+                        obj.insert("release_bundle".into(), serde_json::to_value(bs).unwrap_or(Value::Null));
                     }
                 }
                 Ok(val)
@@ -1605,7 +1624,8 @@ fn tool_definitions() -> Vec<Value> {
                 "properties": {
                     "system_yaml": { "type": "string", "description": "Multi-board `opencircuit_system: v1` YAML or JSON manifest (omit to verify the built-in 2-board Industrial Controller + Remote Sensor showcase)" },
                     "include_step": { "type": "boolean", "default": false, "description": "When true, include combined ISO-10303-21 STEP AP214 multi-board mechanical assembly (`system_step_ap214`) with all PCBs, components, connectors, and brass standoffs" },
-                    "include_dossier": { "type": "boolean", "default": false, "description": "When true, include an executive Markdown 5-gate Hardware System Sign-Off Dossier (`system_signoff_md`) covering Board DRC + SYS-501..504, receipts, IR drop table, and System BOM" }
+                    "include_dossier": { "type": "boolean", "default": false, "description": "When true, include an executive Markdown 5-gate Hardware System Sign-Off Dossier (`system_signoff_md`) covering Board DRC + SYS-501..504, receipts, IR drop table, and System BOM" },
+                    "include_release_bundle": { "type": "boolean", "default": false, "description": "When true, build the deterministic multi-board Release `.zip` archive (per-board CAM packs + STEP + dossier + BOM + wirelist + SHA256SUMS.txt) and return its audit manifest (`release_bundle`)" }
                 }
             }
         }),

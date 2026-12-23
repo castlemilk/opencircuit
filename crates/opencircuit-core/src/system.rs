@@ -1271,6 +1271,91 @@ pub fn export_system_signoff_markdown(rep: &SystemVerificationReport) -> String 
     md
 }
 
+/// Audit manifest summary for a deterministic multi-board System Release `.zip` bundle.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct SystemReleaseBundleSummary {
+    pub system_id: String,
+    pub system_sha256: String,
+    pub zip_bytes_len: usize,
+    pub zip_sha256: String,
+    pub file_count: usize,
+    pub files: Vec<String>,
+    pub sha256sums_txt: String,
+}
+
+/// Packages an entire multi-board hardware system into a single deterministic PKZIP release bundle:
+/// - `system_manifest.yaml`
+/// - `system_signoff.md` (5-gate `SYS-501..504` release dossier)
+/// - `system_bom.csv` & `system_wirelist.csv`
+/// - `<system_id>.assembly.step` (combined ISO-10303-21 AP214 mechanical assembly)
+/// - `boards/<board_id>/cam/*` (per-board RS-274X Gerbers, Excellon drill, CPL, testpoints, wirelist)
+/// - `boards/<board_id>/<board_id>.canonical.v2.json` (RFC-8785 canonical design receipt)
+/// - `SHA256SUMS.txt` (FIPS 180-4 SHA-256 digest of every artifact in the archive)
+pub fn build_system_release_zip_bytes(
+    manifest: &SystemManifest,
+    raw_manifest_yaml: Option<&str>,
+    sim_board_thermal: Option<&HashMap<String, (f64, f64)>>,
+) -> Result<(Vec<u8>, SystemReleaseBundleSummary), String> {
+    let report = compile_and_verify_system_with_powers(manifest, sim_board_thermal)?;
+    let boards = compile_system_boards(manifest)?;
+    let dossier_md = export_system_signoff_markdown(&report);
+    let step_ap214 = crate::step_export::export_system_step_ap214(manifest)?;
+    let manifest_yaml = match raw_manifest_yaml {
+        Some(s) if !s.trim().is_empty() => s.to_string(),
+        _ => serde_yaml::to_string(manifest).map_err(|e| format!("YAML serialize error: {e}"))?,
+    };
+
+    let slug = manifest.id.replace(' ', "_");
+    let mut files_map: BTreeMap<String, Vec<u8>> = BTreeMap::new();
+    files_map.insert("system_manifest.yaml".into(), manifest_yaml.into_bytes());
+    files_map.insert("system_signoff.md".into(), dossier_md.into_bytes());
+    files_map.insert("system_bom.csv".into(), report.system_bom_csv.clone().into_bytes());
+    files_map.insert("system_wirelist.csv".into(), report.system_wirelist_csv.clone().into_bytes());
+    files_map.insert(format!("{slug}.assembly.step"), step_ap214.into_bytes());
+
+    for (node, circuit) in &boards {
+        let bslug = node.id.replace(' ', "_");
+        let cam = crate::cam::generate_cam_package(circuit);
+        for f in cam.files {
+            files_map.insert(format!("boards/{bslug}/cam/{}", f.filename), f.content.into_bytes());
+        }
+        let snap = build_canonical_snapshot(circuit);
+        let snap_val = serde_json::to_value(&snap).unwrap_or(serde_json::Value::Null);
+        let canon_json = to_canonical_json(&snap_val);
+        files_map.insert(
+            format!("boards/{bslug}/{bslug}.canonical.v2.json"),
+            canon_json.into_bytes(),
+        );
+    }
+
+    // Build standard GNU sha256sum-compatible `SHA256SUMS.txt` over all sorted archive members
+    let mut sums = String::with_capacity(files_map.len() * 96);
+    for (path, bytes) in &files_map {
+        let digest = sha256_hex(bytes);
+        let _ = writeln!(sums, "{digest}  {path}");
+    }
+    files_map.insert("SHA256SUMS.txt".into(), sums.as_bytes().to_vec());
+
+    let entries: Vec<(&str, &[u8])> = files_map
+        .iter()
+        .map(|(k, v)| (k.as_str(), v.as_slice()))
+        .collect();
+    let zip_bytes = crate::cam::build_zip_from_entries(&entries);
+    let zip_sha256 = sha256_hex(&zip_bytes);
+    let file_names: Vec<String> = files_map.keys().cloned().collect();
+
+    let summary = SystemReleaseBundleSummary {
+        system_id: manifest.id.clone(),
+        system_sha256: report.system_sha256,
+        zip_bytes_len: zip_bytes.len(),
+        zip_sha256,
+        file_count: file_names.len(),
+        files: file_names,
+        sha256sums_txt: sums,
+    };
+    Ok((zip_bytes, summary))
+}
+
 /// Built-in 2-board showcase manifest (`Controller Mainboard` + `Remote Schmitt Sensor Node` linked by a 350mm 22 AWG shielded loom).
 pub fn sample_dual_board_system_yaml() -> &'static str {
     r#"opencircuit_system: v1
@@ -1510,5 +1595,27 @@ mod tests {
         assert!(md.contains(&rep.system_sha256));
         assert!(md.contains("Consolidated System BOM"));
         assert!(md.contains("B3B-XH-A"));
+    }
+
+    #[test]
+    fn system_release_zip_bundle_contains_all_boards_cam_step_dossier_and_sha256sums() {
+        let raw = sample_stacked_mezzanine_system_yaml();
+        let manifest = parse_system_manifest(raw).unwrap();
+        let (zip1, sum1) = build_system_release_zip_bytes(&manifest, Some(raw), None).unwrap();
+        let (zip2, sum2) = build_system_release_zip_bytes(&manifest, Some(raw), None).unwrap();
+        // Valid PKZIP header & 100% deterministic byte-for-byte reproducibility!
+        assert_eq!(&zip1[0..4], b"PK\x03\x04");
+        assert_eq!(zip1, zip2);
+        assert_eq!(sum1.zip_sha256, sum2.zip_sha256);
+        assert!(sum1.file_count >= 25, "expected >=25 files across 2 CAM packs + system docs, got {}", sum1.file_count);
+        assert!(sum1.files.iter().any(|f| f == "SHA256SUMS.txt"));
+        assert!(sum1.files.iter().any(|f| f == "system_signoff.md"));
+        assert!(sum1.files.iter().any(|f| f == "system_bom.csv"));
+        assert!(sum1.files.iter().any(|f| f == "system_wirelist.csv"));
+        assert!(sum1.files.iter().any(|f| f.ends_with(".assembly.step")));
+        assert!(sum1.files.iter().any(|f| f.starts_with("boards/carrier_main/cam/") && f.ends_with(".gtl")));
+        assert!(sum1.files.iter().any(|f| f.starts_with("boards/remote_sensor/cam/") && f.ends_with(".testpoints.csv")));
+        assert!(sum1.files.iter().any(|f| f == "boards/remote_sensor/remote_sensor.canonical.v2.json"));
+        assert!(sum1.sha256sums_txt.contains("system_signoff.md"));
     }
 }

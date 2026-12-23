@@ -889,10 +889,11 @@ analyses:
     id: "19_multiboard_system_assembly_ir_drop_bom",
     title: "Pillar 10: Multi-Board System Assembly, SYS-501/502 IR Drop & Unified BOM",
     async run(client) {
-      // 1. Verify built-in 2-board showcase system + combined AP214 STEP assembly + 5-gate Sign-Off Dossier
+      // 1. Verify built-in 2-board showcase system + AP214 STEP + 5-gate Dossier + Release .ZIP audit bundle
       const okRes = await callTool(client, "verify_system_assembly", {
         include_step: true,
         include_dossier: true,
+        include_release_bundle: true,
       });
       const s = okRes.structuredContent;
       const stepStr = String(s.system_step_ap214 || "");
@@ -907,6 +908,11 @@ analyses:
         dossierStr.includes("SYS-501") &&
         dossierStr.includes("SYS-504") &&
         dossierStr.includes(String(s.system_sha256 || ""));
+      const rb = s.release_bundle || {};
+      const hasBundle =
+        Number(rb.file_count || 0) >= 25 &&
+        String(rb.zip_sha256 || "").length === 64 &&
+        String(rb.sha256sums_txt || "").includes("system_signoff.md");
       // 2. Verify adversarial polarity short + thin 30 AWG overload + tight lid + sealed overheat triggers SYS-501/502/503/504
       const badYaml = `opencircuit_system: v1
 id: sys_bad_test
@@ -952,6 +958,7 @@ interconnects:
         String(s.system_wirelist_csv || "").includes("H_SYS_1,W_3V3") &&
         hasStep &&
         hasDossier &&
+        hasBundle &&
         b.passed === false &&
         hasSys501 &&
         hasSys502 &&
@@ -961,7 +968,7 @@ interconnects:
         ok,
         drc_errors: s.error_count ?? 99,
         turns: 2,
-        detail: `${s.board_count} PCBs · ΔVmax=${s.worst_vdrop_mv}mV · ${(s.bom || []).length} SKUs · STEP ${(stepStr.length / 1024).toFixed(0)}KB · SYS-501..504`,
+        detail: `${s.board_count} PCBs · ΔVmax=${s.worst_vdrop_mv}mV · ${rb.file_count} ZIP files (${(Number(rb.zip_bytes_len || 0) / 1024).toFixed(0)}KB) · SYS-501..504`,
       };
     },
   },

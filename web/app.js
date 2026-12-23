@@ -11114,6 +11114,24 @@ function wireProStudioFeatures() {
       setWhisper(`System Dossier export error: ${e}`);
     }
   });
+  el("btn-sys-export-zip")?.addEventListener("click", () => {
+    if (!state.engine?.export_system_release_zip_bytes) return;
+    try {
+      const src = el("v2-system-yaml")?.value || "";
+      const bytes = state.engine.export_system_release_zip_bytes(src);
+      const slug = (lastSystemReport?.system_id || "opencircuit_system").replace(/[^a-zA-Z0-9_-]/g, "_");
+      const blob = new Blob([bytes], { type: "application/zip" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `${slug}.release.zip`;
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      setWhisper(`Exported deterministic multi-board Release .ZIP (${(bytes.length / 1024).toFixed(1)} KB · CAM + STEP + Dossier + SHA256SUMS.txt)`);
+    } catch (e) {
+      setWhisper(`System Release ZIP error: ${e}`);
+    }
+  });
   el("btn-sys-exit-3d")?.addEventListener("click", () => {
     state.engine?.exit_system_3d_mode?.();
     el("v2-system-editor-wrap")?.classList.add("hidden");

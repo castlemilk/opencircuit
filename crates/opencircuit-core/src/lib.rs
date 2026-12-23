@@ -29,7 +29,8 @@ pub mod yaml_ir;
 pub use altium::{import_altium_ascii, sample_altium_ascii};
 pub use autorouter::autoroute_board;
 pub use cam::{
-    build_fab_zip_bytes, export_board_obj, export_excellon_drill, export_gerber_copper,
+    build_fab_zip_bytes, build_zip_from_entries, export_board_obj, export_excellon_drill,
+    export_gerber_copper,
     export_gerber_outline, export_gerber_paste, export_gerber_silkscreen,
     export_gerber_soldermask, export_harness_wirelist_csv, export_pick_and_place_csv,
     export_testpoints_csv,
@@ -96,12 +97,14 @@ pub use stackup::{
 };
 pub use step_export::{export_board_step_ap214, export_system_step_ap214};
 pub use system::{
-    compile_and_verify_system, compile_and_verify_system_with_powers, compile_system_boards,
-    export_system_signoff_markdown, parse_system_manifest, sample_dual_board_system_yaml,
-    sample_stacked_mezzanine_system_yaml, EnclosureMaterial, SystemAssertion, SystemAssertionKind, SystemAssertionOutcome,
+    build_system_release_zip_bytes, compile_and_verify_system,
+    compile_and_verify_system_with_powers, compile_system_boards, export_system_signoff_markdown,
+    parse_system_manifest, sample_dual_board_system_yaml, sample_stacked_mezzanine_system_yaml,
+    EnclosureMaterial, SystemAssertion, SystemAssertionKind, SystemAssertionOutcome,
     SystemBoardNode, SystemBoardSummary, SystemBomRow, SystemEnclosureSpec,
-    SystemEnclosureSummary, SystemInterconnect, SystemIssue, SystemManifest, SystemThermalSummary,
-    SystemVerificationReport, SystemWireLink, SystemWireOutcome,
+    SystemEnclosureSummary, SystemInterconnect, SystemIssue, SystemManifest,
+    SystemReleaseBundleSummary, SystemThermalSummary, SystemVerificationReport, SystemWireLink,
+    SystemWireOutcome,
 };
 pub use yaml_ir::{compile_yaml, compile_yaml_with_variant, export_yaml, YamlCompileError};
 

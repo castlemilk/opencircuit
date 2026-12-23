@@ -3131,6 +3131,39 @@ mod browser {
             Ok(opencircuit_core::export_system_signoff_markdown(&report))
         }
 
+        /// Packages the entire multi-board system (per-board CAM packs, combined STEP AP214,
+        /// 5-gate dossier, BOM, wirelist, canonical receipts, and SHA256SUMS.txt) into a deterministic PKZIP byte array.
+        pub fn export_system_release_zip_bytes(&self, system_yaml: &str) -> Result<Vec<u8>, JsValue> {
+            let src = if system_yaml.trim().is_empty() {
+                self.system_yaml_active
+                    .as_deref()
+                    .unwrap_or_else(|| opencircuit_core::sample_stacked_mezzanine_system_yaml())
+            } else {
+                system_yaml
+            };
+            let manifest = opencircuit_core::parse_system_manifest(src)
+                .map_err(|e| JsValue::from_str(&e))?;
+            let mut sim_thermal = std::collections::HashMap::new();
+            if let Ok(raw_boards) = opencircuit_core::compile_system_boards(&manifest) {
+                for (node, circuit) in raw_boards {
+                    let amb = circuit.board.ambient_temp_c;
+                    let mut sim = LiveSimulator::new(circuit, self.sim_config.clone());
+                    let fr = sim.solve_dc_operating_point();
+                    sim_thermal.insert(
+                        node.id,
+                        (fr.total_power_w, (fr.peak_temperature_c - amb).max(0.0)),
+                    );
+                }
+            }
+            let (zip_bytes, _summary) = opencircuit_core::build_system_release_zip_bytes(
+                &manifest,
+                Some(src),
+                Some(&sim_thermal),
+            )
+            .map_err(|e| JsValue::from_str(&e))?;
+            Ok(zip_bytes)
+        }
+
         fn rebuild_system_3d_scene_internal(
             &mut self,
             system_yaml: &str,

@@ -1196,6 +1196,27 @@ impl eframe::App for OpenCircuitApp {
                                 }
                             }
                         }
+                        if ui.small_button("📦 Release .ZIP").clicked() {
+                            let src = if self.system_3d_stacked {
+                                opencircuit_core::sample_stacked_mezzanine_system_yaml()
+                            } else {
+                                opencircuit_core::sample_dual_board_system_yaml()
+                            };
+                            if let Ok(m) = opencircuit_core::parse_system_manifest(src) {
+                                if let Ok((zip_bytes, sum)) =
+                                    opencircuit_core::build_system_release_zip_bytes(&m, Some(src), None)
+                                {
+                                    let path = format!("{}.release.zip", m.id);
+                                    let _ = std::fs::write(&path, &zip_bytes);
+                                    self.status_toast = format!(
+                                        "Exported System Release .ZIP -> {path} ({} files, {:.1} KB, sha={}…)",
+                                        sum.file_count,
+                                        zip_bytes.len() as f64 / 1024.0,
+                                        &sum.zip_sha256[..10]
+                                    );
+                                }
+                            }
+                        }
                         ui.label(
                             RichText::new(&self.lab_stats_summary)
                                 .monospace()

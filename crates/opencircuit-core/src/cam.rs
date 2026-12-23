@@ -731,17 +731,15 @@ fn crc32_ieee(data: &[u8]) -> u32 {
     !crc
 }
 
-/// Pure-Rust zero-dependency PKZIP (Store mode) archive builder bundling all 9 manufacturing CAM files
-/// ready for direct upload to JLCPCB / PCBWay / OSH Park.
-pub fn build_fab_zip_bytes(circuit: &Circuit) -> Vec<u8> {
-    let pkg = generate_cam_package(circuit);
-    let mut out = Vec::with_capacity(32_768);
-    let mut central: Vec<u8> = Vec::with_capacity(2048);
+/// Pure-Rust zero-dependency PKZIP (Store mode) archive builder over deterministic `(path, bytes)` entries.
+pub fn build_zip_from_entries(entries: &[(&str, &[u8])]) -> Vec<u8> {
+    let est_bytes: usize = entries.iter().map(|(n, d)| n.len() * 2 + d.len() + 96).sum();
+    let mut out = Vec::with_capacity(est_bytes.max(1024));
+    let mut central: Vec<u8> = Vec::with_capacity(entries.len() * 96 + 64);
     let mut count = 0u16;
 
-    for file in &pkg.files {
-        let name = file.filename.as_bytes();
-        let data = file.content.as_bytes();
+    for &(path, data) in entries {
+        let name = path.as_bytes();
         let crc = crc32_ieee(data);
         let offset = out.len() as u32;
 
@@ -796,6 +794,18 @@ pub fn build_fab_zip_bytes(circuit: &Circuit) -> Vec<u8> {
     out.extend_from_slice(&cd_offset.to_le_bytes());
     out.extend_from_slice(&0u16.to_le_bytes());
     out
+}
+
+/// Pure-Rust zero-dependency PKZIP (Store mode) archive builder bundling all manufacturing CAM files
+/// ready for direct upload to JLCPCB / PCBWay / OSH Park.
+pub fn build_fab_zip_bytes(circuit: &Circuit) -> Vec<u8> {
+    let pkg = generate_cam_package(circuit);
+    let entries: Vec<(&str, &[u8])> = pkg
+        .files
+        .iter()
+        .map(|f| (f.filename.as_str(), f.content.as_bytes()))
+        .collect();
+    build_zip_from_entries(&entries)
 }
 
 /// Exports the assembled 3D PCB board + component mechanical envelopes in Wavefront `.obj` format (mm)

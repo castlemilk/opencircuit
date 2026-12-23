@@ -1350,6 +1350,11 @@ pub fn build_system_release_zip_bytes(
             format!("boards/{bslug}/{bslug}.kicad_pcb"),
             kpcb.into_bytes(),
         );
+        let ibom_html = crate::ibom::export_interactive_bom_html(circuit);
+        files_map.insert(
+            format!("boards/{bslug}/{bslug}.ibom.html"),
+            ibom_html.into_bytes(),
+        );
         let subckt = crate::export::export_spice_subckt(circuit);
         files_map.insert(
             format!("boards/{bslug}/{bslug}.subckt.cir"),

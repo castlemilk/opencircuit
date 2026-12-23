@@ -11,6 +11,7 @@ pub mod eco;
 pub mod enclosure;
 pub mod export;
 pub mod hierarchy;
+pub mod ibom;
 pub mod ipc2581;
 pub mod ir_preview;
 pub mod kicad;
@@ -74,6 +75,7 @@ pub use hierarchy::{
     instantiate_subcircuit_block, list_subcircuit_blocks, InstantiateBlockReport,
     SubCircuitBlockMeta,
 };
+pub use ibom::export_interactive_bom_html;
 pub use ipc2581::export_ipc2581_xml;
 pub use kicad::{
     export_kicad_pcb, export_kicad_sch, import_kicad_pcb, import_kicad_sch, sample_kicad_pcb,
@@ -475,5 +477,13 @@ nets:
         assert!(kpcb1.starts_with("(kicad_pcb\n"));
         let reimported = import_kicad_pcb(&kpcb1).expect("exported .kicad_pcb must round-trip cleanly");
         assert!(reimported.components.len() >= base.components.len());
+
+        // 8. Standalone Offline Interactive HTML BOM (iBOM)
+        let ibom1 = export_interactive_bom_html(&base);
+        let ibom2 = export_interactive_bom_html(&base);
+        assert_eq!(ibom1, ibom2, "Interactive BOM HTML must be deterministic");
+        assert!(ibom1.starts_with("<!DOCTYPE html>"));
+        assert!(ibom1.contains("OpenCircuit Interactive BOM"));
+        assert!(ibom1.contains(&snap.source_sha256));
     }
 }

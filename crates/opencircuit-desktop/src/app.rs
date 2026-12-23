@@ -1425,6 +1425,15 @@ impl eframe::App for OpenCircuitApp {
                                     csv.len() as f64 / 1024.0
                                 );
                             }
+                            if ui.small_button("📋 iBOM .HTML").clicked() {
+                                let html = opencircuit_core::export_interactive_bom_html(&self.circuit);
+                                let path = format!("{}.ibom.html", self.circuit.id);
+                                let _ = std::fs::write(&path, &html);
+                                self.status_toast = format!(
+                                    "Exported Interactive HTML BOM -> {path} ({:.1} KB)",
+                                    html.len() as f64 / 1024.0
+                                );
+                            }
                         });
                         ui.separator();
                         let bom = generate_bom(&self.circuit);

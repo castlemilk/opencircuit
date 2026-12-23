@@ -5386,6 +5386,12 @@ function bindEvents(canvas) {
   };
 
   el("btn-export-bom").onclick = () => downloadText(`${state.circuit.id}_bom.csv`, state.engine.export_bom_csv(), "text/csv");
+  el("btn-export-ibom")?.addEventListener("click", () => {
+    if (!state.engine?.export_interactive_bom_html) return;
+    const html = state.engine.export_interactive_bom_html();
+    downloadText(`${state.circuit.id}.ibom.html`, html, "text/html");
+    setWhisper(`Exported standalone Interactive HTML BOM (${(html.length / 1024).toFixed(1)} KB · offline bench assembly checklist)`);
+  });
   el("btn-export-spice").onclick = () => downloadText(`${state.circuit.id}.cir`, state.engine.export_spice_netlist(), "text/plain");
   el("btn-export-spice-subckt")?.addEventListener("click", () => {
     if (!state.engine?.export_spice_subckt) return;
@@ -8809,6 +8815,16 @@ function buildCmdKCatalog() {
       keywords: "pdf print pack schematic assembly bom provenance export drawing iso32000",
       badge: "PDF",
       run: () => el("btn-export-printpack-pdf")?.click(),
+    },
+    {
+      group: "Manufacturing, Print Packs & CAD Interchange",
+      tag: "iBOM",
+      title: "Export Interactive HTML BOM (.ibom.html)",
+      sub: "Standalone offline hand-soldering checklist with clickable PCB cross-highlighting & flip",
+      desc: "Generate a single self-contained HTML Interactive BOM with localStorage placement tracking, LCSC/DigiKey SKUs, and RFC-8785 provenance.",
+      keywords: "ibom interactive bom html soldering assembly checklist bench export",
+      badge: "BOM",
+      run: () => el("btn-export-ibom")?.click(),
     },
     {
       group: "Manufacturing, Print Packs & CAD Interchange",

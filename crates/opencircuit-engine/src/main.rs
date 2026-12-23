@@ -117,7 +117,7 @@ enum Commands {
     Export {
         /// Path to a `.yaml` circuit file or preset id (e.g. `mixed_signal_pvt_dft`, `mosfet_led_driver`).
         target: String,
-        /// Format: `pdf` | `schematic-svg` | `assembly-svg` | `kicad-sch` | `kicad-pcb` | `spice` | `spice-subckt` | `step` | `ipc2581` | `bom` | `cam-zip` | `canonical-v2`.
+        /// Format: `pdf` | `ibom` | `schematic-svg` | `assembly-svg` | `kicad-sch` | `kicad-pcb` | `spice` | `spice-subckt` | `step` | `ipc2581` | `bom` | `cam-zip` | `canonical-v2`.
         #[arg(short, long, default_value = "pdf")]
         format: String,
         /// Output file path (defaults to `<circuit_id>.<ext>`).
@@ -919,6 +919,10 @@ fn run_export_cli(target: &str, format: &str, out: Option<PathBuf>) -> Result<()
         "pdf" | "printpack-pdf" | "printpack" => {
             ("printpack.pdf", core::export_print_pack_pdf(&circuit))
         }
+        "ibom" | "ibom-html" => (
+            "ibom.html",
+            core::export_interactive_bom_html(&circuit).into_bytes(),
+        ),
         "schematic-svg" | "sch-svg" => (
             "schematic.svg",
             core::export_schematic_drawing_svg(&circuit).into_bytes(),
@@ -1434,6 +1438,10 @@ bridges:
         let kpcb_out = dir.join("board.kicad_pcb");
         run_export_cli("mixed_signal_pvt_dft", "kicad-pcb", Some(kpcb_out.clone())).unwrap();
         assert!(std::fs::read_to_string(&kpcb_out).unwrap().starts_with("(kicad_pcb\n"));
+
+        let ibom_out = dir.join("board.ibom.html");
+        run_export_cli("mixed_signal_pvt_dft", "ibom", Some(ibom_out.clone())).unwrap();
+        assert!(std::fs::read_to_string(&ibom_out).unwrap().starts_with("<!DOCTYPE html>"));
 
         let _ = std::fs::remove_dir_all(&dir);
     }

@@ -1,7 +1,6 @@
 /* The site's shared parts: type, bar, buttons, footer. Colours and sizes come from design/tokens.css. */
 @import url("../design/tokens.css");
-@font-face { font-family: "Hubot Sans"; src: url("../design/fonts/hubot-sans.woff2") format("woff2"); font-weight: 200 900; font-stretch: 75% 125%; font-display: swap; }
-@font-face { font-family: "Martian Mono"; src: url("../design/fonts/martian-mono.woff2") format("woff2"); font-weight: 100 800; font-stretch: 75% 112.5%; font-display: swap; }
+@import url("../design/fonts.css");
 :root { --pad: clamp(18px, 4.6vw, 84px); --wide: 1480px; }
 * { box-sizing: border-box; min-width: 0; }
 html { scroll-padding-top: 76px; -webkit-text-size-adjust: 100%; }
@@ -26,14 +25,14 @@ h3 { font-size: 20px; font-weight: 600; font-stretch: 108%; letter-spacing: -.01
 .btn { --pin1: 11px; display: inline-flex; align-items: center; justify-content: center; gap: 12px; min-height: 50px; padding: 0 26px 0 28px; border: 0; background: var(--ink); color: var(--on-ink); font-weight: 600; font-stretch: 108%; letter-spacing: -.01em; text-decoration: none; cursor: pointer; clip-path: polygon(var(--pin1) 0, 100% 0, 100% 100%, 0 100%, 0 var(--pin1)); transition: --pin1 var(--settle) var(--ease-settle), background var(--quick); }
 @property --pin1 { syntax: "<length>"; inherits: true; initial-value: 8px; }
 .btn:focus-visible { outline: 2px solid var(--on-ink); outline-offset: -6px; }
-.btn.quiet { background: rgb(255 255 255/.1); color: var(--ink); } .btn.quiet:focus-visible { outline-color: var(--ink); }
+.btn.quiet { background: var(--wash-2); color: var(--ink); } .btn.quiet:focus-visible { outline-color: var(--ink); }
 .btn.small { min-height: 40px; padding: 0 16px 0 20px; font-size: 15px; --pin1: 8px; }
-@media (hover: hover) { .btn:hover { --pin1: 20px; background: #fff; } .btn.quiet:hover { background: rgb(255 255 255/.18); } .btn.small:hover { --pin1: 15px; } }
+@media (hover: hover) { .btn:hover { --pin1: 20px; background: var(--light); } .btn.quiet:hover { background: var(--wash-4); } .btn.small:hover { --pin1: 15px; } }
 
 /* ---------- bar ---------- */
 .top { position: sticky; top: 0; z-index: 50; height: 64px; margin-bottom: -64px; transition: background var(--settle); }
 .top::after { content: ""; position: absolute; inset: auto 0 0; height: 1px; background: var(--line); opacity: 0; transition: opacity var(--settle); }
-.top.solid { background: rgb(6 6 7/.9); } .top.solid::after { opacity: 1; }
+.top.solid { background: color-mix(in srgb, var(--void) 90%, transparent); } .top.solid::after { opacity: 1; }
 .top .wrap { display: flex; align-items: center; gap: 30px; height: 100%; }
 .brand { display: flex; align-items: center; gap: 11px; text-decoration: none; font-size: 21px; font-weight: 620; font-stretch: 125%; letter-spacing: -.035em; }
 .brand svg { width: 29px; height: 27px; overflow: visible; }

@@ -64,10 +64,15 @@ pub fn compute_circuit_eco_diff(baseline: &Circuit, current: &Circuit) -> EcoDif
             }
             Some(old) => {
                 let mut diffs = Vec::new();
-                if (old.params.primary_value - cur.params.primary_value).abs() > 1e-9 {
+                let old_v = old.params.primary_value;
+                let cur_v = cur.params.primary_value;
+                let denom = old_v.abs().max(cur_v.abs()).max(1e-18);
+                if (old_v - cur_v).abs() / denom > 1e-6 {
+                    let unit = cur.kind.primary_unit();
                     diffs.push(format!(
-                        "val {:.3} → {:.3}",
-                        old.params.primary_value, cur.params.primary_value
+                        "val {} → {}",
+                        crate::library::format_si(old_v, unit),
+                        crate::library::format_si(cur_v, unit)
                     ));
                 }
                 if old.part_number != cur.part_number {

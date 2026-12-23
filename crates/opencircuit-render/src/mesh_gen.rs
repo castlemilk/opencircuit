@@ -3317,6 +3317,9 @@ mod tests {
         assert!(scene_side.vertices.len() > 2_000, "expected 2-board 3D mesh");
         assert!(scene_side.pick_boxes.iter().any(|p| p.component_id.starts_with("carrier_main::")));
         assert!(scene_side.pick_boxes.iter().any(|p| p.component_id.starts_with("remote_sensor::")));
+        assert!(scene_side.pick_boxes.iter().any(|p| p.component_id == "carrier_main::CONN::J_REMOTE"));
+        assert!(scene_side.pick_boxes.iter().any(|p| p.component_id == "WIRE::H_SYS_1::W_3V3"));
+        assert!(scene_side.pick_boxes.iter().any(|p| p.component_id == "BOARD::remote_sensor"));
 
         let m_stack = opencircuit_core::parse_system_manifest(
             opencircuit_core::sample_stacked_mezzanine_system_yaml(),
@@ -3396,6 +3399,19 @@ pub fn build_system_assembly_scene(
                 component_id: format!("{}::{}", node.id, pb.component_id),
                 min: p0.min(p1),
                 max: p0.max(p1),
+            });
+        }
+        // Pickable off-board connectors (`<board_id>::CONN::<conn_id>`)
+        for conn in &circuit.connectors {
+            let np = conn.pins.len().max(2) as f32;
+            let bl = (np * conn.family.pitch_mm() as f32 + 2.6).clamp(5.0, 32.0) * 0.5;
+            let c_top = circuit.board.surface_y_mm() as f32;
+            let p_min = rot * Vec3::new(conn.position_mm.x as f32 - 3.2, c_top, conn.position_mm.y as f32 - bl) + trans;
+            let p_max = rot * Vec3::new(conn.position_mm.x as f32 + 3.2, c_top + 6.2, conn.position_mm.y as f32 + bl) + trans;
+            pick_boxes.push(PickBox {
+                component_id: format!("{}::CONN::{}", node.id, conn.id),
+                min: p_min.min(p_max),
+                max: p_min.max(p_max),
             });
         }
         for hi in 0..(sub.heat_source_count as usize) {
@@ -3505,6 +3521,8 @@ pub fn build_system_assembly_scene(
 
             let segs = 16usize;
             let mut prev = p0;
+            let mut w_min = p0;
+            let mut w_max = p0;
             for s in 1..=segs {
                 let t = s as f32 / segs as f32;
                 let omt = 1.0 - t;
@@ -3512,6 +3530,8 @@ pub fn build_system_assembly_scene(
                     + p1 * (3.0 * omt * omt * t)
                     + p2 * (3.0 * omt * t * t)
                     + p3 * (t * t * t);
+                w_min = w_min.min(cur);
+                w_max = w_max.max(cur);
                 let d = cur - prev;
                 let len = d.length();
                 if len > 0.05 {
@@ -3529,6 +3549,27 @@ pub fn build_system_assembly_scene(
                 }
                 prev = cur;
             }
+            pick_boxes.push(PickBox {
+                component_id: format!("WIRE::{}::{}", ic.id, w.id),
+                min: w_min - Vec3::splat(1.6),
+                max: w_max + Vec3::splat(1.6),
+            });
+        }
+    }
+
+    // Fallback pick boxes for each constituent PCB substrate (`BOARD::<board_id>`)
+    for (node, circuit, _) in boards {
+        if let Some(&(trans, rot, _)) = board_xform.get(node.id.as_str()) {
+            let hw = circuit.board.width_mm as f32 * 0.5;
+            let hh = circuit.board.height_mm as f32 * 0.5;
+            let bt = circuit.board.thickness_mm as f32 * 0.5;
+            let p0 = rot * Vec3::new(-hw, -bt, -hh) + trans;
+            let p1 = rot * Vec3::new(hw, bt, hh) + trans;
+            pick_boxes.push(PickBox {
+                component_id: format!("BOARD::{}", node.id),
+                min: p0.min(p1),
+                max: p0.max(p1),
+            });
         }
     }
 

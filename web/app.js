@@ -5736,6 +5736,14 @@ function bindEvents(canvas) {
         state.dragging = null;
         return;
       }
+      if (state.engine.is_system_3d_mode?.()) {
+        const picked = JSON.parse(state.engine.pick_system_entity_json(uvX, uvY) || "null");
+        if (picked && typeof window.__inspectSystemPick === "function") {
+          window.__inspectSystemPick(picked);
+        }
+        state.dragging = null;
+        return;
+      }
       const hit = state.engine.pick_component(uvX, uvY);
       if (hit) {
         const hitComp = state.circuit?.components?.find((c) => c.id === hit);
@@ -11032,7 +11040,7 @@ function wireProStudioFeatures() {
         `<thead><tr style="border-bottom:1px solid rgba(148,163,184,0.35);text-align:left;opacity:.75">` +
         `<th style="padding:2px 3px">Wire</th><th style="padding:2px 3px">AWG</th><th style="padding:2px 3px">R(T)</th><th style="padding:2px 3px">I</th><th style="padding:2px 3px">ΔV</th><th style="padding:2px 3px">Amp%</th><th style="padding:2px 3px">St</th></tr></thead><tbody>`;
       for (const w of rep.wires) {
-        html += `<tr class="sys-wire-row" style="border-bottom:1px solid rgba(148,163,184,0.16)" title="${escapeHtml(w.from_endpoint)} -> ${escapeHtml(w.to_endpoint)} (${escapeHtml(w.net)})">` +
+        html += `<tr class="sys-wire-row" data-ic-id="${escapeHtml(w.interconnect_id)}" data-wire-id="${escapeHtml(w.wire_id)}" style="cursor:pointer;border-bottom:1px solid rgba(148,163,184,0.16)" title="Click to inspect ${escapeHtml(w.from_endpoint)} -> ${escapeHtml(w.to_endpoint)} (${escapeHtml(w.net)})">` +
           `<td style="padding:2px 3px;font-weight:600">${escapeHtml(w.wire_id)}</td>` +
           `<td style="padding:2px 3px">${w.awg}</td>` +
           `<td style="padding:2px 3px">${Number(w.resistance_mohm).toFixed(1)}mΩ</td>` +
@@ -11043,12 +11051,81 @@ function wireProStudioFeatures() {
       }
       html += `</tbody></table>`;
     }
+    html += `<div id="v2-system-pick-card" class="hidden" style="font-size:9.5px;padding:5px 7px;margin-bottom:6px;border-radius:4px;border:1px solid rgba(56,189,248,0.45);background:rgba(56,189,248,0.08)"></div>`;
     if (rep.boards?.length) {
-      html += `<div style="font-size:9.5px;opacity:.82">Boards: ` +
-        rep.boards.map((b) => `<strong>${escapeHtml(b.id)}</strong> (${b.component_count}p/${b.connector_count}c)`).join(" + ") +
+      html += `<div style="font-size:9.5px;opacity:.9;display:flex;gap:4px;flex-wrap:wrap;align-items:center"><span>Open PCB:</span>` +
+        rep.boards
+          .map(
+            (b) =>
+              `<button type="button" class="mini-btn mono sys-open-board-btn" data-board-id="${escapeHtml(b.id)}" style="padding:1px 6px;font-size:9.5px" title="Exit 3D System and open '${escapeHtml(b.id)}' in full single-board Studio editor">${escapeHtml(b.id)} (${b.component_count}p/${b.connector_count}c) →</button>`,
+          )
+          .join("") +
         `</div>`;
     }
     box.innerHTML = html;
+
+    const openSystemBoardInStudio = (boardId) => {
+      if (!state.engine?.open_system_board_json) return;
+      try {
+        state.circuit = JSON.parse(state.engine.open_system_board_json(boardId));
+        el("v2-system-editor-wrap")?.classList.add("hidden");
+        el("yaml-editor").value = state.engine.export_yaml();
+        renderComponentTree();
+        renderNetTree();
+        refreshEngineeringReports();
+        renderSchematicSvg();
+        setWhisper(`Opened constituent system board '${boardId}' in full Studio editor`);
+      } catch (err) {
+        setWhisper(`Open system board error: ${err}`);
+      }
+    };
+
+    const showSystemPick = (picked) => {
+      const card = box.querySelector("#v2-system-pick-card");
+      if (!card || !picked) return;
+      card.classList.remove("hidden");
+      box.querySelectorAll(".sys-wire-row").forEach((r) => {
+        const match = picked.kind === "wire" && r.dataset.wireId === picked.wire_id && r.dataset.icId === picked.interconnect_id;
+        r.style.background = match ? "rgba(56,189,248,0.16)" : "";
+      });
+      if (picked.kind === "wire") {
+        const w = (rep.wires || []).find((x) => x.wire_id === picked.wire_id && x.interconnect_id === picked.interconnect_id);
+        const wIssues = (rep.issues || []).filter((i) => i.scope === `${picked.interconnect_id}.${picked.wire_id}`);
+        if (w) {
+          card.innerHTML =
+            `<div><strong>3D Cable Wire: ${escapeHtml(w.interconnect_id)}.${escapeHtml(w.wire_id)}</strong> (${escapeHtml(w.net)} · ${w.awg} AWG · ${escapeHtml(w.color)})</div>` +
+            `<div style="opacity:.85;margin-top:2px">${escapeHtml(w.from_endpoint)} → ${escapeHtml(w.to_endpoint)} · R(T)=${Number(w.resistance_mohm).toFixed(2)}mΩ · I=${Number(w.estimated_current_a).toFixed(2)}A · ΔV=<strong>${Number(w.vdrop_mv).toFixed(2)}mV</strong> · Amp=${Number(w.ampacity_utilization_pct).toFixed(1)}%</div>` +
+            (wIssues.length
+              ? `<div style="color:#dc2626;margin-top:2px">${wIssues.map((i) => `[${escapeHtml(i.code)}] ${escapeHtml(i.message)}`).join(" · ")}</div>`
+              : "");
+        }
+      } else if (picked.board_id) {
+        const b = (rep.boards || []).find((x) => x.id === picked.board_id);
+        const kindLabel = picked.kind === "connector" ? "3D Connector" : picked.kind === "component" ? "3D Component" : "3D PCB";
+        card.innerHTML =
+          `<div style="display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap">` +
+          `<span><strong>${kindLabel}: ${escapeHtml(picked.label || picked.id)}</strong>${b ? ` · ${b.component_count}p / ${b.connector_count}c · ${b.drc_errors} DRC` : ""}</span>` +
+          `<button type="button" class="btn-solid mono sys-pick-open-btn" style="padding:1px 6px;font-size:9.5px">Open ${escapeHtml(picked.board_id)} →</button>` +
+          `</div>`;
+        card.querySelector(".sys-pick-open-btn")?.addEventListener("click", () => openSystemBoardInStudio(picked.board_id));
+      }
+      setWhisper(`3D System Pick: ${picked.label || picked.id}`);
+    };
+
+    window.__inspectSystemPick = showSystemPick;
+    box.querySelectorAll(".sys-wire-row").forEach((tr) => {
+      tr.addEventListener("click", () =>
+        showSystemPick({
+          kind: "wire",
+          interconnect_id: tr.dataset.icId,
+          wire_id: tr.dataset.wireId,
+          label: `${tr.dataset.icId}.${tr.dataset.wireId}`,
+        }),
+      );
+    });
+    box.querySelectorAll(".sys-open-board-btn").forEach((btn) => {
+      btn.addEventListener("click", () => openSystemBoardInStudio(btn.dataset.boardId));
+    });
   }
 
   function applySystem3dYaml(yamlStr, modeLabel) {

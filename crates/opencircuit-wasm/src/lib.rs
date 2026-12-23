@@ -3085,6 +3085,78 @@ mod browser {
             self.system_mode
         }
 
+        /// Raycast-picks any component, connector, cable wire, or PCB inside the active 3D Multi-Board System View.
+        pub fn pick_system_entity_json(&self, uv_x: f32, uv_y: f32) -> String {
+            if !self.system_mode {
+                return "null".into();
+            }
+            let Some(raw_id) = self.renderer.pick_component(&self.camera, uv_x, uv_y) else {
+                return "null".into();
+            };
+            if let Some(rest) = raw_id.strip_prefix("WIRE::") {
+                let mut parts = rest.splitn(2, "::");
+                let ic_id = parts.next().unwrap_or("");
+                let wire_id = parts.next().unwrap_or("");
+                return serde_json::json!({
+                    "kind": "wire",
+                    "id": raw_id,
+                    "interconnect_id": ic_id,
+                    "wire_id": wire_id,
+                    "label": format!("{ic_id}.{wire_id}"),
+                })
+                .to_string();
+            }
+            if let Some(board_id) = raw_id.strip_prefix("BOARD::") {
+                return serde_json::json!({
+                    "kind": "board",
+                    "id": raw_id,
+                    "board_id": board_id,
+                    "label": format!("PCB {board_id}"),
+                })
+                .to_string();
+            }
+            if let Some((board_id, conn_id)) = raw_id.split_once("::CONN::") {
+                return serde_json::json!({
+                    "kind": "connector",
+                    "id": raw_id,
+                    "board_id": board_id,
+                    "connector_id": conn_id,
+                    "label": format!("{board_id}.{conn_id}"),
+                })
+                .to_string();
+            }
+            if let Some((board_id, comp_id)) = raw_id.split_once("::") {
+                return serde_json::json!({
+                    "kind": "component",
+                    "id": raw_id,
+                    "board_id": board_id,
+                    "component_id": comp_id,
+                    "label": format!("{board_id}.{comp_id}"),
+                })
+                .to_string();
+            }
+            serde_json::json!({ "kind": "unknown", "id": raw_id, "label": raw_id }).to_string()
+        }
+
+        /// Compiles a constituent board from the active multi-board `SystemManifest`, exits 3D System View,
+        /// and opens that board directly in single-board Studio mode for full schematic/PCB editing & DSO probing.
+        pub fn open_system_board_json(&mut self, board_id: &str) -> Result<String, JsValue> {
+            let src = self
+                .system_yaml_active
+                .clone()
+                .unwrap_or_else(|| opencircuit_core::sample_stacked_mezzanine_system_yaml().to_string());
+            let manifest = opencircuit_core::parse_system_manifest(&src)
+                .map_err(|e| JsValue::from_str(&e))?;
+            let boards = opencircuit_core::compile_system_boards(&manifest)
+                .map_err(|e| JsValue::from_str(&e))?;
+            let (_, circuit) = boards
+                .into_iter()
+                .find(|(n, _)| n.id == board_id)
+                .ok_or_else(|| JsValue::from_str(&format!("Board '{board_id}' not found in system")))?;
+            self.set_circuit_internal(circuit);
+            Ok(self.get_circuit_json())
+        }
+
         /// Exports the active multi-board `opencircuit_system: v1` manifest as a combined ISO-10303-21 STEP AP214 mechanical assembly.
         pub fn export_system_step_ap214(&self, system_yaml: &str) -> Result<String, JsValue> {
             let src = if system_yaml.trim().is_empty() {

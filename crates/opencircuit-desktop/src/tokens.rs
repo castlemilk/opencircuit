@@ -16,6 +16,20 @@ pub const HOVER: Color32 = Color32::from_rgb(36, 36, 40);
 pub const LINE: Color32 = Color32::from_rgb(42, 42, 46);
 /// Outlines of controls, and rules that must be seen.
 pub const EDGE: Color32 = Color32::from_rgb(74, 74, 81);
+/// A panel where it catches the light, along its top edge.
+pub const PLATE_TOP: Color32 = Color32::from_rgb(24, 24, 27);
+/// The same panel further down.
+pub const PLATE_LOW: Color32 = Color32::from_rgb(15, 15, 17);
+/// The hairline round a panel, and rules inside it.
+pub const PLATE_EDGE: Color32 = Color32::from_rgb(43, 43, 48);
+/// Cut into a panel: fields, segments, plots.
+pub const WELL: Color32 = Color32::from_rgb(8, 8, 10);
+/// The hairline round a well.
+pub const WELL_EDGE: Color32 = Color32::from_rgb(35, 35, 39);
+/// A button where it catches the light.
+pub const KEY_TOP: Color32 = Color32::from_rgb(38, 38, 42);
+/// The same button at its foot.
+pub const KEY_LOW: Color32 = Color32::from_rgb(27, 27, 30);
 /// Values, titles, the selected thing.
 pub const INK: Color32 = Color32::from_rgb(245, 245, 242);
 /// Labels and running text.

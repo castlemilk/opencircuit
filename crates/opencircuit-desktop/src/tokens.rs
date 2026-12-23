@@ -30,14 +30,32 @@ pub const WELL_EDGE: Color32 = Color32::from_rgb(35, 35, 39);
 pub const KEY_TOP: Color32 = Color32::from_rgb(38, 38, 42);
 /// The same button at its foot.
 pub const KEY_LOW: Color32 = Color32::from_rgb(27, 27, 30);
+/// The button under the pointer, along its top.
+pub const KEY_HOVER_TOP: Color32 = Color32::from_rgb(52, 52, 58);
+/// The same button at its foot.
+pub const KEY_HOVER_LOW: Color32 = Color32::from_rgb(39, 39, 43);
+/// The chosen one in a row of segments.
+pub const SET_TOP: Color32 = Color32::from_rgb(55, 55, 61);
+/// The outline of a drawn thing at rest.
+pub const RIM: Color32 = Color32::from_rgb(58, 58, 64);
+/// Light on an edge, or a wash over a surface. Always see-through.
+pub const LIGHT: Color32 = Color32::from_rgb(255, 255, 255);
+/// Shadow inside a well, or under something that floats. Always see-through.
+pub const SHADE: Color32 = Color32::from_rgb(0, 0, 0);
 /// Values, titles, the selected thing.
 pub const INK: Color32 = Color32::from_rgb(245, 245, 242);
 /// Labels and running text.
 pub const INK_2: Color32 = Color32::from_rgb(182, 182, 184);
 /// Units, hints and disabled text.
 pub const INK_3: Color32 = Color32::from_rgb(139, 139, 146);
+/// Words on a control that can't be used now. Too faint for anything else.
+pub const INK_OFF: Color32 = Color32::from_rgb(93, 93, 100);
 /// Text on a white control.
 pub const ON_INK: Color32 = Color32::from_rgb(11, 11, 12);
+/// The foot of a white button.
+pub const INK_LOW: Color32 = Color32::from_rgb(226, 226, 222);
+/// A white button, pressed.
+pub const INK_DOWN: Color32 = Color32::from_rgb(207, 207, 202);
 /// Layer 1, top copper. Scope channel 1.
 pub const COPPER: Color32 = Color32::from_rgb(242, 155, 107);
 /// Layer 2, first inner. Scope channel 2.
@@ -56,9 +74,28 @@ pub const FAULT: Color32 = Color32::from_rgb(255, 102, 82);
 pub const CAUTION: Color32 = Color32::from_rgb(240, 192, 90);
 /// Current is flowing, or the check has closed.
 pub const LIVE: Color32 = Color32::from_rgb(255, 255, 255);
+/// The body of a part on a flat board or a schematic.
+pub const PART: Color32 = Color32::from_rgb(27, 27, 30);
+/// Its outline.
+pub const PART_EDGE: Color32 = Color32::from_rgb(106, 106, 114);
+/// Heat over a board, from warm.
+pub const HEAT_1: Color32 = Color32::from_rgb(90, 36, 19);
+/// Heat, rising.
+pub const HEAT_2: Color32 = Color32::from_rgb(226, 86, 30);
+/// Heat, high.
+pub const HEAT_3: Color32 = Color32::from_rgb(255, 179, 92);
+/// Heat, at its peak.
+pub const HEAT_4: Color32 = Color32::from_rgb(255, 243, 214);
 
 /// Colours for nets and scope channels, in the order they are handed out.
 pub const NETS: [Color32; 6] = [COPPER, BRASS, VERDIGRIS, COBALT, ORCHID, TIN];
+
+pub const WASH_1: f32 = 0.05;
+pub const WASH_2: f32 = 0.09;
+pub const WASH_3: f32 = 0.14;
+pub const WASH_4: f32 = 0.24;
+pub const WASH_5: f32 = 0.38;
+pub const WASH_6: f32 = 0.60;
 
 pub const TEXT_MICRO: f32 = 11.0;
 pub const TEXT_SMALL: f32 = 12.0;

@@ -1,6 +1,7 @@
 // Makes the drawn screens respond: places, tabs, segments, rows, layers, grips, sliders and the things that open on top.
 import { SCREENS, OVER } from "./screens.js";
 import { ruler } from "./draw.js";
+import { AHEAD } from "./ahead.js";
 export function start(app, board, pics) {
   let at = "board", over = "", wide = {};
   const VIEW = { Copper: "board", "3D": "solid", Heat: "heat", Sheet: "draw" };
@@ -9,6 +10,7 @@ export function start(app, board, pics) {
     const same = id === at && app.firstElementChild; at = id; over = open;
     app.innerHTML = SCREENS[id](board, pics);
     const wb = app.querySelector(".wb"); if (wb && open && OVER[open]) wb.insertAdjacentHTML("beforeend", OVER[open](board, pics));
+    if (AHEAD.screens[id]) app.querySelector(".oc-status .grow")?.insertAdjacentHTML("afterend", `<details class="wb-ahead"><summary>Not all of this is built yet</summary><p>${AHEAD.screens[id]}</p></details>`);
     if (wb) for (const [k, v] of Object.entries(wide)) wb.style.setProperty(k, v + "px");
     try { if (location.hash.slice(1) !== id) history.replaceState(null, "", "#" + id); } catch { location.hash = id; }
     if (!same) scrollTo(0, 0);

@@ -107,6 +107,10 @@ export const ICONS = {
   ground: { s: "M8 2v6M2.5 8h11M4.8 10.8h6.4M7 13.5h2" },
 };
 
+// The mark, as drawn in assets/brand. Pages that carry it inline use this same drawing; design-tokens.mjs --check compares them.
+export const MARK = `<path d="M58 24.5V21.2L42.8 6H21.2L6 21.2v21.6L21.2 58h21.6L58 42.8v-3.3h-8L39.5 50h-15L14 39.5v-15L24.5 14h15L50 24.5z"/><circle cx="54" cy="32" r="5.6"/>`;
+export const mark = (size = 22) => `<svg width="${size}" height="${size}" viewBox="3 4 60 56" fill="currentColor" aria-hidden="true">${MARK}</svg>`;
+
 export const ICON_NAMES = Object.keys(ICONS);
 
 /** An inline SVG string. It takes the colour of the text around it. Pass a label only when no words sit beside it. */

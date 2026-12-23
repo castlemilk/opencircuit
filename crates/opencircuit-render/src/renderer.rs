@@ -8,7 +8,7 @@ use crate::shaders::{GRID_SHADER_WGSL, HARDWARE_SHADER_WGSL, POST_SHADER_WGSL};
 use anyhow::{Context, Result};
 use bytemuck::{Pod, Zeroable};
 use glam::Vec3;
-use opencircuit_core::{Circuit, RenderMode, RenderSettings, SimulationFrame};
+use opencircuit_core::{Circuit, RenderMode, RenderSettings, RenderStage, SimulationFrame};
 use std::mem::size_of;
 use wgpu::util::DeviceExt;
 
@@ -422,6 +422,14 @@ impl HardwareRenderer {
         &self.output_view
     }
 
+    /// The output read as sRGB, for a compositor that blends in linear light.
+    pub fn linear_view(&self) -> wgpu::TextureView {
+        self.output_texture.create_view(&wgpu::TextureViewDescriptor {
+            format: Some(self.output_format.add_srgb_suffix()),
+            ..Default::default()
+        })
+    }
+
     pub fn output_texture(&self) -> &wgpu::Texture {
         &self.output_texture
     }
@@ -739,7 +747,7 @@ impl HardwareRenderer {
                 settings.flow_speed.clamp(0.05, 8.0),
                 settings.flow_density.clamp(0.2, 4.0),
                 settings.layer_explode.clamp(0.0, 1.0),
-                0.0,
+                if settings.stage == RenderStage::Obsidian { 1.0 } else { 0.0 },
             ],
             heat_sources: self.heat_sources,
         };
@@ -1022,6 +1030,10 @@ fn create_output_target(
     height: u32,
     format: wgpu::TextureFormat,
 ) -> (wgpu::Texture, wgpu::TextureView) {
+    // The picture is already gamma encoded. A second, sRGB reading of the same pixels lets a
+    // compositor that works in linear light, such as egui, show it without encoding it twice.
+    let srgb = [format.add_srgb_suffix()];
+    let view_formats: &[wgpu::TextureFormat] = if cfg!(target_arch = "wasm32") { &[] } else { &srgb };
     let tex = device.create_texture(&wgpu::TextureDescriptor {
         label: Some("opencircuit_output_rgba8"),
         size: wgpu::Extent3d {
@@ -1036,7 +1048,7 @@ fn create_output_target(
         usage: wgpu::TextureUsages::RENDER_ATTACHMENT
             | wgpu::TextureUsages::TEXTURE_BINDING
             | wgpu::TextureUsages::COPY_SRC,
-        view_formats: &[],
+        view_formats,
     });
     let view = tex.create_view(&wgpu::TextureViewDescriptor::default());
     (tex, view)

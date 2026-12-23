@@ -27,6 +27,7 @@ enum BottomTab {
     BodeAnalyzer,
     DrcErc,
     BomExport,
+    EcoDiff,
     YamlCode,
     LabNotebook,
 }
@@ -59,6 +60,8 @@ enum RightTab {
 
 pub struct OpenCircuitApp {
     circuit: Circuit,
+    baseline_circuit: Circuit,
+    eco_compare_target: String,
     active_preset: String,
     simulator: LiveSimulator,
     sim_config: SimulationConfig,
@@ -150,9 +153,12 @@ impl OpenCircuitApp {
         let probed_nets = default_probed_nets(&circuit);
         let yaml_buffer = export_yaml(&circuit).unwrap_or_default();
         let ac_results = run_ac_sweep(&circuit, &sim_config);
+        let baseline_circuit = circuit.clone();
 
         Self {
             circuit,
+            baseline_circuit,
+            eco_compare_target: "baseline".to_string(),
             active_preset: preset_id,
             simulator,
             sim_config,
@@ -207,6 +213,8 @@ impl OpenCircuitApp {
         if let Some(pid) = preset_id {
             self.active_preset = pid.to_string();
         }
+        self.baseline_circuit = circuit.clone();
+        self.eco_compare_target = "baseline".to_string();
         self.circuit = circuit;
         self.probed_nets = default_probed_nets(&self.circuit);
         self.selected_component = self.circuit.components.first().map(|c| c.id.clone());
@@ -615,6 +623,7 @@ impl OpenCircuitApp {
             BottomTab::BodeAnalyzer => self.frequency(ui),
             BottomTab::DrcErc => self.checks(ui),
             BottomTab::BomExport => self.parts_and_files(ui),
+            BottomTab::EcoDiff => self.eco_diff_panel(ui),
             BottomTab::YamlCode => {
                 crate::theme::note(ui, &self.yaml_status);
                 egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
@@ -633,6 +642,93 @@ impl OpenCircuitApp {
                 self.lab_notes_panel(ui);
             }
         }
+    }
+
+    fn eco_diff_panel(&mut self, ui: &mut egui::Ui) {
+        let base_ref = if self.eco_compare_target == "baseline" {
+            self.baseline_circuit.clone()
+        } else {
+            load_preset(&self.eco_compare_target).unwrap_or_else(|| self.baseline_circuit.clone())
+        };
+        let full = compute_full_eco_diff(&base_ref, &self.circuit);
+        let (badge_txt, badge_col) = match full.impact_class.as_str() {
+            "IDENTICAL" => ("The same", VERDIGRIS),
+            "LAYOUT_OR_METADATA_ONLY" => ("Layout only", COBALT),
+            _ => ("Circuit changed", CAUTION),
+        };
+        ui.horizontal_wrapped(|ui| {
+            ui.label(
+                RichText::new(badge_txt)
+                    .monospace()
+                    .strong()
+                    .size(TEXT_SMALL)
+                    .color(badge_col),
+            );
+            ui.label(
+                RichText::new(format!(
+                    "Parts +{} ~{} -{}  ·  Nets {}  ·  Copper {:+.1} mm  ·  Vias {:+}  ·  BOM ${:+.2}  ·  Checks {} → {} ({:+})",
+                    full.eco.components_added,
+                    full.eco.components_modified,
+                    full.eco.components_removed,
+                    full.eco.nets_changed,
+                    full.eco.copper_delta_mm,
+                    full.eco.via_delta,
+                    full.eco.bom_cost_delta_usd,
+                    full.base.drc_errors,
+                    full.head.drc_errors,
+                    full.drc_error_delta
+                ))
+                .monospace()
+                .size(TEXT_MICRO)
+                .color(INK_2),
+            );
+        });
+        ui.label(
+            RichText::new(format!(
+                "File hash {} → {}  ·  Circuit hash {} → {} ({})",
+                &full.base.source_sha256[..12],
+                &full.head.source_sha256[..12],
+                &full.base.sim_semantic_sha256[..12],
+                &full.head.sim_semantic_sha256[..12],
+                if full.sim_semantic_changed { "changed" } else { "unchanged" }
+            ))
+            .monospace()
+            .size(TEXT_MICRO)
+            .color(INK_3),
+        );
+        ui.add_space(SPACE_1);
+        egui::ScrollArea::vertical()
+            .id_salt("eco_diff_scroll")
+            .auto_shrink([false, false])
+            .show(ui, |ui| {
+                if full.eco.changes.is_empty() {
+                    ui.label(
+                        RichText::new("No differences against the chosen baseline.")
+                            .size(TEXT_SMALL)
+                            .color(VERDIGRIS),
+                    );
+                }
+                for ch in &full.eco.changes {
+                    let (sym, col) = match ch.kind.as_str() {
+                        "added" => ("+", VERDIGRIS),
+                        "removed" => ("-", FAULT),
+                        _ => ("~", CAUTION),
+                    };
+                    let line = format!("{sym} {:<10} {:<12} {}", ch.domain, ch.target, ch.detail);
+                    if ui
+                        .selectable_label(false, RichText::new(line).monospace().size(TEXT_MICRO).color(col))
+                        .clicked()
+                    {
+                        if ch.domain == "component" {
+                            self.selected_component = Some(ch.target.clone());
+                            self.mesh_dirty = true;
+                        } else if ch.domain == "net" {
+                            self.render_settings.highlighted_net = Some(ch.target.clone());
+                            self.mesh_dirty = true;
+                        }
+                    }
+                }
+            });
     }
 
     fn lab_notes_panel(&mut self, ui: &mut egui::Ui) {

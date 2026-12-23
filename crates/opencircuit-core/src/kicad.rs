@@ -683,6 +683,14 @@ fn is_dnp_comp(comp: &Component) -> bool {
 /// (Edge.Cuts outline & cutouts, 4-layer stackup, nets, footprints with pads & DNP flags, copper segments,
 /// vias, mounting holes, keepout zones, and copper pour zones) that round-trips cleanly through `import_kicad_pcb`.
 pub fn export_kicad_pcb(circuit: &Circuit) -> String {
+    let snap = crate::canonical::build_canonical_snapshot(circuit);
+    export_kicad_pcb_with_snapshot(circuit, &snap)
+}
+
+pub(crate) fn export_kicad_pcb_with_snapshot(
+    circuit: &Circuit,
+    snap: &crate::canonical::CanonicalDesignSnapshot,
+) -> String {
     use std::collections::BTreeMap;
     use std::fmt::Write;
 
@@ -692,7 +700,6 @@ pub fn export_kicad_pcb(circuit: &Circuit) -> String {
     let kx = |x: f64| ox + x;
     let ky = |y: f64| oy + y;
 
-    let snap = crate::canonical::build_canonical_snapshot(circuit);
     let _ = writeln!(out, "(kicad_pcb");
     let _ = writeln!(out, "  (version 20240108)");
     let _ = writeln!(out, "  (generator \"opencircuit\")");
@@ -1041,10 +1048,17 @@ pub fn export_kicad_pcb(circuit: &Circuit) -> String {
 /// with embedded `lib_symbols`, placed component symbols (RefDes, Value, Footprint, MPN, DNP),
 /// connector blocks, global net labels, orthogonal wires, and RFC-8785 provenance metadata.
 pub fn export_kicad_sch(circuit: &Circuit) -> String {
+    let snap = crate::canonical::build_canonical_snapshot(circuit);
+    export_kicad_sch_with_snapshot(circuit, &snap)
+}
+
+pub(crate) fn export_kicad_sch_with_snapshot(
+    circuit: &Circuit,
+    snap: &crate::canonical::CanonicalDesignSnapshot,
+) -> String {
     use std::collections::{BTreeMap, BTreeSet};
     use std::fmt::Write;
 
-    let snap = crate::canonical::build_canonical_snapshot(circuit);
     let mut out = String::with_capacity(14 * 1024);
 
     let _ = writeln!(out, "(kicad_sch");

@@ -8331,6 +8331,7 @@ function renderSchematicSvg() {
       lyr === "bottom" ? state.layers.bot : state.layers.top;
     if (!lyrVis) continue;
     const isHl = Boolean(hlNet && tr.net_name === hlNet);
+    const ecoNetKind = ecoDiffModalState.overlayActive ? ecoDiffModalState.overlayNets.get(tr.net_name) : null;
     const dimOp = hlNet && !isHl ? 0.22 : 0.92;
     const col = wireColor(tr.net_name, lyr);
 
@@ -8341,6 +8342,10 @@ function renderSchematicSvg() {
       const my = (p0.y + p1.y) * 0.5 - Math.min(8, Math.hypot(p1.x - p0.x, p1.y - p0.y) * 0.16);
       const d = `M ${p0.x.toFixed(2)} ${p0.y.toFixed(2)} Q ${mx.toFixed(2)} ${my.toFixed(2)} ${p1.x.toFixed(2)} ${p1.y.toFixed(2)}`;
       out += `<path class="sch-trace-hit" data-net="${escAttr(tr.net_name)}" d="${d}" fill="none" stroke="transparent" stroke-width="3.0"><title>${escapeHtml(tr.net_name)}</title></path>`;
+      if (ecoNetKind) {
+        const ecoCol = ecoNetKind === "added" ? "var(--verdigris)" : "var(--caution)";
+        out += `<path d="${d}" fill="none" stroke="${ecoCol}" stroke-width="2.6" stroke-linecap="round" opacity="0.34" style="pointer-events:none"/>`;
+      }
       if (isHl) {
         out += `<path d="${d}" fill="none" stroke="var(--live)" stroke-width="2.4" stroke-linecap="round" opacity="0.24" style="pointer-events:none"/>`;
       }
@@ -8349,6 +8354,10 @@ function renderSchematicSvg() {
       const pts = tr.points_mm.map((p) => `${p.x.toFixed(2)},${p.y.toFixed(2)}`).join(" ");
       const baseW = lyr === "bottom" ? 0.5 : lyr === "inner1" || lyr === "inner2" ? 0.85 : 0.75;
       out += `<polyline class="sch-trace-hit" data-net="${escAttr(tr.net_name)}" points="${pts}" fill="none" stroke="transparent" stroke-width="3.0"><title>${escapeHtml(tr.net_name)}, ${escapeHtml(lyr)} copper</title></polyline>`;
+      if (ecoNetKind) {
+        const ecoCol = ecoNetKind === "added" ? "var(--verdigris)" : "var(--caution)";
+        out += `<polyline points="${pts}" fill="none" stroke="${ecoCol}" stroke-width="2.7" stroke-linecap="round" stroke-linejoin="round" opacity="0.34" style="pointer-events:none"/>`;
+      }
       if (isHl) {
         out += `<polyline points="${pts}" fill="none" stroke="var(--live)" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" opacity="0.25" style="pointer-events:none"/>`;
       }
@@ -8394,6 +8403,19 @@ function renderSchematicSvg() {
     const st = states[c.id];
     const stroke = isSel ? "var(--live)" : "var(--ink-2)";
     const sw = isSel ? 0.65 : 0.42;
+
+    if (ecoDiffModalState.overlayActive) {
+      const ecoKind = ecoDiffModalState.overlayComponents.get(c.id);
+      if (ecoKind) {
+        const ecoCol = ecoKind === "added" ? "var(--verdigris)" : "var(--caution)";
+        const ecoTag = ecoKind === "added" ? "+ADD" : "~MOD";
+        out += `<g class="sch-eco-halo" style="pointer-events:none">
+          <rect x="${(cx - 5.2).toFixed(2)}" y="${(cy - 4.4).toFixed(2)}" width="10.4" height="8.8" rx="1.4" fill="${ecoCol}" fill-opacity="0.14" stroke="${ecoCol}" stroke-width="0.55" stroke-dasharray="1.4,0.7"/>
+          <rect x="${(cx + 1.8).toFixed(2)}" y="${(cy - 6.8).toFixed(2)}" width="6.2" height="2.6" rx="0.8" fill="${ecoCol}"/>
+          <text x="${(cx + 4.9).toFixed(2)}" y="${(cy - 4.9).toFixed(2)}" text-anchor="middle" font-size="1.65" font-family="var(--figures)" font-weight="700" fill="var(--ground)">${ecoTag}</text>
+        </g>`;
+      }
+    }
 
     let sym = "";
     if (c.kind === "resistor") {
@@ -8524,6 +8546,7 @@ function renderSchematicSvg() {
     if (el("btn-sch-color-layer")) el("btn-sch-color-layer").onclick = () => setSchMode("layer");
     if (el("btn-sch-quick-svg")) el("btn-sch-quick-svg").onclick = () => el("btn-export-schematic-svg")?.click();
     if (el("btn-sch-quick-pdf")) el("btn-sch-quick-pdf").onclick = () => el("btn-export-printpack-pdf")?.click();
+    if (el("btn-sch-eco-overlay")) el("btn-sch-eco-overlay").onclick = () => toggleEcoSchematicOverlay();
     if (el("btn-sch-fit")) {
       el("btn-sch-fit").onclick = () => {
         state.schCam = { cx: 0, cy: 0, zoom: 1.0 };
@@ -11179,6 +11202,7 @@ function wireProStudioFeatures() {
   el("btn-export-review")?.addEventListener("click", openDesignReviewModal);
   el("btn-open-gerber-viewer")?.addEventListener("click", openGerberViewerModal);
   el("btn-eco-compare")?.addEventListener("click", openEcoDiffModal);
+  el("btn-eco-overlay-toggle")?.addEventListener("click", () => toggleEcoSchematicOverlay());
   el("btn-eco-modal-close")?.addEventListener("click", closeEcoDiffModal);
   el("eco-diff-modal")?.addEventListener("click", (e) => {
     if (e.target === el("eco-diff-modal")) closeEcoDiffModal();
@@ -12248,7 +12272,57 @@ const ECO_IMPACT = {
 const ecoDiffModalState = {
   filter: "all",
   lastReport: null,
+  overlayActive: false,
+  overlayComponents: new Map(),
+  overlayNets: new Map(),
 };
+
+function syncEcoOverlayMaps(report) {
+  ecoDiffModalState.overlayComponents.clear();
+  ecoDiffModalState.overlayNets.clear();
+  for (const ch of report?.eco?.changes || []) {
+    if (ch.domain === "component") {
+      ecoDiffModalState.overlayComponents.set(ch.target, ch.kind);
+    } else if (ch.domain === "net") {
+      ecoDiffModalState.overlayNets.set(ch.target, ch.kind);
+    }
+  }
+}
+
+function updateEcoOverlayButtons() {
+  const active = ecoDiffModalState.overlayActive;
+  const modalBtn = el("btn-eco-overlay-toggle");
+  if (modalBtn) {
+    modalBtn.textContent = active ? "Showing on schematic" : "Show on schematic";
+    modalBtn.classList.toggle("active", active);
+  }
+  const schBtn = el("btn-sch-eco-overlay");
+  if (schBtn) {
+    schBtn.classList.toggle("active", active);
+    schBtn.textContent = active ? "Compare overlay (on)" : "Compare overlay";
+  }
+}
+
+function toggleEcoSchematicOverlay(forceVal) {
+  const next = typeof forceVal === "boolean" ? forceVal : !ecoDiffModalState.overlayActive;
+  ecoDiffModalState.overlayActive = next;
+  if (next && !ecoDiffModalState.lastReport && state.engine) {
+    try {
+      const rep = typeof state.engine.get_full_eco_diff_json === "function"
+        ? JSON.parse(state.engine.get_full_eco_diff_json())
+        : { eco: JSON.parse(state.engine.get_eco_diff_json()) };
+      ecoDiffModalState.lastReport = rep;
+      syncEcoOverlayMaps(rep);
+    } catch {}
+  }
+  updateEcoOverlayButtons();
+  renderSchematicSvg();
+  setWhisper(
+    next
+      ? `2D Schematic ECO Overlay ON (${ecoDiffModalState.overlayComponents.size} parts, ${ecoDiffModalState.overlayNets.size} nets highlighted)`
+      : "2D Schematic ECO Overlay OFF",
+  );
+}
 
 function populateEcoCompareTargetOptions() {
   const sel = el("eco-compare-target");
@@ -12367,6 +12441,9 @@ function runEcoDiffModalCompare() {
   }
 
   ecoDiffModalState.lastReport = report;
+  syncEcoOverlayMaps(report);
+  updateEcoOverlayButtons();
+  if (ecoDiffModalState.overlayActive) renderSchematicSvg();
   const badge = el("eco-impact-badge");
   if (badge) {
     const [words, kind] = ECO_IMPACT[report.impact_class] || [report.impact_class, ""];

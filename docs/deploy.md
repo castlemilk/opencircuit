@@ -1,6 +1,6 @@
 # Deploying the site
 
-The site is https://opencircuit.beneb.systems. It is a set of plain files on Cloudflare: a Worker called `opencircuit-site` with no code in it, only the files from `dist/site`. Nothing runs on a server, so everything on it works in the visitor's own browser.
+The site's address is https://opencircuit.beneb.systems. It is a set of plain files on Cloudflare: a Worker called `opencircuit-site` with no code in it, only the files from `dist/site`. Nothing runs on a server, so everything on it works in the visitor's own browser.
 
 Merging to `main` does not deploy. Someone does it on purpose, with the steps below.
 
@@ -46,6 +46,6 @@ It takes effect at once. The same buttons are in Cloudflare under **Workers & Pa
 
 ## The address
 
-`opencircuit.beneb.systems` is a custom domain of this Worker. Cloudflare added one address record and a certificate for it. `beneb.systems`, `www.beneb.systems` and the domain's mail records belong to other things: nothing here touches them.
+`opencircuit.beneb.systems` is a custom domain of this Worker. It is connected once, after the first deploy, under **Workers & Pages > opencircuit-site > Settings > Domains & Routes > Add > Custom domain**. Cloudflare then adds one address record and a certificate for it, and later deploys keep it. If it says that the address is already in use, stop and find out by what. `beneb.systems`, `www.beneb.systems` and the domain's mail records belong to other things: nothing here touches them.
 
 To take the site off that address, open **Workers & Pages > opencircuit-site > Settings > Domains & Routes** and remove it. That takes its record with it. Deleting the Worker removes the site altogether.

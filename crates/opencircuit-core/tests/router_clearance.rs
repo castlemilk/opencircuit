@@ -22,20 +22,6 @@ fn every_example_routes_without_touching_another_net() {
         let mut c = load_preset(p.id).unwrap();
         assert_legal(p.id, &c);
         let report = autoroute_board(&mut c);
-        if p.id == "mosfet_led_driver" {
-            // R5 is placed on LED1 and R7 on LED3, so four pads can't be reached. They are named, not shorted.
-            let open: Vec<String> = report.open.iter().map(|o| o.to_string()).collect();
-            assert_eq!(
-                open,
-                [
-                    "ANODE_2: R5.2 to LED2.A (R5.2 overlaps LED1.K)",
-                    "ANODE_4: R7.2 to LED4.A (R7.2 overlaps LED3.K)",
-                    "VCC_12V: R4.1 to R5.1 (R5.1 overlaps LED1.A)",
-                    "VCC_12V: R6.1 to R7.1 (R7.1 overlaps LED3.A)",
-                ]
-            );
-            continue;
-        }
         assert!(report.is_complete(), "{}: {}", p.id, report.summary());
         let audit = audit_copper(&c);
         assert!(audit.passed, "{}: {:?}", p.id, audit.findings);

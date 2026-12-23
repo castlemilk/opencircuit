@@ -620,6 +620,19 @@ impl McpServer {
                 match fmt {
                     "bom_csv" => Ok(json!({ "format": "bom_csv", "content": core::export_bom_csv(c) })),
                     "spice" => Ok(json!({ "format": "spice", "content": core::export_spice_netlist(c) })),
+                    "spice_subckt" => Ok(json!({
+                        "format": "spice_subckt",
+                        "ports": core::collect_subckt_ports(c),
+                        "content": core::export_spice_subckt(c)
+                    })),
+                    "assembly_svg" => {
+                        let svg = core::export_assembly_drawing_svg(c);
+                        Ok(json!({
+                            "format": "assembly_svg",
+                            "bytes": svg.len(),
+                            "content": svg
+                        }))
+                    }
                     "ipc2581" => Ok(json!({
                         "format": "ipc2581",
                         "bytes": core::export_ipc2581_xml(c).len(),
@@ -1136,6 +1149,10 @@ impl McpServer {
                     .get("include_release_bundle")
                     .and_then(|v| v.as_bool())
                     .unwrap_or(false);
+                let include_spice = args
+                    .get("include_spice")
+                    .and_then(|v| v.as_bool())
+                    .unwrap_or(false);
                 let manifest = opencircuit_core::parse_system_manifest(yaml_src)?;
                 let compiled_boards = opencircuit_core::compile_system_boards(&manifest)?;
                 let mut sim_thermal = std::collections::HashMap::with_capacity(compiled_boards.len());
@@ -1192,6 +1209,15 @@ impl McpServer {
                 if let Some(bs) = bundle_summary {
                     if let Some(obj) = val.as_object_mut() {
                         obj.insert("release_bundle".into(), serde_json::to_value(bs).unwrap_or(Value::Null));
+                    }
+                }
+                if include_spice {
+                    let cir = opencircuit_core::export_compiled_system_spice_netlist(
+                        &manifest,
+                        &compiled_boards,
+                    );
+                    if let Some(obj) = val.as_object_mut() {
+                        obj.insert("system_spice_cir".into(), json!(cir));
                     }
                 }
                 Ok(val)
@@ -1512,7 +1538,7 @@ fn tool_definitions() -> Vec<Value> {
                 "type": "object",
                 "properties": {
                     "circuit_id": { "type": "string" },
-                    "format": { "type": "string", "enum": ["cam_manifest", "bom_csv", "spice", "ipc2581", "step", "canonical_v2"], "default": "cam_manifest" }
+                    "format": { "type": "string", "enum": ["cam_manifest", "bom_csv", "spice", "spice_subckt", "assembly_svg", "ipc2581", "step", "canonical_v2"], "default": "cam_manifest" }
                 }
             }
         }),

@@ -147,7 +147,7 @@ enum SystemCommands {
         #[arg(short, long)]
         out: Option<PathBuf>,
     },
-    /// Build a deterministic multi-board Release `.zip` archive (per-board CAM Gerbers + STEP + Dossier + BOM + Wirelist + SHA256SUMS.txt).
+    /// Build a deterministic multi-board Release `.zip` archive (per-board CAM Gerbers + Assembly SVG + SPICE + STEP + Dossier + BOM + Wirelist + SHA256SUMS.txt).
     ReleaseZip {
         /// Path to `.yaml`/`.json` system manifest, or built-in sample (`stacked` | `dual`).
         #[arg(default_value = "stacked")]
@@ -158,6 +158,15 @@ enum SystemCommands {
         /// Abort with non-zero exit code if any SYS-501..504 gate fails.
         #[arg(long)]
         require_pass: bool,
+    },
+    /// Export the hierarchical multi-board SPICE `.cir` netlist (`.SUBCKT` per board + ASTM B258 harness resistors).
+    Spice {
+        /// Path to `.yaml`/`.json` system manifest, or built-in sample (`stacked` | `dual`).
+        #[arg(default_value = "stacked")]
+        manifest: String,
+        /// Output `.cir` file path (omit for stdout).
+        #[arg(short, long)]
+        out: Option<PathBuf>,
     },
     /// Emit a ready-to-edit `opencircuit_system: v1` starter manifest (`stacked` or `dual`).
     Sample {
@@ -1066,6 +1075,24 @@ fn run_system_cli(action: SystemCommands) -> Result<()> {
                 sum.system_sha256
             );
         }
+        SystemCommands::Spice {
+            manifest: spec,
+            out,
+        } => {
+            let (_raw, manifest) = load_system_manifest_source(&spec)?;
+            let cir = core::export_system_spice_netlist(&manifest)
+                .map_err(|e| anyhow::anyhow!(e))?;
+            if let Some(path) = out {
+                std::fs::write(&path, &cir)?;
+                println!(
+                    "✓ Exported multi-board hierarchical SPICE netlist ({:.1} KB) -> {}",
+                    cir.len() as f64 / 1024.0,
+                    path.display()
+                );
+            } else {
+                print!("{cir}");
+            }
+        }
     }
     Ok(())
 }
@@ -1287,6 +1314,16 @@ bridges:
         let zip = std::fs::read(&zip_path).unwrap();
         assert_eq!(&zip[0..4], b"PK\x03\x04");
         assert!(zip.len() > 100_000);
+
+        let spice_path = dir.join("stacked.system.cir");
+        run_system_cli(SystemCommands::Spice {
+            manifest: manifest_path.to_string_lossy().into_owned(),
+            out: Some(spice_path.clone()),
+        })
+        .unwrap();
+        let cir = std::fs::read_to_string(&spice_path).unwrap();
+        assert!(cir.contains(".SUBCKT OC_BRD_CARRIER_MAIN"));
+        assert!(cir.contains("R_H_"));
 
         let _ = std::fs::remove_dir_all(&dir);
     }

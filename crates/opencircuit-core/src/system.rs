@@ -1297,6 +1297,7 @@ pub fn build_system_release_zip_bytes(
     let report = verify_compiled_system(manifest, &boards, sim_board_thermal)?;
     let dossier_md = export_system_signoff_markdown(&report);
     let step_ap214 = crate::step_export::export_compiled_system_step_ap214(manifest, &boards);
+    let system_spice = crate::export::export_compiled_system_spice_netlist(manifest, &boards);
     let manifest_yaml = match raw_manifest_yaml {
         Some(s) if !s.trim().is_empty() => s.to_string(),
         _ => serde_yaml::to_string(manifest).map_err(|e| format!("YAML serialize error: {e}"))?,
@@ -1309,6 +1310,7 @@ pub fn build_system_release_zip_bytes(
     files_map.insert("system_bom.csv".into(), report.system_bom_csv.clone().into_bytes());
     files_map.insert("system_wirelist.csv".into(), report.system_wirelist_csv.clone().into_bytes());
     files_map.insert(format!("{slug}.assembly.step"), step_ap214.into_bytes());
+    files_map.insert(format!("{slug}.system.cir"), system_spice.into_bytes());
 
     for (node, circuit) in &boards {
         let bslug = node.id.replace(' ', "_");
@@ -1322,6 +1324,16 @@ pub fn build_system_release_zip_bytes(
         files_map.insert(
             format!("boards/{bslug}/{bslug}.canonical.v2.json"),
             canon_json.into_bytes(),
+        );
+        let asm_svg = crate::drawing::export_assembly_drawing_svg(circuit);
+        files_map.insert(
+            format!("boards/{bslug}/{bslug}.assembly.svg"),
+            asm_svg.into_bytes(),
+        );
+        let subckt = crate::export::export_spice_subckt(circuit);
+        files_map.insert(
+            format!("boards/{bslug}/{bslug}.subckt.cir"),
+            subckt.into_bytes(),
         );
     }
 

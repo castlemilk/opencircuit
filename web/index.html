@@ -1266,6 +1266,7 @@
                     <button id="btn-sys-layout-side" class="mini-btn mono" title="Place boards side-by-side at Z=0mm">Side-by-Side</button>
                     <button id="btn-sys-apply-yaml" class="btn-solid mono" style="padding:2px 7px;font-size:10px">▶ Apply &amp; Render 3D</button>
                     <button id="btn-sys-export-step" class="mini-btn mono" title="Export combined multi-board ISO-10303-21 STEP AP214 assembly (PCBs + components + connectors + M3 standoffs)">System .STEP</button>
+                    <button id="btn-sys-export-spice" class="mini-btn mono" title="Export hierarchical multi-board SPICE .cir netlist (.SUBCKT per board + ASTM B258 harness wire resistors)">System .CIR</button>
                     <button id="btn-sys-export-dossier" class="mini-btn mono" title="Download executive 5-gate Multi-Board System Sign-Off Dossier (.md) with SYS-501..504, receipts &amp; BOM">Sign-Off .MD</button>
                     <button id="btn-sys-export-zip" class="btn-solid mono" style="padding:2px 7px;font-size:10px" title="Download deterministic multi-board Release .ZIP (all board CAM Gerbers + STEP + Sign-Off Dossier + BOM + Wirelist + SHA256SUMS.txt)">Release .ZIP</button>
                     <button id="btn-sys-exit-3d" class="mini-btn mono" title="Return to single-board PCB view">✕ Exit 3D</button>
@@ -1309,6 +1310,10 @@
                   <button id="btn-export-yaml" class="btn-hairline">YAML .oc</button>
                 </div>
                 <div class="action-row-2" style="margin-top:6px">
+                  <button id="btn-export-assembly-svg" class="btn-hairline" title="Download print-ready ISO-7200 Production Assembly &amp; Fabrication Drawing (.svg) with BOM &amp; RFC-8785 title block">Assembly .SVG</button>
+                  <button id="btn-export-spice-subckt" class="btn-hairline" title="Download reusable hierarchical LTspice/ngspice .SUBCKT module for this board">SPICE .SUBCKT</button>
+                </div>
+                <div class="action-row-2" style="margin-top:6px">
                   <button id="btn-save-project" class="btn-solid" title="Save active design to local Studio Projects (Cmd+S)">Save Project (⌘S)</button>
                   <button id="btn-open-file-export" class="btn-hairline" title="Open .oc.yaml, .kicad_pcb, or .PcbDoc">Open File…</button>
                 </div>
@@ -1318,14 +1323,18 @@
 
               <div class="prop-section">
                 <div class="prop-head">
-                  <span class="prop-title">SPICE .MODEL Vendor Importer</span>
+                  <span class="prop-title">SPICE .MODEL &amp; .SUBCKT Importer</span>
                   <select id="spice-target-comp" class="mini-select mono"></select>
                 </div>
                 <div id="spice-preset-pills" class="cat-row" style="margin-bottom:6px"></div>
-                <textarea id="spice-model-input" class="yaml-area mono" style="height:58px" spellcheck="false" placeholder=".MODEL IRF540N NMOS(VTO=3.6 KP=14.2 RD=0.044)"></textarea>
-                <div class="prop-head" style="margin-top:6px;margin-bottom:0">
-                  <span id="spice-status" class="muted-xs mono">Pick or paste vendor model</span>
-                  <button id="btn-spice-apply" class="mini-btn">Apply Model</button>
+                <textarea id="spice-model-input" class="yaml-area mono" style="height:58px" spellcheck="false" placeholder=".MODEL IRF540N NMOS(VTO=3.6 KP=14.2 RD=0.044) or .SUBCKT ... .ENDS"></textarea>
+                <div class="prop-head" style="margin-top:6px;margin-bottom:0;gap:4px">
+                  <span id="spice-status" class="muted-xs mono">Pick or paste vendor model / .SUBCKT</span>
+                  <div style="display:flex;gap:4px">
+                    <button id="btn-spice-sample-subckt" class="mini-btn" title="Load sample 2nd-order RC filter + LED .SUBCKT">Sample .SUBCKT</button>
+                    <button id="btn-spice-import-subckt" class="mini-btn" title="Parse .SUBCKT block into a live 3D autorouted board">Import .SUBCKT</button>
+                    <button id="btn-spice-apply" class="mini-btn">Apply Model</button>
+                  </div>
                 </div>
               </div>
 

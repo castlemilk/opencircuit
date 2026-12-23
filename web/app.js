@@ -5309,6 +5309,23 @@ function bindEvents(canvas) {
       el("spice-status").textContent = `Error: ${err}`;
     }
   };
+  el("btn-spice-sample-subckt")?.addEventListener("click", () => {
+    if (!state.engine?.sample_spice_subckt) return;
+    el("spice-model-input").value = state.engine.sample_spice_subckt();
+    el("spice-status").textContent = "Loaded RC_LPF_STAGE .SUBCKT sample — click Import .SUBCKT";
+  });
+  el("btn-spice-import-subckt")?.addEventListener("click", () => {
+    if (!state.engine?.import_spice_subckt_json) return;
+    try {
+      const src = el("spice-model-input").value.trim();
+      const rep = JSON.parse(state.engine.import_spice_subckt_json(src));
+      refreshCircuitState(true);
+      el("spice-status").textContent = `Imported .SUBCKT ${rep.name}: ${rep.component_count} parts, ${rep.ports.length} ports`;
+      setWhisper(`Imported SPICE .SUBCKT ${rep.name} (${rep.component_count} elements · J_PORT ${rep.ports.join("/")})`);
+    } catch (err) {
+      el("spice-status").textContent = `SUBCKT Error: ${err}`;
+    }
+  });
 
   // Engineering tools controls
   el("btn-drc-refresh").onclick = () => {
@@ -5340,6 +5357,18 @@ function bindEvents(canvas) {
 
   el("btn-export-bom").onclick = () => downloadText(`${state.circuit.id}_bom.csv`, state.engine.export_bom_csv(), "text/csv");
   el("btn-export-spice").onclick = () => downloadText(`${state.circuit.id}.cir`, state.engine.export_spice_netlist(), "text/plain");
+  el("btn-export-spice-subckt")?.addEventListener("click", () => {
+    if (!state.engine?.export_spice_subckt) return;
+    const subckt = state.engine.export_spice_subckt();
+    downloadText(`${state.circuit.id}.subckt.cir`, subckt, "text/plain");
+    setWhisper(`Exported hierarchical SPICE .SUBCKT (${(subckt.length / 1024).toFixed(1)} KB)`);
+  });
+  el("btn-export-assembly-svg")?.addEventListener("click", () => {
+    if (!state.engine?.export_assembly_drawing_svg) return;
+    const svg = state.engine.export_assembly_drawing_svg();
+    downloadText(`${state.circuit.id}.assembly.svg`, svg, "image/svg+xml");
+    setWhisper(`Exported ISO-7200 Production Assembly Drawing (${(svg.length / 1024).toFixed(1)} KB · BOM + RFC-8785 title block)`);
+  });
   el("btn-export-yaml").onclick = () => downloadText(`${state.circuit.id}.oc.yaml`, state.engine.export_yaml(), "text/yaml");
   el("btn-save-project").onclick = () => saveCurrentProject();
   el("btn-open-file-export").onclick = () => el("input-kicad-file")?.click();
@@ -11177,6 +11206,19 @@ function wireProStudioFeatures() {
       setWhisper(`Exported multi-board STEP AP214 mechanical assembly (${solidCount} solids · ${(step.length / 1024).toFixed(1)} KB)`);
     } catch (e) {
       setWhisper(`System STEP export error: ${e}`);
+    }
+  });
+  el("btn-sys-export-spice")?.addEventListener("click", () => {
+    if (!state.engine?.export_system_spice_netlist) return;
+    try {
+      const src = el("v2-system-yaml")?.value || "";
+      const cir = state.engine.export_system_spice_netlist(src);
+      const slug = (lastSystemReport?.system_id || "opencircuit_system").replace(/[^a-zA-Z0-9_-]/g, "_");
+      const subckts = (cir.match(/^\.SUBCKT /gm) || []).length;
+      downloadText(`${slug}.system.cir`, cir, "text/plain");
+      setWhisper(`Exported multi-board hierarchical SPICE .CIR (${subckts} board .SUBCKTs + ASTM B258 harnesses · ${(cir.length / 1024).toFixed(1)} KB)`);
+    } catch (e) {
+      setWhisper(`System SPICE export error: ${e}`);
     }
   });
   el("btn-sys-export-dossier")?.addEventListener("click", () => {

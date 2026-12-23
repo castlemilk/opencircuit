@@ -3236,6 +3236,52 @@ mod browser {
             Ok(zip_bytes)
         }
 
+        /// Exports the active board as a hierarchical LTspice/ngspice `.SUBCKT ... .ENDS` module.
+        pub fn export_spice_subckt(&self) -> String {
+            opencircuit_core::export_spice_subckt(&self.circuit)
+        }
+
+        /// Returns a ready-to-import hierarchical SPICE `.SUBCKT` starter block.
+        pub fn sample_spice_subckt(&self) -> String {
+            opencircuit_core::sample_spice_subckt().to_string()
+        }
+
+        /// Imports a full SPICE `.SUBCKT` (or flat `.cir` netlist) into the live 3D PCB Studio & simulator.
+        pub fn import_spice_subckt_json(&mut self, spice_src: &str) -> Result<String, JsValue> {
+            let parsed = opencircuit_core::import_spice_subckt_to_circuit(spice_src)
+                .map_err(|e| JsValue::from_str(&e))?;
+            let summary = serde_json::json!({
+                "name": parsed.name,
+                "ports": parsed.ports,
+                "component_count": parsed.component_count,
+                "net_count": parsed.net_count,
+                "warnings": parsed.warnings,
+            });
+            self.set_circuit_internal(parsed.circuit);
+            Ok(summary.to_string())
+        }
+
+        /// Exports a deterministic ISO-7200 vector Production Assembly & Fabrication Drawing (`.svg`).
+        pub fn export_assembly_drawing_svg(&self) -> String {
+            opencircuit_core::export_assembly_drawing_svg(&self.circuit)
+        }
+
+        /// Exports an entire multi-board `opencircuit_system: v1` assembly as a hierarchical SPICE `.cir`
+        /// netlist with per-board `.SUBCKT`s and ASTM B258 harness cable resistances.
+        pub fn export_system_spice_netlist(&self, system_yaml: &str) -> Result<String, JsValue> {
+            let src = if system_yaml.trim().is_empty() {
+                self.system_yaml_active
+                    .as_deref()
+                    .unwrap_or_else(|| opencircuit_core::sample_stacked_mezzanine_system_yaml())
+            } else {
+                system_yaml
+            };
+            let manifest = opencircuit_core::parse_system_manifest(src)
+                .map_err(|e| JsValue::from_str(&e))?;
+            opencircuit_core::export_system_spice_netlist(&manifest)
+                .map_err(|e| JsValue::from_str(&e))
+        }
+
         fn rebuild_system_3d_scene_internal(
             &mut self,
             system_yaml: &str,

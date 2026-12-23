@@ -205,20 +205,44 @@ fn spice_clock_name(id: &str, names: &mut BTreeSet<String>) -> String {
     name
 }
 
-/// Exports the circuit as a standard SPICE `.cir` netlist compatible with ngspice / LTspice.
-pub fn export_spice_netlist(circuit: &Circuit) -> String {
-    let mut out = format!(
-        "* OpenCircuit SPICE Netlist — {}\n* Board: {:.1}mm x {:.1}mm ({} layers)\n\n",
-        circuit.name, circuit.board.width_mm, circuit.board.height_mm, circuit.board.layer_count
-    );
+fn spice_ident(raw: &str) -> String {
+    let s: String = raw
+        .chars()
+        .map(|ch| {
+            if ch.is_ascii_alphanumeric() || ch == '_' {
+                ch
+            } else {
+                '_'
+            }
+        })
+        .collect();
+    if s.is_empty() {
+        "OC_NODE".to_string()
+    } else {
+        s
+    }
+}
 
+fn spice_net_token(net: &str) -> String {
+    if net.eq_ignore_ascii_case("GND") || net == "0" || net.eq_ignore_ascii_case("VSS") {
+        "0".to_string()
+    } else {
+        spice_ident(net)
+    }
+}
+
+fn is_dnp_component(comp: &Component) -> bool {
+    comp.metadata
+        .get("dnp")
+        .map(|v| matches!(v.trim().to_ascii_lowercase().as_str(), "true" | "1" | "yes"))
+        .unwrap_or(false)
+}
+
+fn emit_spice_components(circuit: &Circuit, out: &mut String, prefix_spice_models: bool) {
     let net_or_gnd = |comp: &Component, pin: &str| -> String {
         match comp.pin_net(pin) {
-            Some(n) if n.eq_ignore_ascii_case("GND") || n == "0" || n.eq_ignore_ascii_case("VSS") => {
-                "0".to_string()
-            }
-            Some(n) => n.to_string(),
-            None => format!("NC_{}_{}", comp.id, pin),
+            Some(n) => spice_net_token(n),
+            None => format!("NC_{}_{}", spice_ident(&comp.id), spice_ident(pin)),
         }
     };
 
@@ -228,25 +252,38 @@ pub fn export_spice_netlist(circuit: &Circuit) -> String {
         .filter(|comp| comp.kind != ComponentKind::Clock)
         .map(|comp| comp.id.to_ascii_uppercase())
         .collect();
+
     for comp in &circuit.components {
+        if is_dnp_component(comp) {
+            out.push_str(&format!("* [DNP] {} ({:?})\n", comp.id, comp.kind));
+            continue;
+        }
+        let cid = spice_ident(&comp.id);
+        let ensure_prefix = |pfx: char| -> String {
+            if cid.as_bytes().first().copied().map(|b| b.to_ascii_uppercase()) == Some(pfx as u8) {
+                cid.clone()
+            } else {
+                format!("{pfx}_{cid}")
+            }
+        };
         let line = match comp.kind {
             ComponentKind::Resistor => format!(
                 "{} {} {} {:e}",
-                comp.id,
+                ensure_prefix('R'),
                 net_or_gnd(comp, "1"),
                 net_or_gnd(comp, "2"),
                 comp.params.primary_value
             ),
             ComponentKind::Capacitor => format!(
                 "{} {} {} {:e}",
-                comp.id,
+                ensure_prefix('C'),
                 net_or_gnd(comp, "+"),
                 net_or_gnd(comp, "-"),
                 comp.params.primary_value
             ),
             ComponentKind::Inductor => format!(
                 "{} {} {} {:e}",
-                comp.id,
+                ensure_prefix('L'),
                 net_or_gnd(comp, "1"),
                 net_or_gnd(comp, "2"),
                 comp.params.primary_value
@@ -257,14 +294,20 @@ pub fn export_spice_netlist(circuit: &Circuit) -> String {
                     clock_name = spice_clock_name(&comp.id, &mut spice_names);
                     clock_name.as_str()
                 } else {
-                    comp.id.as_str()
+                    clock_name = ensure_prefix('V');
+                    clock_name.as_str()
                 };
                 let np = net_or_gnd(comp, "+");
                 let nn = net_or_gnd(comp, "-");
                 match comp.params.waveform {
                     WaveformKind::Sine => format!(
                         "{} {} {} SIN({} {} {})",
-                        name, np, nn, comp.params.offset_value, comp.params.primary_value, comp.params.secondary_value
+                        name,
+                        np,
+                        nn,
+                        comp.params.offset_value,
+                        comp.params.primary_value,
+                        comp.params.secondary_value
                     ),
                     WaveformKind::Pwm | WaveformKind::Square | WaveformKind::Pulse => {
                         let period = 1.0 / comp.params.secondary_value.max(1.0);
@@ -280,36 +323,36 @@ pub fn export_spice_netlist(circuit: &Circuit) -> String {
                             period
                         )
                     }
-                    _ => format!(
-                        "{} {} {} DC {}",
-                        name, np, nn, comp.params.primary_value
-                    ),
+                    _ => format!("{} {} {} DC {}", name, np, nn, comp.params.primary_value),
                 }
             }
             ComponentKind::CurrentSource => format!(
                 "{} {} {} DC {}",
-                comp.id,
+                ensure_prefix('I'),
                 net_or_gnd(comp, "+"),
                 net_or_gnd(comp, "-"),
                 comp.params.primary_value
             ),
             ComponentKind::Diode => format!(
-                "{} {} {} DMOD_{}",
-                comp.id,
+                "{} {} {} {}",
+                ensure_prefix('D'),
                 net_or_gnd(comp, "A"),
                 net_or_gnd(comp, "K"),
-                comp.id
+                if prefix_spice_models {
+                    "D_OC".to_string()
+                } else {
+                    format!("DMOD_{}", cid)
+                }
             ),
             ComponentKind::Led => format!(
-                "D_{} {} {} LED_VF{:.1}",
-                comp.id,
+                "D_{} {} {} LED_OC",
+                cid,
                 net_or_gnd(comp, "A"),
                 net_or_gnd(comp, "K"),
-                comp.params.primary_value
             ),
             ComponentKind::MosfetN => format!(
                 "M_{} {} {} {} {} NMOS_OC",
-                comp.id,
+                cid,
                 net_or_gnd(comp, "D"),
                 net_or_gnd(comp, "G"),
                 net_or_gnd(comp, "S"),
@@ -317,7 +360,7 @@ pub fn export_spice_netlist(circuit: &Circuit) -> String {
             ),
             ComponentKind::MosfetP => format!(
                 "M_{} {} {} {} {} PMOS_OC",
-                comp.id,
+                cid,
                 net_or_gnd(comp, "D"),
                 net_or_gnd(comp, "G"),
                 net_or_gnd(comp, "S"),
@@ -325,27 +368,251 @@ pub fn export_spice_netlist(circuit: &Circuit) -> String {
             ),
             ComponentKind::BjtNpn => format!(
                 "{} {} {} {} NPN_OC",
-                comp.id,
+                ensure_prefix('Q'),
                 net_or_gnd(comp, "C"),
                 net_or_gnd(comp, "B"),
                 net_or_gnd(comp, "E")
             ),
             ComponentKind::OpAmp => format!(
                 "X_{} {} {} {} LM358_OC",
-                comp.id,
+                cid,
                 net_or_gnd(comp, "IN+"),
                 net_or_gnd(comp, "IN-"),
                 net_or_gnd(comp, "OUT")
             ),
+            ComponentKind::Switch => {
+                let r_sw = if comp.params.state_active {
+                    comp.params.primary_value.max(0.05)
+                } else {
+                    1e9
+                };
+                format!(
+                    "R_SW_{} {} {} {:e}",
+                    cid,
+                    net_or_gnd(comp, "1"),
+                    net_or_gnd(comp, "2"),
+                    r_sw
+                )
+            }
             _ => format!("* {} ({:?})", comp.id, comp.kind),
         };
         out.push_str(&line);
         out.push('\n');
     }
+}
+
+/// Collects deterministic external interface ports for a circuit `.SUBCKT`.
+/// Prefers explicit `connectors:` pin nets when present, otherwise exposes testpoint & top signal/power nets.
+pub fn collect_subckt_ports(circuit: &Circuit) -> Vec<String> {
+    let mut ports = BTreeSet::new();
+    let mut has_gnd = false;
+    if !circuit.connectors.is_empty() {
+        for conn in &circuit.connectors {
+            for pin in &conn.pins {
+                if pin.net.trim().is_empty() {
+                    continue;
+                }
+                let tok = spice_net_token(&pin.net);
+                if tok == "0" {
+                    has_gnd = true;
+                } else {
+                    ports.insert(tok);
+                }
+            }
+        }
+    }
+    if ports.is_empty() {
+        for tp in &circuit.board.testpoints {
+            let tok = spice_net_token(&tp.net);
+            if tok == "0" {
+                has_gnd = true;
+            } else {
+                ports.insert(tok);
+            }
+        }
+        for net in &circuit.nets {
+            let tok = spice_net_token(&net.name);
+            if tok == "0" {
+                has_gnd = true;
+            } else if ports.len() < 12 {
+                ports.insert(tok);
+            }
+        }
+    }
+    let mut out: Vec<String> = ports.into_iter().collect();
+    if has_gnd || circuit.nets.iter().any(|n| n.is_ground) {
+        out.push("0".to_string());
+    }
+    if out.is_empty() {
+        out.push("0".to_string());
+    }
+    out
+}
+
+/// Exports the circuit as a standard SPICE `.cir` netlist compatible with ngspice / LTspice.
+pub fn export_spice_netlist(circuit: &Circuit) -> String {
+    let mut out = format!(
+        "* OpenCircuit SPICE Netlist — {}\n* Board: {:.1}mm x {:.1}mm ({} layers)\n\n",
+        circuit.name, circuit.board.width_mm, circuit.board.height_mm, circuit.board.layer_count
+    );
+
+    emit_spice_components(circuit, &mut out, false);
 
     out.push_str("\n.model NMOS_OC NMOS (VTO=2.0 KP=1.0)\n");
     out.push_str(".model PMOS_OC PMOS (VTO=-2.2 KP=0.65)\n");
     out.push_str(".model NPN_OC NPN (BF=150)\n");
+    out.push_str(".model D_OC D (IS=1e-12 N=1.7 RS=0.25)\n");
+    out.push_str(".model LED_OC D (IS=1e-18 N=2.6 RS=2.0)\n");
     out.push_str(".tran 1m 200m\n.end\n");
     out
+}
+
+/// Exports a circuit as a reusable hierarchical SPICE `.SUBCKT ... .ENDS` module
+/// compatible with LTspice, ngspice, and Xyce.
+pub fn export_spice_subckt(circuit: &Circuit) -> String {
+    let subckt_name = format!(
+        "OC_{}",
+        spice_ident(if circuit.id.is_empty() {
+            &circuit.name
+        } else {
+            &circuit.id
+        })
+        .to_ascii_uppercase()
+    );
+    let ports = collect_subckt_ports(circuit);
+    let mut out = format!(
+        "* OpenCircuit Hierarchical SPICE Subcircuit — {}\n* Board: {:.1}mm x {:.1}mm ({} layers) · Parts: {}\n",
+        circuit.name,
+        circuit.board.width_mm,
+        circuit.board.height_mm,
+        circuit.board.layer_count,
+        circuit.components.len()
+    );
+    out.push_str(&format!(".SUBCKT {} {}\n", subckt_name, ports.join(" ")));
+    emit_spice_components(circuit, &mut out, true);
+    out.push_str(&format!(".ENDS {}\n\n", subckt_name));
+    out.push_str(".model NMOS_OC NMOS (VTO=2.0 KP=1.0)\n");
+    out.push_str(".model PMOS_OC PMOS (VTO=-2.2 KP=0.65)\n");
+    out.push_str(".model NPN_OC NPN (BF=150)\n");
+    out.push_str(".model D_OC D (IS=1e-12 N=1.7 RS=0.25)\n");
+    out.push_str(".model LED_OC D (IS=1e-18 N=2.6 RS=2.0)\n");
+    out
+}
+
+/// Exports an entire multi-board `opencircuit_system: v1` assembly as a single hierarchical
+/// SPICE `.cir` netlist: each board is emitted as a `.SUBCKT`, instantiated via `X_<board_id>`,
+/// and cross-board cable harnesses are modeled as temperature-compensated ASTM B258 series resistors.
+pub fn export_compiled_system_spice_netlist(
+    manifest: &crate::system::SystemManifest,
+    boards: &[(crate::system::SystemBoardNode, Circuit)],
+) -> String {
+    let mut out = format!(
+        "* OpenCircuit Multi-Board System SPICE Netlist — {} ({})\n* Ambient: {:.1} C · Boards: {} · Interconnects: {}\n\n",
+        manifest.name,
+        manifest.id,
+        manifest.ambient_temp_c,
+        boards.len(),
+        manifest.interconnects.len()
+    );
+
+    let mut board_subckt_info: Vec<(String, String, Vec<String>)> = Vec::new();
+    for (node, circuit) in boards {
+        let sub_name = format!("OC_BRD_{}", spice_ident(&node.id).to_ascii_uppercase());
+        let ports = collect_subckt_ports(circuit);
+        out.push_str(&format!(
+            "* --- Board Subcircuit: {} ({}) ---\n",
+            node.id, circuit.name
+        ));
+        out.push_str(&format!(".SUBCKT {} {}\n", sub_name, ports.join(" ")));
+        emit_spice_components(circuit, &mut out, true);
+        out.push_str(&format!(".ENDS {}\n\n", sub_name));
+        board_subckt_info.push((node.id.clone(), sub_name, ports));
+    }
+
+    out.push_str("* --- Top-Level Board Instantiations ---\n");
+    for (board_id, sub_name, ports) in &board_subckt_info {
+        let b_tok = spice_ident(board_id);
+        let mapped_ports: Vec<String> = ports
+            .iter()
+            .map(|p| {
+                if p == "0" {
+                    "0".to_string()
+                } else {
+                    format!("{b_tok}__{p}")
+                }
+            })
+            .collect();
+        out.push_str(&format!(
+            "X_{} {} {}\n",
+            b_tok,
+            mapped_ports.join(" "),
+            sub_name
+        ));
+    }
+    out.push('\n');
+
+    // Cross-board cable harness wires modeled as ASTM B258 temperature-compensated series resistors
+    let temp_factor = 1.0 + 0.00393 * (manifest.ambient_temp_c - 20.0);
+    out.push_str("* --- Cross-Board Cable Harness Interconnects (ASTM B258 Cu @ T_amb) ---\n");
+    let resolve_pin_node = |bid: &str, cid: &str, pin_num: u32, fallback_net: &str| -> String {
+        if let Some((_, circuit)) = boards.iter().find(|(n, _)| n.id == bid) {
+            if let Some(conn) = circuit.connectors.iter().find(|c| c.id == cid) {
+                if let Some(pin) = conn.pins.iter().find(|p| p.pin == pin_num) {
+                    let tok = spice_net_token(&pin.net);
+                    if tok == "0" {
+                        return "0".to_string();
+                    }
+                    return format!("{}__{}", spice_ident(bid), tok);
+                }
+            }
+        }
+        let tok = spice_net_token(fallback_net);
+        if tok == "0" {
+            "0".to_string()
+        } else {
+            format!("{}__{}", spice_ident(bid), tok)
+        }
+    };
+
+    for ic in &manifest.interconnects {
+        out.push_str(&format!(
+            "* Harness {} ({}.{} -> {}.{}, L={:.1}mm, shielded={})\n",
+            ic.id, ic.from_board, ic.from_connector, ic.to_board, ic.to_connector, ic.length_mm, ic.shielded
+        ));
+        for w in &ic.wires {
+            let n_from = resolve_pin_node(&ic.from_board, &ic.from_connector, w.from_pin, &w.net);
+            let n_to = resolve_pin_node(&ic.to_board, &ic.to_connector, w.to_pin, &w.net);
+            let from_ep = format!("{}.{}.{}", ic.from_board, ic.from_connector, w.from_pin);
+            let to_ep = format!("{}.{}.{}", ic.to_board, ic.to_connector, w.to_pin);
+            let r_ohm = (HarnessSpec::wire_resistance_ohms(w.awg, ic.length_mm) * temp_factor).max(1e-4);
+            let r_name = format!("R_H_{}_{}", spice_ident(&ic.id), spice_ident(&w.id));
+            if n_from == "0" && n_to == "0" {
+                out.push_str(&format!(
+                    "* {} common GND return ({} -> {}, AWG{}, {:.4} Ohm)\n",
+                    r_name, from_ep, to_ep, w.awg, r_ohm
+                ));
+            } else {
+                out.push_str(&format!(
+                    "{} {} {} {:.5} ; {} -> {} AWG{} ({})\n",
+                    r_name, n_from, n_to, r_ohm, from_ep, to_ep, w.awg, w.color
+                ));
+            }
+        }
+    }
+
+    out.push_str("\n.model NMOS_OC NMOS (VTO=2.0 KP=1.0)\n");
+    out.push_str(".model PMOS_OC PMOS (VTO=-2.2 KP=0.65)\n");
+    out.push_str(".model NPN_OC NPN (BF=150)\n");
+    out.push_str(".model D_OC D (IS=1e-12 N=1.7 RS=0.25)\n");
+    out.push_str(".model LED_OC D (IS=1e-18 N=2.6 RS=2.0)\n");
+    out.push_str(".op\n.tran 1m 100m\n.end\n");
+    out
+}
+
+/// Compiles a `SystemManifest` and exports its complete hierarchical multi-board SPICE `.cir` netlist.
+pub fn export_system_spice_netlist(
+    manifest: &crate::system::SystemManifest,
+) -> Result<String, String> {
+    let boards = crate::system::compile_system_boards(manifest)?;
+    Ok(export_compiled_system_spice_netlist(manifest, &boards))
 }

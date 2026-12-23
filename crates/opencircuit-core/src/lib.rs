@@ -6,6 +6,7 @@ pub mod catalog;
 pub mod component_spec;
 pub mod datasheet_ingest;
 pub mod drc;
+pub mod drawing;
 pub mod eco;
 pub mod enclosure;
 pub mod export;
@@ -57,12 +58,17 @@ pub use drc::{
     run_drc_erc, run_drc_erc_with_rules, DesignRules, DrcAutoFixReport, DrcErcReport,
     RuleCategory, RuleSeverity, RuleViolation,
 };
+pub use drawing::export_assembly_drawing_svg;
 pub use eco::{compute_circuit_eco_diff, EcoChange, EcoDiffReport};
 pub use enclosure::{
     check_enclosure_fit, component_height_mm, EnclosureFitReport, EnclosureSpec,
     EnclosureViolation,
 };
-pub use export::{export_bom_csv, export_spice_netlist, generate_bom, BomLine, BomSummary};
+pub use export::{
+    collect_subckt_ports, export_bom_csv, export_compiled_system_spice_netlist,
+    export_spice_netlist, export_spice_subckt, export_system_spice_netlist, generate_bom, BomLine,
+    BomSummary,
+};
 pub use hierarchy::{
     instantiate_subcircuit_block, list_subcircuit_blocks, InstantiateBlockReport,
     SubCircuitBlockMeta,
@@ -88,7 +94,8 @@ pub use routing::{
     ShoveReport,
 };
 pub use spice_import::{
-    apply_spice_model_to_circuit, builtin_spice_model_presets, parse_spice_model, ParsedSpiceModel,
+    apply_spice_model_to_circuit, builtin_spice_model_presets, import_spice_subckt_to_circuit,
+    parse_spice_model, sample_spice_subckt, ParsedSpiceModel, ParsedSpiceSubckt,
 };
 pub use stackup::{
     analyze_stackup_and_nets, build_default_stackup, calculate_ipc2141_impedance,
@@ -372,5 +379,53 @@ nets:
         assert_eq!(alt.traces.len(), 5);
         assert_eq!(alt.vias.len(), 1);
         assert!(alt.board.gnd_copper_pour);
+    }
+
+    #[test]
+    fn test_spice_subckt_roundtrip_system_netlist_and_assembly_svg() {
+        // 1. Single-board SPICE .SUBCKT export -> re-import round-trip
+        let base = load_preset("mixed_signal_pvt_dft").unwrap();
+        let subckt = export_spice_subckt(&base);
+        let expected_sub = format!(
+            "OC_{}",
+            base.id
+                .chars()
+                .map(|c| if c.is_ascii_alphanumeric() || c == '_' { c } else { '_' })
+                .collect::<String>()
+                .to_ascii_uppercase()
+        );
+        assert!(subckt.contains(&format!(".SUBCKT {expected_sub}")));
+        assert!(subckt.contains(&format!(".ENDS {expected_sub}")));
+
+        let imported = import_spice_subckt_to_circuit(&subckt).unwrap();
+        assert_eq!(imported.name, expected_sub);
+        assert!(imported.component_count >= 4);
+        assert!(!imported.circuit.traces.is_empty());
+        assert!(!imported.circuit.connectors.is_empty());
+
+        // 2. Built-in sample .SUBCKT import
+        let sample_imp = import_spice_subckt_to_circuit(sample_spice_subckt()).unwrap();
+        assert_eq!(sample_imp.name, "RC_LPF_STAGE");
+        assert_eq!(sample_imp.component_count, 7);
+        assert_eq!(sample_imp.ports, vec!["VIN", "VOUT", "GND"]);
+
+        // 3. Multi-board System SPICE .CIR netlist with ASTM B258 harness resistors
+        let manifest = parse_system_manifest(sample_stacked_mezzanine_system_yaml()).unwrap();
+        let sys_spice = export_system_spice_netlist(&manifest).unwrap();
+        assert!(sys_spice.contains(".SUBCKT OC_BRD_CARRIER_MAIN"));
+        assert!(sys_spice.contains(".SUBCKT OC_BRD_REMOTE_SENSOR"));
+        assert!(sys_spice.contains("X_carrier_main"));
+        assert!(sys_spice.contains("R_H_"));
+        assert!(sys_spice.contains(".end"));
+
+        // 4. Deterministic ISO-7200 Production Assembly Drawing SVG
+        let svg1 = export_assembly_drawing_svg(&base);
+        let svg2 = export_assembly_drawing_svg(&base);
+        assert_eq!(svg1, svg2, "Assembly SVG must be 100% deterministic");
+        assert!(svg1.starts_with("<?xml version=\"1.0\""));
+        assert!(svg1.contains("OPENCIRCUIT · ASSEMBLY PRINT PACK"));
+        assert!(svg1.contains("RFC-8785 source_sha256:"));
+        assert!(svg1.contains("id=\"bom-table\""));
+        assert!(svg1.contains("id=\"testpoints\""));
     }
 }

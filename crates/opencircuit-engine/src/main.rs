@@ -992,7 +992,7 @@ fn run_export_cli(target: &str, format: &str, out: Option<PathBuf>) -> Result<()
             ("canonical.v2.json", core::to_canonical_json(&val).into_bytes())
         }
         other => anyhow::bail!(
-            "Unknown export format '{other}'. Expected one of: pdf, schematic-svg, assembly-svg, kicad-sch, kicad-pcb, spice, spice-subckt, step, ipc2581, bom, cam-zip, canonical-v2"
+            "Unknown export format '{other}'. Expected one of: pdf, ibom, schematic-svg, assembly-svg, kicad-sch, kicad-pcb, spice, spice-subckt, step, ipc2581, bom, cam-zip, canonical-v2"
         ),
     };
     let path = out.unwrap_or_else(|| PathBuf::from(format!("{slug}.{default_ext}")));
@@ -1019,76 +1019,24 @@ fn run_diff_cli(
     let base = load_target_circuit(base_spec)?;
     let head = load_target_circuit(head_spec)?;
 
-    let eco = core::compute_circuit_eco_diff(&base, &head);
-    let snap_base = core::build_canonical_snapshot(&base);
-    let snap_head = core::build_canonical_snapshot(&head);
-    let drc_base = core::run_drc_erc(&base, None);
-    let drc_head = core::run_drc_erc(&head, None);
-
-    let source_changed = snap_base.source_sha256 != snap_head.source_sha256;
-    let sim_changed = snap_base.sim_semantic_sha256 != snap_head.sim_semantic_sha256;
-    let impact_class = if !source_changed {
-        "IDENTICAL"
-    } else if !sim_changed {
-        "LAYOUT_OR_METADATA_ONLY"
-    } else {
-        "ELECTRICAL_CHANGE"
-    };
-    let drc_delta = drc_head.error_count as i64 - drc_base.error_count as i64;
-
+    let full = core::compute_full_eco_diff(&base, &head);
     let rendered = if json {
-        serde_json::to_string_pretty(&serde_json::json!({
-            "base": {
-                "id": base.id,
-                "name": base.name,
-                "source_sha256": snap_base.source_sha256,
-                "sim_semantic_sha256": snap_base.sim_semantic_sha256,
-                "drc_errors": drc_base.error_count,
-            },
-            "head": {
-                "id": head.id,
-                "name": head.name,
-                "source_sha256": snap_head.source_sha256,
-                "sim_semantic_sha256": snap_head.sim_semantic_sha256,
-                "drc_errors": drc_head.error_count,
-            },
-            "impact_class": impact_class,
-            "source_changed": source_changed,
-            "sim_semantic_changed": sim_changed,
-            "drc_error_delta": drc_delta,
-            "eco": eco,
-        }))?
+        serde_json::to_string_pretty(&full)?
     } else if markdown {
-        use std::fmt::Write;
-        let mut md = String::with_capacity(2048);
-        let _ = writeln!(md, "## OpenCircuit Hardware ECO Diff");
-        let _ = writeln!(md);
-        let _ = writeln!(md, "- **Base**: `{}` ({}) · `src={}`", base.id, base.name, &snap_base.source_sha256[..12]);
-        let _ = writeln!(md, "- **Head**: `{}` ({}) · `src={}`", head.id, head.name, &snap_head.source_sha256[..12]);
-        let _ = writeln!(md, "- **Impact Classification**: **`{impact_class}`** (`sim_semantic_sha256`: {})", if sim_changed { "CHANGED — re-verify simulation" } else { "INVARIANT — electrical behavior preserved" });
-        let _ = writeln!(md, "- **Summary**: `+{}` / `-{}` / `~{}` components · `{}` net changes · `ΔCopper {:+.1} mm` · `ΔVias {:+}` · `ΔBOM ${:+.2}` · `ΔDRC {:+}` ({} → {})",
-            eco.components_added, eco.components_removed, eco.components_modified, eco.nets_changed,
-            eco.copper_delta_mm, eco.via_delta, eco.bom_cost_delta_usd, drc_delta, drc_base.error_count, drc_head.error_count);
-        if !eco.changes.is_empty() {
-            let _ = writeln!(md);
-            let _ = writeln!(md, "| Kind | Domain | Target | Detail |");
-            let _ = writeln!(md, "|---|---|---|---|");
-            for ch in &eco.changes {
-                let _ = writeln!(md, "| `{}` | `{}` | `{}` | {} |", ch.kind, ch.domain, ch.target, ch.detail);
-            }
-        }
-        md
+        core::format_eco_diff_markdown(&full)
     } else {
         use std::fmt::Write;
         let mut s = String::with_capacity(1024);
-        let _ = writeln!(s, "◈ OpenCircuit Hardware ECO Diff ({} → {})", base.id, head.id);
-        let _ = writeln!(s, "  Impact: {impact_class} | source_sha256: {} | sim_semantic_sha256: {}",
-            if source_changed { "CHANGED" } else { "SAME" },
-            if sim_changed { "CHANGED" } else { "INVARIANT ✓" });
+        let _ = writeln!(s, "◈ OpenCircuit Hardware ECO Diff ({} → {})", full.base.id, full.head.id);
+        let _ = writeln!(s, "  Impact: {} | source_sha256: {} | sim_semantic_sha256: {}",
+            full.impact_class,
+            if full.source_changed { "CHANGED" } else { "SAME" },
+            if full.sim_semantic_changed { "CHANGED" } else { "INVARIANT ✓" });
         let _ = writeln!(s, "  Parts: +{} -{} ~{} | Nets: {} | ΔCopper: {:+.1} mm | ΔVias: {:+} | ΔBOM: ${:+.2} | DRC: {} → {} ({:+})",
-            eco.components_added, eco.components_removed, eco.components_modified, eco.nets_changed,
-            eco.copper_delta_mm, eco.via_delta, eco.bom_cost_delta_usd, drc_base.error_count, drc_head.error_count, drc_delta);
-        for ch in &eco.changes {
+            full.eco.components_added, full.eco.components_removed, full.eco.components_modified, full.eco.nets_changed,
+            full.eco.copper_delta_mm, full.eco.via_delta, full.eco.bom_cost_delta_usd,
+            full.base.drc_errors, full.head.drc_errors, full.drc_error_delta);
+        for ch in &full.eco.changes {
             let _ = writeln!(s, "  [{} · {}] {}: {}", ch.kind.to_uppercase(), ch.domain, ch.target, ch.detail);
         }
         s
@@ -1096,17 +1044,17 @@ fn run_diff_cli(
 
     if let Some(path) = out {
         std::fs::write(&path, &rendered)?;
-        eprintln!("✓ Wrote Hardware ECO Diff ({impact_class}, {} changes) -> {}", eco.total_changes, path.display());
+        eprintln!("✓ Wrote Hardware ECO Diff ({}, {} changes) -> {}", full.impact_class, full.eco.total_changes, path.display());
     } else {
         print!("{rendered}");
     }
 
-    if fail_on_drc_regression && drc_delta > 0 {
+    if fail_on_drc_regression && full.drc_error_delta > 0 {
         anyhow::bail!(
             "DRC regression detected: errors increased from {} to {} (+{})",
-            drc_base.error_count,
-            drc_head.error_count,
-            drc_delta
+            full.base.drc_errors,
+            full.head.drc_errors,
+            full.drc_error_delta
         );
     }
     Ok(())

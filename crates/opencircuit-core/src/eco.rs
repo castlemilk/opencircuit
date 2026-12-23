@@ -202,3 +202,124 @@ pub fn compute_circuit_eco_diff(baseline: &Circuit, current: &Circuit) -> EcoDif
         changes,
     }
 }
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct EcoRevisionSummary {
+    pub id: String,
+    pub name: String,
+    pub source_sha256: String,
+    pub sim_semantic_sha256: String,
+    pub drc_errors: usize,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct FullEcoDiffReport {
+    pub base: EcoRevisionSummary,
+    pub head: EcoRevisionSummary,
+    /// `"IDENTICAL"` | `"LAYOUT_OR_METADATA_ONLY"` | `"ELECTRICAL_CHANGE"`
+    pub impact_class: String,
+    pub source_changed: bool,
+    pub sim_semantic_changed: bool,
+    pub drc_error_delta: i64,
+    pub eco: EcoDiffReport,
+}
+
+/// Computes the complete Hardware ECO Diff including Dual RFC-8785 hashes (`source_sha256` &
+/// `sim_semantic_sha256`), impact classification, and DRC/ERC error delta.
+pub fn compute_full_eco_diff(baseline: &Circuit, current: &Circuit) -> FullEcoDiffReport {
+    let eco = compute_circuit_eco_diff(baseline, current);
+    let snap_base = crate::canonical::build_canonical_snapshot(baseline);
+    let snap_head = crate::canonical::build_canonical_snapshot(current);
+    let drc_base = crate::drc::run_drc_erc(baseline, None);
+    let drc_head = crate::drc::run_drc_erc(current, None);
+
+    let source_changed = snap_base.source_sha256 != snap_head.source_sha256;
+    let sim_changed = snap_base.sim_semantic_sha256 != snap_head.sim_semantic_sha256;
+    let impact_class = if !source_changed {
+        "IDENTICAL"
+    } else if !sim_changed {
+        "LAYOUT_OR_METADATA_ONLY"
+    } else {
+        "ELECTRICAL_CHANGE"
+    };
+    let drc_delta = drc_head.error_count as i64 - drc_base.error_count as i64;
+
+    FullEcoDiffReport {
+        base: EcoRevisionSummary {
+            id: baseline.id.clone(),
+            name: baseline.name.clone(),
+            source_sha256: snap_base.source_sha256,
+            sim_semantic_sha256: snap_base.sim_semantic_sha256,
+            drc_errors: drc_base.error_count,
+        },
+        head: EcoRevisionSummary {
+            id: current.id.clone(),
+            name: current.name.clone(),
+            source_sha256: snap_head.source_sha256,
+            sim_semantic_sha256: snap_head.sim_semantic_sha256,
+            drc_errors: drc_head.error_count,
+        },
+        impact_class: impact_class.to_string(),
+        source_changed,
+        sim_semantic_changed: sim_changed,
+        drc_error_delta: drc_delta,
+        eco,
+    }
+}
+
+/// Formats a `FullEcoDiffReport` as a GitHub/Cuttlefish PR-ready Markdown table & hash provenance summary.
+pub fn format_eco_diff_markdown(report: &FullEcoDiffReport) -> String {
+    use std::fmt::Write;
+    let mut md = String::with_capacity(2048);
+    let base_short = &report.base.source_sha256[..report.base.source_sha256.len().min(12)];
+    let head_short = &report.head.source_sha256[..report.head.source_sha256.len().min(12)];
+    let _ = writeln!(md, "## OpenCircuit Hardware ECO Diff");
+    let _ = writeln!(md);
+    let _ = writeln!(
+        md,
+        "- **Base**: `{}` ({}) · `src={}`",
+        report.base.id, report.base.name, base_short
+    );
+    let _ = writeln!(
+        md,
+        "- **Head**: `{}` ({}) · `src={}`",
+        report.head.id, report.head.name, head_short
+    );
+    let _ = writeln!(
+        md,
+        "- **Impact Classification**: **`{}`** (`sim_semantic_sha256`: {})",
+        report.impact_class,
+        if report.sim_semantic_changed {
+            "CHANGED — re-verify simulation"
+        } else {
+            "INVARIANT — electrical behavior preserved"
+        }
+    );
+    let _ = writeln!(
+        md,
+        "- **Summary**: `+{}` / `-{}` / `~{}` components · `{}` net changes · `ΔCopper {:+.1} mm` · `ΔVias {:+}` · `ΔBOM ${:+.2}` · `ΔDRC {:+}` ({} → {})",
+        report.eco.components_added,
+        report.eco.components_removed,
+        report.eco.components_modified,
+        report.eco.nets_changed,
+        report.eco.copper_delta_mm,
+        report.eco.via_delta,
+        report.eco.bom_cost_delta_usd,
+        report.drc_error_delta,
+        report.base.drc_errors,
+        report.head.drc_errors
+    );
+    if !report.eco.changes.is_empty() {
+        let _ = writeln!(md);
+        let _ = writeln!(md, "| Kind | Domain | Target | Detail |");
+        let _ = writeln!(md, "|---|---|---|---|");
+        for ch in &report.eco.changes {
+            let _ = writeln!(
+                md,
+                "| `{}` | `{}` | `{}` | {} |",
+                ch.kind, ch.domain, ch.target, ch.detail
+            );
+        }
+    }
+    md
+}

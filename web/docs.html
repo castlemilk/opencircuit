@@ -106,7 +106,7 @@ task bench</code></pre>
             <tr><td><code>http://127.0.0.1:5178/mcp</code></td><td>Circuit MCP setup, usage recipes, 20-tool docs, resources &amp; live JSON-RPC runner</td></tr>
             <tr><td><code>http://127.0.0.1:5178/docs</code></td><td>Searchable engineering documentation portal</td></tr>
             <tr><td><code>http://127.0.0.1:8080/docs</code></td><td>Connect-Go Gateway interactive REST &amp; OpenAPI 3.1 reference</td></tr>
-            <tr><td><code>http://127.0.0.1:8080/mcp</code></td><td>Streamable HTTP MCP JSON-RPC 2.0 endpoint (25 tools)</td></tr>
+            <tr><td><code>http://127.0.0.1:8080/mcp</code></td><td>Streamable HTTP MCP JSON-RPC 2.0 endpoint (26 tools)</td></tr>
           </tbody>
         </table>
       </section>
@@ -347,16 +347,16 @@ opencircuit-engine system release-zip stacked --require-pass -o stacked.release.
             <tr><td><code>POST /api/v1/circuits/compile</code></td><td>Compile and autoroute OpenCircuit YAML</td></tr>
             <tr><td><code>POST /api/v1/simulate</code></td><td>Run MNA DC, transient, or AC sweep simulation</td></tr>
             <tr><td><code>POST /api/v1/impedance</code></td><td>IPC-2141 microstrip/stripline Z₀, Zdiff &amp; IPC-2221 ampacity</td></tr>
-            <tr><td><code>POST /api/v1/mcp/tools/{tool}</code></td><td>Invoke any of the 25 MCP tools over REST (auto-broadcasts SSE sync)</td></tr>
+            <tr><td><code>POST /api/v1/mcp/tools/{tool}</code></td><td>Invoke any of the 26 MCP tools over REST (auto-broadcasts SSE sync)</td></tr>
             <tr><td><code>GET /collab/stream?room=studio-live</code></td><td>Server-Sent Events live stream for multi-user &amp; AI agent sync</td></tr>
             <tr><td><code>GET /openapi.json</code></td><td>Machine-readable OpenAPI 3.1.0 schema</td></tr>
           </tbody>
         </table>
       </section>
 
-      <!-- 8. MCP SERVER (25 TOOLS) -->
-      <section id="mcp-server" class="doc-section" data-search="mcp model context protocol 25 tools claude cursor antigravity stdio sse live sync">
-        <h2>AI Agent MCP Server (25 Tools) &amp; Live 3D Sync</h2>
+      <!-- 8. MCP SERVER (26 TOOLS) -->
+      <section id="mcp-server" class="doc-section" data-search="mcp model context protocol 26 tools claude cursor antigravity stdio sse live sync">
+        <h2>AI Agent MCP Server (26 Tools) &amp; Live 3D Sync</h2>
         <p>
           Connect Claude Desktop, Cursor, or Antigravity directly over stdio with zero network overhead, or connect over Streamable HTTP (<code>POST http://127.0.0.1:8080/mcp</code>). When <strong>Live Sync</strong> is enabled inside the Studio MCP modal, mutating MCP calls stream YAML updates over SSE directly onto the live 3D WebGPU board without resetting camera framing.
         </p>

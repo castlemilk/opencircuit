@@ -4,14 +4,17 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>The OpenCircuit Spec — opencircuit: v1 &amp; ocspec/v1 Reference</title>
-  <meta name="description" content="Formal technical specification for opencircuit: v1 declarative circuit boards and ocspec/v1 normalized electronic components, with an interactive schema validator." />
+  <meta name="description" content="Formal technical specification for opencircuit: v1 declarative circuit boards and ocspec/v1 normalized electronic components, with a builder and checker that runs the real engine in the page." />
   <link rel="icon" type="image/svg+xml" href="./assets/brand/opencircuit-mark.svg" />
   <link rel="stylesheet" href="./site/motion.css" />
   <link rel="stylesheet" href="./site/site.css" />
   <link rel="stylesheet" href="./site/spec.css" />
   <link rel="stylesheet" href="./site/pages.css" />
+  <link rel="stylesheet" href="./design/kit.css" />
+  <link rel="stylesheet" href="./site/lab/lab.css" />
   <script type="module" src="./site/motion.js"></script>
   <script src="./site/spec.js" defer></script>
+  <script type="module" src="./site/bench.js"></script>
 </head>
 <body>
 <svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
@@ -75,7 +78,7 @@
           <a href="#components-nets">5. Components, nets &amp; pin aliases</a>
           <a href="#noise-probes">6. Spatial EMC noise probes</a>
           <a href="#ocspec">7. Component spec (ocspec: v1)</a>
-          <a href="#validator">8. Interactive spec validator</a>
+          <a href="#validator">8. Write one, and check it</a>
           <a href="#system-v1">9. Multi-board systems (v1)</a>
         </nav>
 
@@ -556,39 +559,11 @@ custom_box        · Parametric sensor / enclosure block matching dimensions_mm<
 
         <!-- 8. INTERACTIVE SPEC VALIDATOR & PLAYGROUND -->
         <section id="validator" class="spec-sec" aria-labelledby="h-validator">
-          <h2 id="h-validator" class="ts-title">8. Interactive spec playground &amp; validator</h2>
+          <h2 id="h-validator" class="ts-title">8. Write one, and check it</h2>
           <p>
-            Load any canonical example below, edit the YAML directly, and run schema validation in-browser — or compile, route, simulate, and auto-fix an <code>opencircuit: v1</code> board live via <code>build_and_verify_circuit</code> on <code>:8080/mcp</code>.
+            This is the engine itself, running in the page. Build a board, a part or a design record, or paste your own over the top. It checks the file against the published schema, builds it, runs the rules and its own tests, and says which line is wrong.
           </p>
-
-          <div class="spec-preset-bar" id="spec-preset-bar" role="group" aria-label="Specification examples">
-            <button type="button" class="spec-pill active" data-preset="rf_keepout" aria-pressed="true">4-Layer LLM Routing + Sources</button>
-            <button type="button" class="spec-pill" data-preset="breadboard" aria-pressed="false">Breadboard Switch Lab</button>
-            <button type="button" class="spec-pill" data-preset="emc_noise" aria-pressed="false">Spatial EMC Noise Probe</button>
-            <button type="button" class="spec-pill" data-preset="ocspec_esp32" aria-pressed="false">ESP32-C3 (ocspec/v1)</button>
-          </div>
-
-          <div class="spec-playground">
-            <div class="spec-editor-pane">
-              <div class="spec-bar">
-                <span id="spec-file-label">rf-driver.oc.yaml · opencircuit: v1</span>
-                <div class="spec-bar-actions">
-                  <button type="button" id="btn-spec-copy" class="spec-sm-btn">Copy YAML</button>
-                  <button type="button" id="btn-spec-validate" class="spec-run-btn">Validate spec</button>
-                </div>
-              </div>
-              <label class="sr-only" for="spec-editor">OpenCircuit YAML specification editor</label>
-              <textarea id="spec-editor" class="spec-textarea" spellcheck="false" rows="22"></textarea>
-            </div>
-
-            <div class="spec-result-pane">
-              <div class="spec-bar">
-                <span id="spec-status-label">Validation output</span>
-                <button type="button" id="btn-spec-compile" class="spec-sm-btn">Compile on :8080</button>
-              </div>
-              <div id="spec-report" class="spec-report" aria-live="polite"></div>
-            </div>
-          </div>
+          <div class="bench" id="bench" data-from="half"></div>
         </section>
 
         <!-- 9. MULTI-BOARD SYSTEM ASSEMBLIES (opencircuit_system: v1) -->

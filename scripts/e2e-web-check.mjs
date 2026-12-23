@@ -3,6 +3,7 @@
  * OpenCircuit Web Studio & Static Server E2E Hardening Check
  * - Syntax-checks all browser JS modules (app.js, dso.js, icons.js, shadcn.js, tooltips.js, serve.mjs)
  * - Checks that no page or app sets a colour, a font or the mark for itself (scripts/design-tokens.mjs --check)
+ * - Checks the spec bench: its schemas are the published ones, its starter files fit them, mistakes are caught on the right line, and edits leave the rest of a file alone
  * - Verifies zero missing DOM IDs referenced by web/app.js against web/index.html
  * - Verifies all local assets linked from web/*.html exist on disk
  * - Exercises web/serve.mjs `handleRequest` in-process (zero network/port flakiness):
@@ -29,6 +30,23 @@ for (const f of jsFiles) {
 
 // The look comes from web/design/tokens.json and nowhere else (web/design/README.md)
 execFileSync(process.execPath, [path.join(ROOT, "scripts/design-tokens.mjs"), "--check"], { stdio: ["ignore", "pipe", "inherit"] });
+
+// The spec bench on the landing and spec pages (web/site/lab)
+execFileSync(process.execPath, [path.join(ROOT, "scripts/spec-data.mjs"), "--check"], { stdio: ["ignore", "pipe", "inherit"] });
+for (const f of fs.readdirSync(path.join(WEB_DIR, "site/lab")).filter((n) => n.endsWith(".js"))) execFileSync(process.execPath, ["--check", path.join(WEB_DIR, "site/lab", f)], { stdio: "pipe" });
+{
+  const { SPECS } = await import("../web/site/data/specs.js"), { check } = await import("../web/site/lab/schema.js"), { read, set, drop } = await import("../web/site/lab/file.js"), { STARTERS } = await import("../web/site/lab/starters.js");
+  const faults = (text, strays = []) => { const f = read(text); assert.equal(f.fault, null); return check(SPECS.opencircuit.schema, f.value, { strays }).map((x) => [x.rule, f.line(x.path)]); };
+  const files = STARTERS.map(([id, , text]) => [id, text]);
+  for (const [id, text] of files) { const strays = []; assert.deepEqual(faults(text, strays), [], `The ${id} file doesn't fit the published schema`); assert.deepEqual(strays, [], `The ${id} file has keys the schema doesn't name`); }
+  const lamp = files[0][1], line = (word) => lamp.split("\n").findIndex((l) => l.includes(word)) + 1;
+  assert.deepEqual(faults(lamp.replace("type: led", "type: lamp")), [["enum", line("D1:")]]);
+  assert.deepEqual(faults(lamp.replace("R1.1", "R1")), [["pattern", line("VCC:")]]);
+  assert.deepEqual(faults(lamp.replace("name: Lamp\n", "")).map((x) => x[0]), ["required"]);
+  const strays = []; faults(lamp.replace("width_mm", "widht_mm"), strays); assert.deepEqual(strays.map((x) => x.meant), ["width_mm"]);
+  assert.equal(set(lamp, ["components", "D1", "position"], [1, 2]), lamp.replace("position: [13, 0]", "position: [1, 2]"), "Moving a part changed more than its position");
+  assert.equal(drop(set(lamp, ["components", "C1"], { type: "capacitor", value: "10u" }), ["components", "C1"]), lamp, "Adding a part and taking it off again changed the file");
+}
 
 // 2. DOM ID integrity check (web/app.js vs web/index.html)
 const appJs = fs.readFileSync(path.join(WEB_DIR, "app.js"), "utf8");

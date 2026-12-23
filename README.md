@@ -298,6 +298,7 @@ opencircuit/
 │   ├── opencircuit-render/   # Stylized HDR wgpu renderer & procedural 3D hardware meshes
 │   ├── opencircuit-engine/   # Headless PNG renderer & tonic gRPC server
 │   ├── opencircuit-desktop/  # Native Rust CAD desktop application (eframe + egui + wgpu)
+│   ├── opencircuit-spec-wasm/ # Small engine for the landing and spec pages: build and check a file
 │   └── opencircuit-wasm/     # Browser WebAssembly engine (WebGPU / WebGL2)
 ├── server/                   # Connect-Go API gateway (Connect / gRPC / gRPC-Web)
 ├── web/                      # Swiss RPDC Browser Studio + DSO & Signal Sampler

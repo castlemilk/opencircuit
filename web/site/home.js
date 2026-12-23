@@ -19,7 +19,7 @@ const RATES = [2, 3, 5, 7, 11, 13];
 part("hero", async () => {
   const box = $(".shot"), rates = RATES.map((r) => r / 10), field = $(".lamps");
   field.insertAdjacentHTML("beforeend", RATES.map((r, i) => `<button type="button" aria-pressed="true" data-i="${i}" title="${r} Hz, shown at a tenth of its speed"><i></i>CH${i + 1}</button>`).join(""));
-  const lit = await relight(box, { base: new URL("./board/", import.meta.url).href, hz: rates, ends: [170.6, 146.6, 121.2, 121.2, 146.6, 170.6], calm });
+  const lit = await relight(box, { base: new URL("./board/", import.meta.url).href, hz: rates, ends: [135.9, 119.7, 103.5, 105.1, 121.3, 137.4], calm });
   field.addEventListener("click", (e) => { const b = e.target.closest("button"); if (!b) return; const on = b.getAttribute("aria-pressed") !== "true"; b.setAttribute("aria-pressed", on); lit?.set(+b.dataset.i, on); });
   $("#hero").addEventListener("pointermove", (e) => { if (e.pointerType !== "touch") lit?.aim(e.clientX / innerWidth); });
 });
@@ -43,13 +43,13 @@ layers:
     ports: [VCC, SENSE, GND]
     components:
       RA:  { part_id: rc0603_10k,  position: [-21.5, 0] }
-      CF:  { part_id: cl10b104kb8, position: [-12.6, 3] }
+      CF:  { part_id: cl10b104kb8, position: [-12.6, 3], rotation: 90 }
       U:   { part_id: mcp6002,     position: [-5.6, 0] }
-      Q:   { part_id: ao3400a,     position: [15.4, 0] }
+      Q:   { part_id: ao3400a,     position: [15.4, 0], rotation: 90 }
       LED: { type: led, color: white, position: [28.4, 0] }
     nets:
       MID:   [RA.2, RB.1, CF.+, U.IN+]
-      OUT:   [U.OUT, RF.2, RS.1]
+      OUT:   [U.OUT, RS.1]
       DRAIN: [Q.D, LED.K]`],
   ["Use it six times", "Change the channel once and all six change with it.", `uses:
   CH1: { module: channel, offset_mm: [32, -28.5], ports: { SENSE: S1 } }
@@ -65,8 +65,8 @@ layers:
     - net: S1
       layer: top
       width_mm: 0.3
-      points: [[-49.4, -26], [-47.12, -26], [-23, -1.88],
-               [-20, -1.88], [6.62, -28.5], [9.3, -28.5]]`],
+      points: [[-49.35, -22.6], [-43.72, -22.6], [-23, -1.88],
+               [-20, -1.88], [6.63, -28.5], [9.68, -28.5]]`],
   ["Fill the planes", "Ground and power become whole sheets of copper.", `zones:
   - id: GND_PLANE
     net: GND
@@ -80,7 +80,7 @@ layers:
     outline: [[-71, -39], [71, -39], [71, 39], [-71, 39]]`],
 ];
 const SAY = ["144 × 80 mm, four layers, four plated holes", "One channel: ten parts, seven nets", "Six channels, side by side", "Six sense lines, 0.75 mm apart where they pass", "Ground in brass, power in verdigris"];
-const SIZE = { smd0603: [1.7, 1], soic8: [5, 4.2], led_smd: [3.6, 3.4], electrolytic_radial: [8, 8], inductor_shielded: [8.6, 8.6], terminal2_p: [7.6, 10.4] };
+const SIZE = { smd0603: [1.6, 0.8], sot23: [2.9, 1.3], soic8: [3.9, 4.9], led_smd: [3.4, 3], electrolytic_radial: [8, 8], inductor_shielded: [7.3, 7], terminal2_p: [7.6, 10.4] };
 part("file", async () => {
   $("#code").innerHTML = CHUNKS.map(([t, p, c]) => `<div><h3>${t}</h3><p>${p}</p><pre tabindex="0">${esc(c).replace(/^(\s*(?:- )?)([\w]+:)/gm, '$1<span class="k">$2</span>')}</pre></div>`).join("");
   const pres = $$("#code pre"), plan = $("#plan"), say = $("#plansay");
@@ -94,7 +94,7 @@ part("file", async () => {
     + d.traces.sort((a, b) => b.l - a.l).map((t) => `<g class="net l${t.l} ${chan(t.n)} ${/^S\d$/.test(t.n) ? "bus" : ""}">${t.p.map((p) => `<path stroke-width="${t.w}" d="${line(p)}"/>`).join("")}</g>`).join("")
     + d.parts.map((p) => {
       if (p.k === "hole") return `<circle class="hole" cx="${p.x}" cy="${p.y}" r="2.2"/>`;
-      const [w, h] = p.id.endsWith("_Q") ? [4.4, 2.4] : SIZE[p.k] || [3, 2], short = p.id.replace(/^CH\d_/, "");
+      const [w, h] = p.id[0] === "X" ? [5.3, 5.3] : SIZE[p.k] || [3, 2], short = p.id.replace(/^CH\d_/, "");
       return `<g class="part ${chan(p.id)}"><title>${p.id}, ${p.m}</title>${p.p.map((q) => `<rect class="pad" x="${-q[2] / 2}" y="${-q[3] / 2}" width="${q[2]}" height="${q[3]}" transform="translate(${q[0]} ${q[1]}) rotate(${q[4]})"/>`).join("")}<rect class="b" x="${-w / 2}" y="${-h / 2}" width="${w}" height="${h}" rx=".3" transform="translate(${p.x} ${p.y}) rotate(${p.r})"/>${w > 3 ? `<text x="${p.x}" y="${p.y + 0.5}">${short}</text>` : ""}</g>`;
     }).join("");
   scrolls.push(() => { const line = innerWidth < 900 ? innerHeight * 0.74 : innerHeight * 0.52; let i = 0; pres.forEach((p, k) => { if (p.parentNode.getBoundingClientRect().top < line) i = k; }); set(i); });
@@ -128,7 +128,7 @@ part("apart", () => {
 /* ---------- scope: one second of the board, from the solver ---------- */
 part("scope", async () => {
   const d = await board, box = $("#scope"), cv = $("canvas", box), ctx = cv.getContext("2d"), seg = $(".seg", box), say = $("#scopesay"), css = getComputedStyle(document.documentElement);
-  const colour = (n) => css.getPropertyValue(n).trim(), TR = [["Sense", (c) => `S${c}`, "copper"], ["Divided", (c) => `CH${c}__MID`, "brass"], ["Amplified", (c) => `CH${c}__OUT`, "verdigris"], ["Lamp switch", (c) => `CH${c}__DRAIN`, "cobalt"]];
+  const colour = (n) => css.getPropertyValue(n).trim(), TR = [["Sense", (c) => `S${c}`, "copper"], ["Divided", (c) => `CH${c}__MID`, "brass"], ["Compared", (c) => `CH${c}__OUT`, "verdigris"], ["Lamp switch", (c) => `CH${c}__DRAIN`, "cobalt"]];
   let ch = 3, t = 0.42, hold = calm.matches, W = 0, H = 0, dpr = 1;
   seg.innerHTML = RATES.map((_, i) => `<button type="button" aria-pressed="${i + 1 === ch}">CH${i + 1}</button>`).join("");
   say.innerHTML = TR.map(([n, , c]) => `<span style="--c:var(--${c})"><i></i>${n} <b></b></span>`).join("") + `<span>at <b></b></span>`;
@@ -179,25 +179,25 @@ part("views", () => {
 /* ---------- agent: a real exchange with the server, shortened ---------- */
 const TALK = [
   ["you", "Build this board and tell me if anything is wrong."],
-  ["call", "build_and_verify_circuit", "yaml_source, 191 lines", `ok            true
+  ["call", "build_and_verify_circuit", "yaml_source, 213 lines", `ok            true
 components    70      nets   45
-traces        126     vias   52
+traces        155     vias   50
 drc_errors    0       drc_warnings  0
-source_sha256 656fa48cb9558bf9…`, true],
+source_sha256 1228bbe97143f4c4…`, true],
   ["me", "It builds. <b>70 parts, 45 nets, and no rule is broken.</b>"],
-  ["you", "Move the lamp resistors 2.4 mm closer to the drivers."],
-  ["call", "build_and_verify_circuit", "yaml_source, with RL moved", `<span class="bad">drc_errors    6</span>
-DRC-101  Courtyard collision between CH1_Q and CH1_RL
-DRC-101  Courtyard collision between CH2_Q and CH2_RL
+  ["you", "Move the filter capacitors 2 mm closer to the chips."],
+  ["call", "build_and_verify_circuit", "yaml_source, with CF moved", `<span class="bad">drc_errors    6</span>
+DRC-101  Courtyard collision between CH1_CF and CH1_U
+DRC-101  Courtyard collision between CH2_CF and CH2_U
          and four more, one in each channel`, true],
-  ["me", "That's too close. <b>The resistor would touch the driver in all six channels</b>, so I put it back."],
+  ["me", "That's too close. <b>The capacitor would touch the chip in all six channels</b>, so I put it back."],
   ["you", "What happens to channel 3 if RS comes loose?"],
-  ["call", "inject_component_fault", `CH3_RS, open`, `CH3__OUT     4.99 V
+  ["call", "inject_component_fault", `CH3_RS, open`, `CH3__OUT     5.00 V
 CH3__GATE    0.05 V
 CH3__DRAIN   4.50 V`, true],
-  ["me", "The amplifier still switches, but nothing reaches the driver. <b>Its gate sits at 0.05 V and lamp 3 stays dark.</b>"],
+  ["me", "The comparator still switches, but nothing reaches the driver. <b>Its gate sits at 0.05 V and lamp 3 stays dark.</b>"],
 ];
-const TOOLS = [["Build", "build_and_verify_circuit compile_yaml_circuit export_circuit_yaml get_opencircuit_spec list_presets load_preset list_workspace_circuits"], ["Place and protect", "add_or_move_component search_component_catalog ingest_datasheet_to_spec optimize_layout_and_drc auto_fix_drc add_keepout_zone add_mounting_holes"], ["Measure", "analyze_circuit_performance run_declared_analyses run_monte_carlo analyze_si_and_thermal_fem calculate_trace_impedance add_noise_emitter inject_component_fault"], ["Release", "generate_design_review export_fabrication inspect_harness_wirelist verify_system_assembly"]];
+const TOOLS = [["Build", "build_and_verify_circuit compile_yaml_circuit export_circuit_yaml get_opencircuit_spec diff_circuits list_presets load_preset list_workspace_circuits"], ["Place and protect", "add_or_move_component search_component_catalog ingest_datasheet_to_spec optimize_layout_and_drc auto_fix_drc add_keepout_zone add_mounting_holes"], ["Measure", "analyze_circuit_performance run_declared_analyses run_monte_carlo analyze_si_and_thermal_fem calculate_trace_impedance add_noise_emitter inject_component_fault"], ["Release", "generate_design_review export_fabrication inspect_harness_wirelist verify_system_assembly"]];
 part("agent", () => {
   $("#talk").innerHTML = TALK.map(([who, a, b, c, open]) => (who === "call" ? `<li class="call fig"><details${open ? " open" : ""} data-tool="${a}"><summary>${a}<span>${b}</span></summary><pre>${c}</pre></details></li>` : `<li class="${who}">${a}</li>`)).join("");
   $("#tools").innerHTML = TOOLS.map(([h, l]) => `<div><h3>${h}</h3><ul>${l.split(" ").map((t) => `<li data-t="${t}">${t}</li>`).join("")}</ul></div>`).join("");
@@ -208,7 +208,7 @@ part("agent", () => {
 
 /* ---------- export ---------- */
 const SHEETS = [["gtp", "Solder paste"], ["gto", "Outlines"], ["gtl", "Top copper"], ["gbl", "Bottom copper"], ["drl", "Drill"]];
-const OUT = [["Fabrication pack", "Gerber, drill, placement", "43.0 KB"], ["STEP model", "AP214", "528.5 KB"], ["IPC-2581", "one XML file", "78.8 KB"], ["KiCad schematic", ".kicad_sch", "94.6 KB"], ["KiCad board", ".kicad_pcb", "89.6 KB"], ["SPICE netlist", ".cir", "2.5 KB"], ["SPICE block", ".SUBCKT", "2.7 KB"], ["Parts list", ".csv", "1.8 KB"], ["Interactive list", "one offline page", "42.8 KB"], ["Print pack", "PDF, 3 pages", "135.2 KB"], ["Schematic sheet", "SVG", "88.5 KB"], ["Assembly sheet", "SVG", "89.5 KB"], ["Design record", "canonical JSON", "45.2 KB"]];
+const OUT = [["Fabrication pack", "Gerber, drill, placement", "114.5 KB"], ["STEP model", "AP214", "528.5 KB"], ["IPC-2581", "one XML file", "294.7 KB"], ["KiCad schematic", ".kicad_sch", "98.2 KB"], ["KiCad board", ".kicad_pcb", "109.1 KB"], ["SPICE netlist", ".cir", "2.5 KB"], ["SPICE block", ".SUBCKT", "2.7 KB"], ["Parts list", ".csv", "1.9 KB"], ["Interactive list", "one offline page", "45.7 KB"], ["Print pack", "PDF, 3 pages", "138.0 KB"], ["Schematic sheet", "SVG", "89.8 KB"], ["Assembly sheet", "SVG", "93.6 KB"], ["Design record", "canonical JSON", "49.1 KB"]];
 part("export", async () => {
   $("#fout").innerHTML = OUT.map(([n, f, s]) => `<li><b>${n}</b><span>${f} <span class="fig">${s}</span></span></li>`).join("");
   const d = await board, box = $("#sheets");

@@ -120,6 +120,8 @@ case "$MODE" in
     if [[ ! -f "$ROOT_DIR/web/src/wasm/opencircuit_wasm.js" ]]; then
       echo -e "${AMBER}→ Building Rust/WASM browser engine (opencircuit-wasm)...${RESET}"
       (cd "$ROOT_DIR" && task web:build)
+    elif [[ ! -f "$ROOT_DIR/web/src/spec-wasm/opencircuit_spec_wasm.js" ]]; then
+      (cd "$ROOT_DIR" && task web:bench)
     fi
     echo -e "${DIM}→ Starting OpenCircuit Browser Studio on http://127.0.0.1:${WEB_PORT}...${RESET}"
     OPENCIRCUIT_WEB_PORT="$WEB_PORT" node "$ROOT_DIR/web/serve.mjs" >"$ROOT_DIR/.web.log" 2>&1 &

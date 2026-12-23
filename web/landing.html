@@ -11,6 +11,8 @@
   <link rel="stylesheet" href="./site/site.css" />
   <link rel="stylesheet" href="./site/home.css" />
   <link rel="stylesheet" href="./site/tour.css" />
+  <link rel="stylesheet" href="./design/kit.css" />
+  <link rel="stylesheet" href="./site/lab/lab.css" />
 </head>
 <body>
 <a class="skip" href="#main">Skip to the page</a>
@@ -22,7 +24,7 @@
   <div class="wrap">
     <a class="brand" href="./landing.html" aria-label="OpenCircuit home"><svg class="mark" viewBox="3 4 60 56" aria-hidden="true"><path fill="currentColor" d="M58 24.5V21.2L42.8 6H21.2L6 21.2v21.6L21.2 58h21.6L58 42.8v-3.3h-8L39.5 50h-15L14 39.5v-15L24.5 14h15L50 24.5z"/><circle class="dot" fill="currentColor" cx="54" cy="32" r="5.6"/><path class="bar" fill="currentColor" d="M50 24h8v16h-8z"/></svg><span>opencircuit</span></a>
     <nav aria-label="Main">
-      <a href="./studio.html">Studio</a><a href="./components.html">Parts</a><a href="./spec.html">Spec</a><a href="./mcp.html">Agents</a><a href="./docs.html">Docs</a><a href="https://github.com/castlemilk/opencircuit">GitHub</a>
+      <a href="./studio.html">Studio</a><a href="./components.html">Parts</a><a href="#spec">Spec</a><a href="./mcp.html">Agents</a><a href="./docs.html">Docs</a><a href="https://github.com/castlemilk/opencircuit">GitHub</a>
     </nav>
     <a class="btn small" href="./index.html">Open the studio</a>
     <button class="menu" type="button" aria-label="Menu" aria-expanded="false" aria-controls="top"><i></i></button>
@@ -35,7 +37,7 @@
     <div class="wrap">
       <h1>Circuits,<br />written down.</h1>
       <p class="lead">OpenCircuit is an open source tool for circuit boards. One text file holds the whole design. Edit it, simulate it, check it and send it out to be made, in your browser, on your desktop, from code or through an agent.</p>
-      <div class="acts"><a class="btn" href="./index.html">Open the studio</a><a class="btn quiet" href="https://github.com/castlemilk/opencircuit">View the source</a></div>
+      <div class="acts"><a class="btn" data-studio href="./index.html">Open the studio</a><a class="btn quiet" href="#spec">Write one here</a></div>
     </div>
     <div class="wrap under">
       <fieldset class="lamps"><legend>Switch a channel</legend></fieldset>
@@ -50,6 +52,14 @@
         <div class="code" id="code"></div>
         <div class="stick"><svg id="plan" viewBox="-74 -42 148 84" role="img" aria-label="The board from above, drawn from its file"></svg><p class="fig" id="plansay"></p></div>
       </div>
+    </div>
+  </section>
+
+  <section class="spec" id="spec">
+    <div class="wrap">
+      <div class="head"><h2>Write one. The engine checks it.</h2><p class="lead">This is the real format and the real engine, running in this page. Add parts, drag them about, type in the file, or break it on purpose. Nothing you write leaves your browser.</p></div>
+      <div class="bench" id="bench"><noscript><p class="lead">The bench needs JavaScript. You can still read <a href="./spec.html">the three formats</a> and their JSON Schemas.</p></noscript></div>
+      <p class="same">The studio, the libraries and the agent tools give the same answers, because they all ask this engine. <a href="./spec.html">Read all three formats</a></p>
     </div>
   </section>
 
@@ -93,7 +103,7 @@
   <section class="tour" id="app">
     <div class="wrap">
       <div class="head"><h2>One bench, start to finish.</h2><p class="lead">Draw it, see it, run it, check it and send it out without changing tools. This is the desktop app. The browser studio is laid out the same way and opens the same files.</p></div>
-      <div class="bench" id="bench"></div>
+      <div class="bench"></div>
     </div>
   </section>
 
@@ -104,7 +114,7 @@
 
   <section class="agent" id="agents">
     <div class="wrap">
-      <div class="head"><h2>Hand it to an agent.</h2><p class="lead">A built-in MCP server gives Claude Code, Cursor or any other agent <b id="toolcount">25</b> tools for real board work. It gets measurements and rule numbers back, so it can check itself.</p></div>
+      <div class="head"><h2>Hand it to an agent.</h2><p class="lead">A built-in MCP server gives Claude Code, Cursor or any other agent <b id="toolcount">26</b> tools for real board work. It gets measurements and rule numbers back, so it can check itself.</p></div>
       <div class="pair">
         <ol class="talk" id="talk"></ol>
         <div class="tools" id="tools"></div>
@@ -125,18 +135,6 @@
     </div>
   </section>
 
-  <section class="spec" id="spec">
-    <div class="wrap">
-      <div class="head"><h2>An open format, start to finish.</h2><p class="lead">Three published formats, each with a JSON Schema and a version. The design record is written the same way every time, down to the nanometre, so two people can prove they are looking at the same board.</p></div>
-      <div class="specs">
-        <a href="./spec.html"><b class="fig">opencircuit: v1</b><span>What you write. Board, layers, parts, nets, routes, rules and tests.</span><i class="fig">v1-rc1, release candidate</i></a>
-        <a href="./spec.html"><b class="fig">opencircuit.design/v2</b><span>What the engine records. One canonical form with a hash for the design and a hash for its physics.</span><i class="fig">v2-alpha1</i></a>
-        <a href="./spec.html"><b class="fig">ocspec: v2</b><span>What a part is. Pins, pads, limits and models, for parts with more than one unit.</span><i class="fig">v2-alpha1</i></a>
-      </div>
-      <p class="hash fig"><span>source_sha256</span> <b id="hash">656fa48cb9558bf9dad3c9394a2d0781b89002e4baf62d66358a1493f2587344</b></p>
-    </div>
-  </section>
-
   <section class="code2" id="build">
     <div class="wrap pair">
       <div><h2>Draw it, or write it.</h2><p class="lead">Use the studio with your hands, or build boards from TypeScript, Python, Go or plain HTTP. Both change the same file.</p>
@@ -148,7 +146,7 @@
   <section class="speed" id="speed">
     <div class="wrap">
       <h2>Fast enough to stay out of your way.</h2>
-      <div class="nums"><div><b>4.9<i>µs</i></b><span>one solver step, 12 parts</span></div><div><b>166<i>µs</i></b><span>one solver step, 102 parts</span></div><div><b>92.3<i>µs</i></b><span>a full rule check, 52 parts</span></div><div><b>570<i>µs</i></b><span>a fabrication pack and a STEP model</span></div></div>
+      <div class="nums"><div><b>6.8<i>µs</i></b><span>one solver step, 12 parts</span></div><div><b>66<i>µs</i></b><span>one solver step, 102 parts</span></div><div><b>196<i>µs</i></b><span>a full rule check, 52 parts</span></div><div><b>2.5<i>ms</i></b><span>a fabrication pack and a STEP model</span></div></div>
       <p class="small">Median times from the repository's own benchmark report, <a href="https://github.com/castlemilk/opencircuit/blob/main/benchmarks/BENCHMARK_REPORT.md">benchmarks/BENCHMARK_REPORT.md</a>, in a release build.</p>
     </div>
   </section>
@@ -179,5 +177,6 @@
 </footer>
 <script type="module" src="./site/home.js"></script>
 <script type="module" src="./site/tour.js"></script>
+<script type="module" src="./site/bench.js"></script>
 </body>
 </html>

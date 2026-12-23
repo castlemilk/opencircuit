@@ -8,6 +8,7 @@ members = [
   "opencircuit-engine",
   "opencircuit-desktop",
   "opencircuit-wasm",
+  "opencircuit-spec-wasm",
 ]
 
 [workspace.package]
@@ -47,3 +48,12 @@ wasm-bindgen-futures = "0.4"
 web-sys = { version = "0.3", features = ["Document", "Element", "HtmlCanvasElement", "Window"] }
 web-time = "1.1"
 wgpu = "24.0"
+
+# For engines that a page downloads: as small as they go.
+[profile.page]
+inherits = "release"
+opt-level = "z"
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = "debuginfo"

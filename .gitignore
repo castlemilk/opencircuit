@@ -28,6 +28,7 @@ __pycache__/
 .DS_Store
 renders/*.png
 web/src/wasm/
+web/src/spec-wasm/
 benchmarks/*_trace.json
 benchmarks/trace_*.json
 benchmarks/checkpoint_*.json

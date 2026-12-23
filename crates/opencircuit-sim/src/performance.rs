@@ -830,6 +830,7 @@ pub fn generate_design_review_report(
     let drc = run_drc_erc_with_rules(circuit, Some(&frame), rules);
     let bom = generate_bom(circuit);
     let cam = generate_cam_package(circuit);
+    let copper = audit_copper(circuit);
 
     let active_faults = circuit
         .components
@@ -877,7 +878,7 @@ pub fn generate_design_review_report(
             metric: format!("{} errors · {} warnings", drc.error_count, drc.warning_count),
             threshold: "0 blocking errors".into(),
             note: if drc.error_count == 0 {
-                "All spacing, courtyard, edge-keepout & electrical rules passed.".into()
+                "Courtyard, keepout & electrical rules passed. Copper spacing is checked under Fabrication.".into()
             } else {
                 "Run Auto-Fix All in DRC tab to clear blocking mechanical/copper errors.".into()
             },
@@ -893,10 +894,13 @@ pub fn generate_design_review_report(
         DesignReviewGate {
             name: "Manufacturing CAM Deliverables".into(),
             category: "Fabrication".into(),
-            passed: cam.files.len() >= 8,
-            metric: format!("{} Gerber/Excellon/CPL files", cam.files.len()),
-            threshold: "≥ 8 fab layers + drill + CPL".into(),
-            note: "RS-274X Gerber, Excellon drill, Pick-and-Place CPL, IPC-2581 & STEP ready.".into(),
+            passed: cam.files.len() >= 8 && copper.passed,
+            metric: format!("{} Gerber/Excellon/CPL files · {}", cam.files.len(), copper.summary()),
+            threshold: "≥ 8 fab layers + drill + CPL · copper clear on every net".into(),
+            note: match copper.findings.first() {
+                None => "RS-274X Gerber, Excellon drill, Pick-and-Place CPL, IPC-2581 & STEP ready.".into(),
+                Some(f) => f.detail.clone(),
+            },
         },
     ];
 
@@ -907,7 +911,9 @@ pub fn generate_design_review_report(
         .round()
         .clamp(0.0, 100.0) as u32;
 
-    let sign_off_status = if drc.error_count > 0 || active_faults > 0 || perf.min_thermal_headroom_c < 5.0 {
+    let sign_off_status = if drc.error_count > 0
+        || copper.blocks_fabrication()
+        || active_faults > 0 || perf.min_thermal_headroom_c < 5.0 {
         "BLOCKED"
     } else if passed_gates == total_gates {
         "READY_FOR_FAB"
@@ -954,6 +960,13 @@ pub fn generate_design_review_report(
             g.metric,
             g.threshold
         ));
+    }
+
+    if !copper.passed {
+        md.push_str("\n## Copper Check\n\n");
+        for f in &copper.findings {
+            md.push_str(&format!("- {}\n", f.detail));
+        }
     }
 
     md.push_str("\n## Top Power & Thermal Contributors\n\n| RefDes | Part | Power | Share | Temp | Margin |\n|---|---|---|---|---|---|\n");

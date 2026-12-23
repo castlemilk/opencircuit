@@ -988,6 +988,11 @@ mod browser {
             build_fab_zip_bytes(&self.circuit)
         }
 
+        /// Net-by-net check of the exported copper: shorts, open nets, unresolved pours and tight gaps.
+        pub fn audit_copper_json(&self) -> String {
+            serde_json::to_string(&audit_copper(&self.circuit)).unwrap_or_else(|_| "{}".into())
+        }
+
         /// Exports the 3D PCB + component mechanical assembly as Wavefront `.obj` (millimeters).
         pub fn export_board_obj(&self) -> String {
             export_board_obj(&self.circuit)

@@ -3,6 +3,7 @@
 //! - Excellon NC Drill (.drl) for vias, THT pins, and corner mounting standoffs
 //! - SMT Pick-and-Place Centroid (.cpl.csv) ready for JLCPCB / PCBWay / Eurocircuits
 
+use crate::copper::{audit_resolved_copper, resolve_pours, resolve_pours_on, ResolvedCopper, ResolvedPour};
 use crate::model::*;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -38,8 +39,10 @@ pub enum CamPreflightError {
     UnsupportedStackup(u32),
     #[error("Via {0} needs a positive drill diameter (>= 0.001 mm) strictly smaller than its outer copper pad.")]
     InvalidDrill(usize),
-    #[error("The GND copper pour is a visual preview without clearance/thermal-relief subtraction.")]
+    #[error("A copper pour could not be resolved into copper with clearance to other nets.")]
     UnresolvedPour,
+    #[error("The copper is not safe to fabricate: {0}.")]
+    UnsafeCopper(String),
 }
 
 /// Runs core geometric and stackup preflight checks on a board before CAM export.
@@ -62,11 +65,17 @@ pub fn preflight_cam_export(circuit: &Circuit) -> Result<(), CamPreflightError> 
     Ok(())
 }
 
-/// Strict fabrication preflight that also refuses unresolved visual-preview GND pours.
+/// Strict fabrication preflight: also refuses pours that could not be resolved, and copper that is shorted,
+/// open or incomplete when checked net by net.
 pub fn preflight_cam_export_strict(circuit: &Circuit) -> Result<(), CamPreflightError> {
     preflight_cam_export(circuit)?;
-    if circuit.board.gnd_copper_pour {
+    let copper = resolve_pours(circuit);
+    if !copper.unresolved.is_empty() {
         return Err(CamPreflightError::UnresolvedPour);
+    }
+    let audit = audit_resolved_copper(circuit, &copper);
+    if audit.blocks_fabrication() {
+        return Err(CamPreflightError::UnsafeCopper(audit.summary()));
     }
     Ok(())
 }
@@ -76,7 +85,7 @@ fn gerber_coord(mm: f64) -> i64 {
     (mm * 10_000.0).round() as i64
 }
 
-fn pad_size_for_footprint(fp: PackageFootprint) -> (f64, bool) {
+pub(crate) fn pad_size_for_footprint(fp: PackageFootprint) -> (f64, bool) {
     // Returns (diameter_mm, is_through_hole)
     match fp {
         PackageFootprint::Smd0603 => (0.95, false),
@@ -96,7 +105,7 @@ fn pad_size_for_footprint(fp: PackageFootprint) -> (f64, bool) {
     }
 }
 
-fn component_pin_world_mm(comp: &Component, pin: &Pin) -> (f64, f64) {
+pub(crate) fn component_pin_world_mm(comp: &Component, pin: &Pin) -> (f64, f64) {
     let wp = pin
         .local_position_mm
         .rotate_deg(comp.rotation_deg)
@@ -106,6 +115,35 @@ fn component_pin_world_mm(comp: &Component, pin: &Pin) -> (f64, f64) {
 
 /// Generates a standards-compliant RS-274X Gerber copper layer (.gtl or .gbl).
 pub fn export_gerber_copper(circuit: &Circuit, layer: CopperLayer) -> String {
+    export_gerber_copper_resolved(circuit, layer, &resolve_pours_on(circuit, &[layer]))
+}
+
+/// Writes the pours of one layer as Gerber regions: each solid piece dark, then its openings clear.
+/// Larger pieces go first, so a piece that sits inside an opening is drawn after that opening is cleared.
+fn write_pour_regions(out: &mut String, pours: &[&ResolvedPour]) {
+    fn region(out: &mut String, ring: &[[f64; 2]]) {
+        let _ = writeln!(out, "G36*");
+        for (i, p) in ring.iter().chain(ring.first()).enumerate() {
+            let d = if i == 0 { "D02" } else { "D01" };
+            let _ = writeln!(out, "X{}Y{}{d}*", gerber_coord(p[0]), gerber_coord(-p[1]));
+        }
+        let _ = writeln!(out, "G37*");
+    }
+    let mut pieces: Vec<_> = pours.iter().flat_map(|p| p.polygons.iter()).collect();
+    pieces.sort_by(|a, b| b.outer_area_mm2().total_cmp(&a.outer_area_mm2()));
+    for piece in pieces {
+        region(out, &piece.outer);
+        if !piece.holes.is_empty() {
+            let _ = writeln!(out, "%LPC*%");
+            for hole in &piece.holes {
+                region(out, hole);
+            }
+            let _ = writeln!(out, "%LPD*%");
+        }
+    }
+}
+
+pub(crate) fn export_gerber_copper_resolved(circuit: &Circuit, layer: CopperLayer, copper: &ResolvedCopper) -> String {
     let mut out = String::with_capacity(4096);
     let layer_tag = match layer {
         CopperLayer::Top => "Top Copper (GTL)",
@@ -170,9 +208,24 @@ pub fn export_gerber_copper(circuit: &Circuit, layer: CopperLayer) -> String {
         *apertures.get(&key).unwrap_or(&10)
     };
 
+    let _ = writeln!(out, "G01*");
+
+    // Pours come first: their openings are drawn clear, and must not erase the pads and traces inside them.
+    let pours: Vec<&ResolvedPour> = copper.on_layer(layer).collect();
+    for pour in &pours {
+        let _ = writeln!(
+            out,
+            "G04 Copper Zone {} (Net: {}, Clearance: {:.2}mm, Thermal: {})*",
+            pour.id,
+            pour.net,
+            pour.clearance_mm,
+            if pour.thermal_spokes { "spokes" } else { "solid" }
+        );
+    }
+    write_pour_regions(&mut out, &pours);
+
     // Draw traces strictly belonging to `layer`
     let mut active_d = 0usize;
-    let _ = writeln!(out, "G01*");
     for tr in &circuit.traces {
         if tr.layer != layer || tr.points_mm.len() < 2 {
             continue;
@@ -251,47 +304,6 @@ pub fn export_gerber_copper(circuit: &Circuit, layer: CopperLayer) -> String {
                 gerber_coord(-tp.position_mm.y)
             );
         }
-    }
-
-    // Optional GND Polygon Copper Pour Region (RS-274X G36/G37 solid fill inset 1.0mm inside Edge.Cuts)
-    if layer == CopperLayer::Bottom && circuit.board.gnd_copper_pour {
-        let hw = (circuit.board.width_mm * 0.5 - 1.0).max(5.0);
-        let hh = (circuit.board.height_mm * 0.5 - 1.0).max(5.0);
-        let _ = writeln!(out, "G04 Bottom GND Polygon Copper Pour (Thermal Relief Enabled)*");
-        let _ = writeln!(out, "G36*");
-        let _ = writeln!(out, "X{}Y{}D02*", gerber_coord(-hw), gerber_coord(-hh));
-        let _ = writeln!(out, "X{}Y{}D01*", gerber_coord(hw), gerber_coord(-hh));
-        let _ = writeln!(out, "X{}Y{}D01*", gerber_coord(hw), gerber_coord(hh));
-        let _ = writeln!(out, "X{}Y{}D01*", gerber_coord(-hw), gerber_coord(hh));
-        let _ = writeln!(out, "X{}Y{}D01*", gerber_coord(-hw), gerber_coord(-hh));
-        let _ = writeln!(out, "G37*");
-    }
-
-    // Explicit Net-Bound Copper Pour Zones on this layer (`board.zones[]`)
-    let mut layer_zones: Vec<&CopperZone> = circuit
-        .board
-        .zones
-        .iter()
-        .filter(|z| z.layer == layer && z.outline.len() >= 3)
-        .collect();
-    layer_zones.sort_by_key(|z| z.priority);
-    for zone in layer_zones {
-        let _ = writeln!(
-            out,
-            "G04 Copper Zone {} (Net: {}, Clearance: {:.2}mm, Thermal: {})*",
-            zone.id,
-            zone.net,
-            zone.clearance_mm,
-            if zone.thermal_spokes { "spokes" } else { "solid" }
-        );
-        let _ = writeln!(out, "G36*");
-        let first = zone.outline[0];
-        let _ = writeln!(out, "X{}Y{}D02*", gerber_coord(first[0]), gerber_coord(-first[1]));
-        for pt in &zone.outline[1..] {
-            let _ = writeln!(out, "X{}Y{}D01*", gerber_coord(pt[0]), gerber_coord(-pt[1]));
-        }
-        let _ = writeln!(out, "X{}Y{}D01*", gerber_coord(first[0]), gerber_coord(-first[1]));
-        let _ = writeln!(out, "G37*");
     }
 
     let _ = writeln!(out, "M02*");
@@ -629,8 +641,37 @@ pub fn export_testpoints_csv(circuit: &Circuit) -> String {
 
 /// Builds the complete 9-file manufacturing CAM package (Full Gerbers + Mask + Silk + Paste + Drill + CPL + optional ICT Testpoints CSV).
 pub fn generate_cam_package(circuit: &Circuit) -> CamPackage {
-    let gtl = export_gerber_copper(circuit, CopperLayer::Top);
-    let gbl = export_gerber_copper(circuit, CopperLayer::Bottom);
+    generate_cam_package_resolved(circuit, &resolve_pours(circuit))
+}
+
+/// The CAM package plus, for a board whose copper must not be ordered, a plain-text warning file saying why.
+pub(crate) fn generate_cam_package_for_release(circuit: &Circuit) -> CamPackage {
+    let copper = resolve_pours(circuit);
+    let mut pkg = generate_cam_package_resolved(circuit, &copper);
+    let audit = audit_resolved_copper(circuit, &copper);
+    if audit.blocks_fabrication() {
+        let mut text = format!(
+            "DO NOT FABRICATE: {}\n\nThe copper in these files is not safe to order: {}.\n\n",
+            circuit.name,
+            audit.summary()
+        );
+        for f in &audit.findings {
+            let _ = writeln!(text, "- {}", f.detail);
+        }
+        pkg.files.push(CamFile {
+            filename: format!("{}.DO_NOT_FABRICATE.txt", circuit.id.replace(' ', "_")),
+            format: "Text".into(),
+            layer_role: "Copper Check".into(),
+            line_count: text.lines().count(),
+            content: text,
+        });
+    }
+    pkg
+}
+
+fn generate_cam_package_resolved(circuit: &Circuit, copper: &ResolvedCopper) -> CamPackage {
+    let gtl = export_gerber_copper_resolved(circuit, CopperLayer::Top, copper);
+    let gbl = export_gerber_copper_resolved(circuit, CopperLayer::Bottom, copper);
     let gts = export_gerber_soldermask(circuit, CopperLayer::Top);
     let gbs = export_gerber_soldermask(circuit, CopperLayer::Bottom);
     let gto = export_gerber_silkscreen(circuit);
@@ -664,10 +705,11 @@ pub fn generate_cam_package(circuit: &Circuit) -> CamPackage {
         || circuit
             .traces
             .iter()
-            .any(|t| matches!(t.layer, CopperLayer::Inner1 | CopperLayer::Inner2));
+            .any(|t| matches!(t.layer, CopperLayer::Inner1 | CopperLayer::Inner2))
+        || !copper.pours.iter().all(|p| matches!(p.layer, CopperLayer::Top | CopperLayer::Bottom));
     if has_inner {
-        let g1l = export_gerber_copper(circuit, CopperLayer::Inner1);
-        let g2l = export_gerber_copper(circuit, CopperLayer::Inner2);
+        let g1l = export_gerber_copper_resolved(circuit, CopperLayer::Inner1, copper);
+        let g2l = export_gerber_copper_resolved(circuit, CopperLayer::Inner2, copper);
         files.push(make_file("g1l", "RS-274X", "Inner 1 Copper", g1l));
         files.push(make_file("g2l", "RS-274X", "Inner 2 Copper", g2l));
     }
@@ -798,8 +840,10 @@ pub fn build_zip_from_entries(entries: &[(&str, &[u8])]) -> Vec<u8> {
 
 /// Pure-Rust zero-dependency PKZIP (Store mode) archive builder bundling all manufacturing CAM files
 /// ready for direct upload to JLCPCB / PCBWay / OSH Park.
+///
+/// When the copper audit finds the board unsafe to order, the archive also carries `*.DO_NOT_FABRICATE.txt`.
 pub fn build_fab_zip_bytes(circuit: &Circuit) -> Vec<u8> {
-    let pkg = generate_cam_package(circuit);
+    let pkg = generate_cam_package_for_release(circuit);
     let entries: Vec<(&str, &[u8])> = pkg
         .files
         .iter()

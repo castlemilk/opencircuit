@@ -2,6 +2,7 @@
 //! Replaces legacy multi-file Gerber/Drill/CPL sets with a single intelligent XML dataset
 //! containing PCB Stackup, Netlist, Bill of Materials, Board Outline, Copper Layers, Vias, and Pick-and-Place.
 
+use crate::copper::{copper_items, resolve_pours, ItemKind};
 use crate::export::generate_bom;
 use crate::model::*;
 use crate::stackup::build_default_stackup;
@@ -12,6 +13,30 @@ fn xml_esc(s: &str) -> String {
         .replace('<', "&lt;")
         .replace('>', "&gt;")
         .replace('"', "&quot;")
+}
+
+/// Copper layers of this board, outermost first. Inner layers appear once the board has four or uses one.
+fn copper_layers(circuit: &Circuit) -> Vec<(&'static str, CopperLayer)> {
+    let inner = |l: CopperLayer| matches!(l, CopperLayer::Inner1 | CopperLayer::Inner2);
+    let has_inner = circuit.board.layer_count >= 4
+        || circuit.traces.iter().any(|t| inner(t.layer))
+        || circuit.board.zones.iter().any(|z| inner(z.layer));
+    let mut layers = vec![("L1_TOP_COPPER", CopperLayer::Top)];
+    if has_inner {
+        layers.push(("L2_INNER1_COPPER", CopperLayer::Inner1));
+        layers.push(("L3_INNER2_COPPER", CopperLayer::Inner2));
+    }
+    layers.push(("L4_BOTTOM_COPPER", CopperLayer::Bottom));
+    layers
+}
+
+fn write_ring(out: &mut String, tag: &str, ring: &[[f64; 2]]) {
+    let _ = write!(out, "            <{tag}>");
+    for (i, p) in ring.iter().chain(ring.first()).enumerate() {
+        let step = if i == 0 { "PolyBegin" } else { "PolyStepSegment" };
+        let _ = write!(out, r#"<{step} x="{:.4}" y="{:.4}"/>"#, p[0], -p[1]);
+    }
+    let _ = writeln!(out, "</{tag}>");
 }
 
 /// Exports the full PCB fabrication, stackup, netlist, and assembly dataset as IPC-2581 Rev B XML.
@@ -30,8 +55,10 @@ pub fn export_ipc2581_xml(circuit: &Circuit) -> String {
     let _ = writeln!(out, r#"  <Content roleRef="Owner">"#);
     let _ = writeln!(out, r#"    <FunctionMode mode="FABRICATION" level="2"/>"#);
     let _ = writeln!(out, r#"    <StepRef name="{}"/>"#, xml_esc(&circuit.id));
-    let _ = writeln!(out, r#"    <LayerRef name="L1_TOP_COPPER"/>"#);
-    let _ = writeln!(out, r#"    <LayerRef name="L4_BOTTOM_COPPER"/>"#);
+    let layers = copper_layers(circuit);
+    for (name, _) in &layers {
+        let _ = writeln!(out, r#"    <LayerRef name="{name}"/>"#);
+    }
     let _ = writeln!(out, r#"    <LayerRef name="DRILL_PLATED"/>"#);
     let _ = writeln!(out, r#"    <BomRef name="MAIN_BOM"/>"#);
     let _ = writeln!(out, r#"  </Content>"#);
@@ -61,8 +88,14 @@ pub fn export_ipc2581_xml(circuit: &Circuit) -> String {
     let _ = writeln!(out, r#"    <CadData>"#);
 
     // Layer definitions
-    let _ = writeln!(out, r#"      <Layer name="L1_TOP_COPPER" layerFunction="SIGNAL" side="TOP" polarity="POSITIVE"/>"#);
-    let _ = writeln!(out, r#"      <Layer name="L4_BOTTOM_COPPER" layerFunction="SIGNAL" side="BOTTOM" polarity="POSITIVE"/>"#);
+    for (name, layer) in &layers {
+        let side = match layer {
+            CopperLayer::Top => "TOP",
+            CopperLayer::Bottom => "BOTTOM",
+            _ => "INTERNAL",
+        };
+        let _ = writeln!(out, r#"      <Layer name="{name}" layerFunction="SIGNAL" side="{side}" polarity="POSITIVE"/>"#);
+    }
     let _ = writeln!(out, r#"      <Layer name="DRILL_PLATED" layerFunction="DRILL" side="ALL" polarity="POSITIVE"/>"#);
 
     // Physical Stackup
@@ -134,11 +167,23 @@ pub fn export_ipc2581_xml(circuit: &Circuit) -> String {
         let _ = writeln!(out, r#"        </Component>"#);
     }
 
-    // Copper Layer Features
-    for (layer_ref, is_bot) in [("L1_TOP_COPPER", false), ("L4_BOTTOM_COPPER", true)] {
-        let _ = writeln!(out, r#"        <LayerFeature layerRef="{}">"#, layer_ref);
+    // Copper Layer Features: the same resolved copper as the Gerber files, layer by layer.
+    let copper = resolve_pours(circuit);
+    let items = copper_items(circuit);
+    for (layer_ref, layer) in &layers {
+        let _ = writeln!(out, r#"        <LayerFeature layerRef="{layer_ref}">"#);
+        for pour in copper.on_layer(*layer) {
+            for poly in &pour.polygons {
+                let _ = writeln!(out, r#"          <Set net="{}"><Features><Location x="0.0" y="0.0"/><Contour>"#, xml_esc(&pour.net));
+                write_ring(&mut out, "Polygon", &poly.outer);
+                for hole in &poly.holes {
+                    write_ring(&mut out, "Cutout", hole);
+                }
+                let _ = writeln!(out, r#"          </Contour></Features></Set>"#);
+            }
+        }
         for tr in &circuit.traces {
-            if (tr.layer == CopperLayer::Bottom) != is_bot || tr.points_mm.len() < 2 {
+            if tr.layer != *layer || tr.points_mm.len() < 2 {
                 continue;
             }
             let _ = writeln!(out, r#"          <Set net="{}">"#, xml_esc(&tr.net_name));
@@ -152,6 +197,16 @@ pub fn export_ipc2581_xml(circuit: &Circuit) -> String {
             }
             let _ = writeln!(out, r#"            </Features>"#);
             let _ = writeln!(out, r#"          </Set>"#);
+        }
+        for pad in items.iter().filter(|i| i.kind != ItemKind::Trace && i.layers.contains(layer)) {
+            let _ = writeln!(
+                out,
+                r#"          <Set net="{}"><Features><Location x="{:.4}" y="{:.4}"/><Circle diameter="{:.3}"/></Features></Set>"#,
+                xml_esc(&pad.net),
+                pad.points[0].x,
+                -pad.points[0].y,
+                pad.radius * 2.0
+            );
         }
         let _ = writeln!(out, r#"        </LayerFeature>"#);
     }

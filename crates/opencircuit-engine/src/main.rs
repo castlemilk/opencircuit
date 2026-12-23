@@ -1008,6 +1008,15 @@ fn run_export_cli(target: &str, format: &str, out: Option<PathBuf>) -> Result<()
             "Unknown export format '{other}'. Expected one of: pdf, ibom, schematic-svg, assembly-svg, kicad-sch, kicad-pcb, spice, spice-subckt, step, ipc2581, bom, cam-zip, canonical-v2"
         ),
     };
+    if matches!(default_ext, "fab_cam.zip" | "kicad_pcb" | "ipc2581.xml") {
+        let copper = core::audit_copper(&circuit);
+        if copper.blocks_fabrication() {
+            eprintln!("⚠ Not safe to fabricate: {}", copper.summary());
+            for f in &copper.findings {
+                eprintln!("  - {}", f.detail);
+            }
+        }
+    }
     let path = out.unwrap_or_else(|| PathBuf::from(format!("{slug}.{default_ext}")));
     let digest = core::sha256_hex(&bytes);
     std::fs::write(&path, &bytes)?;
@@ -1149,6 +1158,10 @@ fn run_system_cli(action: SystemCommands) -> Result<()> {
                     report.worst_ampacity_pct,
                     report.total_harness_loss_mw
                 );
+                let copper_faults: usize = report.boards.iter().map(|b| b.copper_faults).sum();
+                if copper_faults > 0 {
+                    println!("  ⚠ Copper: {copper_faults} shorts, open nets or unresolved items. Not safe to fabricate.");
+                }
                 if let Some(enc) = &report.enclosure {
                     println!(
                         "  Enclosure [SYS-503]: {} ({:.0}×{:.0}×{:.0} mm) — {} (min margin {:.2} mm, {} collisions)",
@@ -1497,7 +1510,8 @@ bridges:
         })
         .unwrap();
         let md = std::fs::read_to_string(&dossier_path).unwrap();
-        assert!(md.contains("READY FOR SYSTEM RELEASE"));
+        // The sample boards short when their exported copper is checked net by net, so the dossier says so.
+        assert!(md.contains("Release Verdict") && md.contains("BLOCKED"));
         assert!(md.contains("SYS-504"));
 
         run_system_cli(SystemCommands::ReleaseZip {

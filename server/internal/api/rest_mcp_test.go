@@ -71,6 +71,22 @@ func TestOpenAPIAndImpedanceAndHTTPMCP(t *testing.T) {
 	if recTool.Code != http.StatusOK {
 		t.Fatalf("expected 200 on /api/v1/mcp/tools/calculate_trace_impedance, got %d", recTool.Code)
 	}
+
+	// 5. REST Hardware ECO Diff POST /api/v1/diff (JSON + Markdown) when release engine binary is present
+	if discoverEngineBinary() != "" {
+		recDiff := httptest.NewRecorder()
+		mux.ServeHTTP(recDiff, httptest.NewRequest(http.MethodPost, "/api/v1/diff", bytes.NewReader([]byte(`{"base_preset":"mosfet_led_driver","head_preset":"mixed_signal_pvt_dft"}`))))
+		if recDiff.Code != http.StatusOK {
+			t.Fatalf("expected 200 on POST /api/v1/diff, got %d: %s", recDiff.Code, recDiff.Body.String())
+		}
+		var diffRes map[string]any
+		if err := json.Unmarshal(recDiff.Body.Bytes(), &diffRes); err != nil {
+			t.Fatalf("invalid diff json: %v", err)
+		}
+		if diffRes["impact_class"] != "ELECTRICAL_CHANGE" {
+			t.Fatalf("expected ELECTRICAL_CHANGE impact_class, got %v", diffRes["impact_class"])
+		}
+	}
 }
 
 func TestMCPMutatingToolBroadcastsToCollabHub(t *testing.T) {

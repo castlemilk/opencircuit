@@ -260,6 +260,7 @@ func (g *GatewayAPI) RegisterRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("/api/v1/simulate", g.handleSimulate)
 	mux.HandleFunc("/api/v1/render", g.handleRender)
 	mux.HandleFunc("/api/v1/impedance", g.handleImpedance)
+	mux.HandleFunc("/api/v1/diff", g.handleDiff)
 	mux.HandleFunc("/api/v1/mcp/tools/", g.handleRESTToolCall)
 }
 
@@ -1010,7 +1011,8 @@ func buildOpenAPISpec() map[string]any {
 			"/api/v1/simulate":        map[string]any{"post": map[string]any{"summary": "Run MNA DC/Transient/AC simulation"}},
 			"/api/v1/render":          map[string]any{"post": map[string]any{"summary": "Render stylized 3D hardware PNG snapshot"}},
 			"/api/v1/impedance":       map[string]any{"post": map[string]any{"summary": "IPC-2141 Microstrip/Stripline impedance & IPC-2221 ampacity calculator"}},
-			"/api/v1/mcp/tools/{tool}": map[string]any{"post": map[string]any{"summary": "Invoke any of the 20 OpenCircuit MCP EDA tools over plain REST JSON (auto-broadcasts live SSE sync to 3D Studio)"}},
+			"/api/v1/diff":            map[string]any{"post": map[string]any{"summary": "Structural Hardware ECO Diff & Dual RFC-8785 hash impact report (JSON or PR Markdown)"}},
+			"/api/v1/mcp/tools/{tool}": map[string]any{"post": map[string]any{"summary": "Invoke any of the 25 OpenCircuit MCP EDA tools over plain REST JSON (auto-broadcasts live SSE sync to 3D Studio)"}},
 			"/collab/stream":          map[string]any{"get": map[string]any{"summary": "SSE stream for real-time collaborative design rooms"}},
 			"/collab/broadcast":       map[string]any{"post": map[string]any{"summary": "Broadcast YAML/selection update to collaborators"}},
 		},
@@ -1019,6 +1021,95 @@ func buildOpenAPISpec() map[string]any {
 
 func (g *GatewayAPI) handleOpenAPI(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, buildOpenAPISpec())
+}
+
+// POST /api/v1/diff — Structural Hardware ECO Diff & Dual RFC-8785 Hash Impact Report
+// Accepts either preset IDs (`base_preset`, `head_preset`) or inline YAML/KiCad/SPICE (`base_source`, `head_source`),
+// plus optional `format: "json" | "markdown"`.
+func (g *GatewayAPI) handleDiff(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	var req struct {
+		BasePreset string `json:"base_preset"`
+		HeadPreset string `json:"head_preset"`
+		BaseSource string `json:"base_source"`
+		HeadSource string `json:"head_source"`
+		Format     string `json:"format"`
+	}
+	if err := json.NewDecoder(io.LimitReader(r.Body, 4<<20)).Decode(&req); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid json body: " + err.Error()})
+		return
+	}
+	bin := discoverEngineBinary()
+	if bin == "" {
+		writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "opencircuit-engine binary not found"})
+		return
+	}
+	tmpDir, err := os.MkdirTemp("", "oc-api-diff-*")
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		return
+	}
+	defer os.RemoveAll(tmpDir)
+
+	resolveArg := func(preset, src, stem string) (string, error) {
+		if strings.TrimSpace(src) != "" {
+			ext := ".yaml"
+			tr := strings.TrimSpace(src)
+			if strings.HasPrefix(tr, "(kicad_sch") {
+				ext = ".kicad_sch"
+			} else if strings.HasPrefix(tr, "(kicad_pcb") {
+				ext = ".kicad_pcb"
+			} else if strings.Contains(strings.ToUpper(tr), ".SUBCKT") {
+				ext = ".cir"
+			}
+			p := filepath.Join(tmpDir, stem+ext)
+			if err := os.WriteFile(p, []byte(src), 0o600); err != nil {
+				return "", err
+			}
+			return p, nil
+		}
+		if strings.TrimSpace(preset) != "" {
+			return strings.TrimSpace(preset), nil
+		}
+		return "", fmt.Errorf("missing %s_preset or %s_source", stem, stem)
+	}
+
+	baseArg, err := resolveArg(req.BasePreset, req.BaseSource, "base")
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+		return
+	}
+	headArg, err := resolveArg(req.HeadPreset, req.HeadSource, "head")
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+		return
+	}
+
+	args := []string{"diff", baseArg, headArg}
+	wantMd := strings.EqualFold(strings.TrimSpace(req.Format), "markdown") || strings.EqualFold(strings.TrimSpace(req.Format), "md")
+	if wantMd {
+		args = append(args, "--markdown")
+	} else {
+		args = append(args, "--json")
+	}
+
+	out, err := exec.CommandContext(r.Context(), bin, args...).CombinedOutput()
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": strings.TrimSpace(string(out))})
+		return
+	}
+	if wantMd {
+		w.Header().Set("Content-Type", "text/markdown; charset=utf-8")
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write(out)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(http.StatusOK)
+	_, _ = w.Write(out)
 }
 
 func (g *GatewayAPI) handleDocs(w http.ResponseWriter, r *http.Request) {
@@ -1039,10 +1130,11 @@ code{padding:2px 5px} pre{padding:12px;overflow:auto}
 <p class="sub">Unified API surface: Connect-RPC (HTTP/2 gRPC &amp; JSON), REST <code>/api/v1/*</code>, OpenAPI 3.1 (<code><a href="/openapi.json">/openapi.json</a></code>), and Streamable HTTP MCP (<code>POST /mcp</code>).</p>
 <div class="row"><span class="m">POST</span><code>/mcp</code><span>Streamable HTTP MCP JSON-RPC 2.0 (also available via stdio: <code>opencircuit-engine mcp</code>)</span></div>
 <div class="row"><span class="m">GET</span><code>/openapi.json</code><span>OpenAPI 3.1.0 machine-readable schema</span></div>
-<div class="row"><span class="m">GET</span><code>/api/v1/presets</code><span>List 10 built-in circuits</span></div>
+<div class="row"><span class="m">GET</span><code>/api/v1/presets</code><span>List 11 built-in circuits</span></div>
 <div class="row"><span class="m">POST</span><code>/api/v1/circuits/compile</code><span>Compile OpenCircuit YAML into routed PCB</span></div>
 <div class="row"><span class="m">POST</span><code>/api/v1/simulate</code><span>Run MNA DC / Transient / AC simulation</span></div>
 <div class="row"><span class="m">POST</span><code>/api/v1/impedance</code><span>IPC-2141 Microstrip/Stripline Z0 &amp; Zdiff calculator</span></div>
+<div class="row"><span class="m">POST</span><code>/api/v1/diff</code><span>Structural Hardware ECO Diff &amp; dual RFC-8785 hash impact report (JSON / Markdown)</span></div>
 <div class="row"><span class="m">POST</span><code>/opencircuit.v1.CircuitService/*</code><span>Native Connect-RPC / gRPC-Web Protobuf services</span></div>
 <h3>Native Stdio MCP Config (Claude Desktop / Cursor / Antigravity)</h3>
 <pre>{

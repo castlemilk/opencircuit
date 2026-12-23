@@ -1,5 +1,4 @@
 /* Reading pages: docs, spec, agents, parts and desktop. Loaded last, over each page's own layout. */
-:root { --paper: var(--void); --bg: var(--void); --surface: var(--panel); --surface-2: var(--raised); --obsidian: var(--panel); --obsidian-2: var(--raised); --obsidian-ink: var(--ink); --obsidian-muted: var(--ink-3); --code-bg: var(--panel); --code-ink: var(--ink-2); --sans: var(--face); --mono: var(--figures); --r-btn: 0px; }
 body { background: var(--void); color: var(--ink-2); padding-top: 0; }
 main { padding-top: 64px; }
 main :is(h1, h2, h3, h4) { color: var(--ink); font-family: var(--face); }

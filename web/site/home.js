@@ -144,9 +144,9 @@ part("scope", async () => {
       ctx.fillText("5 V", 0, y(5) + 4); ctx.fillText("0", 0, y(0) + 4);
       const path = (upto) => { ctx.beginPath(); for (let i = 0; i < N && i / (N - 1) <= upto; i++) { const x = X(i / (N - 1)); i ? ctx.lineTo(x, y(v[i])) : ctx.moveTo(x, y(v[i])); } ctx.stroke(); };
       ctx.lineJoin = "round"; ctx.strokeStyle = colour(`--${c}`); ctx.globalAlpha = 0.26; ctx.lineWidth = 1.5; path(1); ctx.globalAlpha = 1; ctx.lineWidth = 2; path(t);
-      const u = v[Math.round(t * (N - 1))]; ctx.fillStyle = "#fff"; ctx.beginPath(); ctx.arc(X(t), y(u), 3.5, 0, 7); ctx.fill(); ctx.fillStyle = colour("--ink-3"); out[k].textContent = `${u.toFixed(2)} V`;
+      const u = v[Math.round(t * (N - 1))]; ctx.fillStyle = colour("--light"); ctx.beginPath(); ctx.arc(X(t), y(u), 3.5, 0, 7); ctx.fill(); ctx.fillStyle = colour("--ink-3"); out[k].textContent = `${u.toFixed(2)} V`;
     });
-    ctx.strokeStyle = "rgba(255,255,255,.5)"; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(X(t), 0); ctx.lineTo(X(t), H - 20); ctx.stroke();
+    ctx.strokeStyle = colour("--wash-6"); ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(X(t), 0); ctx.lineTo(X(t), H - 20); ctx.stroke();
     ctx.fillText("0 ms", X(0), H - 3); ctx.textAlign = "right"; ctx.fillText("1,000 ms", X(1), H - 3); ctx.textAlign = "left";
     out[4].textContent = `${Math.round(t * 1000)} ms`; cv.setAttribute("aria-valuenow", Math.round(t * 1000)); cv.setAttribute("aria-valuetext", `${Math.round(t * 1000)} milliseconds. ${TR.map(([n], k) => `${n} ${out[k].textContent}`).join(", ")}`);
   };
@@ -212,7 +212,7 @@ const OUT = [["Fabrication pack", "Gerber, drill, placement", "43.0 KB"], ["STEP
 part("export", async () => {
   $("#fout").innerHTML = OUT.map(([n, f, s]) => `<li><b>${n}</b><span>${f} <span class="fig">${s}</span></span></li>`).join("");
   const d = await board, box = $("#sheets");
-  box.innerHTML = SHEETS.map(([k, n], i) => `<figure class="sheet" style="--i:${i - 2}"><svg viewBox="-73 -41 146 82" role="img" aria-label="${n}, plotted from the Gerber file"><rect x="-72" y="-40" width="144" height="80" fill="none" stroke="#0b0b0c" stroke-width=".3"/>${Object.entries(d.gerber[k]).map(([w, p]) => (w === "fill" ? `<path d="${p}" fill="#0b0b0c"/>` : `<path d="${p}" fill="none" stroke="#0b0b0c" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round"/>`)).join("")}</svg><p>${n}<span class="fig">.${k}</span></p></figure>`).join("");
+  box.innerHTML = SHEETS.map(([k, n], i) => `<figure class="sheet" style="--i:${i - 2}"><svg viewBox="-73 -41 146 82" role="img" aria-label="${n}, plotted from the Gerber file"><rect x="-72" y="-40" width="144" height="80" fill="none" stroke="var(--ink)" stroke-width=".3"/>${Object.entries(d.gerber[k]).map(([w, p]) => (w === "fill" ? `<path d="${p}" fill="var(--ink)"/>` : `<path d="${p}" fill="none" stroke="var(--ink)" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round"/>`)).join("")}</svg><p>${n}<span class="fig">.${k}</span></p></figure>`).join("");
   scrolls.push(() => { const r = box.getBoundingClientRect(); box.style.setProperty("--g", calm.matches ? 1 : clamp((innerHeight * 0.98 - r.top) / (innerHeight * 0.75)).toFixed(3)); });
   onScroll();
 });

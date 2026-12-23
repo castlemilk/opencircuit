@@ -1,8 +1,9 @@
-use egui::{Color32, FontId, Pos2, Rect, Stroke, Vec2 as EguiVec2};
+use crate::theme;
+use crate::tokens::*;
+use egui::{Color32, Pos2, Rect, Stroke, Vec2 as EguiVec2};
 use opencircuit_core::*;
 
-/// Draws an interactive Altium-style 2D electrical schematic with live voltage-colored
-/// wires, IEEE component symbols, glowing LEDs, and click-to-select picking.
+/// The board drawn flat: copper in its layer's metal, brighter as its voltage rises, with a symbol on each part.
 pub fn draw_schematic_canvas(
     ui: &mut egui::Ui,
     circuit: &Circuit,
@@ -14,7 +15,7 @@ pub fn draw_schematic_canvas(
     let painter = ui.painter_at(rect);
 
     // Crisp blueprint/dark CAD schematic canvas background
-    painter.rect_filled(rect, 0.0, Color32::from_rgb(13, 17, 24));
+    painter.rect_filled(rect, 0.0, VOID);
 
     let bw = circuit.board.width_mm.max(40.0) as f32;
     let bh = circuit.board.height_mm.max(30.0) as f32;
@@ -28,7 +29,7 @@ pub fn draw_schematic_canvas(
     // Subtle schematic grid (5mm pitch)
     let step = 5.0 * scale;
     if step >= 10.0 {
-        let grid_col = Color32::from_rgba_unmultiplied(64, 84, 112, 34);
+        let grid_col = PANEL;
         let mut gx = origin.x % step;
         while gx < rect.right() {
             if gx >= rect.left() {
@@ -51,7 +52,7 @@ pub fn draw_schematic_canvas(
     painter.rect_stroke(
         Rect::from_two_pos(b_min, b_max),
         4.0,
-        Stroke::new(1.2_f32, Color32::from_rgb(56, 74, 98)),
+        Stroke::new(1.2_f32, EDGE),
         egui::StrokeKind::Middle,
     );
 
@@ -62,7 +63,8 @@ pub fn draw_schematic_canvas(
             .get(&trace.net_name)
             .copied()
             .unwrap_or(0.0);
-        let wire_col = voltage_to_color(v, trace.net_name.eq_ignore_ascii_case("GND"));
+        let level = 0.38 + 0.62 * (v.abs() / 12.0).clamp(0.0, 1.0) as f32;
+        let wire_col = layer_colour(trace.layer).gamma_multiply(level);
         let width = if trace.layer == CopperLayer::Bottom { 1.6_f32 } else { 2.2_f32 };
         for seg in trace.points_mm.windows(2) {
             painter.line_segment(
@@ -79,6 +81,7 @@ pub fn draw_schematic_canvas(
         None
     };
 
+    let mut named: Vec<Rect> = Vec::new();
     for comp in &circuit.components {
         let center = to_screen(comp.position_mm);
         let is_selected = selected_id.as_deref() == Some(comp.id.as_str());
@@ -100,16 +103,16 @@ pub fn draw_schematic_canvas(
                 .add(comp.position_mm);
             let sp = to_screen(wp);
             let v = frame.node_voltages_v.get(&pin.net_name).copied().unwrap_or(0.0);
-            painter.circle_filled(sp, 3.2, voltage_to_color(v, pin.net_name.eq_ignore_ascii_case("GND")));
+            painter.circle_filled(sp, 3.2, if pin.net_name.eq_ignore_ascii_case("GND") || v.abs() < 0.05 { INK_3 } else { TIN });
         }
 
         let sym_col = if is_selected {
-            Color32::from_rgb(34, 211, 238)
+            INK
         } else {
-            Color32::from_rgb(220, 228, 240)
+            INK_2
         };
         let stroke = Stroke::new(if is_selected { 2.2_f32 } else { 1.6_f32 }, sym_col);
-        let r = (3.0 * scale).clamp(12.0, 26.0);
+        let r = (3.0 * scale).clamp(9.0, 26.0);
 
         match comp.kind {
             ComponentKind::Resistor => {
@@ -167,7 +170,7 @@ pub fn draw_schematic_canvas(
                     }
                     painter.add(egui::Shape::convex_polygon(tri.clone(), fill, stroke));
                 } else {
-                    painter.add(egui::Shape::convex_polygon(tri, Color32::from_rgb(30, 38, 50), stroke));
+                    painter.add(egui::Shape::convex_polygon(tri, PANEL, stroke));
                 }
                 painter.line_segment(
                     [
@@ -178,7 +181,7 @@ pub fn draw_schematic_canvas(
                 );
             }
             ComponentKind::VoltageSource | ComponentKind::CurrentSource | ComponentKind::Clock => {
-                painter.circle_filled(center, r * 0.72, Color32::from_rgb(20, 28, 40));
+                painter.circle_filled(center, r * 0.72, PANEL);
                 painter.circle_stroke(center, r * 0.72, stroke);
                 let glyph = if comp.kind == ComponentKind::Clock {
                     "CLK"
@@ -187,7 +190,7 @@ pub fn draw_schematic_canvas(
                 } else {
                     "+/-"
                 };
-                painter.text(center, egui::Align2::CENTER_CENTER, glyph, FontId::monospace(10.0), sym_col);
+                painter.text(center, egui::Align2::CENTER_CENTER, glyph, theme::figures(TEXT_MICRO), sym_col);
             }
             ComponentKind::OpAmp => {
                 let tri = vec![
@@ -195,77 +198,63 @@ pub fn draw_schematic_canvas(
                     Pos2::new(center.x - r * 0.75, center.y + r * 0.75),
                     Pos2::new(center.x + r * 0.85, center.y),
                 ];
-                painter.add(egui::Shape::convex_polygon(tri, Color32::from_rgb(24, 32, 46), stroke));
+                painter.add(egui::Shape::convex_polygon(tri, PANEL, stroke));
                 painter.text(
                     Pos2::new(center.x - r * 0.55, center.y - r * 0.3),
                     egui::Align2::LEFT_CENTER,
                     "+",
-                    FontId::monospace(10.0),
+                    theme::figures(TEXT_MICRO),
                     sym_col,
                 );
                 painter.text(
                     Pos2::new(center.x - r * 0.55, center.y + r * 0.3),
                     egui::Align2::LEFT_CENTER,
                     "-",
-                    FontId::monospace(10.0),
+                    theme::figures(TEXT_MICRO),
                     sym_col,
                 );
             }
             _ => {
                 let box_r = Rect::from_center_size(center, EguiVec2::new(r * 1.45, r * 1.15));
-                painter.rect_filled(box_r, 3.0, Color32::from_rgb(22, 30, 44));
-                painter.rect_stroke(box_r, 3.0, stroke, egui::StrokeKind::Middle);
+                painter.rect_filled(box_r, 0.0, PANEL);
+                painter.rect_stroke(box_r, 0.0, stroke, egui::StrokeKind::Middle);
                 painter.text(
                     center,
                     egui::Align2::CENTER_CENTER,
                     comp.kind.designator_prefix(),
-                    FontId::monospace(10.0),
+                    theme::figures(TEXT_MICRO),
                     sym_col,
                 );
             }
         }
 
-        // Designator & live readout label
-        let info = if let Some(s) = st {
-            format!("{}  {:.0}mA", comp.id, s.current_a.abs() * 1000.0)
-        } else {
-            comp.id.clone()
-        };
-        painter.text(
-            Pos2::new(center.x, center.y - r * 0.92 - 4.0),
-            egui::Align2::CENTER_BOTTOM,
-            info,
-            FontId::monospace(10.0),
-            if is_selected {
-                Color32::from_rgb(34, 211, 238)
-            } else {
-                Color32::from_rgb(168, 184, 204)
-            },
-        );
+        // The name, and the current through it once there is room. A name that would cover another is left out.
+        let current = st.map_or(0.0, |s| s.current_a.abs() * 1000.0);
+        let words = if is_selected || scale > 7.0 { format!("{}  {current:.0} mA", comp.id) } else { comp.id.clone() };
+        let ink = if is_selected { INK } else { INK_2 };
+        let galley = painter.layout_no_wrap(words, theme::figures(TEXT_MICRO), ink);
+        let spot = Rect::from_center_size(Pos2::new(center.x, center.y - r * 0.92 - 10.0), galley.size());
+        if is_selected || !named.iter().any(|n| n.intersects(spot)) {
+            named.push(spot.expand(1.0));
+            painter.galley(spot.min, galley, ink);
+        }
 
         if is_selected {
             painter.rect_stroke(
                 comp_rect,
                 4.0,
-                Stroke::new(1.5_f32, Color32::from_rgb(34, 211, 238)),
+                Stroke::new(1.5_f32, INK),
                 egui::StrokeKind::Middle,
             );
         }
     }
 }
 
-fn voltage_to_color(v: f64, is_gnd: bool) -> Color32 {
-    if is_gnd || v.abs() < 0.05 {
-        return Color32::from_rgb(88, 108, 134);
-    }
-    if v > 0.0 {
-        let t = (v / 12.0).clamp(0.15, 1.0) as f32;
-        Color32::from_rgb(
-            (40.0 + t * 215.0) as u8,
-            (195.0 - t * 60.0) as u8,
-            (240.0 - t * 195.0) as u8,
-        )
-    } else {
-        Color32::from_rgb(130, 100, 245)
+fn layer_colour(layer: CopperLayer) -> Color32 {
+    match layer {
+        CopperLayer::Top => COPPER,
+        CopperLayer::Inner1 => BRASS,
+        CopperLayer::Inner2 => VERDIGRIS,
+        CopperLayer::Bottom => COBALT,
     }
 }

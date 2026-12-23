@@ -1,12 +1,16 @@
 use crate::schematic::draw_schematic_canvas;
+use crate::tokens::*;
 use eframe::egui;
-use egui::{Color32, FontId, Pos2, Rect, RichText, Stroke};
-use egui_plot::{Legend, Line, Plot, PlotPoints};
+use egui::{Color32, Pos2, Rect, RichText, Stroke};
+use egui_plot::{Line, Plot, PlotPoints};
 use glam::Vec3;
 use opencircuit_core::*;
 use opencircuit_render::{HardwareRenderer, OrbitCamera};
 use opencircuit_sim::{run_ac_sweep, run_declared_analyses, LiveSimulator};
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
+
+#[path = "panels.rs"]
+mod panels;
 
 const MAX_SCOPE_POINTS: usize = 320;
 
@@ -72,11 +76,14 @@ pub struct OpenCircuitApp {
     lab_system_summary: String,
     system_3d_mode: bool,
     system_3d_stacked: bool,
+    /// Frame the whole board the next time it is drawn.
+    fit_camera: bool,
+    view_aspect: f32,
 }
 
 impl OpenCircuitApp {
     pub fn new(cc: &eframe::CreationContext<'_>) -> Self {
-        apply_studio_theme(&cc.egui_ctx);
+        crate::theme::apply(&cc.egui_ctx);
 
         let rs = cc
             .wgpu_render_state
@@ -102,7 +109,7 @@ impl OpenCircuitApp {
 
         let tex_id = rs.renderer.write().register_native_texture(
             &rs.device,
-            renderer.output_view(),
+            &renderer.linear_view(),
             wgpu::FilterMode::Linear,
         );
 
@@ -131,13 +138,13 @@ impl OpenCircuitApp {
             scope_history: BTreeMap::new(),
             ac_results,
             yaml_buffer,
-            yaml_status: "Synced with active board".into(),
+            yaml_status: "Matches the board".into(),
             server_url: "http://127.0.0.1:8080".into(),
-            server_status: "Local Embedded Engine".into(),
-            status_toast: "Ready — Drag to Orbit | Right-Drag to Pan | Scroll to Zoom | Click component to Inspect".into(),
+            server_status: "Running on this computer".into(),
+            status_toast: "Ready".into(),
             lab_loaded_once: false,
-            lab_status: "Click Refresh SQLite to load shared WAL ledger".into(),
-            lab_stats_summary: "SQLite WAL · idle".into(),
+            lab_status: "Not read yet".into(),
+            lab_stats_summary: "".into(),
             lab_runs: Vec::new(),
             lab_revisions: Vec::new(),
             lab_notes: Vec::new(),
@@ -149,6 +156,8 @@ impl OpenCircuitApp {
             lab_system_summary: String::new(),
             system_3d_mode: false,
             system_3d_stacked: true,
+            fit_camera: true,
+            view_aspect: 1.6,
         }
     }
 
@@ -164,8 +173,9 @@ impl OpenCircuitApp {
         self.scope_history.clear();
         self.ac_results = run_ac_sweep(&self.circuit, &self.sim_config);
         self.yaml_buffer = export_yaml(&self.circuit).unwrap_or_default();
-        self.yaml_status = "Loaded cleanly".into();
+        self.yaml_status = "Matches the board".into();
         self.system_3d_mode = false;
+        self.fit_camera = true;
         self.mesh_dirty = true;
     }
 
@@ -195,16 +205,16 @@ impl OpenCircuitApp {
             .build();
         match client.and_then(|c| c.post(&url).json(&payload).send()) {
             Ok(resp) if resp.status().is_success() => {
-                self.server_status = format!("Synced ✓ ({})", self.server_url);
-                self.status_toast = "Pushed circuit to Connect-Go server via Protobuf/JSON RPC".into();
+                self.server_status = format!("Shared with {}", self.server_url);
+                self.status_toast = "Sent the board to the server".into();
             }
             Ok(resp) => {
-                self.server_status = format!("Server HTTP {}", resp.status());
-                self.status_toast = format!("Connect-Go server returned {}", resp.status());
+                self.server_status = format!("The server answered {}", resp.status());
+                self.status_toast = format!("The server didn't take the board. It answered {}.", resp.status());
             }
             Err(e) => {
-                self.server_status = "Server offline (using local Rust core)".into();
-                self.status_toast = format!("Connect-Go server unreachable: {e}");
+                self.server_status = "No server. Running on this computer.".into();
+                self.status_toast = format!("Couldn't reach the server: {e}");
             }
         }
     }
@@ -220,7 +230,7 @@ impl OpenCircuitApp {
         let client = match self.lab_http_client() {
             Ok(c) => c,
             Err(e) => {
-                self.lab_status = format!("HTTP client error: {e}");
+                self.lab_status = format!("Couldn't start a connection: {e}");
                 return;
             }
         };
@@ -239,21 +249,21 @@ impl OpenCircuitApp {
                             self.lab_stats_summary = format!(
                                 "SQLite ({mode}) · {proj} projects · {runs} runs · {notes} notes · {kb:.1} KB"
                             );
-                            self.lab_status = "Connected to shared SQLite WAL ✓".into();
+                            self.lab_status = "Shared with the web studio".into();
                         }
                     } else {
                         self.lab_stats_summary = "Gateway active (non-SQLite driver)".into();
-                        self.lab_status = "Start server with -storage-driver sqlite".into();
+                        self.lab_status = "This server keeps no notes. Start it with -storage-driver sqlite.".into();
                     }
                 }
             }
             Ok(resp) => {
-                self.lab_status = format!("Gateway HTTP {}", resp.status());
+                self.lab_status = format!("The server answered {}", resp.status());
                 return;
             }
             Err(_) => {
                 self.lab_stats_summary = "SQLite gateway offline".into();
-                self.lab_status = format!("Start gateway at {base} to share SQLite Lab with Browser Studio");
+                self.lab_status = format!("No server at {base}. Start one to keep notes and share them.");
                 return;
             }
         }
@@ -303,7 +313,7 @@ impl OpenCircuitApp {
         let client = match self.lab_http_client() {
             Ok(c) => c,
             Err(e) => {
-                self.lab_status = format!("HTTP client error: {e}");
+                self.lab_status = format!("Couldn't start a connection: {e}");
                 return;
             }
         };
@@ -325,11 +335,11 @@ impl OpenCircuitApp {
         });
         match client.post(format!("{base}/api/v1/state/revisions")).json(&payload).send() {
             Ok(resp) if resp.status().is_success() => {
-                self.status_toast = "Saved restorable YAML checkpoint to SQLite WAL".into();
+                self.status_toast = "Saved a checkpoint you can go back to".into();
                 self.refresh_lab_notebook();
             }
-            Ok(resp) => self.lab_status = format!("Revision save failed: HTTP {}", resp.status()),
-            Err(e) => self.lab_status = format!("SQLite gateway unreachable: {e}"),
+            Ok(resp) => self.lab_status = format!("The checkpoint wasn't saved. The server answered {}.", resp.status()),
+            Err(e) => self.lab_status = format!("Couldn't reach the server: {e}"),
         }
     }
 
@@ -396,7 +406,7 @@ impl OpenCircuitApp {
         let client = match self.lab_http_client() {
             Ok(c) => c,
             Err(e) => {
-                self.lab_status = format!("HTTP client error: {e}");
+                self.lab_status = format!("Couldn't start a connection: {e}");
                 return;
             }
         };
@@ -436,10 +446,10 @@ impl OpenCircuitApp {
                 self.lab_selected_run_idx = if self.lab_runs.is_empty() { None } else { Some(0) };
             }
             Ok(resp) => {
-                self.lab_status = format!("Failed to record run: HTTP {}", resp.status());
+                self.lab_status = format!("The run wasn't recorded. The server answered {}.", resp.status());
             }
             Err(e) => {
-                self.lab_status = format!("SQLite gateway unreachable: {e}");
+                self.lab_status = format!("Couldn't reach the server: {e}");
             }
         }
     }
@@ -453,7 +463,7 @@ impl OpenCircuitApp {
         let client = match self.lab_http_client() {
             Ok(c) => c,
             Err(e) => {
-                self.lab_status = format!("HTTP client error: {e}");
+                self.lab_status = format!("Couldn't start a connection: {e}");
                 return;
             }
         };
@@ -477,14 +487,14 @@ impl OpenCircuitApp {
         {
             Ok(resp) if resp.status().is_success() => {
                 self.lab_note_input.clear();
-                self.status_toast = format!("Pinned note to {target_type} {target_id} in SQLite WAL");
+                self.status_toast = format!("Pinned your note to {target_type} {target_id}");
                 self.refresh_lab_notebook();
             }
             Ok(resp) => {
-                self.lab_status = format!("Failed to pin note: HTTP {}", resp.status());
+                self.lab_status = format!("The note wasn't saved. The server answered {}.", resp.status());
             }
             Err(e) => {
-                self.lab_status = format!("SQLite gateway unreachable: {e}");
+                self.lab_status = format!("Couldn't reach the server: {e}");
             }
         }
     }
@@ -505,7 +515,7 @@ impl OpenCircuitApp {
         self.selected_component = Some(id.clone());
         self.yaml_buffer = export_yaml(&self.circuit).unwrap_or_default();
         self.mesh_dirty = true;
-        self.status_toast = format!("Added {id} ({}) onto PCB", kind.display_name());
+        self.status_toast = format!("Added {id}, a {}", panels::sentence(kind.display_name()).to_lowercase());
     }
 }
 
@@ -528,1218 +538,311 @@ impl eframe::App for OpenCircuitApp {
             ctx.request_repaint();
         }
 
-        // === TOP STUDIO TOOLBAR ===
-        egui::TopBottomPanel::top("top_toolbar")
-            .exact_height(44.0)
-            .show(ctx, |ui| {
-                ui.horizontal_centered(|ui| {
-                    ui.spacing_mut().item_spacing.x = 8.0;
-                    ui.label(
-                        RichText::new("◈ OPENCIRCUIT")
-                            .strong()
-                            .size(14.5)
-                            .color(Color32::from_rgb(34, 211, 238)),
-                    );
-                    ui.separator();
+        self.top_bar(ctx);
+        self.status_bar(ctx);
+        self.left_rail(ctx);
+        self.inspector(ctx);
+        self.dock(ctx);
+        self.view_bar(ctx);
 
-                    // Preset selector
-                    let presets = list_presets();
-                    let active_label = presets
-                        .iter()
-                        .find(|p| p.id == self.active_preset)
-                        .map(|p| p.name)
-                        .unwrap_or("Custom Circuit");
-                    egui::ComboBox::from_id_salt("preset_selector")
-                        .selected_text(active_label)
-                        .width(210.0)
-                        .show_ui(ui, |ui| {
-                            for p in &presets {
-                                if ui
-                                    .selectable_label(self.active_preset == p.id, p.name)
-                                    .clicked()
-                                {
-                                    if let Some(c) = load_preset(p.id) {
-                                        self.load_new_circuit(c, Some(p.id));
-                                    }
-                                }
-                            }
-                        });
-
-                    ui.separator();
-
-                    // Simulation transport controls
-                    let play_txt = if self.running { "⏸ Pause" } else { "▶ Run" };
-                    if ui.button(play_txt).clicked() {
-                        self.running = !self.running;
-                    }
-                    if ui.button("⏭ Step").clicked() {
-                        let f = self.simulator.step(self.sim_config.time_step_s);
-                        self.push_scope_sample(&f);
-                        self.mesh_dirty = true;
-                    }
-                    if ui.button("↺ Reset").clicked() {
-                        self.simulator.reset();
-                        let _ = self.simulator.solve_dc_operating_point();
-                        self.scope_history.clear();
-                        self.mesh_dirty = true;
-                    }
-                    ui.add(
-                        egui::Slider::new(&mut self.sim_speed, 0.1..=3.0)
-                            .max_decimals(1)
-                            .suffix("x")
-                            .show_value(true),
-                    );
-
-                    ui.separator();
-
-                    // Render mode pills
-                    for &mode in RenderMode::all() {
-                        let active = self.render_settings.mode == mode;
-                        if ui.selectable_label(active, mode.display_name()).clicked() {
-                            self.render_settings.mode = mode;
-                        }
-                    }
-
-                    ui.separator();
-
-                    // Viewport tab switcher
-                    ui.selectable_value(&mut self.viewport_tab, ViewportTab::Hardware3D, "3D PCB");
-                    ui.selectable_value(&mut self.viewport_tab, ViewportTab::Schematic2D, "2D Schem");
-                    ui.selectable_value(&mut self.viewport_tab, ViewportTab::Split, "Split");
-
-                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        if ui
-                            .button("☁ Sync Connect-Go")
-                            .on_hover_text("Push active board to Connect-Go API Server")
-                            .clicked()
-                        {
-                            self.sync_push_to_connect_server();
-                        }
-                        if ui
-                            .button("⚙ Optimize PCB")
-                            .on_hover_text("Run Force-Directed Placement Optimizer & Autorouter")
-                            .clicked()
-                        {
-                            let lf = self.simulator.last_frame().clone();
-                            let m = optimize_placement(
-                                &mut self.circuit,
-                                PlacementStrategy::SignalFlow,
-                                Some(&lf),
-                            );
-                            self.simulator.update_circuit(self.circuit.clone());
-                            self.yaml_buffer = export_yaml(&self.circuit).unwrap_or_default();
-                            self.mesh_dirty = true;
-                            self.status_toast = format!(
-                                "Placement optimized: HPWL {:.0}→{:.0}mm ({:+.0}%), {} overlaps, {} traces",
-                                m.wirelength_before_mm,
-                                m.wirelength_after_mm,
-                                -m.wirelength_reduction_pct,
-                                m.overlaps_after,
-                                m.trace_count
-                            );
-                        }
-                        if ui.button("⚡ Autoroute").clicked() {
-                            autoroute_board(&mut self.circuit);
-                            self.simulator.update_circuit(self.circuit.clone());
-                            self.mesh_dirty = true;
-                            self.status_toast = format!(
-                                "Autorouted {} traces & {} vias",
-                                self.circuit.traces.len(),
-                                self.circuit.vias.len()
-                            );
-                        }
-
-                        // Live Telemetry Pill
-                        let lf = self.simulator.last_frame();
-                        let hot = lf.peak_temperature_c > 85.0;
-                        let temp_col = if hot {
-                            Color32::from_rgb(251, 113, 133)
-                        } else {
-                            Color32::from_rgb(245, 158, 11)
-                        };
-                        ui.label(
-                            RichText::new(format!(
-                                "t={:.2}s  |  {:.2}W  |  {:.1}°C",
-                                lf.time_s, lf.total_power_w, lf.peak_temperature_c
-                            ))
-                            .monospace()
-                            .size(12.0)
-                            .color(temp_col),
-                        );
-                    });
-                });
-            });
-
-        // === BOTTOM STATUS BAR ===
-        egui::TopBottomPanel::bottom("status_bar")
-            .exact_height(24.0)
-            .show(ctx, |ui| {
-                ui.horizontal_centered(|ui| {
-                    ui.label(
-                        RichText::new(&self.status_toast)
-                            .size(11.0)
-                            .color(Color32::from_rgb(148, 163, 184)),
-                    );
-                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        ui.label(
-                            RichText::new(&self.server_status)
-                                .monospace()
-                                .size(11.0)
-                                .color(Color32::from_rgb(56, 189, 248)),
-                        );
-                    });
-                });
-            });
-
-        // === LEFT PANEL: OUTLINER & COMPONENT PALETTE ===
-        egui::SidePanel::left("left_outliner")
-            .default_width(250.0)
-            .min_width(210.0)
-            .show(ctx, |ui| {
-                ui.add_space(6.0);
-                ui.label(RichText::new("COMPONENT PALETTE").strong().size(11.5).color(Color32::from_rgb(148, 163, 184)));
-                ui.add_space(4.0);
-                egui::Grid::new("palette_grid").num_columns(3).spacing([4.0, 4.0]).show(ui, |ui| {
-                    for (idx, &kind) in ComponentKind::all_placeable().iter().enumerate() {
-                        if ui.small_button(format!("+ {}", kind.designator_prefix())).on_hover_text(kind.display_name()).clicked() {
-                            self.add_new_component(kind);
-                        }
-                        if (idx + 1) % 3 == 0 {
-                            ui.end_row();
-                        }
-                    }
-                });
-
-                ui.add_space(8.0);
-                ui.separator();
-                ui.label(RichText::new("HARDWARE OUTLINER").strong().size(11.5).color(Color32::from_rgb(148, 163, 184)));
-
+        egui::CentralPanel::default().frame(egui::Frame::NONE.fill(VOID)).show(ctx, |ui| match self.viewport_tab {
+            ViewportTab::Hardware3D => self.draw_3d_viewport(ui, frame),
+            ViewportTab::Schematic2D => {
                 let lf = self.simulator.last_frame().clone();
-                egui::ScrollArea::vertical()
-                    .id_salt("outliner_scroll")
-                    .max_height(ui.available_height() * 0.54)
-                    .show(ui, |ui| {
-                        for comp in &self.circuit.components {
-                            let is_sel = self.selected_component.as_deref() == Some(comp.id.as_str());
-                            let st = lf.component_states.get(&comp.id);
-                            let temp_badge = st.map(|s| format!("{:.0}°C", s.temperature_c)).unwrap_or_default();
-                            let curr_badge = st.map(|s| format!("{:.1}mA", s.current_a.abs() * 1000.0)).unwrap_or_default();
-                            let warn = st.map(|s| s.thermal_warning).unwrap_or(false);
-
-                            let mod_tag = comp
-                                .metadata
-                                .get("module_instance")
-                                .map(|m| format!("[{m}] "))
-                                .unwrap_or_default();
-                            let text = format!(
-                                "{}{}{:<5} {:<8} {} {}",
-                                if warn { "🔥 " } else { "" },
-                                mod_tag,
-                                comp.id,
-                                comp.label,
-                                curr_badge,
-                                temp_badge
-                            );
-                            if ui
-                                .selectable_label(
-                                    is_sel,
-                                    RichText::new(text).monospace().size(11.0).color(if warn {
-                                        Color32::from_rgb(251, 113, 133)
-                                    } else if is_sel {
-                                        Color32::from_rgb(34, 211, 238)
-                                    } else {
-                                        Color32::from_rgb(214, 222, 235)
-                                    }),
-                                )
-                                .clicked()
-                            {
-                                self.selected_component = Some(comp.id.clone());
-                                self.mesh_dirty = true;
-                            }
-                        }
-                    });
-
-                ui.add_space(6.0);
-                ui.separator();
-                ui.label(RichText::new("NETS & SCOPE PROBES").strong().size(11.5).color(Color32::from_rgb(148, 163, 184)));
-                egui::ScrollArea::vertical().id_salt("nets_scroll").show(ui, |ui| {
-                    for net in &self.circuit.nets {
-                        if net.is_ground {
-                            continue;
-                        }
-                        let v = lf.node_voltages_v.get(&net.name).copied().unwrap_or(0.0);
-                        let mut probed = self.probed_nets.contains(&net.name);
-                        ui.horizontal(|ui| {
-                            if ui.checkbox(&mut probed, "").changed() {
-                                if probed {
-                                    self.probed_nets.insert(net.name.clone());
-                                } else {
-                                    self.probed_nets.remove(&net.name);
-                                }
-                            }
-                            let is_hl = self.render_settings.highlighted_net.as_deref() == Some(net.name.as_str());
-                            if ui
-                                .selectable_label(is_hl, RichText::new(&net.name).monospace().size(11.0))
-                                .on_hover_text("Click to cross-probe and highlight net on 3D PCB")
-                                .clicked()
-                            {
-                                self.render_settings.highlighted_net = if is_hl {
-                                    None
-                                } else {
-                                    Some(net.name.clone())
-                                };
-                                self.mesh_dirty = true;
-                            }
-                            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                                ui.label(
-                                    RichText::new(format!("{v:+.2}V"))
-                                        .monospace()
-                                        .size(11.0)
-                                        .color(Color32::from_rgb(56, 189, 248)),
-                                );
-                            });
-                        });
-                    }
-                });
-            });
-
-        // === RIGHT PANEL: INSPECTOR & SHADER STUDIO ===
-        egui::SidePanel::right("right_inspector")
-            .default_width(285.0)
-            .min_width(240.0)
-            .show(ctx, |ui| {
-                egui::ScrollArea::vertical().show(ui, |ui| {
-                    ui.add_space(6.0);
-                    ui.label(RichText::new("COMPONENT INSPECTOR").strong().size(11.5).color(Color32::from_rgb(148, 163, 184)));
-                    ui.add_space(4.0);
-
-                    let mut edited_circuit = false;
-                    let mut delete_id: Option<String> = None;
-
-                    if let Some(sel_id) = self.selected_component.clone() {
-                        let st = self.simulator.last_frame().component_states.get(&sel_id).cloned();
-                        if let Some(comp) = self.circuit.component_mut(&sel_id) {
-                            ui.horizontal(|ui| {
-                                ui.label(RichText::new(&comp.id).strong().size(15.0).color(Color32::from_rgb(34, 211, 238)));
-                                ui.label(RichText::new(comp.kind.display_name()).color(Color32::from_rgb(148, 163, 184)));
-                            });
-                            ui.label(RichText::new(format!("PN: {}", comp.part_number)).monospace().size(11.0));
-                            if let (Some(inst), Some(mname)) = (
-                                comp.metadata.get("module_instance"),
-                                comp.metadata.get("module"),
-                            ) {
-                                ui.label(
-                                    RichText::new(format!("Module: {inst} ({mname})"))
-                                        .monospace()
-                                        .size(11.0)
-                                        .color(Color32::from_rgb(129, 140, 248)),
-                                );
-                            }
-
-                            // Live Physics Readout Card
-                            if let Some(s) = st {
-                                egui::Frame::group(ui.style())
-                                    .fill(Color32::from_rgb(20, 26, 36))
-                                    .show(ui, |ui| {
-                                        egui::Grid::new("live_comp_stats").num_columns(2).show(ui, |ui| {
-                                            ui.label("Voltage:");
-                                            ui.label(RichText::new(format!("{:+.3} V", s.voltage_drop_v)).monospace());
-                                            ui.end_row();
-                                            ui.label("Current:");
-                                            ui.label(RichText::new(format!("{:+.2} mA", s.current_a * 1000.0)).monospace());
-                                            ui.end_row();
-                                            ui.label("Power:");
-                                            ui.label(RichText::new(format!("{:.1} mW", s.power_w * 1000.0)).monospace());
-                                            ui.end_row();
-                                            ui.label("Junction Temp:");
-                                            let tc = if s.thermal_warning {
-                                                Color32::from_rgb(251, 113, 133)
-                                            } else {
-                                                Color32::from_rgb(245, 158, 11)
-                                            };
-                                            ui.label(RichText::new(format!("{:.1} °C", s.temperature_c)).monospace().color(tc));
-                                            ui.end_row();
-                                            if comp.kind == ComponentKind::Led {
-                                                ui.label("Luminance:");
-                                                ui.label(RichText::new(format!("{:.0}%", s.luminance * 100.0)).monospace());
-                                                ui.end_row();
-                                            }
-                                            if s.logic_output != LogicLevel::Undefined {
-                                                ui.label("Logic State:");
-                                                ui.label(RichText::new(format!("{:?}", s.logic_output)).monospace().color(Color32::from_rgb(74, 222, 128)));
-                                                ui.end_row();
-                                            }
-                                        });
-                                    });
-                            }
-
-                            ui.add_space(6.0);
-                            ui.horizontal(|ui| {
-                                ui.label("Label:");
-                                if ui.text_edit_singleline(&mut comp.label).changed() {
-                                    edited_circuit = true;
-                                }
-                            });
-
-                            // Electrical parameter editors
-                            let unit = comp.kind.primary_unit();
-                            if !unit.is_empty() {
-                                ui.horizontal(|ui| {
-                                    ui.label(format!("Value ({unit}):"));
-                                    let speed = (comp.params.primary_value.abs() * 0.02).max(0.01);
-                                    if ui
-                                        .add(egui::DragValue::new(&mut comp.params.primary_value).speed(speed))
-                                        .changed()
-                                    {
-                                        edited_circuit = true;
-                                    }
-                                });
-                            }
-
-                            if matches!(comp.kind, ComponentKind::VoltageSource | ComponentKind::Clock) {
-                                ui.horizontal(|ui| {
-                                    ui.label("Freq (Hz):");
-                                    if ui
-                                        .add(egui::DragValue::new(&mut comp.params.secondary_value).range(0.0..=100_000.0).speed(0.2))
-                                        .changed()
-                                    {
-                                        edited_circuit = true;
-                                    }
-                                });
-                                ui.horizontal(|ui| {
-                                    ui.label("Duty:");
-                                    if ui.add(egui::Slider::new(&mut comp.params.duty_cycle, 0.05..=0.95)).changed() {
-                                        edited_circuit = true;
-                                    }
-                                });
-                            }
-
-                            if comp.kind == ComponentKind::Switch {
-                                if ui.checkbox(&mut comp.params.state_active, "Switch Closed").changed() {
-                                    edited_circuit = true;
-                                }
-                            }
-
-                            if comp.kind == ComponentKind::Led {
-                                let mut rgb = [
-                                    comp.params.emission_color.r,
-                                    comp.params.emission_color.g,
-                                    comp.params.emission_color.b,
-                                ];
-                                ui.horizontal(|ui| {
-                                    ui.label("LED Color:");
-                                    if ui.color_edit_button_rgb(&mut rgb).changed() {
-                                        comp.params.emission_color = ColorRgba::rgb(rgb[0], rgb[1], rgb[2]);
-                                        edited_circuit = true;
-                                    }
-                                });
-                            }
-
-                            // Placement controls
-                            ui.add_space(4.0);
-                            ui.label(RichText::new("PCB Placement (mm)").strong().size(11.0));
-                            ui.horizontal(|ui| {
-                                ui.label("X:");
-                                if ui.add(egui::DragValue::new(&mut comp.position_mm.x).speed(0.5)).changed() {
-                                    edited_circuit = true;
-                                }
-                                ui.label("Y:");
-                                if ui.add(egui::DragValue::new(&mut comp.position_mm.y).speed(0.5)).changed() {
-                                    edited_circuit = true;
-                                }
-                                if ui.small_button("↻ 90°").clicked() {
-                                    comp.rotation_deg = (comp.rotation_deg + 90.0) % 360.0;
-                                    edited_circuit = true;
-                                }
-                            });
-
-                            // Pin-to-Net wiring
-                            ui.add_space(4.0);
-                            ui.label(RichText::new("Pin Nets").strong().size(11.0));
-                            for pin in &mut comp.pins {
-                                ui.horizontal(|ui| {
-                                    ui.label(RichText::new(format!("{:<4}", pin.name)).monospace());
-                                    if ui.text_edit_singleline(&mut pin.net_name).changed() {
-                                        edited_circuit = true;
-                                    }
-                                });
-                            }
-
-                            ui.add_space(4.0);
-                            if ui.button("🗑 Remove Component").clicked() {
-                                delete_id = Some(sel_id.clone());
-                            }
-                        }
-                    } else {
-                        ui.label("Click any component in the 3D viewport or Outliner to inspect.");
-                    }
-
-                    if let Some(del) = delete_id {
-                        self.circuit.components.retain(|c| c.id != del);
-                        self.selected_component = None;
-                        edited_circuit = true;
-                    }
-
-                    if edited_circuit {
-                        autoroute_board(&mut self.circuit);
-                        self.simulator.update_circuit(self.circuit.clone());
-                        self.yaml_buffer = export_yaml(&self.circuit).unwrap_or_default();
-                        self.mesh_dirty = true;
-                    }
-
-                    ui.add_space(10.0);
-                    ui.separator();
-                    ui.label(RichText::new("BOARD & RENDER STUDIO").strong().size(11.5).color(Color32::from_rgb(148, 163, 184)));
-                    ui.add_space(4.0);
-
-                    // Solder mask swatches
-                    ui.label("PCB Solder Mask:");
-                    ui.horizontal_wrapped(|ui| {
-                        for &mask in SolderMaskColor::all() {
-                            let rgb = mask.albedo_rgb();
-                            let c32 = Color32::from_rgb(
-                                (rgb[0] * 255.0) as u8,
-                                (rgb[1] * 255.0) as u8,
-                                (rgb[2] * 255.0) as u8,
-                            );
-                            let selected = self.circuit.board.solder_mask == mask;
-                            let btn = egui::Button::new("  ")
-                                .fill(c32)
-                                .stroke(Stroke::new(
-                                    if selected { 2.0_f32 } else { 1.0_f32 },
-                                    if selected { Color32::from_rgb(34, 211, 238) } else { Color32::GRAY },
-                                ));
-                            if ui.add(btn).on_hover_text(mask.display_name()).clicked() {
-                                self.circuit.board.solder_mask = mask;
-                                self.mesh_dirty = true;
-                            }
-                        }
-                    });
-
-                    ui.add_space(4.0);
-                    ui.label(
-                        RichText::new("4-LAYER COPPER STACKUP")
-                            .strong()
-                            .size(11.0)
-                            .color(Color32::from_rgb(148, 163, 184)),
-                    );
-                    let cnt_for = |layer: CopperLayer| -> usize {
-                        self.circuit.traces.iter().filter(|t| t.layer == layer).count()
-                    };
-                    let in1_net = self
-                        .circuit
-                        .board
-                        .layer_stackup
-                        .iter()
-                        .find(|l| l.name == CopperLayer::Inner1)
-                        .and_then(|l| l.net.as_deref())
-                        .unwrap_or("GND");
-                    let in2_net = self
-                        .circuit
-                        .board
-                        .layer_stackup
-                        .iter()
-                        .find(|l| l.name == CopperLayer::Inner2)
-                        .and_then(|l| l.net.as_deref())
-                        .unwrap_or("PWR");
-                    let mut layer_changed = false;
-                    layer_changed |= ui
-                        .checkbox(
-                            &mut self.render_settings.show_top_copper,
-                            format!("L1 · Top Copper ({})", cnt_for(CopperLayer::Top)),
-                        )
-                        .changed();
-                    layer_changed |= ui
-                        .checkbox(
-                            &mut self.render_settings.show_inner1_copper,
-                            format!("L2 · Inner 1 [{in1_net}] ({})", cnt_for(CopperLayer::Inner1)),
-                        )
-                        .changed();
-                    layer_changed |= ui
-                        .checkbox(
-                            &mut self.render_settings.show_inner2_copper,
-                            format!("L3 · Inner 2 [{in2_net}] ({})", cnt_for(CopperLayer::Inner2)),
-                        )
-                        .changed();
-                    layer_changed |= ui
-                        .checkbox(
-                            &mut self.render_settings.show_bottom_copper,
-                            format!("L4 · Bottom Copper ({})", cnt_for(CopperLayer::Bottom)),
-                        )
-                        .changed();
-                    layer_changed |= ui
-                        .checkbox(&mut self.render_settings.show_components, "3D Components")
-                        .changed();
-                    layer_changed |= ui
-                        .add(
-                            egui::Slider::new(&mut self.render_settings.layer_explode, 0.0..=1.0)
-                                .text("Stackup Explode"),
-                        )
-                        .changed();
-                    if layer_changed {
-                        self.mesh_dirty = true;
-                    }
-
-                    ui.add_space(4.0);
-                    ui.checkbox(&mut self.render_settings.show_current_flow, "Animated Current Flow");
-                    ui.add(egui::Slider::new(&mut self.render_settings.current_flow_intensity, 0.0..=2.5).text("Flow Glow"));
-                    ui.checkbox(&mut self.render_settings.show_thermal_overlay, "Thermal Heatmap Overlay");
-                    ui.add(egui::Slider::new(&mut self.render_settings.thermal_blend, 0.0..=1.0).text("Heat Blend"));
-                    ui.add(egui::Slider::new(&mut self.render_settings.bloom_intensity, 0.0..=2.0).text("HDR Bloom"));
-                    ui.add(egui::Slider::new(&mut self.render_settings.exposure, 0.5..=2.2).text("Exposure"));
-                    ui.checkbox(&mut self.render_settings.show_grid, "Studio CAD Grid");
-                    ui.checkbox(&mut self.show_3d_labels, "3D Callout Tags");
-
-                    ui.add_space(6.0);
-                    ui.horizontal(|ui| {
-                        if ui.small_button("Iso Cam").clicked() {
-                            self.camera = OrbitCamera::preset_iso();
-                        }
-                        if ui.small_button("Top Cam").clicked() {
-                            self.camera = OrbitCamera::preset_top();
-                        }
-                        if ui.small_button("Hero Cam").clicked() {
-                            self.camera = OrbitCamera::preset_low_hero();
-                        }
-                    });
-
-                    ui.add_space(6.0);
-                    ui.separator();
-                    ui.label(RichText::new("CONNECT-GO GATEWAY").strong().size(11.0).color(Color32::from_rgb(148, 163, 184)));
-                    ui.text_edit_singleline(&mut self.server_url);
-                });
-            });
-
-        // === BOTTOM DOCK: OSCILLOSCOPE, BODE PLOTTER & LIVE YAML ===
-        egui::TopBottomPanel::bottom("bottom_dock")
-            .resizable(true)
-            .default_height(210.0)
-            .min_height(130.0)
-            .show(ctx, |ui| {
-                ui.horizontal(|ui| {
-                    ui.selectable_value(&mut self.bottom_tab, BottomTab::Oscilloscope, "📈 Oscilloscope");
-                    ui.selectable_value(&mut self.bottom_tab, BottomTab::BodeAnalyzer, "〰 AC Bode Plot");
-                    ui.selectable_value(&mut self.bottom_tab, BottomTab::DrcErc, "🛡 DRC / ERC");
-                    ui.selectable_value(&mut self.bottom_tab, BottomTab::BomExport, "📦 BOM & SPICE");
-                    ui.selectable_value(&mut self.bottom_tab, BottomTab::YamlCode, "📄 YAML Code");
-                    ui.selectable_value(&mut self.bottom_tab, BottomTab::LabNotebook, "🗄 SQLite Lab");
-
-                    if self.bottom_tab == BottomTab::BodeAnalyzer {
-                        if ui.small_button("⟳ Sweep AC").clicked() {
-                            self.ac_results = run_ac_sweep(&self.circuit, &self.sim_config);
-                        }
-                    } else if self.bottom_tab == BottomTab::LabNotebook {
-                        if !self.lab_loaded_once {
-                            self.lab_loaded_once = true;
-                            self.refresh_lab_notebook();
-                        }
-                        if ui.small_button("⟳ Refresh SQLite").clicked() {
-                            self.refresh_lab_notebook();
-                        }
-                        if ui.small_button("● Record Run").clicked() {
-                            self.record_lab_run();
-                        }
-                        if ui.small_button("💾 Save Checkpoint").clicked() {
-                            self.save_lab_revision();
-                        }
-                        if ui.small_button("▶ Run PVT/Cpk").clicked() {
-                            self.run_pillar8_analyses();
-                        }
-                        if ui.small_button("🔗 2-Board System").clicked() {
-                            self.run_pillar10_system_verify();
-                        }
-                        let sys_3d_lbl = if self.system_3d_mode {
-                            "✕ Exit 3D System"
-                        } else {
-                            "🧊 3D Stacked System"
-                        };
-                        if ui.small_button(sys_3d_lbl).clicked() {
-                            self.system_3d_mode = !self.system_3d_mode;
-                            if self.system_3d_mode {
-                                self.run_pillar10_system_verify();
-                            }
-                            self.mesh_dirty = true;
-                        }
-                        if ui.small_button("📐 System .STEP").clicked() {
-                            let src = if self.system_3d_stacked {
-                                opencircuit_core::sample_stacked_mezzanine_system_yaml()
-                            } else {
-                                opencircuit_core::sample_dual_board_system_yaml()
-                            };
-                            if let Ok(m) = opencircuit_core::parse_system_manifest(src) {
-                                if let Ok(step) = opencircuit_core::export_system_step_ap214(&m) {
-                                    let path = format!("{}.assembly.step", m.id);
-                                    let _ = std::fs::write(&path, &step);
-                                    let solids = step.matches("MANIFOLD_SOLID_BREP").count();
-                                    self.status_toast = format!(
-                                        "Exported multi-board STEP AP214 -> {path} ({solids} solids, {:.1} KB)",
-                                        step.len() as f64 / 1024.0
-                                    );
-                                }
-                            }
-                        }
-                        if ui.small_button("⚡ System .CIR").clicked() {
-                            let src = if self.system_3d_stacked {
-                                opencircuit_core::sample_stacked_mezzanine_system_yaml()
-                            } else {
-                                opencircuit_core::sample_dual_board_system_yaml()
-                            };
-                            if let Ok(m) = opencircuit_core::parse_system_manifest(src) {
-                                if let Ok(cir) = opencircuit_core::export_system_spice_netlist(&m) {
-                                    let path = format!("{}.system.cir", m.id);
-                                    let _ = std::fs::write(&path, &cir);
-                                    self.status_toast = format!(
-                                        "Exported multi-board hierarchical SPICE -> {path} ({:.1} KB)",
-                                        cir.len() as f64 / 1024.0
-                                    );
-                                }
-                            }
-                        }
-                        if ui.small_button("📋 System Dossier").clicked() {
-                            let src = if self.system_3d_stacked {
-                                opencircuit_core::sample_stacked_mezzanine_system_yaml()
-                            } else {
-                                opencircuit_core::sample_dual_board_system_yaml()
-                            };
-                            if let Ok(m) = opencircuit_core::parse_system_manifest(src) {
-                                if let Ok(rep) = opencircuit_core::compile_and_verify_system(&m) {
-                                    let md = opencircuit_core::export_system_signoff_markdown(&rep);
-                                    let path = format!("{}.signoff.md", m.id);
-                                    let _ = std::fs::write(&path, &md);
-                                    self.status_toast = format!(
-                                        "Exported 5-gate System Sign-Off Dossier -> {path} ({:.1} KB)",
-                                        md.len() as f64 / 1024.0
-                                    );
-                                }
-                            }
-                        }
-                        if ui.small_button("📦 Release .ZIP").clicked() {
-                            let src = if self.system_3d_stacked {
-                                opencircuit_core::sample_stacked_mezzanine_system_yaml()
-                            } else {
-                                opencircuit_core::sample_dual_board_system_yaml()
-                            };
-                            if let Ok(m) = opencircuit_core::parse_system_manifest(src) {
-                                if let Ok((zip_bytes, sum)) =
-                                    opencircuit_core::build_system_release_zip_bytes(&m, Some(src), None)
-                                {
-                                    let path = format!("{}.release.zip", m.id);
-                                    let _ = std::fs::write(&path, &zip_bytes);
-                                    self.status_toast = format!(
-                                        "Exported System Release .ZIP -> {path} ({} files, {:.1} KB, sha={}…)",
-                                        sum.file_count,
-                                        zip_bytes.len() as f64 / 1024.0,
-                                        &sum.zip_sha256[..10]
-                                    );
-                                }
-                            }
-                        }
-                        ui.label(
-                            RichText::new(&self.lab_stats_summary)
-                                .monospace()
-                                .size(11.0)
-                                .color(Color32::from_rgb(34, 211, 238)),
-                        );
-                        ui.label(
-                            RichText::new(&self.lab_status)
-                                .size(11.0)
-                                .color(Color32::from_rgb(148, 163, 184)),
-                        );
-                    } else if self.bottom_tab == BottomTab::YamlCode {
-                        if ui.small_button("▶ Compile & Apply YAML").clicked() {
-                            match compile_yaml(&self.yaml_buffer) {
-                                Ok((c, diags)) => {
-                                    self.load_new_circuit(c, None);
-                                    self.yaml_status = if diags.is_empty() {
-                                        "Compiled cleanly ✓".into()
-                                    } else {
-                                        format!("Compiled with {} notice(s): {}", diags.len(), diags[0])
-                                    };
-                                }
-                                Err(e) => {
-                                    self.yaml_status = format!("Error: {e}");
-                                }
-                            }
-                        }
-                        ui.label(RichText::new(&self.yaml_status).size(11.0).color(Color32::from_rgb(148, 163, 184)));
-                    }
-                });
-                ui.separator();
-
-                match self.bottom_tab {
-                    BottomTab::Oscilloscope => {
-                        let palette = [
-                            Color32::from_rgb(34, 211, 238),
-                            Color32::from_rgb(245, 158, 11),
-                            Color32::from_rgb(74, 222, 128),
-                            Color32::from_rgb(244, 114, 182),
-                            Color32::from_rgb(167, 139, 250),
-                            Color32::from_rgb(251, 146, 60),
-                        ];
-                        Plot::new("oscilloscope_plot")
-                            .legend(Legend::default())
-                            .x_axis_label("Time (s)")
-                            .y_axis_label("Voltage (V)")
-                            .show(ui, |plot_ui| {
-                                for (idx, net) in self.probed_nets.iter().enumerate() {
-                                    if let Some(buf) = self.scope_history.get(net) {
-                                        let pts: PlotPoints = buf.iter().copied().collect();
-                                        let col = palette[idx % palette.len()];
-                                        plot_ui.line(Line::new(pts).name(net).color(col).width(2.0_f32));
-                                    }
-                                }
-                            });
-                    }
-                    BottomTab::BodeAnalyzer => {
-                        Plot::new("bode_plot")
-                            .legend(Legend::default())
-                            .x_axis_label("log10(Frequency Hz)")
-                            .y_axis_label("Magnitude (dB)")
-                            .show(ui, |plot_ui| {
-                                for net in &self.probed_nets {
-                                    let pts: PlotPoints = self
-                                        .ac_results
-                                        .iter()
-                                        .filter_map(|p| {
-                                            p.magnitude_db
-                                                .get(net)
-                                                .map(|&db| [p.frequency_hz.log10(), db])
-                                        })
-                                        .collect();
-                                    plot_ui.line(Line::new(pts).name(net).width(2.0_f32));
-                                }
-                            });
-                    }
-                    BottomTab::DrcErc => {
-                        let report = run_drc_erc(&self.circuit, Some(self.simulator.last_frame()));
-                        ui.horizontal(|ui| {
-                            let badge = if report.passed {
-                                RichText::new("✓ DRC/ERC PASSED").strong().color(Color32::from_rgb(74, 222, 128))
-                            } else {
-                                RichText::new(format!("✕ {} ERRORS", report.error_count))
-                                    .strong()
-                                    .color(Color32::from_rgb(251, 113, 133))
-                            };
-                            ui.label(badge);
-                            ui.label(format!("{} warnings", report.warning_count));
-                        });
-                        egui::ScrollArea::vertical().show(ui, |ui| {
-                            for v in &report.violations {
-                                let col = match v.severity {
-                                    RuleSeverity::Error => Color32::from_rgb(251, 113, 133),
-                                    RuleSeverity::Warning => Color32::from_rgb(245, 158, 11),
-                                    RuleSeverity::Info => Color32::from_rgb(56, 189, 248),
-                                };
-                                if ui
-                                    .selectable_label(
-                                        false,
-                                        RichText::new(format!("[{}] {}", v.code, v.message))
-                                            .monospace()
-                                            .size(11.0)
-                                            .color(col),
-                                    )
-                                    .clicked()
-                                {
-                                    if let Some(cid) = &v.component_id {
-                                        self.selected_component = Some(cid.clone());
-                                        self.mesh_dirty = true;
-                                    }
-                                }
-                            }
-                        });
-                    }
-                    BottomTab::BomExport => {
-                        ui.horizontal_wrapped(|ui| {
-                            if ui.small_button("📄 Schematic .SVG").clicked() {
-                                let svg = opencircuit_core::export_schematic_drawing_svg(&self.circuit);
-                                let path = format!("{}.schematic.svg", self.circuit.id);
-                                let _ = std::fs::write(&path, &svg);
-                                self.status_toast = format!(
-                                    "Exported ISO-7200 Schematic Print Sheet -> {path} ({:.1} KB)",
-                                    svg.len() as f64 / 1024.0
-                                );
-                            }
-                            if ui.small_button("📐 Assembly .SVG").clicked() {
-                                let svg = opencircuit_core::export_assembly_drawing_svg(&self.circuit);
-                                let path = format!("{}.assembly.svg", self.circuit.id);
-                                let _ = std::fs::write(&path, &svg);
-                                self.status_toast = format!(
-                                    "Exported ISO-7200 Assembly Drawing -> {path} ({:.1} KB)",
-                                    svg.len() as f64 / 1024.0
-                                );
-                            }
-                            if ui.small_button("📕 Print Pack .PDF").clicked() {
-                                let pdf = opencircuit_core::export_print_pack_pdf(&self.circuit);
-                                let path = format!("{}.printpack.pdf", self.circuit.id);
-                                let _ = std::fs::write(&path, &pdf);
-                                self.status_toast = format!(
-                                    "Exported 3-page ISO-32000 Print Pack -> {path} ({:.1} KB)",
-                                    pdf.len() as f64 / 1024.0
-                                );
-                            }
-                            if ui.small_button("🧩 KiCad .SCH").clicked() {
-                                let sch = opencircuit_core::export_kicad_sch(&self.circuit);
-                                let path = format!("{}.kicad_sch", self.circuit.id);
-                                let _ = std::fs::write(&path, &sch);
-                                self.status_toast = format!(
-                                    "Exported KiCad 8/9 Schematic -> {path} ({:.1} KB)",
-                                    sch.len() as f64 / 1024.0
-                                );
-                            }
-                            if ui.small_button("🟢 KiCad .PCB").clicked() {
-                                let pcb = opencircuit_core::export_kicad_pcb(&self.circuit);
-                                let path = format!("{}.kicad_pcb", self.circuit.id);
-                                let _ = std::fs::write(&path, &pcb);
-                                self.status_toast = format!(
-                                    "Exported KiCad 8/9 PCB Layout -> {path} ({:.1} KB)",
-                                    pcb.len() as f64 / 1024.0
-                                );
-                            }
-                            if ui.small_button("⚡ SPICE .SUBCKT").clicked() {
-                                let sub = opencircuit_core::export_spice_subckt(&self.circuit);
-                                let path = format!("{}.subckt.cir", self.circuit.id);
-                                let _ = std::fs::write(&path, &sub);
-                                self.status_toast = format!(
-                                    "Exported hierarchical SPICE .SUBCKT -> {path} ({:.1} KB)",
-                                    sub.len() as f64 / 1024.0
-                                );
-                            }
-                            if ui.small_button("📥 Import Sample .SUBCKT").clicked() {
-                                if let Ok(imp) = opencircuit_core::import_spice_subckt_to_circuit(
-                                    opencircuit_core::sample_spice_subckt(),
-                                ) {
-                                    let msg = format!(
-                                        "Imported SPICE .SUBCKT {} ({} elements, {} ports)",
-                                        imp.name, imp.component_count, imp.ports.len()
-                                    );
-                                    self.load_new_circuit(imp.circuit, None);
-                                    self.status_toast = msg;
-                                }
-                            }
-                            if ui.small_button("📦 BOM .CSV").clicked() {
-                                let csv = opencircuit_core::export_bom_csv(&self.circuit);
-                                let path = format!("{}_bom.csv", self.circuit.id);
-                                let _ = std::fs::write(&path, &csv);
-                                self.status_toast = format!(
-                                    "Exported Distributor BOM CSV -> {path} ({:.1} KB)",
-                                    csv.len() as f64 / 1024.0
-                                );
-                            }
-                        });
-                        ui.separator();
-                        let bom = generate_bom(&self.circuit);
-                        ui.label(
-                            RichText::new(format!(
-                                "BOM: {} components ({} unique parts)  •  Est. Unit Cost: ${:.2}",
-                                bom.total_components, bom.unique_lines, bom.estimated_bom_cost_usd
-                            ))
-                            .monospace(),
-                        );
-                        egui::ScrollArea::vertical().show(ui, |ui| {
-                            for line in &bom.lines {
-                                ui.label(
-                                    RichText::new(format!(
-                                        "{:>2}x  {:<14}  {:<12}  {:<16}  {}  (${:.2})",
-                                        line.quantity,
-                                        line.part_number,
-                                        line.value,
-                                        line.footprint,
-                                        line.designators.join(", "),
-                                        line.extended_cost_usd
-                                    ))
-                                    .monospace()
-                                    .size(11.0),
-                                );
-                            }
-                        });
-                    }
-                    BottomTab::YamlCode => {
-                        egui::ScrollArea::vertical().show(ui, |ui| {
-                            ui.add(
-                                egui::TextEdit::multiline(&mut self.yaml_buffer)
-                                    .font(egui::TextStyle::Monospace)
-                                    .desired_width(f32::INFINITY)
-                                    .desired_rows(10),
-                            );
-                        });
-                    }
-                    BottomTab::LabNotebook => {
-                        let avail = ui.available_size();
-                        let (live_peak_temp, live_total_power, live_drc_errors, live_sim_sha) = {
-                            let lf = self.simulator.last_frame();
-                            let drc = run_drc_erc(&self.circuit, Some(lf));
-                            let snap = build_canonical_snapshot(&self.circuit);
-                            (
-                                lf.peak_temperature_c,
-                                lf.total_power_w,
-                                drc.error_count as i64,
-                                snap.sim_semantic_sha256,
-                            )
-                        };
-                        ui.horizontal_top(|ui| {
-                            // Left column: Shared SQLite WAL Run Ledger + Live Delta Compare
-                            ui.allocate_ui(egui::vec2((avail.x * 0.56).max(260.0), avail.y), |ui| {
-                                ui.vertical(|ui| {
-                                    ui.label(
-                                        RichText::new(format!("RECORDED SIMULATION RUNS ({})", self.lab_runs.len()))
-                                            .strong()
-                                            .size(11.0)
-                                            .color(Color32::from_rgb(148, 163, 184)),
-                                    );
-                                    if let Some(sel_idx) = self.lab_selected_run_idx {
-                                        if let Some(run) = self.lab_runs.get(sel_idx) {
-                                            let r_temp = run.get("peakTempC").and_then(|v| v.as_f64()).unwrap_or(25.0);
-                                            let r_pwr = run.get("totalPowerW").and_then(|v| v.as_f64()).unwrap_or(0.0);
-                                            let r_drc = run.get("drcErrors").and_then(|v| v.as_i64()).unwrap_or(0);
-                                            let r_sha = run.get("simSemanticSha256").and_then(|v| v.as_str()).unwrap_or("");
-                                            let d_temp = live_peak_temp - r_temp;
-                                            let d_pwr = live_total_power - r_pwr;
-                                            let d_drc = live_drc_errors - r_drc;
-                                            let sha_badge = if !r_sha.is_empty() && r_sha == live_sim_sha {
-                                                "sim_sha256 MATCH ✓"
-                                            } else {
-                                                "sim_sha256 CHANGED"
-                                            };
-                                            ui.label(
-                                                RichText::new(format!(
-                                                    "Δ vs Live: Temp {:+.1}°C | Power {:+.3}W | DRC {:+} | {sha_badge}",
-                                                    d_temp, d_pwr, d_drc
-                                                ))
-                                                .monospace()
-                                                .size(11.0)
-                                                .color(Color32::from_rgb(245, 158, 11)),
-                                            );
-                                        }
-                                    }
-                                    egui::ScrollArea::vertical().id_salt("lab_runs_scroll").show(ui, |ui| {
-                                        if self.lab_runs.is_empty() {
-                                            ui.label(
-                                                RichText::new("No recorded runs yet — click '● Record Run' to commit a snapshot with SHA-256 receipts to opencircuit.db.")
-                                                    .size(11.0)
-                                                    .color(Color32::from_rgb(148, 163, 184)),
-                                            );
-                                        }
-                                        for (idx, run) in self.lab_runs.iter().enumerate() {
-                                            let lbl = run.get("label").and_then(|v| v.as_str())
-                                                .filter(|s| !s.is_empty())
-                                                .or_else(|| run.get("circuitName").and_then(|v| v.as_str()))
-                                                .unwrap_or("Run");
-                                            let temp = run.get("peakTempC").and_then(|v| v.as_f64()).unwrap_or(25.0);
-                                            let pwr = run.get("totalPowerW").and_then(|v| v.as_f64()).unwrap_or(0.0);
-                                            let errs = run.get("drcErrors").and_then(|v| v.as_i64()).unwrap_or(0);
-                                            let ap = run.get("assertionsPassed").and_then(|v| v.as_i64()).unwrap_or(0);
-                                            let at = run.get("assertionsTotal").and_then(|v| v.as_i64()).unwrap_or(0);
-                                            let sha = run.get("simSemanticSha256").and_then(|v| v.as_str()).unwrap_or("--------");
-                                            let short_sha = &sha[..8.min(sha.len())];
-                                            let col = if errs == 0 {
-                                                Color32::from_rgb(74, 222, 128)
-                                            } else {
-                                                Color32::from_rgb(251, 113, 133)
-                                            };
-                                            let line = format!(
-                                                "{lbl:<24}  {temp:>5.1}°C  {pwr:>6.3}W  DRC:{errs}  TDD:{ap}/{at}  #{short_sha}"
-                                            );
-                                            let selected = self.lab_selected_run_idx == Some(idx);
-                                            if ui
-                                                .selectable_label(selected, RichText::new(line).monospace().size(11.0).color(col))
-                                                .clicked()
-                                            {
-                                                self.lab_selected_run_idx = Some(idx);
-                                            }
-                                        }
-                                    });
-                                });
-                            });
-
-                            ui.separator();
-
-                            // Right column: Pinned Review Annotations + Audit Events
-                            ui.vertical(|ui| {
-                                let target_hint = self
-                                    .selected_component
-                                    .as_deref()
-                                    .unwrap_or("board");
-                                ui.horizontal(|ui| {
-                                    ui.label(
-                                        RichText::new(format!("NOTES ({}) · Target: {target_hint}", self.lab_notes.len()))
-                                            .strong()
-                                            .size(11.0)
-                                            .color(Color32::from_rgb(148, 163, 184)),
-                                    );
-                                });
-                                let mut pin_clicked = false;
-                                ui.horizontal(|ui| {
-                                    let resp = ui.add(
-                                        egui::TextEdit::singleline(&mut self.lab_note_input)
-                                            .hint_text("Pin review note to SQLite WAL...")
-                                            .desired_width((avail.x * 0.30).max(160.0)),
-                                    );
-                                    if resp.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)) {
-                                        pin_clicked = true;
-                                    }
-                                    if ui.small_button("+ Pin Note").clicked() {
-                                        pin_clicked = true;
-                                    }
-                                });
-                                if pin_clicked {
-                                    self.pin_lab_note();
-                                }
-                                egui::ScrollArea::vertical().id_salt("lab_notes_events_scroll").show(ui, |ui| {
-                                    for note in self.lab_notes.iter().take(12) {
-                                        let target = note.get("targetId").and_then(|v| v.as_str()).unwrap_or("board");
-                                        let author = note.get("author").and_then(|v| v.as_str()).unwrap_or("eng");
-                                        let body = note.get("body").and_then(|v| v.as_str()).unwrap_or("");
-                                        ui.label(
-                                            RichText::new(format!("[{target} · {author}] {body}"))
-                                                .size(11.0)
-                                                .color(Color32::from_rgb(226, 232, 240)),
-                                        );
-                                    }
-                                    if !self.lab_analyses_summary.is_empty() {
-                                        ui.label(
-                                            RichText::new(&self.lab_analyses_summary)
-                                                .monospace()
-                                                .size(11.0)
-                                                .color(Color32::from_rgb(74, 222, 128)),
-                                        );
-                                    }
-                                    if let Some(rep) = &self.lab_analyses_report {
-                                        if let Some(mc) = &rep.monte_carlo {
-                                            let bars: String = mc
-                                                .histogram
-                                                .iter()
-                                                .map(|b| match b.count {
-                                                    0 => '▁',
-                                                    1 => '▂',
-                                                    2 => '▃',
-                                                    3 => '▄',
-                                                    4..=5 => '▆',
-                                                    _ => '█',
-                                                })
-                                                .collect();
-                                            ui.label(
-                                                RichText::new(format!(
-                                                    "MC({}t · {:.1}% yield · Cpk={:.2}): [{}]",
-                                                    mc.trials,
-                                                    mc.yield_pct,
-                                                    mc.cpk.unwrap_or(0.0),
-                                                    bars
-                                                ))
-                                                .monospace()
-                                                .size(10.5)
-                                                .color(Color32::from_rgb(56, 189, 248)),
-                                            );
-                                        }
-                                        for c in &rep.corners {
-                                            ui.label(
-                                                RichText::new(format!(
-                                                    "  {} {:>4.0}°C Vdd={:>3.0}% Peak={:.1}°C {}",
-                                                    c.name,
-                                                    c.ambient_temp_c,
-                                                    c.supply_scale * 100.0,
-                                                    c.peak_temperature_c,
-                                                    if c.passed { "✓" } else { "✕" }
-                                                ))
-                                                .monospace()
-                                                .size(10.0)
-                                                .color(if c.passed {
-                                                    Color32::from_rgb(148, 163, 184)
-                                                } else {
-                                                    Color32::from_rgb(248, 113, 113)
-                                                }),
-                                            );
-                                        }
-                                    }
-                                    if !self.lab_system_summary.is_empty() {
-                                        ui.label(
-                                            RichText::new(&self.lab_system_summary)
-                                                .monospace()
-                                                .size(10.5)
-                                                .color(Color32::from_rgb(250, 204, 21)),
-                                        );
-                                    }
-                                    let mut restore_yaml: Option<String> = None;
-                                    if !self.lab_revisions.is_empty() {
-                                        ui.add_space(4.0);
-                                        ui.label(
-                                            RichText::new(format!("RESTORABLE CHECKPOINTS ({})", self.lab_revisions.len()))
-                                                .strong()
-                                                .size(10.5)
-                                                .color(Color32::from_rgb(148, 163, 184)),
-                                        );
-                                        for rev in self.lab_revisions.iter().take(6) {
-                                            let lbl = rev.get("label").and_then(|v| v.as_str()).unwrap_or("Checkpoint");
-                                            let author = rev.get("author").and_then(|v| v.as_str()).unwrap_or("studio");
-                                            let yaml_opt = rev.get("yaml").and_then(|v| v.as_str());
-                                            ui.horizontal(|ui| {
-                                                ui.label(
-                                                    RichText::new(format!("{lbl} ({author})"))
-                                                        .size(10.5)
-                                                        .color(Color32::from_rgb(203, 213, 225)),
-                                                );
-                                                if let Some(y) = yaml_opt {
-                                                    if !y.trim().is_empty() && ui.small_button("Restore").clicked() {
-                                                        restore_yaml = Some(y.to_string());
-                                                    }
-                                                }
-                                            });
-                                        }
-                                    }
-                                    if let Some(yaml) = restore_yaml {
-                                        if let Ok((c, _)) = compile_yaml(&yaml) {
-                                            self.load_new_circuit(c, None);
-                                            self.status_toast = "Restored circuit revision checkpoint from SQLite WAL ✓".into();
-                                        }
-                                    }
-                                    if !self.lab_events.is_empty() {
-                                        ui.add_space(4.0);
-                                        ui.label(
-                                            RichText::new(format!("AUDIT TIMELINE ({})", self.lab_events.len()))
-                                                .strong()
-                                                .size(10.5)
-                                                .color(Color32::from_rgb(148, 163, 184)),
-                                        );
-                                        for ev in self.lab_events.iter().take(8) {
-                                            let actor = ev.get("actor").and_then(|v| v.as_str()).unwrap_or("sys");
-                                            let action = ev.get("action").and_then(|v| v.as_str()).unwrap_or("");
-                                            let summary = ev.get("summary").and_then(|v| v.as_str()).unwrap_or("");
-                                            ui.label(
-                                                RichText::new(format!("• {actor}:{action} — {summary}"))
-                                                    .monospace()
-                                                    .size(10.5)
-                                                    .color(Color32::from_rgb(148, 163, 184)),
-                                            );
-                                        }
-                                    }
-                                });
-                            });
-                        });
-                    }
-                }
-            });
-
-        // === CENTRAL WORKSPACE VIEWPORT (3D WGPU / 2D SCHEMATIC / SPLIT) ===
-        egui::CentralPanel::default()
-            .frame(egui::Frame::NONE.fill(Color32::from_rgb(10, 13, 18)))
-            .show(ctx, |ui| match self.viewport_tab {
-                ViewportTab::Hardware3D => self.draw_3d_viewport(ui, frame),
-                ViewportTab::Schematic2D => {
+                draw_schematic_canvas(ui, &self.circuit, &lf, &mut self.selected_component);
+            }
+            ViewportTab::Split => {
+                let all = ui.available_rect_before_wrap();
+                let (left, right) = all.split_left_right_at_fraction(0.56);
+                ui.allocate_new_ui(egui::UiBuilder::new().max_rect(left), |ui| self.draw_3d_viewport(ui, frame));
+                ui.allocate_new_ui(egui::UiBuilder::new().max_rect(right), |ui| {
                     let lf = self.simulator.last_frame().clone();
                     draw_schematic_canvas(ui, &self.circuit, &lf, &mut self.selected_component);
+                });
+                ui.painter().vline(right.left(), all.y_range(), crate::theme::hairline());
+            }
+        });
+    }
+}
+
+impl OpenCircuitApp {
+    fn dock_body(&mut self, ui: &mut egui::Ui) {
+        match self.bottom_tab {
+            BottomTab::Oscilloscope => self.scope(ui),
+            BottomTab::BodeAnalyzer => self.frequency(ui),
+            BottomTab::DrcErc => self.checks(ui),
+            BottomTab::BomExport => self.parts_and_files(ui),
+            BottomTab::YamlCode => {
+                crate::theme::note(ui, &self.yaml_status);
+                egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
+                    ui.add(
+                        egui::TextEdit::multiline(&mut self.yaml_buffer)
+                            .font(egui::TextStyle::Monospace)
+                            .background_color(GROUND)
+                            .margin(egui::Margin::same(10))
+                            .desired_width(f32::INFINITY)
+                            .desired_rows(12),
+                    );
+                });
+            }
+            BottomTab::LabNotebook => {
+                crate::theme::note(ui, &self.lab_status);
+                self.lab_notes_panel(ui);
+            }
+        }
+    }
+
+    fn lab_notes_panel(&mut self, ui: &mut egui::Ui) {
+        let avail = ui.available_size();
+        let (live_peak_temp, live_total_power, live_drc_errors, live_sim_sha) = {
+        let lf = self.simulator.last_frame();
+        let drc = run_drc_erc(&self.circuit, Some(lf));
+        let snap = build_canonical_snapshot(&self.circuit);
+        (
+            lf.peak_temperature_c,
+            lf.total_power_w,
+            drc.error_count as i64,
+            snap.sim_semantic_sha256,
+        )
+        };
+        ui.horizontal_top(|ui| {
+        // Left column: Shared SQLite WAL Run Ledger + Live Delta Compare
+        ui.allocate_ui(egui::vec2((avail.x * 0.56).max(260.0), avail.y), |ui| {
+            ui.vertical(|ui| {
+                ui.label(
+                    RichText::new(format!("Recorded runs  {}", self.lab_runs.len()))
+                        .strong()
+                        .size(11.0)
+                        .color(INK_3),
+                );
+                if let Some(sel_idx) = self.lab_selected_run_idx {
+                    if let Some(run) = self.lab_runs.get(sel_idx) {
+                        let r_temp = run.get("peakTempC").and_then(|v| v.as_f64()).unwrap_or(25.0);
+                        let r_pwr = run.get("totalPowerW").and_then(|v| v.as_f64()).unwrap_or(0.0);
+                        let r_drc = run.get("drcErrors").and_then(|v| v.as_i64()).unwrap_or(0);
+                        let r_sha = run.get("simSemanticSha256").and_then(|v| v.as_str()).unwrap_or("");
+                        let d_temp = live_peak_temp - r_temp;
+                        let d_pwr = live_total_power - r_pwr;
+                        let d_drc = live_drc_errors - r_drc;
+                        let sha_badge = if !r_sha.is_empty() && r_sha == live_sim_sha {
+                            "Same design as now"
+                        } else {
+                            "The design has changed since"
+                        };
+                        ui.label(
+                            RichText::new(format!(
+                                "Now against then: {:+.1} °C, {:+.3} W, {:+} broken rules. {sha_badge}.",
+                                d_temp, d_pwr, d_drc
+                            ))
+                            .monospace()
+                            .size(11.0)
+                            .color(CAUTION),
+                        );
+                    }
                 }
-                ViewportTab::Split => {
-                    let total = ui.available_size();
-                    ui.horizontal(|ui| {
-                        ui.allocate_ui(egui::vec2(total.x * 0.56, total.y), |ui| {
-                            self.draw_3d_viewport(ui, frame);
-                        });
-                        ui.allocate_ui(egui::vec2(total.x * 0.44, total.y), |ui| {
-                            let lf = self.simulator.last_frame().clone();
-                            draw_schematic_canvas(ui, &self.circuit, &lf, &mut self.selected_component);
-                        });
-                    });
+                egui::ScrollArea::vertical().id_salt("lab_runs_scroll").show(ui, |ui| {
+                    if self.lab_runs.is_empty() {
+                        ui.label(
+                            RichText::new("No runs yet. Record one to compare it with the board as it is now.")
+                                .size(11.0)
+                                .color(INK_3),
+                        );
+                    }
+                    for (idx, run) in self.lab_runs.iter().enumerate() {
+                        let lbl = run.get("label").and_then(|v| v.as_str())
+                            .filter(|s| !s.is_empty())
+                            .or_else(|| run.get("circuitName").and_then(|v| v.as_str()))
+                            .unwrap_or("Run");
+                        let temp = run.get("peakTempC").and_then(|v| v.as_f64()).unwrap_or(25.0);
+                        let pwr = run.get("totalPowerW").and_then(|v| v.as_f64()).unwrap_or(0.0);
+                        let errs = run.get("drcErrors").and_then(|v| v.as_i64()).unwrap_or(0);
+                        let ap = run.get("assertionsPassed").and_then(|v| v.as_i64()).unwrap_or(0);
+                        let at = run.get("assertionsTotal").and_then(|v| v.as_i64()).unwrap_or(0);
+                        let sha = run.get("simSemanticSha256").and_then(|v| v.as_str()).unwrap_or("--------");
+                        let short_sha = &sha[..8.min(sha.len())];
+                        let col = if errs == 0 {
+                            INK_2
+                        } else {
+                            FAULT
+                        };
+                        let line = format!(
+                            "{lbl:<24}  {temp:>5.1} °C  {pwr:>6.3} W  {errs} broken  {ap} of {at} tests  {short_sha}"
+                        );
+                        let selected = self.lab_selected_run_idx == Some(idx);
+                        if ui
+                            .selectable_label(selected, RichText::new(line).monospace().size(11.0).color(col))
+                            .clicked()
+                        {
+                            self.lab_selected_run_idx = Some(idx);
+                        }
+                    }
+                });
+            });
+        });
+
+        ui.separator();
+
+        // Right column: Pinned Review Annotations + Audit Events
+        ui.vertical(|ui| {
+            let target_hint = self
+                .selected_component
+                .as_deref()
+                .unwrap_or("board");
+            ui.horizontal(|ui| {
+                ui.label(
+                    RichText::new(format!("Notes  {}", self.lab_notes.len()))
+                        .strong()
+                        .size(11.0)
+                        .color(INK_3),
+                );
+            });
+            let mut pin_clicked = false;
+            ui.horizontal(|ui| {
+                let resp = ui.add(
+                    egui::TextEdit::singleline(&mut self.lab_note_input)
+                        .hint_text(&format!("Write a note about {target_hint}"))
+                        .desired_width((avail.x * 0.30).max(160.0)),
+                );
+                if resp.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)) {
+                    pin_clicked = true;
+                }
+                if ui.small_button("Pin it").clicked() {
+                    pin_clicked = true;
                 }
             });
+            if pin_clicked {
+                self.pin_lab_note();
+            }
+            egui::ScrollArea::vertical().id_salt("lab_notes_events_scroll").show(ui, |ui| {
+                for note in self.lab_notes.iter().take(12) {
+                    let target = note.get("targetId").and_then(|v| v.as_str()).unwrap_or("board");
+                    let author = note.get("author").and_then(|v| v.as_str()).unwrap_or("eng");
+                    let body = note.get("body").and_then(|v| v.as_str()).unwrap_or("");
+                    ui.label(
+                        RichText::new(format!("{target}, {author}: {body}"))
+                            .size(11.0)
+                            .color(INK),
+                    );
+                }
+                if !self.lab_analyses_summary.is_empty() {
+                    ui.label(
+                        RichText::new(&self.lab_analyses_summary)
+                            .monospace()
+                            .size(11.0)
+                            .color(INK_2),
+                    );
+                }
+                if let Some(rep) = &self.lab_analyses_report {
+                    if let Some(mc) = &rep.monte_carlo {
+                        let bars: String = mc
+                            .histogram
+                            .iter()
+                            .map(|b| match b.count {
+                                0 => '▁',
+                                1 => '▂',
+                                2 => '▃',
+                                3 => '▄',
+                                4..=5 => '▆',
+                                _ => '█',
+                            })
+                            .collect();
+                        ui.label(
+                            RichText::new(format!(
+                                "{} boards with random tolerances: {:.1}% pass, Cpk {:.2}  {}",
+                                mc.trials,
+                                mc.yield_pct,
+                                mc.cpk.unwrap_or(0.0),
+                                bars
+                            ))
+                            .monospace()
+                            .size(10.5)
+                            .color(INK_2),
+                        );
+                    }
+                    for c in &rep.corners {
+                        ui.label(
+                            RichText::new(format!(
+                                "{}: {:>4.0} °C, supply at {:>3.0}%, hottest {:.1} °C, {}",
+                                c.name,
+                                c.ambient_temp_c,
+                                c.supply_scale * 100.0,
+                                c.peak_temperature_c,
+                                if c.passed { "passes" } else { "fails" }
+                            ))
+                            .monospace()
+                            .size(10.0)
+                            .color(if c.passed {
+                                INK_3
+                            } else {
+                                FAULT
+                            }),
+                        );
+                    }
+                }
+                if !self.lab_system_summary.is_empty() {
+                    ui.label(
+                        RichText::new(&self.lab_system_summary)
+                            .monospace()
+                            .size(10.5)
+                            .color(INK_2),
+                    );
+                }
+                let mut restore_yaml: Option<String> = None;
+                if !self.lab_revisions.is_empty() {
+                    ui.add_space(4.0);
+                    ui.label(
+                        RichText::new(format!("Checkpoints  {}", self.lab_revisions.len()))
+                            .strong()
+                            .size(10.5)
+                            .color(INK_3),
+                    );
+                    for rev in self.lab_revisions.iter().take(6) {
+                        let lbl = rev.get("label").and_then(|v| v.as_str()).unwrap_or("Checkpoint");
+                        let author = rev.get("author").and_then(|v| v.as_str()).unwrap_or("studio");
+                        let yaml_opt = rev.get("yaml").and_then(|v| v.as_str());
+                        ui.horizontal(|ui| {
+                            ui.label(
+                                RichText::new(format!("{lbl} ({author})"))
+                                    .size(10.5)
+                                    .color(INK_2),
+                            );
+                            if let Some(y) = yaml_opt {
+                                if !y.trim().is_empty() && ui.small_button("Go back to this").clicked() {
+                                    restore_yaml = Some(y.to_string());
+                                }
+                            }
+                        });
+                    }
+                }
+                if let Some(yaml) = restore_yaml {
+                    if let Ok((c, _)) = compile_yaml(&yaml) {
+                        self.load_new_circuit(c, None);
+                        self.status_toast = "Went back to that checkpoint".into();
+                    }
+                }
+                if !self.lab_events.is_empty() {
+                    ui.add_space(4.0);
+                    ui.label(
+                        RichText::new(format!("What happened  {}", self.lab_events.len()))
+                            .strong()
+                            .size(10.5)
+                            .color(INK_3),
+                    );
+                    for ev in self.lab_events.iter().take(8) {
+                        let actor = ev.get("actor").and_then(|v| v.as_str()).unwrap_or("sys");
+                        let action = ev.get("action").and_then(|v| v.as_str()).unwrap_or("");
+                        let summary = ev.get("summary").and_then(|v| v.as_str()).unwrap_or("");
+                        ui.label(
+                            RichText::new(format!("{actor}, {action}: {summary}"))
+                                .monospace()
+                                .size(10.5)
+                                .color(INK_3),
+                        );
+                    }
+                }
+            });
+        });
+        });
     }
 }
 
@@ -1751,6 +854,12 @@ impl OpenCircuitApp {
         let ppp = ui.ctx().pixels_per_point();
         let target_w = ((rect.width() * ppp).round() as u32).clamp(128, 3840);
         let target_h = ((rect.height() * ppp).round() as u32).clamp(128, 2160);
+        self.view_aspect = rect.width() / rect.height().max(1.0);
+        if std::mem::take(&mut self.fit_camera) {
+            let b = &self.circuit.board;
+            self.camera = OrbitCamera::fit_board(b.width_mm as f32, b.height_mm as f32, self.view_aspect, 1.6);
+            self.camera.distance *= 1.12;
+        }
 
         // Camera orbit / pan / zoom / raycast click pick
         if response.dragged_by(egui::PointerButton::Primary) {
@@ -1791,7 +900,7 @@ impl OpenCircuitApp {
                 if let Some(tex_id) = self.viewport_tex_id {
                     rs.renderer.write().update_egui_texture_from_wgpu_texture(
                         &rs.device,
-                        self.renderer.output_view(),
+                        &self.renderer.linear_view(),
                         wgpu::FilterMode::Linear,
                         tex_id,
                     );
@@ -1863,60 +972,10 @@ impl OpenCircuitApp {
             }
         }
 
-        // Crisp 3D projected component callout badges over viewport
-        if self.show_3d_labels {
-            let aspect = rect.width() / rect.height().max(1.0);
-            let painter = ui.painter_at(rect);
-            let lf = self.simulator.last_frame();
-            for comp in &self.circuit.components {
-                let world = Vec3::new(comp.position_mm.x as f32, 6.2, comp.position_mm.y as f32);
-                if let Some((u, v)) = self.camera.project_to_uv(world, aspect) {
-                    if (0.02..=0.98).contains(&u) && (0.02..=0.98).contains(&v) {
-                        let sp = Pos2::new(rect.left() + u * rect.width(), rect.top() + v * rect.height());
-                        let is_sel = self.selected_component.as_deref() == Some(comp.id.as_str());
-                        let temp = lf
-                            .component_states
-                            .get(&comp.id)
-                            .map(|s| s.temperature_c)
-                            .unwrap_or(25.0);
-                        let label = if is_sel {
-                            format!("{} · {:.0}°C", comp.id, temp)
-                        } else {
-                            comp.id.clone()
-                        };
-                        let bg = if is_sel {
-                            Color32::from_rgba_unmultiplied(14, 116, 144, 215)
-                        } else {
-                            Color32::from_rgba_unmultiplied(12, 16, 24, 165)
-                        };
-                        let galley = painter.layout_no_wrap(
-                            label,
-                            FontId::monospace(10.0),
-                            if is_sel { Color32::WHITE } else { Color32::from_rgb(203, 213, 225) },
-                        );
-                        let pill = Rect::from_center_size(sp, galley.size() + egui::vec2(8.0, 4.0));
-                        painter.rect_filled(pill, 3.0, bg);
-                        painter.galley(pill.min + egui::vec2(4.0, 2.0), galley, Color32::WHITE);
-                    }
-                }
-            }
+        if self.show_3d_labels && !self.system_3d_mode {
+            self.part_names(ui, rect);
         }
-
-        // Top-left floating viewport badge
-        let hud_pos = rect.left_top() + egui::vec2(12.0, 10.0);
-        let hud_text = format!(
-            "{}  •  {}  •  {} parts",
-            self.circuit.name,
-            self.render_settings.mode.display_name(),
-            self.circuit.components.len()
-        );
-        ui.painter().text(
-            hud_pos,
-            egui::Align2::LEFT_TOP,
-            hud_text,
-            FontId::monospace(11.0),
-            Color32::from_rgba_unmultiplied(226, 232, 240, 200),
-        );
+        self.stage_words(ui, rect);
     }
 }
 
@@ -1928,15 +987,4 @@ fn default_probed_nets(circuit: &Circuit) -> BTreeSet<String> {
         .take(4)
         .map(|n| n.name.clone())
         .collect()
-}
-
-fn apply_studio_theme(ctx: &egui::Context) {
-    let mut visuals = egui::Visuals::dark();
-    visuals.panel_fill = Color32::from_rgb(17, 21, 29);
-    visuals.window_fill = Color32::from_rgb(19, 24, 34);
-    visuals.extreme_bg_color = Color32::from_rgb(11, 14, 20);
-    visuals.selection.bg_fill = Color32::from_rgb(14, 116, 144);
-    visuals.selection.stroke = Stroke::new(1.0_f32, Color32::from_rgb(34, 211, 238));
-    visuals.widgets.noninteractive.bg_stroke = Stroke::new(1.0_f32, Color32::from_rgb(36, 45, 62));
-    ctx.set_visuals(visuals);
 }

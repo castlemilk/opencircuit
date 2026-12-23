@@ -3266,6 +3266,11 @@ mod browser {
             opencircuit_core::export_assembly_drawing_svg(&self.circuit)
         }
 
+        /// Exports a deterministic ISO-7200 IEEE/IEC 2D Electrical Schematic Print Sheet (`.svg`).
+        pub fn export_schematic_drawing_svg(&self) -> String {
+            opencircuit_core::export_schematic_drawing_svg(&self.circuit)
+        }
+
         /// Exports an entire multi-board `opencircuit_system: v1` assembly as a hierarchical SPICE `.cir`
         /// netlist with per-board `.SUBCKT`s and ASTM B258 harness cable resistances.
         pub fn export_system_spice_netlist(&self, system_yaml: &str) -> Result<String, JsValue> {

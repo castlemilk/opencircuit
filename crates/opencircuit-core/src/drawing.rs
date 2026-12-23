@@ -650,3 +650,660 @@ pub fn export_assembly_drawing_svg(circuit: &Circuit) -> String {
 
     svg
 }
+
+fn schematic_net_color(net: &Net) -> &'static str {
+    if net.is_ground {
+        "#0f172a"
+    } else if net.is_power_rail {
+        "#dc2626"
+    } else {
+        let up = net.name.to_ascii_uppercase();
+        if up.contains("CLK") || up.contains("PWM") || up.contains("GATE") {
+            "#7c3aed"
+        } else {
+            "#0369a1"
+        }
+    }
+}
+
+fn render_schematic_symbol(svg: &mut String, comp: &Component, cx: f64, cy: f64) {
+    let dnp = is_dnp(comp);
+    let stroke = if dnp { "#dc2626" } else { "#0f172a" };
+    let dash = if dnp { r#" stroke-dasharray="3,2""# } else { "" };
+
+    let _ = writeln!(
+        svg,
+        r#"    <g id="sym-{id}" transform="translate({cx:.1},{cy:.1})" stroke="{stroke}" stroke-width="1.5" fill="none" stroke-linecap="round" stroke-linejoin="round"{dash}>"#,
+        id = svg_escape(&comp.id)
+    );
+
+    match comp.kind {
+        ComponentKind::Resistor => {
+            svg.push_str(
+                r#"      <polyline points="-22,0 -14,0 -11,-6 -6,6 -1,-6 4,6 9,-6 12,0 22,0"/>
+"#,
+            );
+        }
+        ComponentKind::Capacitor => {
+            svg.push_str(
+                r##"      <line x1="-22" y1="0" x2="-4" y2="0"/>
+      <line x1="-4" y1="-11" x2="-4" y2="11" stroke-width="2.0"/>
+      <line x1="4" y1="-11" x2="4" y2="11" stroke-width="2.0"/>
+      <line x1="4" y1="0" x2="22" y2="0"/>
+      <text x="-10" y="-8" stroke="none" fill="#475569" font-size="8">+</text>
+"##,
+            );
+        }
+        ComponentKind::Inductor => {
+            svg.push_str(
+                r#"      <path d="M -22,0 L -14,0 A 4.5,5 0 0,1 -5,0 A 4.5,5 0 0,1 4,0 A 4.5,5 0 0,1 13,0 L 22,0"/>
+"#,
+            );
+        }
+        ComponentKind::Diode | ComponentKind::Led => {
+            svg.push_str(
+                r##"      <line x1="-22" y1="0" x2="-8" y2="0"/>
+      <polygon points="-8,-8 -8,8 8,0" fill="#ffffff"/>
+      <line x1="8" y1="-8" x2="8" y2="8" stroke-width="2.0"/>
+      <line x1="8" y1="0" x2="22" y2="0"/>
+"##,
+            );
+            if comp.kind == ComponentKind::Led {
+                svg.push_str(
+                    r##"      <line x1="-1" y1="-11" x2="6" y2="-18" stroke="#0284c7" stroke-width="1.2"/>
+      <polyline points="2,-18 6,-18 6,-14" stroke="#0284c7" stroke-width="1.2"/>
+      <line x1="5" y1="-9" x2="12" y2="-16" stroke="#0284c7" stroke-width="1.2"/>
+      <polyline points="8,-16 12,-16 12,-12" stroke="#0284c7" stroke-width="1.2"/>
+"##,
+                );
+            }
+        }
+        ComponentKind::VoltageSource | ComponentKind::Clock => {
+            svg.push_str(
+                r##"      <circle cx="0" cy="0" r="14" fill="#ffffff"/>
+      <line x1="-24" y1="0" x2="-14" y2="0"/>
+      <line x1="14" y1="0" x2="24" y2="0"/>
+"##,
+            );
+            if comp.kind == ComponentKind::Clock
+                || matches!(
+                    comp.params.waveform,
+                    WaveformKind::Pwm | WaveformKind::Square | WaveformKind::Pulse
+                )
+            {
+                svg.push_str(
+                    r##"      <polyline points="-7,4 -7,-4 0,-4 0,4 7,4 7,-4" stroke="#7c3aed" stroke-width="1.4"/>
+"##,
+                );
+            } else if comp.params.waveform == WaveformKind::Sine {
+                svg.push_str(
+                    r##"      <path d="M -8,0 Q -4,-9 0,0 T 8,0" stroke="#0369a1" stroke-width="1.4"/>
+"##,
+                );
+            } else {
+                svg.push_str(
+                    r##"      <text x="-6" y="3" stroke="none" fill="#dc2626" font-size="10" font-weight="700">+</text>
+      <text x="4" y="3" stroke="none" fill="#334155" font-size="10" font-weight="700">−</text>
+"##,
+                );
+            }
+        }
+        ComponentKind::CurrentSource => {
+            svg.push_str(
+                r##"      <circle cx="0" cy="0" r="14" fill="#ffffff"/>
+      <line x1="-24" y1="0" x2="-14" y2="0"/>
+      <line x1="14" y1="0" x2="24" y2="0"/>
+      <line x1="-7" y1="0" x2="7" y2="0"/>
+      <polyline points="3,-4 7,0 3,4"/>
+"##,
+            );
+        }
+        ComponentKind::MosfetN | ComponentKind::MosfetP => {
+            svg.push_str(
+                r##"      <circle cx="2" cy="0" r="15" fill="#ffffff" stroke="#cbd5e1" stroke-width="0.9"/>
+      <line x1="-22" y1="0" x2="-7" y2="0"/>
+      <line x1="-7" y1="-10" x2="-7" y2="10" stroke-width="1.8"/>
+      <line x1="-3" y1="-10" x2="-3" y2="-4" stroke-width="1.8"/>
+      <line x1="-3" y1="-2" x2="-3" y2="3" stroke-width="1.8"/>
+      <line x1="-3" y1="5" x2="-3" y2="11" stroke-width="1.8"/>
+      <polyline points="-3,-7 10,-7 10,-18"/>
+      <polyline points="-3,8 10,8 10,18"/>
+      <line x1="-3" y1="0" x2="10" y2="0"/>
+      <line x1="10" y1="0" x2="10" y2="8"/>
+"##,
+            );
+            if comp.kind == ComponentKind::MosfetN {
+                svg.push_str(r##"      <polygon points="-2,0 3,-3 3,3" fill="#0f172a" stroke="none"/>
+"##);
+            } else {
+                svg.push_str(r##"      <polygon points="5,0 0,-3 0,3" fill="#0f172a" stroke="none"/>
+"##);
+            }
+        }
+        ComponentKind::BjtNpn => {
+            svg.push_str(
+                r##"      <circle cx="2" cy="0" r="15" fill="#ffffff" stroke="#cbd5e1" stroke-width="0.9"/>
+      <line x1="-22" y1="0" x2="-5" y2="0"/>
+      <line x1="-5" y1="-11" x2="-5" y2="11" stroke-width="2.0"/>
+      <line x1="-5" y1="-5" x2="10" y2="-16"/>
+      <line x1="-5" y1="5" x2="10" y2="16"/>
+      <polygon points="10,16 3,14 6,9" fill="#0f172a" stroke="none"/>
+"##,
+            );
+        }
+        ComponentKind::OpAmp => {
+            svg.push_str(
+                r##"      <polygon points="-16,-15 -16,15 16,0" fill="#ffffff"/>
+      <line x1="-24" y1="-7" x2="-16" y2="-7"/>
+      <line x1="-24" y1="7" x2="-16" y2="7"/>
+      <line x1="16" y1="0" x2="24" y2="0"/>
+      <text x="-13" y="-4" stroke="none" fill="#0f172a" font-size="8.5" font-weight="700">+</text>
+      <text x="-13" y="10" stroke="none" fill="#0f172a" font-size="8.5" font-weight="700">−</text>
+"##,
+            );
+        }
+        ComponentKind::Switch => {
+            let blade_y = if comp.params.state_active { -1.5 } else { -10.0 };
+            let _ = writeln!(
+                svg,
+                r##"      <line x1="-22" y1="0" x2="-9" y2="0"/>
+      <line x1="9" y1="0" x2="22" y2="0"/>
+      <circle cx="-9" cy="0" r="2.2" fill="#ffffff"/>
+      <circle cx="9" cy="0" r="2.2" fill="#ffffff"/>
+      <line x1="-7" y1="-1" x2="9" y2="{blade_y:.1}" stroke-width="1.8"/>"##
+            );
+        }
+        ComponentKind::LogicAnd
+        | ComponentKind::LogicNand
+        | ComponentKind::LogicOr
+        | ComponentKind::LogicXor
+        | ComponentKind::LogicNot => {
+            svg.push_str(
+                r##"      <rect x="-15" y="-12" width="28" height="24" rx="4" fill="#f8fafc"/>
+      <line x1="-23" y1="-6" x2="-15" y2="-6"/>
+      <line x1="-23" y1="6" x2="-15" y2="6"/>
+      <line x1="13" y1="0" x2="23" y2="0"/>
+"##,
+            );
+            let sym = match comp.kind {
+                ComponentKind::LogicAnd => "&amp;",
+                ComponentKind::LogicNand => "&amp;̄",
+                ComponentKind::LogicOr => "≥1",
+                ComponentKind::LogicXor => "=1",
+                ComponentKind::LogicNot => "1",
+                _ => "U",
+            };
+            let _ = writeln!(
+                svg,
+                r##"      <text x="-1" y="3.5" text-anchor="middle" stroke="none" fill="#0f172a" font-size="9" font-weight="700">{sym}</text>"##
+            );
+            if matches!(comp.kind, ComponentKind::LogicNand | ComponentKind::LogicNot) {
+                svg.push_str(r##"      <circle cx="15.5" cy="0" r="2.4" fill="#ffffff"/>
+"##);
+            }
+        }
+        ComponentKind::Ground => {
+            svg.push_str(
+                r#"      <line x1="0" y1="-12" x2="0" y2="0"/>
+      <line x1="-10" y1="0" x2="10" y2="0"/>
+      <line x1="-6.5" y1="4.5" x2="6.5" y2="4.5"/>
+      <line x1="-3" y1="9" x2="3" y2="9"/>
+"#,
+            );
+        }
+        ComponentKind::Probe => {
+            svg.push_str(
+                r##"      <polygon points="0,-9 9,0 0,9 -9,0" fill="#fef08a" stroke="#a16207"/>
+"##,
+            );
+        }
+    }
+
+    svg.push_str("    </g>\n");
+
+    let ref_txt = if dnp {
+        format!("{} [DNP]", comp.id)
+    } else {
+        comp.id.clone()
+    };
+    let _ = writeln!(
+        svg,
+        r##"    <text x="{cx:.1}" y="{ry:.1}" text-anchor="middle" font-size="9.5" font-weight="700" fill="{stroke}">{ref_lbl}</text>
+    <text x="{cx:.1}" y="{vy:.1}" text-anchor="middle" font-size="8" fill="#475569">{val_lbl}</text>"##,
+        ry = cy - 19.0,
+        vy = cy + 25.0,
+        ref_lbl = svg_escape(&ref_txt),
+        val_lbl = svg_escape(&comp.label),
+    );
+}
+
+fn schematic_pin_anchor(comp: &Component, pin_idx: usize, cx: f64, cy: f64) -> (f64, f64) {
+    let pin_name = comp
+        .pins
+        .get(pin_idx)
+        .map(|p| p.name.as_str())
+        .unwrap_or("");
+    match comp.kind {
+        ComponentKind::MosfetN | ComponentKind::MosfetP => match pin_name {
+            "G" | "g" => (cx - 22.0, cy),
+            "D" | "d" => (cx + 10.0, cy - 18.0),
+            _ => (cx + 10.0, cy + 18.0),
+        },
+        ComponentKind::BjtNpn => match pin_name {
+            "B" | "b" => (cx - 22.0, cy),
+            "C" | "c" => (cx + 10.0, cy - 16.0),
+            _ => (cx + 10.0, cy + 16.0),
+        },
+        ComponentKind::OpAmp
+        | ComponentKind::LogicAnd
+        | ComponentKind::LogicOr
+        | ComponentKind::LogicNand
+        | ComponentKind::LogicXor => match pin_name {
+            "IN+" | "A" => (cx - 24.0, cy - 7.0),
+            "IN-" | "B" => (cx - 24.0, cy + 7.0),
+            _ => (cx + 24.0, cy),
+        },
+        ComponentKind::Ground => (cx, cy - 12.0),
+        ComponentKind::Probe => (cx, cy),
+        _ => {
+            if pin_idx == 0 {
+                (cx - 22.0, cy)
+            } else {
+                (cx + 22.0, cy)
+            }
+        }
+    }
+}
+
+/// Exports a deterministic ISO-7200 IEEE/IEC 2D Electrical Schematic Print Sheet (`.svg`)
+/// with crisp circuit symbols, orthogonal net wiring, GND earth symbols, connector J-blocks,
+/// net directory, and an RFC-8785 cryptographic provenance title block.
+pub fn export_schematic_drawing_svg(circuit: &Circuit) -> String {
+    let sheet_w = 1188.0_f64;
+    let sheet_h = 840.0_f64;
+    let margin = 24.0_f64;
+    let panel_w = 304.0_f64;
+    let panel_x = sheet_w - margin - 12.0 - panel_w;
+
+    let vp_x = margin + 36.0;
+    let vp_y = margin + 40.0;
+    let vp_w = panel_x - vp_x - 24.0;
+    let vp_h = sheet_h - margin * 2.0 - 76.0;
+
+    let snap = build_canonical_snapshot(circuit);
+    let src_hash_short = &snap.source_sha256[..16.min(snap.source_sha256.len())];
+    let sim_hash_short = &snap.sim_semantic_sha256[..16.min(snap.sim_semantic_sha256.len())];
+
+    // Map board coordinates into well-spaced schematic sheet coordinates
+    let mut min_x = f64::INFINITY;
+    let mut max_x = f64::NEG_INFINITY;
+    let mut min_y = f64::INFINITY;
+    let mut max_y = f64::NEG_INFINITY;
+    for c in &circuit.components {
+        min_x = min_x.min(c.position_mm.x);
+        max_x = max_x.max(c.position_mm.x);
+        min_y = min_y.min(c.position_mm.y);
+        max_y = max_y.max(c.position_mm.y);
+    }
+    for conn in &circuit.connectors {
+        min_x = min_x.min(conn.position_mm.x);
+        max_x = max_x.max(conn.position_mm.x);
+        min_y = min_y.min(conn.position_mm.y);
+        max_y = max_y.max(conn.position_mm.y);
+    }
+    if !min_x.is_finite() {
+        min_x = -40.0;
+        max_x = 40.0;
+        min_y = -25.0;
+        max_y = 25.0;
+    }
+    let span_x = (max_x - min_x).max(24.0);
+    let span_y = (max_y - min_y).max(20.0);
+    let pad_x = 74.0;
+    let pad_y = 66.0;
+    let sx = |x: f64| vp_x + pad_x + ((x - min_x) / span_x) * (vp_w - pad_x * 2.0);
+    let sy = |y: f64| vp_y + pad_y + ((y - min_y) / span_y) * (vp_h - pad_y * 2.0);
+
+    let mut svg = String::with_capacity(28 * 1024);
+    let _ = writeln!(
+        svg,
+        r#"<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {sheet_w:.0} {sheet_h:.0}" width="{sheet_w:.0}" height="{sheet_h:.0}" font-family="'JetBrains Mono', 'SF Mono', ui-monospace, Menlo, monospace">"#
+    );
+
+    // Subtle schematic dot grid pattern
+    svg.push_str(
+        r##"  <defs>
+    <pattern id="sch-grid" width="20" height="20" patternUnits="userSpaceOnUse">
+      <circle cx="10" cy="10" r="0.85" fill="#cbd5e1"/>
+    </pattern>
+  </defs>
+"##,
+    );
+
+    // Outer ISO sheet frame + zone labels
+    let _ = writeln!(
+        svg,
+        r##"  <rect x="0" y="0" width="{sheet_w:.0}" height="{sheet_h:.0}" fill="#f8fafc"/>
+  <rect x="{m:.0}" y="{m:.0}" width="{iw:.0}" height="{ih:.0}" fill="#ffffff" stroke="#0f172a" stroke-width="2"/>
+  <rect x="{m2:.0}" y="{m2:.0}" width="{iw2:.0}" height="{ih2:.0}" fill="none" stroke="#334155" stroke-width="0.8"/>
+  <rect x="{m2:.0}" y="{m2:.0}" width="{canvas_w:.1}" height="{ih2:.0}" fill="url(#sch-grid)"/>
+  <line x1="{panel_x:.1}" y1="{m2:.1}" x2="{panel_x:.1}" y2="{y2:.1}" stroke="#0f172a" stroke-width="1.4"/>"##,
+        m = margin,
+        iw = sheet_w - margin * 2.0,
+        ih = sheet_h - margin * 2.0,
+        m2 = margin + 12.0,
+        iw2 = sheet_w - (margin + 12.0) * 2.0,
+        ih2 = sheet_h - (margin + 12.0) * 2.0,
+        canvas_w = panel_x - (margin + 12.0),
+        y2 = sheet_h - margin - 12.0,
+    );
+
+    for col in 0..6 {
+        let zx = margin + 12.0 + (sheet_w - (margin + 12.0) * 2.0) * (col as f64 + 0.5) / 6.0;
+        let _ = writeln!(
+            svg,
+            r##"  <text x="{zx:.1}" y="{yt:.1}" text-anchor="middle" font-size="8" fill="#475569">{num}</text>
+  <text x="{zx:.1}" y="{yb:.1}" text-anchor="middle" font-size="8" fill="#475569">{num}</text>"##,
+            yt = margin + 9.0,
+            yb = sheet_h - margin - 3.0,
+            num = col + 1
+        );
+    }
+    for (r, label) in ["A", "B", "C", "D"].iter().enumerate() {
+        let zy = margin + 12.0 + (sheet_h - (margin + 12.0) * 2.0) * (r as f64 + 0.5) / 4.0;
+        let _ = writeln!(
+            svg,
+            r##"  <text x="{xl:.1}" y="{zy:.1}" text-anchor="middle" dominant-baseline="middle" font-size="8" fill="#475569">{label}</text>
+  <text x="{xr:.1}" y="{zy:.1}" text-anchor="middle" dominant-baseline="middle" font-size="8" fill="#475569">{label}</text>"##,
+            xl = margin + 6.0,
+            xr = sheet_w - margin - 6.0,
+        );
+    }
+
+    // Collect pin anchor coordinates grouped by net name
+    let mut net_points: std::collections::BTreeMap<String, Vec<(f64, f64)>> =
+        std::collections::BTreeMap::new();
+    for comp in &circuit.components {
+        let cx = sx(comp.position_mm.x);
+        let cy = sy(comp.position_mm.y);
+        for (i, pin) in comp.pins.iter().enumerate() {
+            if !pin.net_name.trim().is_empty() {
+                let pt = schematic_pin_anchor(comp, i, cx, cy);
+                net_points.entry(pin.net_name.clone()).or_default().push(pt);
+            }
+        }
+    }
+    for conn in &circuit.connectors {
+        let cx = sx(conn.position_mm.x);
+        let cy = sy(conn.position_mm.y);
+        for (i, pin) in conn.pins.iter().enumerate() {
+            if !pin.net.trim().is_empty() {
+                let py = cy - ((conn.pins.len().saturating_sub(1)) as f64 * 7.5) + i as f64 * 15.0;
+                net_points
+                    .entry(pin.net.clone())
+                    .or_default()
+                    .push((cx - 24.0, py));
+            }
+        }
+    }
+
+    // 1. Draw Orthogonal Manhattan Net Wires (skipping GND spiderwebs; draw clean local GND forks instead)
+    svg.push_str("  <g id=\"schematic-wires\" fill=\"none\" stroke-linecap=\"round\" stroke-linejoin=\"round\">\n");
+    for net in &circuit.nets {
+        let Some(pts) = net_points.get(&net.name) else {
+            continue;
+        };
+        if net.is_ground {
+            for (gx, gy) in pts {
+                let _ = writeln!(
+                    svg,
+                    r##"    <g stroke="#0f172a" stroke-width="1.2">
+      <line x1="{gx:.1}" y1="{gy:.1}" x2="{gx:.1}" y2="{y1:.1}"/>
+      <line x1="{x1:.1}" y1="{y1:.1}" x2="{x2:.1}" y2="{y1:.1}"/>
+      <line x1="{x3:.1}" y1="{y2:.1}" x2="{x4:.1}" y2="{y2:.1}"/>
+      <line x1="{x5:.1}" y1="{y3:.1}" x2="{x6:.1}" y2="{y3:.1}"/>
+    </g>"##,
+                    y1 = gy + 11.0,
+                    y2 = gy + 14.5,
+                    y3 = gy + 18.0,
+                    x1 = gx - 7.5,
+                    x2 = gx + 7.5,
+                    x3 = gx - 4.8,
+                    x4 = gx + 4.8,
+                    x5 = gx - 2.2,
+                    x6 = gx + 2.2,
+                );
+            }
+            continue;
+        }
+        let col = schematic_net_color(net);
+        let sw = if net.is_power_rail { 2.0 } else { 1.4 };
+        // Connect in X-sorted chain using Manhattan L-segments
+        let mut sorted = pts.clone();
+        sorted.sort_by(|a, b| a.0.total_cmp(&b.0).then_with(|| a.1.total_cmp(&b.1)));
+        for pair in sorted.windows(2) {
+            let (x1, y1) = pair[0];
+            let (x2, y2) = pair[1];
+            let mid_x = (x1 + x2) * 0.5;
+            let _ = writeln!(
+                svg,
+                r#"    <polyline points="{x1:.1},{y1:.1} {mid_x:.1},{y1:.1} {mid_x:.1},{y2:.1} {x2:.1},{y2:.1}" stroke="{col}" stroke-width="{sw:.1}" stroke-opacity="0.88"/>"#
+            );
+        }
+        // Wire junction dots for >= 3-pin nets
+        if sorted.len() >= 3 {
+            for &(jx, jy) in sorted.iter().skip(1).take(sorted.len() - 2) {
+                let _ = writeln!(
+                    svg,
+                    r#"    <circle cx="{jx:.1}" cy="{jy:.1}" r="2.7" fill="{col}" stroke="none"/>"#
+                );
+            }
+        }
+        // Net label flag on first anchor
+        if let Some(&(lx, ly)) = sorted.first() {
+            let lbl_trunc: String = net.name.chars().take(16).collect();
+            let _ = writeln!(
+                svg,
+                r##"    <rect x="{rx:.1}" y="{ry:.1}" width="{rw:.1}" height="12" rx="2" fill="#ffffff" fill-opacity="0.92" stroke="{col}" stroke-width="0.7"/>
+    <text x="{txl:.1}" y="{tyl:.1}" font-size="7.2" font-weight="700" fill="{col}" stroke="none">{lbl}</text>"##,
+                rx = lx - 4.0,
+                ry = ly - 15.0,
+                rw = (lbl_trunc.len() as f64 * 4.8 + 8.0).max(26.0),
+                txl = lx,
+                tyl = ly - 6.5,
+                lbl = svg_escape(&lbl_trunc),
+            );
+        }
+    }
+    svg.push_str("  </g>\n");
+
+    // 2. Render IEEE/IEC Circuit Symbols
+    svg.push_str("  <g id=\"schematic-symbols\">\n");
+    for comp in &circuit.components {
+        let cx = sx(comp.position_mm.x);
+        let cy = sy(comp.position_mm.y);
+        render_schematic_symbol(&mut svg, comp, cx, cy);
+    }
+    svg.push_str("  </g>\n");
+
+    // 3. Render Connector J-Blocks
+    if !circuit.connectors.is_empty() {
+        svg.push_str("  <g id=\"schematic-connectors\">\n");
+        for conn in &circuit.connectors {
+            let cx = sx(conn.position_mm.x);
+            let cy = sy(conn.position_mm.y);
+            let n = conn.pins.len().max(1);
+            let h = (n as f64 * 15.0 + 14.0).max(28.0);
+            let y0 = cy - h * 0.5;
+            let _ = writeln!(
+                svg,
+                r##"    <rect x="{x0:.1}" y="{y0:.1}" width="54" height="{h:.1}" rx="3" fill="#e0f2fe" stroke="#0369a1" stroke-width="1.5"/>
+    <text x="{cx:.1}" y="{hdr:.1}" text-anchor="middle" font-size="8.5" font-weight="700" fill="#0c4a6e">{id}</text>"##,
+                x0 = cx - 16.0,
+                hdr = y0 - 4.0,
+                id = svg_escape(&conn.id),
+            );
+            for (i, pin) in conn.pins.iter().enumerate() {
+                let py = cy - ((n.saturating_sub(1)) as f64 * 7.5) + i as f64 * 15.0;
+                let _ = writeln!(
+                    svg,
+                    r##"    <line x1="{x1:.1}" y1="{py:.1}" x2="{x2:.1}" y2="{py:.1}" stroke="#0369a1" stroke-width="1.4"/>
+    <circle cx="{x1:.1}" cy="{py:.1}" r="2.2" fill="#0284c7"/>
+    <text x="{txl:.1}" y="{tyl:.1}" font-size="7.2" fill="#0f172a">{pnum}: {pnet}</text>"##,
+                    x1 = cx - 24.0,
+                    x2 = cx - 16.0,
+                    txl = cx - 12.0,
+                    tyl = py + 2.5,
+                    pnum = pin.pin,
+                    pnet = svg_escape(&pin.net.chars().take(10).collect::<String>()),
+                );
+            }
+        }
+        svg.push_str("  </g>\n");
+    }
+
+    // 4. Render DFT Testpoint Diamonds
+    if !circuit.board.testpoints.is_empty() {
+        svg.push_str("  <g id=\"schematic-testpoints\">\n");
+        for tp in &circuit.board.testpoints {
+            let px = sx(tp.position_mm.x);
+            let py = sy(tp.position_mm.y);
+            let _ = writeln!(
+                svg,
+                r##"    <polygon points="{px:.1},{t:.1} {r:.1},{py:.1} {px:.1},{b:.1} {l:.1},{py:.1}" fill="#fef08a" stroke="#a16207" stroke-width="1.2"/>
+    <text x="{lx:.1}" y="{ly:.1}" font-size="7.5" font-weight="700" fill="#854d0e">{id} ({net})</text>"##,
+                t = py - 5.5,
+                r = px + 5.5,
+                b = py + 5.5,
+                l = px - 5.5,
+                lx = px + 8.0,
+                ly = py + 2.5,
+                id = svg_escape(&tp.id),
+                net = svg_escape(&tp.net),
+            );
+        }
+        svg.push_str("  </g>\n");
+    }
+
+    let _ = writeln!(
+        svg,
+        r##"  <text x="{vp_x:.1}" y="{vy:.1}" font-size="9" fill="#475569">ELECTRICAL SCHEMATIC · IEEE/IEC SYMBOLS · ORTHOGONAL NET ROUTING · SHEET 1 OF 2</text>"##,
+        vy = sheet_h - margin - 20.0
+    );
+
+    // ===== RIGHT PANEL: NET DIRECTORY + ISO-7200 TITLE BLOCK =====
+    let px_in = panel_x + 12.0;
+    let mut py_cur = margin + 28.0;
+
+    let _ = writeln!(
+        svg,
+        r##"  <g id="net-directory">
+    <text x="{px_in:.1}" y="{py_cur:.1}" font-size="9.5" font-weight="700" fill="#0f172a">NETLIST DIRECTORY ({cnt} NETS)</text>"##,
+        cnt = circuit.nets.len()
+    );
+    py_cur += 14.0;
+    let _ = writeln!(
+        svg,
+        r##"    <rect x="{px_in:.1}" y="{ry:.1}" width="280" height="14" fill="#e2e8f0"/>
+    <text x="{c1:.1}" y="{py_cur:.1}" font-size="7.5" font-weight="700" fill="#0f172a">CLASS</text>
+    <text x="{c2:.1}" y="{py_cur:.1}" font-size="7.5" font-weight="700" fill="#0f172a">NET NAME</text>
+    <text x="{c3:.1}" y="{py_cur:.1}" font-size="7.5" font-weight="700" fill="#0f172a">PINS</text>"##,
+        ry = py_cur - 10.0,
+        c1 = px_in + 4.0,
+        c2 = px_in + 46.0,
+        c3 = px_in + 244.0,
+    );
+    py_cur += 15.0;
+    for (i, net) in circuit.nets.iter().take(24).enumerate() {
+        let cls = if net.is_ground {
+            "GND"
+        } else if net.is_power_rail {
+            "PWR"
+        } else {
+            "SIG"
+        };
+        let col = schematic_net_color(net);
+        let name_trunc: String = net.name.chars().take(28).collect();
+        if i % 2 == 1 {
+            let _ = writeln!(
+                svg,
+                r##"    <rect x="{px_in:.1}" y="{ry:.1}" width="280" height="13.5" fill="#f8fafc"/>"##,
+                ry = py_cur - 9.5
+            );
+        }
+        let _ = writeln!(
+            svg,
+            r##"    <text x="{c1:.1}" y="{py_cur:.1}" font-size="7.3" font-weight="700" fill="{col}">{cls}</text>
+    <text x="{c2:.1}" y="{py_cur:.1}" font-size="7.3" fill="#0f172a">{name}</text>
+    <text x="{c3:.1}" y="{py_cur:.1}" font-size="7.3" fill="#475569">{pins}</text>"##,
+            c1 = px_in + 4.0,
+            c2 = px_in + 46.0,
+            c3 = px_in + 248.0,
+            name = svg_escape(&name_trunc),
+            pins = net.connections.len(),
+        );
+        py_cur += 14.0;
+    }
+    svg.push_str("  </g>\n");
+
+    // ISO-7200 Schematic Title Block
+    let tb_h = 204.0;
+    let tb_y = sheet_h - margin - 12.0 - tb_h;
+    let tb_x2 = sheet_w - margin - 12.0;
+    let title_trunc: String = circuit.name.chars().take(34).collect();
+    let _ = writeln!(
+        svg,
+        r##"  <g id="schematic-title-block">
+    <rect x="{panel_x:.1}" y="{tb_y:.1}" width="{panel_w:.1}" height="{tb_h:.1}" fill="#f8fafc" stroke="#0f172a" stroke-width="1.5"/>
+    <rect x="{panel_x:.1}" y="{tb_y:.1}" width="{panel_w:.1}" height="28" fill="#0c4a6e"/>
+    <text x="{px_in:.1}" y="{hdr_y:.1}" font-size="9.5" font-weight="700" fill="#ffffff">OPENCIRCUIT · SCHEMATIC PRINT SHEET</text>
+    <text x="{px_in:.1}" y="{y1:.1}" font-size="7" fill="#64748b">SCHEMATIC TITLE</text>
+    <text x="{px_in:.1}" y="{y2:.1}" font-size="11" font-weight="700" fill="#0f172a">{title}</text>
+    <text x="{px_in:.1}" y="{y3:.1}" font-size="7.8" fill="#334155">ID: {cid} · {silk}</text>
+    <line x1="{panel_x:.1}" y1="{d1:.1}" x2="{tb_x2:.1}" y2="{d1:.1}" stroke="#0f172a" stroke-width="0.9"/>
+    <text x="{px_in:.1}" y="{y4:.1}" font-size="7.8" fill="#0f172a">COMPONENTS: {parts} · NETS: {nets} · BRIDGES: {bridges}</text>
+    <text x="{px_in:.1}" y="{y5:.1}" font-size="7.8" fill="#334155">CONNS: {conns} · TESTPOINTS: {tps} · DOMAINS: {doms}</text>
+    <line x1="{panel_x:.1}" y1="{d2:.1}" x2="{tb_x2:.1}" y2="{d2:.1}" stroke="#0f172a" stroke-width="0.9"/>
+    <text x="{px_in:.1}" y="{y6:.1}" font-size="7.6" fill="#0f172a">TARGET PCB: {bw:.1} × {bh:.1} mm ({layers}L {style})</text>
+    <text x="{px_in:.1}" y="{y7:.1}" font-size="7.6" fill="#334155">AMBIENT: {amb:.0}°C · ASSERTIONS: {asserts}</text>
+    <line x1="{panel_x:.1}" y1="{d3:.1}" x2="{tb_x2:.1}" y2="{d3:.1}" stroke="#0f172a" stroke-width="0.9"/>
+    <text x="{px_in:.1}" y="{y8:.1}" font-size="7.1" fill="#475569">RFC-8785 source_sha256: {src_hash_short}…</text>
+    <text x="{px_in:.1}" y="{y9:.1}" font-size="7.1" fill="#475569">sim_semantic_sha256:    {sim_hash_short}…</text>
+    <text x="{px_in:.1}" y="{y10:.1}" font-size="7.1" font-weight="700" fill="#0f172a">SHEET 1 OF 2 · IEEE/IEC SCHEMATIC · ISO A3 LANDSCAPE</text>
+  </g>
+</svg>
+"##,
+        hdr_y = tb_y + 18.0,
+        y1 = tb_y + 42.0,
+        y2 = tb_y + 56.0,
+        y3 = tb_y + 70.0,
+        d1 = tb_y + 78.0,
+        y4 = tb_y + 93.0,
+        y5 = tb_y + 107.0,
+        d2 = tb_y + 116.0,
+        y6 = tb_y + 131.0,
+        y7 = tb_y + 145.0,
+        d3 = tb_y + 154.0,
+        y8 = tb_y + 169.0,
+        y9 = tb_y + 182.0,
+        y10 = tb_y + 196.0,
+        title = svg_escape(&title_trunc),
+        cid = svg_escape(&circuit.id),
+        silk = svg_escape(&circuit.board.silkscreen_title),
+        parts = circuit.components.len(),
+        nets = circuit.nets.len(),
+        bridges = circuit.bridges.len(),
+        conns = circuit.connectors.len(),
+        tps = circuit.board.testpoints.len(),
+        doms = circuit.net_domains.len(),
+        bw = circuit.board.width_mm,
+        bh = circuit.board.height_mm,
+        layers = circuit.board.layer_count,
+        style = svg_escape(circuit.board.style.display_name()),
+        amb = circuit.board.ambient_temp_c,
+        asserts = circuit.assertions.len(),
+    );
+
+    svg
+}

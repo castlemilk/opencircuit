@@ -633,6 +633,14 @@ impl McpServer {
                             "content": svg
                         }))
                     }
+                    "schematic_svg" => {
+                        let svg = core::export_schematic_drawing_svg(c);
+                        Ok(json!({
+                            "format": "schematic_svg",
+                            "bytes": svg.len(),
+                            "content": svg
+                        }))
+                    }
                     "ipc2581" => Ok(json!({
                         "format": "ipc2581",
                         "bytes": core::export_ipc2581_xml(c).len(),
@@ -1538,7 +1546,7 @@ fn tool_definitions() -> Vec<Value> {
                 "type": "object",
                 "properties": {
                     "circuit_id": { "type": "string" },
-                    "format": { "type": "string", "enum": ["cam_manifest", "bom_csv", "spice", "spice_subckt", "assembly_svg", "ipc2581", "step", "canonical_v2"], "default": "cam_manifest" }
+                    "format": { "type": "string", "enum": ["cam_manifest", "bom_csv", "spice", "spice_subckt", "assembly_svg", "schematic_svg", "ipc2581", "step", "canonical_v2"], "default": "cam_manifest" }
                 }
             }
         }),

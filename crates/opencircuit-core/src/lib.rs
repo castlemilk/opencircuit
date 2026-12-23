@@ -58,7 +58,7 @@ pub use drc::{
     run_drc_erc, run_drc_erc_with_rules, DesignRules, DrcAutoFixReport, DrcErcReport,
     RuleCategory, RuleSeverity, RuleViolation,
 };
-pub use drawing::export_assembly_drawing_svg;
+pub use drawing::{export_assembly_drawing_svg, export_schematic_drawing_svg};
 pub use eco::{compute_circuit_eco_diff, EcoChange, EcoDiffReport};
 pub use enclosure::{
     check_enclosure_fit, component_height_mm, EnclosureFitReport, EnclosureSpec,
@@ -427,5 +427,15 @@ nets:
         assert!(svg1.contains("RFC-8785 source_sha256:"));
         assert!(svg1.contains("id=\"bom-table\""));
         assert!(svg1.contains("id=\"testpoints\""));
+
+        // 5. Deterministic ISO-7200 IEEE/IEC 2D Schematic Print Sheet SVG
+        let sch1 = export_schematic_drawing_svg(&base);
+        let sch2 = export_schematic_drawing_svg(&base);
+        assert_eq!(sch1, sch2, "Schematic SVG must be 100% deterministic");
+        assert!(sch1.starts_with("<?xml version=\"1.0\""));
+        assert!(sch1.contains("OPENCIRCUIT · SCHEMATIC PRINT SHEET"));
+        assert!(sch1.contains("id=\"schematic-symbols\""));
+        assert!(sch1.contains("id=\"net-directory\""));
+        assert!(sch1.contains("RFC-8785 source_sha256:"));
     }
 }

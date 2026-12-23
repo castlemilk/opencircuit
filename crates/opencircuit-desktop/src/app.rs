@@ -1178,6 +1178,23 @@ impl eframe::App for OpenCircuitApp {
                                 }
                             }
                         }
+                        if ui.small_button("⚡ System .CIR").clicked() {
+                            let src = if self.system_3d_stacked {
+                                opencircuit_core::sample_stacked_mezzanine_system_yaml()
+                            } else {
+                                opencircuit_core::sample_dual_board_system_yaml()
+                            };
+                            if let Ok(m) = opencircuit_core::parse_system_manifest(src) {
+                                if let Ok(cir) = opencircuit_core::export_system_spice_netlist(&m) {
+                                    let path = format!("{}.system.cir", m.id);
+                                    let _ = std::fs::write(&path, &cir);
+                                    self.status_toast = format!(
+                                        "Exported multi-board hierarchical SPICE -> {path} ({:.1} KB)",
+                                        cir.len() as f64 / 1024.0
+                                    );
+                                }
+                            }
+                        }
                         if ui.small_button("📋 System Dossier").clicked() {
                             let src = if self.system_3d_stacked {
                                 opencircuit_core::sample_stacked_mezzanine_system_yaml()
@@ -1332,6 +1349,57 @@ impl eframe::App for OpenCircuitApp {
                         });
                     }
                     BottomTab::BomExport => {
+                        ui.horizontal_wrapped(|ui| {
+                            if ui.small_button("📄 Schematic .SVG").clicked() {
+                                let svg = opencircuit_core::export_schematic_drawing_svg(&self.circuit);
+                                let path = format!("{}.schematic.svg", self.circuit.id);
+                                let _ = std::fs::write(&path, &svg);
+                                self.status_toast = format!(
+                                    "Exported ISO-7200 Schematic Print Sheet -> {path} ({:.1} KB)",
+                                    svg.len() as f64 / 1024.0
+                                );
+                            }
+                            if ui.small_button("📐 Assembly .SVG").clicked() {
+                                let svg = opencircuit_core::export_assembly_drawing_svg(&self.circuit);
+                                let path = format!("{}.assembly.svg", self.circuit.id);
+                                let _ = std::fs::write(&path, &svg);
+                                self.status_toast = format!(
+                                    "Exported ISO-7200 Assembly Drawing -> {path} ({:.1} KB)",
+                                    svg.len() as f64 / 1024.0
+                                );
+                            }
+                            if ui.small_button("⚡ SPICE .SUBCKT").clicked() {
+                                let sub = opencircuit_core::export_spice_subckt(&self.circuit);
+                                let path = format!("{}.subckt.cir", self.circuit.id);
+                                let _ = std::fs::write(&path, &sub);
+                                self.status_toast = format!(
+                                    "Exported hierarchical SPICE .SUBCKT -> {path} ({:.1} KB)",
+                                    sub.len() as f64 / 1024.0
+                                );
+                            }
+                            if ui.small_button("📥 Import Sample .SUBCKT").clicked() {
+                                if let Ok(imp) = opencircuit_core::import_spice_subckt_to_circuit(
+                                    opencircuit_core::sample_spice_subckt(),
+                                ) {
+                                    let msg = format!(
+                                        "Imported SPICE .SUBCKT {} ({} elements, {} ports)",
+                                        imp.name, imp.component_count, imp.ports.len()
+                                    );
+                                    self.load_new_circuit(imp.circuit, None);
+                                    self.status_toast = msg;
+                                }
+                            }
+                            if ui.small_button("📦 BOM .CSV").clicked() {
+                                let csv = opencircuit_core::export_bom_csv(&self.circuit);
+                                let path = format!("{}_bom.csv", self.circuit.id);
+                                let _ = std::fs::write(&path, &csv);
+                                self.status_toast = format!(
+                                    "Exported Distributor BOM CSV -> {path} ({:.1} KB)",
+                                    csv.len() as f64 / 1024.0
+                                );
+                            }
+                        });
+                        ui.separator();
                         let bom = generate_bom(&self.circuit);
                         ui.label(
                             RichText::new(format!(

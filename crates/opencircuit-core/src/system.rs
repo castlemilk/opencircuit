@@ -1330,6 +1330,11 @@ pub fn build_system_release_zip_bytes(
             format!("boards/{bslug}/{bslug}.assembly.svg"),
             asm_svg.into_bytes(),
         );
+        let sch_svg = crate::drawing::export_schematic_drawing_svg(circuit);
+        files_map.insert(
+            format!("boards/{bslug}/{bslug}.schematic.svg"),
+            sch_svg.into_bytes(),
+        );
         let subckt = crate::export::export_spice_subckt(circuit);
         files_map.insert(
             format!("boards/{bslug}/{bslug}.subckt.cir"),

@@ -5363,6 +5363,12 @@ function bindEvents(canvas) {
     downloadText(`${state.circuit.id}.subckt.cir`, subckt, "text/plain");
     setWhisper(`Exported hierarchical SPICE .SUBCKT (${(subckt.length / 1024).toFixed(1)} KB)`);
   });
+  el("btn-export-schematic-svg")?.addEventListener("click", () => {
+    if (!state.engine?.export_schematic_drawing_svg) return;
+    const svg = state.engine.export_schematic_drawing_svg();
+    downloadText(`${state.circuit.id}.schematic.svg`, svg, "image/svg+xml");
+    setWhisper(`Exported ISO-7200 Electrical Schematic Sheet (${(svg.length / 1024).toFixed(1)} KB · IEEE/IEC symbols + net directory)`);
+  });
   el("btn-export-assembly-svg")?.addEventListener("click", () => {
     if (!state.engine?.export_assembly_drawing_svg) return;
     const svg = state.engine.export_assembly_drawing_svg();

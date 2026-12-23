@@ -239,56 +239,63 @@ pub fn export_interactive_bom_html(circuit: &Circuit) -> String {
 <head>
 <meta charset="utf-8"/>
 <meta name="viewport" content="width=device-width,initial-scale=1"/>
-<title>OpenCircuit Interactive BOM — {title}</title>
+<title>{title}: OpenCircuit Interactive BOM</title>
 <style>
-:root{{--bg:#0a0e17;--panel:#111827;--border:#1f2937;--fg:#e5e7eb;--muted:#94a3b8;--accent:#22d3ee;--ok:#22c55e;--dnp:#ef4444;--pcb:#0f172a;--row-alt:rgba(255,255,255,0.025)}}
-body.light{{--bg:#f8fafc;--panel:#ffffff;--border:#cbd5e1;--fg:#0f172a;--muted:#475569;--accent:#0284c7;--ok:#16a34a;--dnp:#dc2626;--pcb:#e2e8f0;--row-alt:#f1f5f9}}
+/* The OpenCircuit look, with system fonts so the file stays small and works offline. */
+:root{{--bg:#060607;--panel:#131315;--low:#0f0f11;--well:#08080a;--border:#2b2b30;--edge:#5b5b63;--fg:#f4f3ef;--muted:#9a9aa2;--accent:#f4f3ef;--on:#0b0b0c;--ok:#7fd1ae;--dnp:#ff6b57;--pcb:#131315;--hover:#1e1e21;--copper:#f5a06a;--brass:#d8b657;--verdigris:#7fd1ae;--cobalt:#7fa6f5}}
+body.light{{--bg:#ffffff;--panel:#ffffff;--low:#ffffff;--well:#f3f3f1;--border:#d6d6d2;--edge:#8d8d88;--fg:#0b0b0c;--muted:#66666c;--accent:#0b0b0c;--on:#ffffff;--ok:#12684a;--dnp:#b3261e;--pcb:#f3f3f1;--hover:#e9e9e6;--copper:#a04a12;--brass:#7a5c00;--verdigris:#12684a;--cobalt:#2450b0}}
 *{{box-sizing:border-box}}
-body{{margin:0;font-family:-apple-system,BlinkMacSystemFont,'Inter',sans-serif;background:var(--bg);color:var(--fg);height:100vh;display:flex;flex-direction:column;overflow:hidden}}
-.mono{{font-family:'JetBrains Mono','SF Mono',ui-monospace,Menlo,monospace}}
-header{{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 14px;background:var(--panel);border-bottom:1px solid var(--border);flex-wrap:wrap}}
-.brand{{display:flex;align-items:center;gap:10px}}
-.badge{{background:var(--accent);color:#04111d;font-weight:700;font-size:10px;padding:2px 6px;border-radius:4px;letter-spacing:.05em}}
-h1{{margin:0;font-size:14px;font-weight:700}}
+body{{margin:0;font:13px/1.45 "Hubot Sans","Mona Sans",ui-sans-serif,-apple-system,"Segoe UI",sans-serif;background:var(--bg);color:var(--fg);height:100vh;display:flex;flex-direction:column;overflow:hidden}}
+.mono{{font-family:"Martian Mono",ui-monospace,"SF Mono",Menlo,Consolas,monospace;font-variant-numeric:tabular-nums}}
+:focus-visible{{outline:2px solid var(--fg);outline-offset:-2px}}
+header{{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 14px;flex-wrap:wrap}}
+.brand{{display:flex;align-items:center;gap:12px}}
+.brand svg{{width:24px;height:22px;flex:none}}
+h1{{margin:0;font-size:16px;font-weight:650;letter-spacing:-.01em}}
 .sub{{font-size:11px;color:var(--muted)}}
 .controls{{display:flex;align-items:center;gap:6px;flex-wrap:wrap}}
-input[type=search]{{background:var(--bg);color:var(--fg);border:1px solid var(--border);border-radius:5px;padding:4px 8px;font-size:12px;width:190px}}
-button{{background:var(--bg);color:var(--fg);border:1px solid var(--border);border-radius:5px;padding:4px 9px;font-size:11px;cursor:pointer}}
-button:hover,button.active{{border-color:var(--accent);color:var(--accent)}}
-.prog-wrap{{display:flex;align-items:center;gap:8px;font-size:11px}}
-.prog-bar{{width:110px;height:6px;background:var(--border);border-radius:3px;overflow:hidden}}
-.prog-fill{{height:100%;background:var(--ok);width:0%;transition:width .15s}}
-main{{flex:1;display:grid;grid-template-columns:minmax(380px,46%) 1fr;min-height:0}}
-.bom-pane{{border-right:1px solid var(--border);overflow:auto;background:var(--panel)}}
-table{{width:100%;border-collapse:collapse;font-size:11.5px}}
-thead th{{position:sticky;top:0;background:var(--panel);border-bottom:1px solid var(--border);text-align:left;padding:7px 8px;font-size:10.5px;color:var(--muted);z-index:2}}
-tbody tr{{border-bottom:1px solid var(--border);cursor:pointer}}
-tbody tr:nth-child(even){{background:var(--row-alt)}}
-tbody tr.selected{{background:rgba(34,211,238,0.14);outline:1px solid var(--accent)}}
-tbody tr.placed{{opacity:0.45}}
+input[type=search]{{background:var(--well);color:var(--fg);border:1px solid var(--border);padding:0 10px;height:32px;font:inherit;width:220px}}
+input[type=checkbox]{{width:16px;height:16px;margin:0;accent-color:var(--fg)}}
+button{{background:var(--hover);color:var(--fg);border:0;box-shadow:inset 0 1px rgb(255 255 255/.08);height:32px;padding:0 12px;font:inherit;cursor:pointer}}
+button:hover{{background:var(--border)}}
+button.active{{background:var(--fg);color:var(--on)}}
+.prog-wrap{{display:flex;align-items:center;gap:10px;font-size:12px;margin-left:8px}}
+.prog-bar{{width:120px;height:6px;background:var(--well);box-shadow:inset 0 0 0 1px var(--border);overflow:hidden}}
+.prog-fill{{height:100%;background:var(--fg);width:0%;transition:width .15s}}
+main{{flex:1;display:grid;grid-template-columns:minmax(380px,46%) 1fr;gap:4px;padding:0 4px 4px;min-height:0}}
+.bom-pane,.map-pane{{background:linear-gradient(var(--panel),var(--low));border:1px solid var(--border);clip-path:polygon(12px 0,100% 0,100% 100%,0 100%,0 12px);min-height:0}}
+.bom-pane{{overflow:auto}}
+table{{width:100%;border-collapse:collapse;font-size:12px}}
+thead th{{position:sticky;top:0;background:var(--panel);border-bottom:1px solid var(--border);text-align:left;padding:10px 8px;font-weight:600;color:var(--muted);z-index:2}}
+th:first-child,td:first-child{{padding-left:16px}}
+tbody tr{{cursor:pointer}}
+tbody tr:hover{{background:var(--hover)}}
+tbody tr.selected{{background:var(--hover);box-shadow:inset 3px 0 var(--fg)}}
+tbody tr.placed{{color:var(--muted)}}
 td{{padding:6px 8px;vertical-align:middle}}
-.map-pane{{position:relative;display:flex;flex-direction:column;background:var(--bg);min-height:0}}
-#pcb-svg{{flex:1;width:100%;height:100%;cursor:grab;user-select:none}}
-#detail-bar{{padding:7px 12px;border-top:1px solid var(--border);background:var(--panel);font-size:11px;display:flex;justify-content:space-between;gap:12px;color:var(--muted)}}
+.map-pane{{position:relative;display:flex;flex-direction:column}}
+#pcb-svg{{flex:1;width:100%;height:100%;cursor:grab;user-select:none;min-height:0}}
+#detail-bar{{padding:9px 14px;border-top:1px solid var(--border);font-size:11px;display:flex;justify-content:space-between;gap:12px;color:var(--muted)}}
 .comp-box{{transition:fill .1s,stroke .1s}}
-.comp-box.hl{{stroke:var(--accent)!important;stroke-width:1.1!important;fill:rgba(34,211,238,0.28)!important}}
-.comp-box.done{{stroke:var(--ok)!important;fill:rgba(34,197,94,0.18)!important}}
+.comp-box.hl{{stroke:var(--fg)!important;stroke-width:.9!important;fill:var(--copper)!important;fill-opacity:.55}}
+.comp-box.done{{stroke:var(--ok)!important;fill:var(--ok)!important;fill-opacity:.2}}
+@media(max-width:820px){{body{{height:auto;min-height:100vh;overflow:auto}}main{{grid-template-columns:minmax(0,1fr)}}.map-pane{{order:-1;height:56vh}}.bom-pane{{overflow-x:auto}}}}
 </style>
 </head>
 <body>
 <header>
   <div class="brand">
-    <span class="badge mono">iBOM</span>
+    <svg viewBox="3 4 60 56" aria-hidden="true"><path fill="currentColor" d="M58 24.5V21.2L42.8 6H21.2L6 21.2v21.6L21.2 58h21.6L58 42.8v-3.3h-8L39.5 50h-15L14 39.5v-15L24.5 14h15L50 24.5z"/><circle fill="currentColor" cx="54" cy="32" r="5.6"/></svg>
     <div>
       <h1>{title}</h1>
       <div class="sub mono" id="hdr-sub">RFC-8785 source_sha256: {sha_short}…</div>
     </div>
   </div>
   <div class="controls">
-    <input id="q" type="search" placeholder="Filter ref, value, MPN, LCSC…"/>
-    <button id="btn-flip" class="mono">Flip</button>
-    <button id="btn-theme" class="mono">Light/Dark</button>
-    <button id="btn-fit" class="mono">Fit</button>
+    <input id="q" type="search" aria-label="Find a part" placeholder="Find a part"/>
+    <button id="btn-flip">Other side</button>
+    <button id="btn-theme">Black on white</button>
+    <button id="btn-fit">Fit</button>
     <div class="prog-wrap mono">
       <div class="prog-bar"><div class="prog-fill" id="prog-fill"></div></div>
       <span id="prog-txt">0 / 0</span>
@@ -298,14 +305,14 @@ td{{padding:6px 8px;vertical-align:middle}}
 <main>
   <section class="bom-pane">
     <table>
-      <thead><tr><th style="width:28px">✓</th><th style="width:34px">Qty</th><th>Designators</th><th>Value</th><th>Part / MPN</th><th>Footprint</th><th>LCSC</th></tr></thead>
+      <thead><tr><th style="width:28px" aria-label="Placed"></th><th style="width:34px">Qty</th><th>Parts</th><th>Value</th><th>Part number</th><th>Package</th><th>LCSC</th></tr></thead>
       <tbody id="bom-body"></tbody>
     </table>
   </section>
   <section class="map-pane">
     <svg id="pcb-svg"></svg>
     <div id="detail-bar" class="mono">
-      <span id="sel-info">Click any BOM row or PCB footprint to cross-highlight · Space marks placed</span>
+      <span id="sel-info">Pick a row or a part to see where it goes. Space marks it as placed.</span>
       <span id="hash-info"></span>
     </div>
   </section>
@@ -383,41 +390,41 @@ function renderSvg() {{
   const hw = DATA.width_mm * 0.5, hh = DATA.height_mm * 0.5;
   const placedRefs = new Set();
   DATA.rows.forEach((r, i) => {{ if (placed.has(i)) r.refs.forEach((ref) => placedRefs.add(ref)); }});
-  const layerCol = {{ top: "#ef4444", inner1: "#f59e0b", inner2: "#a855f7", bottom: "#3b82f6" }};
+  const layerCol = {{ top: "var(--copper)", inner1: "var(--brass)", inner2: "var(--verdigris)", bottom: "var(--cobalt)" }};
   let s = `<g transform="${{flipped ? "scale(-1,1)" : ""}}">`;
   if (DATA.outline && DATA.outline.length >= 3) {{
-    s += `<polygon points="${{DATA.outline.map((p) => p.join(",")).join(" ")}}" fill="var(--pcb)" stroke="#64748b" stroke-width="0.6"/>`;
+    s += `<polygon points="${{DATA.outline.map((p) => p.join(",")).join(" ")}}" fill="var(--pcb)" stroke="var(--edge)" stroke-width="0.6"/>`;
   }} else {{
-    s += `<rect x="${{-hw}}" y="${{-hh}}" width="${{DATA.width_mm}}" height="${{DATA.height_mm}}" rx="1.2" fill="var(--pcb)" stroke="#64748b" stroke-width="0.6"/>`;
+    s += `<rect x="${{-hw}}" y="${{-hh}}" width="${{DATA.width_mm}}" height="${{DATA.height_mm}}" rx="1.2" fill="var(--pcb)" stroke="var(--edge)" stroke-width="0.6"/>`;
   }}
   for (const t of DATA.traces) {{
     if (t.pts.length < 2) continue;
-    s += `<polyline points="${{t.pts.map((p) => p.join(",")).join(" ")}}" fill="none" stroke="${{layerCol[t.layer] || "#94a3b8"}}" stroke-width="${{Math.max(0.25, t.width)}}" stroke-opacity="0.45" stroke-linecap="round" stroke-linejoin="round"/>`;
+    s += `<polyline points="${{t.pts.map((p) => p.join(",")).join(" ")}}" fill="none" stroke="${{layerCol[t.layer] || "var(--edge)"}}" stroke-width="${{Math.max(0.25, t.width)}}" stroke-opacity="0.45" stroke-linecap="round" stroke-linejoin="round"/>`;
   }}
   for (const h of DATA.holes) {{
-    s += `<circle cx="${{h.x}}" cy="${{h.y}}" r="${{h.pad * 0.5}}" fill="#eab308" fill-opacity="0.35" stroke="#94a3b8" stroke-width="0.25"/>`;
-    s += `<circle cx="${{h.x}}" cy="${{h.y}}" r="${{h.drill * 0.5}}" fill="var(--bg)" stroke="#64748b" stroke-width="0.25"/>`;
+    s += `<circle cx="${{h.x}}" cy="${{h.y}}" r="${{h.pad * 0.5}}" fill="var(--copper)" fill-opacity="0.8" stroke="none" stroke-width="0.25"/>`;
+    s += `<circle cx="${{h.x}}" cy="${{h.y}}" r="${{h.drill * 0.5}}" fill="var(--bg)" stroke="var(--edge)" stroke-width="0.25"/>`;
   }}
   for (const tp of DATA.testpoints) {{
-    s += `<circle cx="${{tp.x}}" cy="${{tp.y}}" r="${{Math.max(0.6, tp.d * 0.5)}}" fill="#facc15" stroke="#a16207" stroke-width="0.22"/>`;
+    s += `<circle cx="${{tp.x}}" cy="${{tp.y}}" r="${{Math.max(0.6, tp.d * 0.5)}}" fill="var(--brass)" stroke="none" stroke-width="0.22"/>`;
   }}
   for (const cn of DATA.connectors) {{
     const w = cn.pins * cn.pitch + 2, h = 4.6;
-    s += `<g transform="translate(${{cn.x}},${{cn.y}}) rotate(${{cn.rot}})"><rect x="${{-w/2}}" y="${{-h/2}}" width="${{w}}" height="${{h}}" rx="0.5" fill="rgba(56,189,248,0.18)" stroke="#38bdf8" stroke-width="0.4"/></g>`;
+    s += `<g transform="translate(${{cn.x}},${{cn.y}}) rotate(${{cn.rot}})"><rect x="${{-w/2}}" y="${{-h/2}}" width="${{w}}" height="${{h}}" rx="0.5" fill="var(--hover)" stroke="var(--edge)" stroke-width="0.4"/></g>`;
   }}
   for (const p of DATA.parts) {{
     const isHl = highlightRefs.has(p.id);
     const isDone = placedRefs.has(p.id);
     const cls = "comp-box" + (isHl ? " hl" : isDone ? " done" : "");
     for (const pin of p.pins) {{
-      s += `<circle cx="${{pin[2].toFixed(2)}}" cy="${{pin[3].toFixed(2)}}" r="0.55" fill="#d97706"/>`;
+      s += `<circle cx="${{pin[2].toFixed(2)}}" cy="${{pin[3].toFixed(2)}}" r="0.55" fill="var(--copper)"/>`;
     }}
     s += `<g data-ref="${{p.id}}" style="cursor:pointer">`;
     s += `<g transform="translate(${{p.x}},${{p.y}}) rotate(${{p.rot}})">`;
-    s += `<rect class="${{cls}}" x="${{-p.hx}}" y="${{-p.hy}}" width="${{p.hx * 2}}" height="${{p.hy * 2}}" rx="0.4" fill="rgba(255,255,255,0.06)" stroke="${{p.dnp ? "#ef4444" : "#94a3b8"}}" stroke-width="0.4" ${{p.dnp ? 'stroke-dasharray="0.9,0.6"' : ""}}/>`;
-    s += `<circle cx="${{-p.hx + 0.8}}" cy="${{-p.hy + 0.8}}" r="0.35" fill="#f8fafc"/>`;
+    s += `<rect class="${{cls}}" x="${{-p.hx}}" y="${{-p.hy}}" width="${{p.hx * 2}}" height="${{p.hy * 2}}" rx="0.4" fill="var(--hover)" fill-opacity=".85" stroke="${{p.dnp ? "var(--dnp)" : "var(--edge)"}}" stroke-width="0.4" ${{p.dnp ? 'stroke-dasharray="0.9,0.6"' : ""}}/>`;
+    s += `<circle cx="${{-p.hx + 0.8}}" cy="${{-p.hy + 0.8}}" r="0.35" fill="var(--fg)"/>`;
     s += `</g>`;
-    s += `<text x="${{p.x}}" y="${{p.y + 0.7}}" text-anchor="middle" font-size="2.1" fill="${{isHl ? "#22d3ee" : "var(--fg)"}}" font-family="ui-monospace,monospace" font-weight="700" transform="${{flipped ? `scale(-1,1) translate(${{-2*p.x}},0)` : ""}}">${{p.id}}</text>`;
+    s += `<text x="${{p.x}}" y="${{p.y + 0.7}}" text-anchor="middle" font-size="${{Math.max(0.9, Math.min(2.1, (p.hx * 2) / (p.id.length * 0.62))).toFixed(2)}}" fill="${{"var(--fg)"}}" font-family="ui-monospace,monospace" font-weight="700" transform="${{flipped ? `scale(-1,1) translate(${{-2*p.x}},0)` : ""}}">${{p.id}}</text>`;
     s += `</g>`;
   }}
   s += `</g>`;

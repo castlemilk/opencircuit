@@ -1357,6 +1357,7 @@
                   <div class="inst-controls">
                     <button id="btn-eco-baseline" class="mini-btn">Set Base</button>
                     <button id="btn-eco-revert" class="mini-btn">Revert</button>
+                    <button id="btn-eco-compare" class="mini-btn" title="Open full Hardware ECO Diff &amp; Revision Compare modal (Dual RFC-8785 hashes &amp; PR Markdown)">Compare…</button>
                   </div>
                 </div>
                 <div id="eco-diff-summary" class="mono-box" style="margin-top:0">Clean — 0 changes.</div>
@@ -2078,6 +2079,66 @@
         <div class="mcp-col">
           <div class="mcp-card" style="padding:0;overflow:hidden;background:#070b14;border:1px solid rgba(148,163,184,0.22)">
             <svg id="gerber-svg" style="width:100%;height:500px;display:block;cursor:grab;user-select:none" viewBox="-60 -45 120 90"></svg>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Hardware ECO Diff & Revision Compare Modal -->
+  <div id="eco-diff-modal" class="catalog-backdrop hidden" aria-label="Hardware ECO Diff &amp; Revision Compare">
+    <div class="mcp-dialog" style="max-width:1080px">
+      <div class="catalog-head">
+        <div class="catalog-head-left">
+          <div class="catalog-head-badge mono">ECO DIFF</div>
+          <div>
+            <h2 class="catalog-h2">Hardware ECO Diff &amp; Revision Compare</h2>
+            <p class="catalog-sub">Structural component, netlist, copper &amp; BOM deltas with Dual RFC-8785 hash impact classification.</p>
+          </div>
+        </div>
+        <div class="catalog-head-right">
+          <button id="btn-eco-modal-setbase" class="mini-btn mono" title="Snapshot current live board as ECO baseline">Set Current Base</button>
+          <button id="btn-eco-copy-md" class="mini-btn mono">Copy PR Markdown</button>
+          <button id="btn-eco-dl-md" class="mini-btn mono">Download .MD</button>
+          <button id="btn-eco-dl-json" class="btn-solid mono" style="padding:4px 10px;font-size:11px">Export .JSON</button>
+          <button id="btn-eco-modal-close" class="icon-btn" aria-label="Close ECO Diff">
+            <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5">
+              <line x1="3" y1="3" x2="13" y2="13"/><line x1="13" y1="3" x2="3" y2="13"/>
+            </svg>
+          </button>
+        </div>
+      </div>
+      <div style="display:flex;gap:8px;align-items:center;padding:10px 18px;border-bottom:1px solid var(--border);flex-wrap:wrap">
+        <label for="eco-compare-target" class="mono muted-xs" style="font-weight:600">COMPARE ACTIVE BOARD AGAINST:</label>
+        <select id="eco-compare-target" class="swiss-select mono" style="flex:1;min-width:260px;max-width:460px"></select>
+        <button id="btn-eco-run-compare" class="btn-solid mono" style="padding:4px 12px;font-size:11px">Recompute Diff</button>
+        <span id="eco-impact-badge" class="mono" style="padding:3px 9px;border-radius:999px;font-size:11px;font-weight:700;margin-left:auto">IDENTICAL</span>
+      </div>
+      <div id="eco-custom-src-wrap" class="hidden" style="padding:10px 18px;border-bottom:1px solid var(--border)">
+        <textarea id="eco-custom-src" class="yaml-area mono" rows="5" placeholder="Paste baseline OpenCircuit YAML, KiCad (.kicad_sch / .kicad_pcb), or SPICE .SUBCKT…" spellcheck="false"></textarea>
+      </div>
+      <div style="padding:12px 18px;display:flex;flex-direction:column;gap:10px;max-height:66vh;overflow:auto">
+        <div id="eco-hash-strip" class="mono-box" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:8px;margin:0;font-size:11px"></div>
+        <div id="eco-kpi-strip" style="display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:8px"></div>
+        <div style="display:grid;grid-template-columns:1.25fr 1fr;gap:12px;align-items:start">
+          <div class="mcp-card" style="padding:10px">
+            <div class="mcp-card-head" style="margin-bottom:8px">
+              <span class="prop-title">Structural Deltas</span>
+              <div id="eco-domain-filters" style="display:flex;gap:4px">
+                <button class="mini-btn mono active" data-eco-filter="all">All</button>
+                <button class="mini-btn mono" data-eco-filter="component">Parts</button>
+                <button class="mini-btn mono" data-eco-filter="net">Nets</button>
+                <button class="mini-btn mono" data-eco-filter="board">Board</button>
+              </div>
+            </div>
+            <div id="eco-modal-changes" class="drc-list mono" style="max-height:310px;overflow:auto"></div>
+          </div>
+          <div class="mcp-card" style="padding:10px">
+            <div class="mcp-card-head" style="margin-bottom:8px">
+              <span class="prop-title">GitHub / Cuttlefish PR Markdown</span>
+              <span id="eco-md-bytes" class="mono muted-xs">0 B</span>
+            </div>
+            <pre id="eco-md-pre" class="mono" style="margin:0;max-height:310px;overflow:auto;font-size:11px;line-height:1.45;white-space:pre-wrap;background:rgba(15,23,42,0.04);padding:8px;border-radius:6px"></pre>
           </div>
         </div>
       </div>

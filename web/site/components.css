@@ -1,21 +1,5 @@
 /* OpenCircuit Component Library Explorer (/components) */
-:root {
-  --paper: #f2f1ec;
-  --bg: #f2f1ec;
-  --surface: #faf9f6;
-  --surface-2: #e9e7e0;
-  --ink: #161614;
-  --ink-2: #4a4842;
-  --ink-3: #525049;
-  --line: rgba(22, 22, 20, 0.12);
-  --copper: #a85224;
-  --obsidian: #131417;
-  --obsidian-2: #1c1e24;
-  --obsidian-ink: #f3f2ee;
-  --obsidian-muted: #b0b3be;
-  --sans: "Instrument Sans", -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
-  --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-}
+
 
 *, *::before, *::after {
   box-sizing: border-box;
@@ -23,9 +7,9 @@
 
 body {
   margin: 0;
-  background: var(--paper);
+  background: var(--void);
   color: var(--ink);
-  font-family: var(--sans);
+  font-family: var(--face);
   line-height: 1.54;
   -webkit-font-smoothing: antialiased;
 }
@@ -43,7 +27,7 @@ body {
 }
 
 .ts-title {
-  font-family: var(--sans);
+  font-family: var(--face);
   font-weight: 540;
   letter-spacing: -0.025em;
 }
@@ -55,8 +39,8 @@ body {
 
 /* Dark Obsidian Hero */
 .lib-hero {
-  background: var(--obsidian);
-  color: var(--obsidian-ink);
+  background: var(--panel);
+  color: var(--ink);
   margin-top: -72px;
   padding: clamp(6.2rem, 10vw, 8rem) clamp(1.25rem, 4vw, 3.5rem) clamp(2.75rem, 5vw, 4rem);
 }
@@ -73,17 +57,17 @@ body {
 .lib-back-link {
   display: inline-block;
   margin-bottom: 1rem;
-  color: var(--obsidian-muted);
+  color: var(--ink-3);
   text-decoration: none;
   font-size: 0.9rem;
-  border-bottom: 1px solid rgba(243, 242, 238, 0.28);
+  border-bottom: 1px solid var(--wash-4);
   padding-bottom: 2px;
   transition: color 150ms ease, border-color 150ms ease;
 }
 
 .lib-back-link:hover {
-  color: var(--obsidian-ink);
-  border-color: var(--obsidian-ink);
+  color: var(--ink);
+  border-color: var(--ink);
 }
 
 .lib-hero h1 {
@@ -96,15 +80,15 @@ body {
 .lib-lead {
   margin: 0 0 1.5rem;
   font-size: clamp(1rem, 1.15vw, 1.12rem);
-  color: var(--obsidian-muted);
+  color: var(--ink-3);
   max-inline-size: 56ch;
 }
 
 .lib-lead code {
-  font-family: var(--mono);
+  font-family: var(--figures);
   font-size: 0.88em;
-  color: #f3f2ee;
-  background: rgba(243, 242, 238, 0.11);
+  color: var(--ink);
+  background: var(--wash-3);
   padding: 0.1rem 0.35rem;
 }
 
@@ -121,8 +105,8 @@ body {
   justify-content: center;
   min-height: 44px;
   padding: 0.6rem 1.3rem;
-  background: var(--obsidian-ink);
-  color: var(--obsidian);
+  background: var(--ink);
+  color: var(--panel);
   text-decoration: none;
   font-weight: 580;
   font-size: 0.95rem;
@@ -130,37 +114,37 @@ body {
 }
 
 .lib-btn-light:hover {
-  background: #c76e3b;
-  color: #ffffff;
+  background: var(--copper);
+  color: var(--on-ink);
 }
 
 .lib-link-quiet {
-  color: var(--obsidian-ink);
+  color: var(--ink);
   text-decoration: none;
   font-size: 0.95rem;
   font-weight: 500;
-  border-bottom: 1px solid rgba(243, 242, 238, 0.35);
+  border-bottom: 1px solid var(--wash-5);
   padding-bottom: 2px;
   transition: color 150ms ease, border-color 150ms ease;
 }
 
 .lib-link-quiet:hover {
-  color: #e49463;
-  border-color: #e49463;
+  color: var(--ink);
+  border-color: var(--ink);
 }
 
 .lib-stats-card {
   margin: 0;
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  border: 1px solid rgba(243, 242, 238, 0.14);
-  background: var(--obsidian-2);
+  border: 1px solid var(--wash-3);
+  background: var(--raised);
 }
 
 .lib-stats-card > div {
   padding: 1rem 1.15rem;
-  border-right: 1px solid rgba(243, 242, 238, 0.1);
-  border-bottom: 1px solid rgba(243, 242, 238, 0.1);
+  border-right: 1px solid var(--wash-2);
+  border-bottom: 1px solid var(--wash-2);
 }
 
 .lib-stats-card > div:nth-child(2n) {
@@ -173,7 +157,7 @@ body {
 
 .lib-stats-card dt {
   font-size: 0.82rem;
-  color: var(--obsidian-muted);
+  color: var(--ink-3);
   margin-bottom: 0.25rem;
 }
 
@@ -181,14 +165,14 @@ body {
   margin: 0;
   font-size: 1.15rem;
   font-weight: 600;
-  color: var(--obsidian-ink);
+  color: var(--ink);
   font-variant-numeric: tabular-nums;
 }
 
 /* Filter Toolbar */
 .lib-toolbar-wrap {
   scroll-margin-top: 82px;
-  background: var(--surface);
+  background: var(--panel);
   border-bottom: 1px solid var(--line);
   padding: 1.35rem clamp(1.25rem, 4vw, 3.5rem) 1.1rem;
 }
@@ -220,17 +204,17 @@ body {
   width: 100%;
   min-height: 44px;
   padding: 0.55rem 4.2rem 0.55rem 2.45rem;
-  border: 1px solid rgba(22, 22, 20, 0.2);
-  background: var(--paper);
+  border: 1px solid var(--wash-4);
+  background: var(--void);
   color: var(--ink);
-  font-family: var(--sans);
+  font-family: var(--face);
   font-size: 0.95rem;
 }
 
 .lib-search-box input:focus {
   outline: 2px solid var(--copper);
   outline-offset: 1px;
-  background: #ffffff;
+  background: var(--raised);
 }
 
 .lib-clear-btn {
@@ -238,9 +222,9 @@ body {
   right: 0.55rem;
   padding: 0.25rem 0.55rem;
   border: 1px solid var(--line);
-  background: var(--surface);
+  background: var(--panel);
   color: var(--ink-2);
-  font-family: var(--sans);
+  font-family: var(--face);
   font-size: 0.8rem;
   cursor: pointer;
   transition: color 150ms ease, border-color 150ms ease;
@@ -268,10 +252,10 @@ body {
 .lib-select-label select {
   min-height: 44px;
   padding: 0.45rem 0.75rem;
-  border: 1px solid rgba(22, 22, 20, 0.2);
-  background: var(--paper);
+  border: 1px solid var(--wash-4);
+  background: var(--void);
   color: var(--ink);
-  font-family: var(--sans);
+  font-family: var(--face);
   font-size: 0.88rem;
 }
 
@@ -293,10 +277,10 @@ body {
   align-items: center;
   gap: 0.4rem;
   padding: 0.38rem 0.75rem;
-  border: 1px solid rgba(22, 22, 20, 0.16);
-  background: var(--paper);
+  border: 1px solid var(--wash-3);
+  background: var(--void);
   color: var(--ink-2);
-  font-family: var(--sans);
+  font-family: var(--face);
   font-size: 0.84rem;
   font-weight: 500;
   cursor: pointer;
@@ -304,14 +288,14 @@ body {
 }
 
 .lib-cat-btn:hover {
-  border-color: rgba(22, 22, 20, 0.4);
+  border-color: var(--wash-5);
   color: var(--ink);
 }
 
 .lib-cat-btn.active {
   background: var(--ink);
   border-color: var(--ink);
-  color: var(--surface);
+  color: var(--on-ink);
 }
 
 .lib-cat-btn .cat-n {
@@ -335,9 +319,9 @@ body {
 }
 
 .lib-meta-strip code {
-  font-family: var(--mono);
+  font-family: var(--figures);
   font-size: 0.86em;
-  background: var(--surface-2);
+  background: var(--raised);
   color: var(--ink);
   padding: 0.08rem 0.3rem;
 }
@@ -369,16 +353,16 @@ body {
   align-items: start;
   padding: 0.9rem 1rem;
   border: 1px solid var(--line);
-  background: var(--surface);
+  background: var(--panel);
   color: var(--ink);
-  font-family: var(--sans);
+  font-family: var(--face);
   cursor: pointer;
   transition: border-color 140ms ease, background-color 140ms ease;
 }
 
 .comp-row:hover {
-  border-color: rgba(22, 22, 20, 0.34);
-  background: #ffffff;
+  border-color: var(--wash-5);
+  background: var(--raised);
 }
 
 .comp-row:focus-visible {
@@ -389,14 +373,14 @@ body {
 .comp-row.is-selected {
   border-color: var(--copper);
   box-shadow: inset 3px 0 0 var(--copper);
-  background: #ffffff;
+  background: var(--raised);
 }
 
 .comp-thumb {
   width: 56px;
   height: 56px;
-  background: var(--paper);
-  border: 1px solid rgba(22, 22, 20, 0.08);
+  background: var(--void);
+  border: 1px solid var(--wash-2);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -426,7 +410,7 @@ body {
 }
 
 .comp-mpn {
-  font-family: var(--mono);
+  font-family: var(--figures);
   font-size: 0.93rem;
   font-weight: 600;
   color: var(--ink);
@@ -434,7 +418,7 @@ body {
 }
 
 .comp-price {
-  font-family: var(--mono);
+  font-family: var(--figures);
   font-size: 0.82rem;
   color: var(--ink-2);
   font-variant-numeric: tabular-nums;
@@ -482,7 +466,7 @@ body {
   margin-top: 0.9rem;
   padding: 0.7rem 0.85rem;
   border: 1px solid var(--line);
-  background: var(--surface);
+  background: var(--panel);
 }
 
 .lib-pager-pages {
@@ -495,10 +479,10 @@ body {
   min-width: 34px;
   min-height: 34px;
   padding: 0.28rem 0.6rem;
-  border: 1px solid rgba(22, 22, 20, 0.2);
-  background: var(--paper);
+  border: 1px solid var(--wash-4);
+  background: var(--void);
   color: var(--ink-2);
-  font-family: var(--sans);
+  font-family: var(--face);
   font-size: 0.82rem;
   font-weight: 540;
   cursor: pointer;
@@ -513,7 +497,7 @@ body {
 .lib-page-btn.active {
   background: var(--ink);
   border-color: var(--ink);
-  color: var(--surface);
+  color: var(--on-ink);
 }
 
 .lib-page-btn:disabled {
@@ -524,7 +508,7 @@ body {
 .lib-empty {
   padding: 2.5rem 1.5rem;
   border: 1px solid var(--line);
-  background: var(--surface);
+  background: var(--panel);
   text-align: center;
 }
 
@@ -539,9 +523,9 @@ body {
 }
 
 .lib-empty code {
-  font-family: var(--mono);
+  font-family: var(--figures);
   font-size: 0.88em;
-  background: var(--surface-2);
+  background: var(--raised);
   padding: 0.1rem 0.3rem;
 }
 
@@ -556,8 +540,8 @@ body {
 }
 
 .lib-detail-card {
-  border: 1px solid rgba(22, 22, 20, 0.16);
-  background: var(--surface);
+  border: 1px solid var(--wash-3);
+  background: var(--panel);
   max-height: calc(100vh - 102px);
   overflow-y: auto;
 }
@@ -582,7 +566,7 @@ body {
 .det-art {
   width: 74px;
   height: 74px;
-  background: var(--paper);
+  background: var(--void);
   border: 1px solid var(--line);
   display: flex;
   align-items: center;
@@ -649,9 +633,9 @@ body {
   padding: 0.45rem 0.95rem;
   border: 1px solid var(--ink);
   background: var(--ink);
-  color: var(--surface);
+  color: var(--on-ink);
   text-decoration: none;
-  font-family: var(--sans);
+  font-family: var(--face);
   font-size: 0.86rem;
   font-weight: 560;
   cursor: pointer;
@@ -670,11 +654,11 @@ body {
   gap: 0.35rem;
   min-height: 38px;
   padding: 0.45rem 0.9rem;
-  border: 1px solid rgba(22, 22, 20, 0.22);
-  background: var(--paper);
+  border: 1px solid var(--wash-4);
+  background: var(--void);
   color: var(--ink);
   text-decoration: none;
-  font-family: var(--sans);
+  font-family: var(--face);
   font-size: 0.86rem;
   font-weight: 540;
   cursor: pointer;
@@ -683,7 +667,7 @@ body {
 
 .lib-btn-ghost:hover {
   border-color: var(--ink);
-  background: #ffffff;
+  background: var(--raised);
 }
 
 /* Key Highlights */
@@ -696,7 +680,7 @@ body {
 
 .det-hl-item {
   padding: 0.6rem 0.7rem;
-  background: var(--paper);
+  background: var(--void);
   border: 1px solid var(--line);
 }
 
@@ -742,7 +726,7 @@ body {
   align-items: baseline;
   gap: 0.6rem;
   padding: 0.35rem 0;
-  border-bottom: 1px solid rgba(22, 22, 20, 0.08);
+  border-bottom: 1px solid var(--wash-2);
   font-size: 0.84rem;
 }
 
@@ -764,7 +748,7 @@ body {
   display: inline-block;
   width: 10px;
   height: 10px;
-  border: 1px solid rgba(22, 22, 20, 0.25);
+  border: 1px solid var(--wash-4);
   vertical-align: middle;
   margin-right: 4px;
 }
@@ -779,7 +763,7 @@ body {
   width: 100%;
   border-collapse: collapse;
   font-size: 0.82rem;
-  background: var(--paper);
+  background: var(--void);
 }
 
 .det-pin-table th,
@@ -793,7 +777,7 @@ body {
 .det-pin-table th {
   font-weight: 600;
   color: var(--ink-2);
-  background: var(--surface);
+  background: var(--panel);
 }
 
 .det-pin-table tr:last-child td {
@@ -801,15 +785,15 @@ body {
 }
 
 .det-pin-table code {
-  font-family: var(--mono);
+  font-family: var(--figures);
   font-size: 0.88em;
 }
 
 /* ocspec/v1 Live Code Viewer */
 .det-code-shell {
-  border: 1px solid rgba(22, 22, 20, 0.16);
-  background: var(--obsidian);
-  color: var(--obsidian-ink);
+  border: 1px solid var(--wash-3);
+  background: var(--panel);
+  color: var(--ink);
 }
 
 .det-code-bar {
@@ -819,8 +803,8 @@ body {
   justify-content: space-between;
   gap: 0.5rem;
   padding: 0.55rem 0.75rem;
-  background: var(--obsidian-2);
-  border-bottom: 1px solid rgba(243, 242, 238, 0.12);
+  background: var(--raised);
+  border-bottom: 1px solid var(--wash-3);
 }
 
 .det-fmt-group {
@@ -830,27 +814,27 @@ body {
 
 .det-fmt-btn {
   padding: 0.3rem 0.65rem;
-  border: 1px solid rgba(243, 242, 238, 0.2);
+  border: 1px solid var(--wash-4);
   background: transparent;
-  color: var(--obsidian-muted);
-  font-family: var(--sans);
+  color: var(--ink-3);
+  font-family: var(--face);
   font-size: 0.8rem;
   font-weight: 540;
   cursor: pointer;
 }
 
 .det-fmt-btn.active {
-  background: var(--obsidian-ink);
-  color: var(--obsidian);
-  border-color: var(--obsidian-ink);
+  background: var(--ink);
+  color: var(--panel);
+  border-color: var(--ink);
 }
 
 .det-copy-btn {
   padding: 0.3rem 0.7rem;
-  border: 1px solid rgba(243, 242, 238, 0.25);
+  border: 1px solid var(--wash-4);
   background: transparent;
-  color: var(--obsidian-ink);
-  font-family: var(--sans);
+  color: var(--ink);
+  font-family: var(--face);
   font-size: 0.8rem;
   font-weight: 540;
   cursor: pointer;
@@ -867,15 +851,15 @@ body {
   padding: 0.9rem;
   max-height: 310px;
   overflow: auto;
-  font-family: var(--mono);
+  font-family: var(--figures);
   font-size: 0.77rem;
   line-height: 1.5;
-  color: #e9e7e0;
+  color: var(--raised);
 }
 
 /* CLI Ingest Callout */
 .lib-ingest {
-  background: var(--surface);
+  background: var(--panel);
   border-top: 1px solid var(--line);
   padding: clamp(2.75rem, 6vw, 4.5rem) clamp(1.25rem, 4vw, 3.5rem);
 }
@@ -900,9 +884,9 @@ body {
 }
 
 .lib-ingest p code {
-  font-family: var(--mono);
+  font-family: var(--figures);
   font-size: 0.88em;
-  background: var(--surface-2);
+  background: var(--raised);
   padding: 0.1rem 0.3rem;
 }
 
@@ -918,7 +902,7 @@ body {
   text-decoration: none;
   font-weight: 540;
   font-size: 0.92rem;
-  border-bottom: 1px solid rgba(22, 22, 20, 0.35);
+  border-bottom: 1px solid var(--wash-5);
   padding-bottom: 2px;
   transition: color 150ms ease, border-color 150ms ease;
 }
@@ -929,9 +913,9 @@ body {
 }
 
 .lib-cli-card {
-  background: var(--obsidian);
-  color: var(--obsidian-ink);
-  border: 1px solid rgba(22, 22, 20, 0.2);
+  background: var(--panel);
+  color: var(--ink);
+  border: 1px solid var(--wash-4);
   overflow: hidden;
 }
 
@@ -940,26 +924,26 @@ body {
   justify-content: space-between;
   gap: 0.75rem;
   padding: 0.65rem 1rem;
-  background: var(--obsidian-2);
-  border-bottom: 1px solid rgba(243, 242, 238, 0.12);
+  background: var(--raised);
+  border-bottom: 1px solid var(--wash-3);
   font-size: 0.8rem;
-  color: var(--obsidian-muted);
+  color: var(--ink-3);
 }
 
 .lib-cli-card pre {
   margin: 0;
   padding: 1rem;
   overflow-x: auto;
-  font-family: var(--mono);
+  font-family: var(--figures);
   font-size: 0.8rem;
   line-height: 1.55;
-  color: #e9e7e0;
+  color: var(--raised);
 }
 
 /* Footer */
 .lib-foot {
   border-top: 1px solid var(--line);
-  background: var(--paper);
+  background: var(--void);
   padding: 2rem clamp(1.25rem, 4vw, 3.5rem);
 }
 
@@ -1022,7 +1006,7 @@ body {
     display: block;
     position: absolute;
     inset: 0;
-    background: rgba(19, 20, 23, 0.56);
+    background: color-mix(in srgb, var(--panel) 56%, transparent);
   }
 
   .lib-detail-card {
@@ -1031,7 +1015,7 @@ body {
     max-height: none;
     height: calc(100% - 3.5rem);
     border: 0;
-    border-top: 1px solid rgba(22, 22, 20, 0.22);
+    border-top: 1px solid var(--wash-4);
     display: flex;
     flex-direction: column;
   }
@@ -1041,8 +1025,8 @@ body {
     align-items: center;
     justify-content: space-between;
     padding: 0.75rem 1rem;
-    background: var(--obsidian);
-    color: var(--obsidian-ink);
+    background: var(--panel);
+    color: var(--ink);
     font-size: 0.88rem;
     font-weight: 560;
     flex-shrink: 0;
@@ -1050,10 +1034,10 @@ body {
 
   .lib-close-btn {
     padding: 0.3rem 0.75rem;
-    border: 1px solid rgba(243, 242, 238, 0.35);
+    border: 1px solid var(--wash-5);
     background: transparent;
-    color: var(--obsidian-ink);
-    font-family: var(--sans);
+    color: var(--ink);
+    font-family: var(--face);
     font-size: 0.84rem;
     cursor: pointer;
   }

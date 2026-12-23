@@ -10,7 +10,7 @@ struct SceneUniforms {
     params1: vec4<f32>,
     // [bloom_intensity, exposure, aspect, has_selection]
     params2: vec4<f32>,
-    // [flow_speed, flow_density, _pad0, _pad1]
+    // [flow_speed, flow_density, layer_explode, dark_stage]
     params3: vec4<f32>,
     heat_sources: array<vec4<f32>, 24>,
 };
@@ -81,6 +81,16 @@ fn fs_main(in: VsOut) -> FsOut {
         grid_major = vec3<f32>(0.68, 0.68, 0.66);
     }
 
+    // Obsidian stage: one near-black room for every view, so the only colour left is the board's own.
+    let dark_stage = u.params3.w > 0.5;
+    if (dark_stage) {
+        bg_center = vec3<f32>(0.0072, 0.0072, 0.0080);
+        bg_edge   = vec3<f32>(0.0020, 0.0020, 0.0022);
+        grid_minor = vec3<f32>(0.030, 0.030, 0.033);
+        grid_major = vec3<f32>(0.075, 0.075, 0.082);
+    }
+    let light_stage = !dark_stage && (mode == 0 || mode == 4);
+
     var color = mix(bg_center, bg_edge, smoothstep(0.05, 0.95, radial));
     var out_depth = 0.99999;
 
@@ -119,15 +129,15 @@ fn fs_main(in: VsOut) -> FsOut {
         let axis_x = 1.0 - clamp(abs(hit.z) / fw_hit_z, 0.0, 1.0);
         let axis_z = 1.0 - clamp(abs(hit.x) / fw_hit_x, 0.0, 1.0);
 
-        let shadow_strength = select(0.30, 0.13, mode == 0 || mode == 4);
+        let shadow_strength = select(0.30, 0.13, light_stage);
         let shadow = smoothstep(56.0, 26.0, max(abs(hit.x), abs(hit.z) * 1.35)) * shadow_strength;
         color *= (1.0 - shadow);
 
-        let minor_alpha = select(0.28, 0.42, mode == 0 || mode == 4);
-        let major_alpha = select(0.55, 0.52, mode == 0 || mode == 4);
+        let minor_alpha = select(0.28, 0.42, light_stage);
+        let major_alpha = select(0.55, 0.52, light_stage);
         color = mix(color, grid_minor, line_minor * minor_alpha * fade);
         color = mix(color, grid_major, line_major * major_alpha * fade);
-        if (mode != 0 && mode != 4) {
+        if (!dark_stage && mode != 0 && mode != 4) {
             color = mix(color, vec3<f32>(0.82, 0.24, 0.28), axis_x * 0.45 * fade);
             color = mix(color, vec3<f32>(0.18, 0.62, 0.92), axis_z * 0.45 * fade);
         }
@@ -155,7 +165,7 @@ struct SceneUniforms {
     params1: vec4<f32>,
     // [bloom_intensity, exposure, aspect, has_selection]
     params2: vec4<f32>,
-    // [flow_speed, flow_density, _pad0, _pad1]
+    // [flow_speed, flow_density, layer_explode, dark_stage]
     params3: vec4<f32>,
     heat_sources: array<vec4<f32>, 24>,
 };
@@ -284,6 +294,25 @@ fn inferno_colormap(t_in: f32) -> vec3<f32> {
     }
 }
 
+// Obsidian stage heat: cold is black, then ember, copper and white, so only the warm parts carry colour.
+fn ember_colormap(t_in: f32) -> vec3<f32> {
+    let t = clamp(t_in, 0.0, 1.0);
+    let c0 = vec3<f32>(0.006, 0.006, 0.007);
+    let c1 = vec3<f32>(0.110, 0.012, 0.006);
+    let c2 = vec3<f32>(0.560, 0.080, 0.022);
+    let c3 = vec3<f32>(0.960, 0.400, 0.120);
+    let c4 = vec3<f32>(1.050, 0.940, 0.780);
+    if (t < 0.22) {
+        return mix(c0, c1, t / 0.22);
+    } else if (t < 0.48) {
+        return mix(c1, c2, (t - 0.22) / 0.26);
+    } else if (t < 0.76) {
+        return mix(c2, c3, (t - 0.48) / 0.28);
+    } else {
+        return mix(c3, c4, (t - 0.76) / 0.24);
+    }
+}
+
 fn distribution_ggx(n_dot_h: f32, roughness: f32) -> f32 {
     let a = roughness * roughness;
     let a2 = a * a;
@@ -344,6 +373,7 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
     let thermal_blend = u.params0.w;
     let show_flow = u.params1.x > 0.5;
     let show_thermal = u.params1.y > 0.5;
+    let dark_stage = u.params3.w > 0.5;
 
     let n = normalize(in.normal);
     // Compute screen-space normal crease derivative in uniform control flow for WebGPU Tint compliance
@@ -362,10 +392,20 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
     let mat_id = i32(in.material.w + 0.5);
 
     // Subtle woven FR4 fiberglass micro-texture on PCB solder mask
+    if (u.params3.w > 0.5 && mat_id == 3) {
+        // Part bodies lose most of their own colour here; colour is kept for copper, lamps and faults.
+        let grey = dot(albedo, vec3<f32>(0.299, 0.587, 0.114));
+        albedo = mix(albedo, vec3<f32>(grey), 0.82) * 0.62;
+    }
     if (mat_id == 0) {
         let weave = sin(in.world_pos.x * 5.2) * sin(in.world_pos.z * 5.2);
         roughness = clamp(roughness + weave * 0.03, 0.38, 0.82);
         albedo *= (1.0 + weave * 0.018);
+        if (u.params3.w > 0.5) {
+            // Matte black board: no weave, no hot spot, so copper and parts stay brightest.
+            roughness = 0.74;
+            albedo = in.color.rgb * 0.42;
+        }
     }
 
     // Animated luminous electron/current flow along active copper traces
@@ -386,7 +426,10 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
             let wave_phase = fract((arc_mm * flow_density - time * speed) * 0.16);
             let pulse = pow(smoothstep(0.0, 0.72, wave_phase) * smoothstep(1.0, 0.72, wave_phase), 1.5);
             var pulse_col = mix(vec3<f32>(0.04, 0.72, 0.95), vec3<f32>(0.96, 0.46, 0.08), clamp(abs_i * 2.0, 0.0, 1.0));
-            if (is_connected_trace) {
+            if (dark_stage) {
+                // Current is white light; only a heavy current warms toward copper.
+                pulse_col = mix(vec3<f32>(0.96, 0.95, 0.92), vec3<f32>(1.0, 0.56, 0.30), clamp(abs_i * 1.4, 0.0, 1.0));
+            } else if (is_connected_trace) {
                 // High-contrast Swiss vermilion/signal pulse on traces directly feeding the probed component!
                 pulse_col = vec3<f32>(0.98, 0.26, 0.16);
             }
@@ -413,12 +456,13 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
     if (mode == 1) {
         let heat_val = clamp(effective_heat * 0.96 + 0.04, 0.0, 1.0);
         var thermal_col = inferno_colormap(heat_val);
+        if (dark_stage) { thermal_col = ember_colormap(smoothstep(0.10, 1.0, heat_val) * 0.35 + clamp((heat_val - 0.12) / 0.88, 0.0, 1.0) * 0.65) + vec3<f32>(0.010, 0.010, 0.011) * select(1.0, 0.0, mat_id == 0); }
         // Preserve crisp 3D component shading + subtle isotherm bands without blowing out to white
         let key_l = normalize(vec3<f32>(0.45, 0.82, 0.35));
         let shade = select(0.44 + 0.56 * max(dot(n, key_l), 0.0), 0.78 + 0.22 * max(dot(n, key_l), 0.0), mat_id == 0);
         let iso = abs(fract(heat_val * 9.0) - 0.5);
         let iso_line = smoothstep(0.032, 0.0, iso) * smoothstep(0.08, 0.25, heat_val);
-        thermal_col = thermal_col * shade + vec3<f32>(0.24, 0.20, 0.38) * rim * 0.65;
+        thermal_col = thermal_col * shade + select(vec3<f32>(0.24, 0.20, 0.38), vec3<f32>(0.10, 0.10, 0.105), dark_stage) * rim * 0.65;
         thermal_col += vec3<f32>(1.0, 0.92, 0.72) * iso_line * 0.16;
         let hot_boost = smoothstep(0.70, 1.0, heat_val) * 0.42;
         thermal_col *= (1.0 + hot_boost);
@@ -443,6 +487,21 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
         } else if (mat_id == 5) {
             xray = vec3<f32>(0.40, 0.95, 1.0) * 0.8 + in.emissive;
         }
+        if (dark_stage) {
+            // Bodies fall back to faint glass; copper, brass, verdigris and cobalt say which layer a trace is on.
+            xray = vec3<f32>(0.0045, 0.0045, 0.0050) + vec3<f32>(0.030, 0.031, 0.034) * rim;
+            if (mat_id == 1) {
+                xray = in.color.rgb * 0.95 + current_glow * 1.2;
+            } else if (mat_id == 2) {
+                xray = vec3<f32>(0.36, 0.37, 0.40) * (0.6 + rim);
+            } else if (mat_id == 3) {
+                xray = vec3<f32>(0.020, 0.020, 0.022) + vec3<f32>(0.20, 0.20, 0.22) * rim;
+            } else if (mat_id == 4) {
+                xray = albedo * 0.10 + in.emissive * 0.9 + vec3<f32>(0.30, 0.30, 0.32) * rim;
+            } else if (mat_id == 5) {
+                xray = vec3<f32>(0.30, 0.30, 0.31);
+            }
+        }
         return vec4<f32>(xray, 1.0);
     }
 
@@ -465,6 +524,15 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
             bp_base = vec3<f32>(0.92, 0.97, 1.0);
         }
         let edge_ink = smoothstep(0.32, 0.68, rim);
+        if (dark_stage) {
+            var body = vec3<f32>(0.010, 0.010, 0.011);
+            if (mat_id == 1) { body = vec3<f32>(0.62, 0.62, 0.61); }
+            else if (mat_id == 2) { body = vec3<f32>(0.30, 0.30, 0.30); }
+            else if (mat_id == 3) { body = vec3<f32>(0.030, 0.030, 0.032); }
+            else if (mat_id == 5) { body = vec3<f32>(0.75, 0.75, 0.74); }
+            let line = max(edge_ink * 0.8, smoothstep(0.10, 0.36, normal_edge));
+            return vec4<f32>(mix(body * cel, vec3<f32>(0.82, 0.82, 0.80), line) + in.emissive * 0.4 + current_glow * 0.5, 1.0);
+        }
         var col = bp_base * cel;
         col = mix(col, vec3<f32>(0.88, 0.96, 1.0), edge_ink * 0.85);
         col += in.emissive * 0.55 + current_glow * 0.9;
@@ -511,6 +579,15 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
         let ink_lin = vec3<f32>(0.009, 0.009, 0.011);
         var mono_col = mix(paper_lin, ink_lin, ink);
 
+        if (dark_stage) {
+            mono_col = mix(vec3<f32>(0.74, 0.74, 0.72), vec3<f32>(0.0060, 0.0060, 0.0066), 1.0 - ink);
+            if (mat_id == 0) { mono_col = mix(vec3<f32>(0.0060, 0.0060, 0.0066), vec3<f32>(0.13, 0.13, 0.135), stipple_ink); }
+            if (mat_id == 4 && length(in.emissive) > 0.2) { mono_col = mix(mono_col, in.color.rgb * 0.85 + in.emissive * 0.35, 0.78); }
+            if (sel_state > 0.85) { mono_col = mix(mono_col, vec3<f32>(0.95, 0.95, 0.93), 0.55); }
+            else if (any_selected && mat_id != 0 && sel_state < 0.3) { mono_col *= 0.35; }
+            return vec4<f32>(mono_col + current_glow * 0.4, 1.0);
+        }
+
         // Selected component & connected signal flow pop in Swiss vermilion drafting ink!
         if (sel_state > 0.85) {
             let verm_lin = vec3<f32>(0.68, 0.032, 0.018);
@@ -530,17 +607,27 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
     let fill_dir = normalize(vec3<f32>(-0.72, 0.46, 0.35));
     let rim_dir  = normalize(vec3<f32>(-0.18, 0.52, -0.84));
 
+    var key_col = vec3<f32>(2.45, 2.35, 2.22);
+    var fill_col = vec3<f32>(0.58, 0.82, 1.18);
+    var rim_col = vec3<f32>(0.88, 0.98, 1.18);
+    if (dark_stage) {
+        // Low neutral light from behind, so edges and copper carry the picture.
+        key_col = vec3<f32>(1.35, 1.33, 1.30);
+        fill_col = vec3<f32>(0.34, 0.35, 0.37);
+        rim_col = select(vec3<f32>(0.85, 0.85, 0.87), vec3<f32>(0.42, 0.42, 0.44), mat_id == 0 || mat_id == 2);
+    }
     var lo = vec3<f32>(0.0);
-    lo += eval_pbr_light(n, v, key_dir,  vec3<f32>(2.45, 2.35, 2.22), albedo, metallic, roughness);
-    lo += eval_pbr_light(n, v, fill_dir, vec3<f32>(0.58, 0.82, 1.18), albedo, metallic, roughness);
-    lo += eval_pbr_light(n, v, rim_dir,  vec3<f32>(0.88, 0.98, 1.18), albedo, metallic, roughness);
+    lo += eval_pbr_light(n, v, key_dir,  key_col, albedo, metallic, roughness);
+    lo += eval_pbr_light(n, v, fill_dir, fill_col, albedo, metallic, roughness);
+    lo += eval_pbr_light(n, v, rim_dir,  rim_col, albedo, metallic, roughness);
 
     // Studio hemisphere sky/ground ambient IBL
-    let hemi = mix(vec3<f32>(0.03, 0.04, 0.06), vec3<f32>(0.16, 0.19, 0.25), n.y * 0.5 + 0.5);
+    var hemi = mix(vec3<f32>(0.03, 0.04, 0.06), vec3<f32>(0.16, 0.19, 0.25), n.y * 0.5 + 0.5);
+    if (dark_stage) { hemi = mix(vec3<f32>(0.02), vec3<f32>(0.13, 0.13, 0.14), n.y * 0.5 + 0.5); }
     let ambient = hemi * albedo * (1.0 - metallic * 0.65);
 
     // Stylized metallic specular rim sheen
-    let rim_tint = mix(vec3<f32>(0.24, 0.42, 0.64), albedo, metallic);
+    let rim_tint = mix(select(vec3<f32>(0.24, 0.42, 0.64), vec3<f32>(0.26, 0.26, 0.28), dark_stage), albedo, metallic);
     var color = ambient + lo + rim_tint * rim * (0.09 + metallic * 0.26);
 
     // LED optical dome internal Fresnel scatter
@@ -555,7 +642,8 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
 
     // Optional studio thermal heatmap overlay blend
     if (show_thermal && effective_heat > 0.03) {
-        let t_col = inferno_colormap(clamp(effective_heat * 1.1, 0.0, 1.0));
+        let heat_t = clamp(effective_heat * 1.1, 0.0, 1.0);
+        let t_col = select(inferno_colormap(heat_t), ember_colormap(heat_t), dark_stage);
         let alpha = clamp(effective_heat * thermal_blend * 1.25, 0.0, 0.88);
         color = mix(color, t_col * 1.35, alpha);
     }
@@ -563,7 +651,7 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
     // Component focus spotlight: subtly quiet background parts while lifting the probed component!
     if (sel_state > 0.85) {
         let pulse = 0.55 + 0.45 * sin(time * 4.5);
-        color += vec3<f32>(0.24, 0.08, 0.05) * (0.35 + rim * 1.35 * pulse);
+        color += select(vec3<f32>(0.24, 0.08, 0.05), vec3<f32>(0.15, 0.15, 0.15), dark_stage) * (0.35 + rim * 1.35 * pulse);
     } else if (any_selected && mat_id != 0 && sel_state < 0.2) {
         let luma = dot(color, vec3<f32>(0.299, 0.587, 0.114));
         color = mix(color, vec3<f32>(luma) * 0.92, 0.28);

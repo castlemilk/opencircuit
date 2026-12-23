@@ -4140,6 +4140,8 @@ function bindEvents(canvas) {
         el("schematic-svg")?.querySelector("#sch-wire-rubberband")?.remove();
         renderSchematicSvg();
         setWhisper("Wire dropped");
+      } else if (el("eco-diff-modal") && !el("eco-diff-modal").classList.contains("hidden")) {
+        closeEcoDiffModal();
       } else if (el("gerber-modal") && !el("gerber-modal").classList.contains("hidden")) {
         closeGerberViewerModal();
       } else if (!el("flow-popover").classList.contains("hidden")) {
@@ -7655,15 +7657,25 @@ function renderEcoDiffPanel() {
   const sum = el("eco-diff-summary");
   const list = el("eco-diff-list");
   if (!sum || !list || !state.engine) return;
-  const d = JSON.parse(state.engine.get_eco_diff_json());
-  if (d.total_changes === 0 && Math.abs(d.copper_delta_mm) < 0.2 && d.via_delta === 0) {
-    sum.textContent = "Clean — 0 changes vs ECO baseline snapshot.";
+  let full = null;
+  let d = null;
+  if (typeof state.engine.get_full_eco_diff_json === "function") {
+    full = JSON.parse(state.engine.get_full_eco_diff_json());
+    d = full.eco;
+  } else {
+    d = JSON.parse(state.engine.get_eco_diff_json());
+  }
+  if (!d || (d.total_changes === 0 && Math.abs(d.copper_delta_mm) < 0.2 && d.via_delta === 0)) {
+    sum.textContent = "No changes.";
     list.innerHTML = "";
     return;
   }
   const cSign = d.copper_delta_mm >= 0 ? "+" : "";
   const bSign = d.bom_cost_delta_usd >= 0 ? "+" : "";
-  sum.innerHTML = `<strong>${d.total_changes} ECO change${d.total_changes === 1 ? "" : "s"}</strong> (+${d.components_added} ~${d.components_modified} -${d.components_removed} parts)<br/>Copper: ${cSign}${d.copper_delta_mm.toFixed(1)}mm · Vias: ${d.via_delta >= 0 ? "+" : ""}${d.via_delta} · BOM: ${bSign}$${d.bom_cost_delta_usd.toFixed(2)}`;
+  const impactHtml = full
+    ? ` · <span class="${full.impact_class === "ELECTRICAL_CHANGE" ? "badge-warn" : "badge-pass"}">${ECO_IMPACT[full.impact_class]?.[0] || full.impact_class}</span>`
+    : "";
+  sum.innerHTML = `<strong>${d.total_changes} change${d.total_changes === 1 ? "" : "s"}</strong>${impactHtml} (+${d.components_added} ~${d.components_modified} -${d.components_removed} parts)<br/>Copper: ${cSign}${d.copper_delta_mm.toFixed(1)}mm · Vias: ${d.via_delta >= 0 ? "+" : ""}${d.via_delta} · BOM: ${bSign}$${d.bom_cost_delta_usd.toFixed(2)}`;
   list.innerHTML = d.changes
     .slice(0, 12)
     .map(
@@ -9433,6 +9445,17 @@ function buildCmdKCatalog() {
     },
     {
       group: "Studio",
+      tag: "DIFF",
+      icon: "history",
+      title: "Compare versions",
+      sub: "What changed between this board and another version, example or file",
+      desc: "Lists the parts, nets, copper and cost that changed, says whether the circuit itself did, and writes the summary for a pull request.",
+      keywords: "eco diff compare revision snapshot hash rfc8785 markdown pr changelog bom delta version",
+      badge: "TOOL",
+      run: () => openEcoDiffModal(),
+    },
+    {
+      group: "Studio",
       tag: "TOOL",
       icon: "ruler",
       title: "Measure",
@@ -11140,6 +11163,55 @@ function wireProStudioFeatures() {
   el("btn-open-review")?.addEventListener("click", openDesignReviewModal);
   el("btn-export-review")?.addEventListener("click", openDesignReviewModal);
   el("btn-open-gerber-viewer")?.addEventListener("click", openGerberViewerModal);
+  el("btn-eco-compare")?.addEventListener("click", openEcoDiffModal);
+  el("btn-eco-modal-close")?.addEventListener("click", closeEcoDiffModal);
+  el("eco-diff-modal")?.addEventListener("click", (e) => {
+    if (e.target === el("eco-diff-modal")) closeEcoDiffModal();
+  });
+  el("btn-eco-run-compare")?.addEventListener("click", runEcoDiffModalCompare);
+  el("eco-compare-target")?.addEventListener("change", () => {
+    const val = el("eco-compare-target")?.value || "baseline";
+    el("eco-custom-src-wrap")?.classList.toggle("hidden", val !== "custom");
+    if (val !== "custom") runEcoDiffModalCompare();
+  });
+  el("btn-eco-modal-setbase")?.addEventListener("click", () => {
+    if (!state.engine) return;
+    state.engine.set_eco_baseline();
+    renderEcoDiffPanel();
+    if (el("eco-compare-target")) el("eco-compare-target").value = "baseline";
+    el("eco-custom-src-wrap")?.classList.add("hidden");
+    runEcoDiffModalCompare();
+    setWhisper("This board is the baseline now");
+  });
+  el("btn-eco-copy-md")?.addEventListener("click", async () => {
+    const md = ecoDiffModalState.lastReport?.markdown || el("eco-md-pre")?.textContent || "";
+    try {
+      await navigator.clipboard.writeText(md);
+      setWhisper("Summary copied");
+    } catch {
+      setWhisper("The browser didn't allow copying. Select the text in the window instead.");
+    }
+  });
+  el("btn-eco-dl-md")?.addEventListener("click", () => {
+    const md = ecoDiffModalState.lastReport?.markdown || el("eco-md-pre")?.textContent || "";
+    downloadText(`${state.circuit?.id || "opencircuit"}_eco_diff.md`, md, "text/markdown");
+    setWhisper("Summary saved as Markdown");
+  });
+  el("btn-eco-dl-json")?.addEventListener("click", () => {
+    const rep = ecoDiffModalState.lastReport;
+    if (!rep) return;
+    downloadText(`${state.circuit?.id || "opencircuit"}_eco_diff.json`, JSON.stringify(rep, null, 2), "application/json");
+    setWhisper("Full report saved as JSON");
+  });
+  document.querySelectorAll("#eco-domain-filters [data-eco-filter]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      ecoDiffModalState.filter = btn.dataset.ecoFilter || "all";
+      document.querySelectorAll("#eco-domain-filters [data-eco-filter]").forEach((b) =>
+        b.setAttribute("aria-pressed", String(b === btn)),
+      );
+      renderEcoModalChangesList();
+    });
+  });
   el("btn-open-printpack-cam")?.addEventListener("click", () => el("btn-export-printpack-pdf")?.click());
   el("btn-gerber-close")?.addEventListener("click", closeGerberViewerModal);
   el("gerber-modal")?.addEventListener("click", (e) => {
@@ -12137,6 +12209,188 @@ function openGerberViewerModal() {
 
 function closeGerberViewerModal() {
   el("gerber-modal")?.classList.add("hidden");
+}
+
+// ============================================================================
+// COMPARE VERSIONS: what changed between two boards, and whether the circuit did
+// ============================================================================
+
+const ECO_IMPACT = {
+  IDENTICAL: ["The same", "ok"],
+  LAYOUT_OR_METADATA_ONLY: ["Layout only", ""],
+  ELECTRICAL_CHANGE: ["The circuit changed", "warn"],
+};
+
+const ecoDiffModalState = {
+  filter: "all",
+  lastReport: null,
+};
+
+function populateEcoCompareTargetOptions() {
+  const sel = el("eco-compare-target");
+  if (!sel) return;
+  const prev = sel.value || "baseline";
+  const opts = [`<option value="baseline">Baseline, set in this session</option>`];
+  const entry = typeof getActiveCircuitEntry === "function" ? getActiveCircuitEntry() : null;
+  if (entry?.snapshots?.length) {
+    opts.push(`<optgroup label="Saved versions">`);
+    entry.snapshots.forEach((sn, idx) => {
+      const ts = sn.createdAt ? new Date(sn.createdAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : "";
+      const lbl = escAttr(sn.label || sn.name || `Version ${entry.snapshots.length - idx}`);
+      opts.push(`<option value="snap:${idx}">${lbl}${ts ? ` (${ts})` : ""}</option>`);
+    });
+    opts.push(`</optgroup>`);
+  }
+  if (Array.isArray(state.presets) && state.presets.length) {
+    opts.push(`<optgroup label="Examples">`);
+    state.presets.forEach((p) => {
+      opts.push(`<option value="preset:${escAttr(p.id)}">${escAttr(p.name)} (${escAttr(p.id)})</option>`);
+    });
+    opts.push(`</optgroup>`);
+  }
+  opts.push(`<option value="custom">A file you paste</option>`);
+  sel.innerHTML = opts.join("");
+  if ([...sel.options].some((o) => o.value === prev)) {
+    sel.value = prev;
+  } else {
+    sel.value = "baseline";
+  }
+}
+
+function renderEcoModalChangesList() {
+  const list = el("eco-modal-changes");
+  const rep = ecoDiffModalState.lastReport;
+  if (!list || !rep) return;
+  const all = rep.eco?.changes || [];
+  const rows = ecoDiffModalState.filter === "all" ? all : all.filter((c) => c.domain === ecoDiffModalState.filter);
+  if (!rows.length) {
+    list.innerHTML = `<div class="mono-box" style="margin:0">Nothing changed here.</div>`;
+    return;
+  }
+  list.innerHTML = rows
+    .map((c) => {
+      const sym = c.kind === "added" ? "+" : c.kind === "removed" ? "-" : "~";
+      const clickable = c.domain === "component" || c.domain === "net" ? `data-eco-target="${escAttr(c.target)}" data-eco-domain="${escAttr(c.domain)}" style="cursor:pointer"` : "";
+      return `<div class="drc-row ${escAttr(c.kind)}" ${clickable}><span class="drc-code">${sym} ${escAttr(c.target)}</span><span><span style="opacity:.65;margin-right:6px">[${escAttr(c.domain)}]</span>${escAttr(c.detail)}</span></div>`;
+    })
+    .join("");
+  list.querySelectorAll("[data-eco-target]").forEach((row) => {
+    row.addEventListener("click", () => {
+      const target = row.dataset.ecoTarget;
+      const domain = row.dataset.ecoDomain;
+      if (domain === "component" && state.circuit?.components?.some((c) => c.id === target)) {
+        closeEcoDiffModal();
+        openComponentDso(target);
+        setWhisper(`${target} picked`);
+      } else if (domain === "net" && state.circuit?.nets?.some((n) => n.name === target)) {
+        closeEcoDiffModal();
+        setCrossProbedNet(target);
+        setWhisper(`Net ${target} lit`);
+      }
+    });
+  });
+}
+
+function runEcoDiffModalCompare() {
+  if (!state.engine) return;
+  const selVal = el("eco-compare-target")?.value || "baseline";
+  let kind = "baseline";
+  let value = "";
+  if (selVal.startsWith("preset:")) {
+    kind = "preset";
+    value = selVal.slice("preset:".length);
+  } else if (selVal.startsWith("snap:")) {
+    const idx = parseInt(selVal.slice("snap:".length), 10);
+    const entry = typeof getActiveCircuitEntry === "function" ? getActiveCircuitEntry() : null;
+    const snap = entry?.snapshots?.[idx];
+    if (!snap?.yaml) {
+      setWhisper("That version has no board file saved with it");
+      return;
+    }
+    kind = "source";
+    value = snap.yaml;
+  } else if (selVal === "custom") {
+    kind = "source";
+    value = el("eco-custom-src")?.value || "";
+    if (!value.trim()) {
+      setWhisper("Paste a board file to compare with");
+      return;
+    }
+  }
+
+  let report = null;
+  try {
+    if (typeof state.engine.diff_current_against_json === "function") {
+      report = JSON.parse(state.engine.diff_current_against_json(kind, value));
+    } else if (typeof state.engine.get_full_eco_diff_json === "function") {
+      report = JSON.parse(state.engine.get_full_eco_diff_json());
+    } else {
+      const eco = JSON.parse(state.engine.get_eco_diff_json());
+      report = {
+        base: { id: "baseline", name: "Baseline", source_sha256: "0".repeat(64), sim_semantic_sha256: "0".repeat(64), drc_errors: 0 },
+        head: { id: state.circuit?.id || "active", name: state.circuit?.name || "Active", source_sha256: "0".repeat(64), sim_semantic_sha256: "0".repeat(64), drc_errors: 0 },
+        impact_class: eco.total_changes === 0 ? "IDENTICAL" : "ELECTRICAL_CHANGE",
+        source_changed: eco.total_changes > 0,
+        sim_semantic_changed: eco.total_changes > 0,
+        drc_error_delta: 0,
+        eco,
+        markdown: `## OpenCircuit Hardware ECO Diff\n\n- Changes: ${eco.total_changes}\n`,
+      };
+    }
+  } catch (err) {
+    setWhisper(`Couldn't compare: ${err}`);
+    return;
+  }
+
+  ecoDiffModalState.lastReport = report;
+  const badge = el("eco-impact-badge");
+  if (badge) {
+    const [words, kind] = ECO_IMPACT[report.impact_class] || [report.impact_class, ""];
+    badge.textContent = words;
+    badge.className = `oc-chip ${kind === "warn" ? "near" : "lit"}`;
+  }
+
+  const hashStrip = el("eco-hash-strip");
+  if (hashStrip) {
+    const side = (who, r) => `<div><span>${who}</span><b>${escAttr(r?.name || r?.id || "Unnamed")}</b><code title="File hash ${escAttr(r?.source_sha256 || "")}">${(r?.source_sha256 || "").slice(0, 14)}</code></div>`;
+    hashStrip.innerHTML = `${side("Before", report.base)}${side("Now", report.head)}<div><span>Simulates</span><b>${report.sim_semantic_changed ? "Differently" : "The same"}</b><code title="Circuit hash ${escAttr(report.head?.sim_semantic_sha256 || "")}">${(report.head?.sim_semantic_sha256 || "").slice(0, 14)}</code></div>`;
+  }
+
+  const kpiStrip = el("eco-kpi-strip");
+  const eco = report.eco || {};
+  const signed = (v, digits = 0) => `${(v || 0) > 0 ? "+" : ""}${(v || 0).toFixed(digits)}`;
+  if (kpiStrip) {
+    const cards = [
+      ["Parts added", eco.components_added || 0],
+      ["Changed", eco.components_modified || 0],
+      ["Removed", eco.components_removed || 0],
+      ["Nets", eco.nets_changed || 0],
+      ["Copper, mm", signed(eco.copper_delta_mm, 1)],
+      ["Vias", signed(eco.via_delta)],
+      ["Cost, $", signed(eco.bom_cost_delta_usd, 2)],
+      ["Faults", `${report.base?.drc_errors ?? 0} to ${report.head?.drc_errors ?? 0}`],
+    ];
+    kpiStrip.innerHTML = cards.map(([k, v]) => `<div><span>${k}</span><b>${v}</b></div>`).join("");
+  }
+
+  const md = report.markdown || "";
+  if (el("eco-md-pre")) el("eco-md-pre").textContent = md;
+  if (el("eco-md-bytes")) el("eco-md-bytes").textContent = `${md.length} characters`;
+  renderEcoModalChangesList();
+}
+
+function openEcoDiffModal() {
+  const modal = el("eco-diff-modal");
+  if (!modal || !state.engine) return;
+  populateEcoCompareTargetOptions();
+  el("eco-custom-src-wrap")?.classList.toggle("hidden", (el("eco-compare-target")?.value || "baseline") !== "custom");
+  runEcoDiffModalCompare();
+  modal.classList.remove("hidden");
+  setWhisper("Comparing versions");
+}
+
+function closeEcoDiffModal() {
+  el("eco-diff-modal")?.classList.add("hidden");
 }
 
 // ============================================================================

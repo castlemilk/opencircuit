@@ -7,7 +7,7 @@ export const AHEAD = {
     draw: "A wire that bends where you point and asks for its name. Today the studio joins two pins that you click and names the net itself.",
     run: "Two cursors on the scope and overlaid lanes.",
     agent: "An agent that talks beside the board, with its change dashed until you keep it. Today agents connect through the MCP server, and their changes land at once.",
-    history: "Two versions side by side, and branches. Today the studio keeps versions you can go back to.",
+    history: "Two versions drawn side by side, and branches. Today the studio keeps versions you can go back to, and lists what changed between two of them.",
     settings: "Changing the shortcuts.",
   },
   cards: {

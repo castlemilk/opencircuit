@@ -85,6 +85,13 @@ select { color-scheme: dark; }
 @media (prefers-reduced-motion: reduce) { *, ::before, ::after { transition-duration: 0s !important; animation-duration: 0s !important; } }
 
 /* Gerber and drill viewer */
+.mcp-dialog.compare { width: min(1080px, calc(100vw - 32px)); max-width: none; }
+.compare-with { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; padding: 12px 18px; color: var(--ink-2); border-bottom: 1px solid var(--plate-edge); } .compare-with select { flex: 0 1 360px; min-width: 200px; } .compare-with .oc-chip { margin-left: auto; } .compare-paste { padding: 12px 18px 0; } .compare-paste textarea { width: 100%; }
+.compare-body { display: grid; grid-template-columns: 1.25fr 1fr; gap: 12px; align-items: start; padding: 14px 18px 18px; max-height: 66vh; overflow: auto; } .compare-sides, .compare-counts { grid-column: 1 / -1; display: grid; gap: 12px; }
+.compare-sides { grid-template-columns: repeat(3, minmax(0, 1fr)); } .compare-counts { grid-template-columns: repeat(8, minmax(0, 1fr)); padding-block: 12px; border-block: 1px solid var(--plate-edge); } .compare-body span { color: var(--ink-3); font-size: var(--text-small); }
+.compare-sides > div { display: grid; gap: 3px; } .compare-sides b { color: var(--ink); font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .compare-sides code { color: var(--ink-3); font: 400 var(--text-small)/1.2 var(--figures); font-stretch: 75%; } .compare-counts > div { display: grid; gap: 4px; } .compare-counts b { color: var(--ink); font: 540 15px/1 var(--figures); font-stretch: 75%; }
+.compare-body section { min-width: 0; } .compare-body section header { display: flex; align-items: center; justify-content: space-between; min-height: 28px; margin-bottom: 8px; } .compare-body h3 { font-size: var(--text-ui); font-weight: 620; color: var(--ink); } .compare-body .drc-list { margin-inline: 0; max-height: 310px; overflow: auto; } .compare-body pre { margin: 0; max-height: 310px; overflow: auto; padding: 10px 12px; background: var(--well); box-shadow: inset 0 0 0 1px var(--well-edge); color: var(--ink-2); font-size: var(--text-small); line-height: 1.5; white-space: pre-wrap; }
+@media (max-width: 780px) { .compare-body { grid-template-columns: minmax(0, 1fr); } .compare-sides { grid-template-columns: minmax(0, 1fr); } .compare-counts { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
 .mcp-dialog.gerber { width: min(1180px, calc(100vw - 32px)); max-width: none; }
 .gerber-body { display: grid; grid-template-columns: 250px minmax(0, 1fr); height: min(620px, calc(100vh - 160px)); }
 .gerber-side { border-right: 1px solid var(--line); overflow: auto; background: var(--panel); }

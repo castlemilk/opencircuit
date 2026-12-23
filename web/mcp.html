@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Circuit MCP — Setup, Docs &amp; Usage for OpenCircuit's 25-Tool MCP Server</title>
-  <meta name="description" content="Connect Claude Code, Codex, or Cursor to OpenCircuit's 25 native Rust EDA tools over stdio or Streamable HTTP with live 3D WebGPU Studio sync, LLM circuit synthesis, resources, and prompts." />
+  <meta name="description" content="Connect Claude Code, Codex, or Cursor to OpenCircuit's 26 native Rust EDA tools over stdio or Streamable HTTP with live 3D WebGPU Studio sync, LLM circuit synthesis, resources, and prompts." />
   <link rel="icon" type="image/svg+xml" href="./assets/brand/opencircuit-mark.svg" />
   <link rel="stylesheet" href="./site/motion.css" />
   <link rel="stylesheet" href="./site/site.css" />
@@ -35,7 +35,7 @@
         <div class="mcp-hero-copy">
           <a href="./landing.html#platform" class="mcp-back-link">← OpenCircuit platform</a>
           <h1 id="mcp-hero-h" class="ts-title">Hand your board to an agent</h1>
-          <p class="mcp-lead">OpenCircuit has its own MCP server. Claude Code, Codex, Cursor and others get 25 tools to build, check, measure and export a board, and see the same numbers you do.</p>
+          <p class="mcp-lead">OpenCircuit has its own MCP server. Claude Code, Codex, Cursor and others get 26 tools to build, check, measure and export a board, and see the same numbers you do.</p>
           <div class="mcp-hero-actions">
             <a href="#connect" class="mcp-btn-light m-roll">Connect an agent</a>
             <a href="#recipes" class="mcp-link-quiet">See what to ask</a>
@@ -64,7 +64,7 @@
           </svg>
           <div class="mcp-hero-card-bar">
             <span>Circuit MCP · 2025-03-26</span>
-            <span>25 tools · 5 resources · 4 prompts · 20-brief gate</span>
+            <span>26 tools · 5 resources · 4 prompts · 20-brief gate</span>
           </div>
         </div>
       </div>
@@ -77,7 +77,7 @@
         <a href="#recipes">Usage recipes</a>
         <a href="#live-demo">Live tester</a>
         <a href="#http-flow">SSE sync</a>
-        <a href="#tools">25 tools</a>
+        <a href="#tools">26 tools</a>
         <a href="#resources">Resources &amp; prompts</a>
         <a href="#troubleshooting">Troubleshooting</a>
       </div>
@@ -250,7 +250,7 @@
     <section class="mcp-section" id="tools" aria-labelledby="tools-h">
       <div class="mcp-container">
         <div class="mcp-section-head">
-          <h2 id="tools-h" class="ts-title">All 25 native Rust MCP tools</h2>
+          <h2 id="tools-h" class="ts-title">All 26 native Rust MCP tools</h2>
           <p>Verified 1:1 against <code>crates/opencircuit-engine/src/mcp.rs</code> (and gated by a 20-brief synthesis benchmark passing in ~250ms) — exposed identically over stdio (<code>opencircuit-engine mcp</code>) and Streamable HTTP (<code>POST /mcp</code>).</p>
         </div>
 
@@ -288,6 +288,7 @@
             <tr><td><code>run_declared_analyses</code></td><td>Verification</td><td>Executes declarative PVT corners, 12-bin Monte Carlo Cpk yield histograms, AC Bode sweeps, and parametric sweeps attached to a circuit.</td></tr>
             <tr><td><code>inspect_harness_wirelist</code></td><td>Harnesses</td><td>Audits board-to-board connectors and shielded cable harnesses against <code>ERC-408</code>/<code>DRC-306</code>, computing ASTM B258 copper resistance, ampacity, and <code>wirelist.csv</code>.</td></tr>
             <tr><td><code>verify_system_assembly</code></td><td>Multi-Board Systems</td><td>Compiles and verifies multi-board <code>opencircuit_system: v1</code> assemblies across <code>SYS-501..504</code> (continuity/polarity, ASTM B258 IR drop, 3D enclosure clearance, MNA-coupled cavity thermal rise) with optional combined AP214 <code>STEP</code>, 5-gate Markdown Dossier, hierarchical System SPICE <code>.cir</code>, and a 47-file deterministic <code>.release.zip</code> with <code>SHA256SUMS.txt</code>.</td></tr>
+            <tr><td><code>diff_circuits</code></td><td>ECO &amp; Review</td><td>Computes a Structural Hardware ECO Diff &amp; Dual RFC-8785 Hash Impact Report (<code>IDENTICAL</code> / <code>LAYOUT_OR_METADATA_ONLY</code> / <code>ELECTRICAL_CHANGE</code>) between presets, workspace circuits, or inline YAML/KiCad/SPICE with SI-formatted value deltas and PR-ready Markdown.</td></tr>
           </tbody>
         </table>
       </div>

@@ -1241,6 +1241,7 @@
                   <div class="inst-controls">
                     <button id="btn-eco-baseline" class="mini-btn">Set baseline</button>
                     <button id="btn-eco-revert" class="mini-btn">Revert</button>
+                    <button id="btn-eco-compare" class="mini-btn" title="Compare with another version, an example or a file">Compare</button>
                   </div>
                 </div>
                 <div id="eco-diff-summary" class="mono-box" style="margin-top:0">No changes.</div>
@@ -1785,7 +1786,7 @@
           <div class="catalog-head-badge mono">Agents</div>
           <div>
             <h2 class="catalog-h2">Connect an agent</h2>
-            <p class="catalog-sub">25 tools an agent can use to read, change, check and export this board, over stdio or HTTP.</p>
+            <p class="catalog-sub">26 tools an agent can use to read, change, check and export this board, over stdio or HTTP.</p>
           </div>
         </div>
         <div class="catalog-head-right">
@@ -1941,6 +1942,56 @@
           <span id="gerber-measure-lbl" class="oc-num hidden"></span>
           <span id="gerber-cursor-mm" class="oc-num">x 0.00  y 0.00 mm</span>
         </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Compare versions -->
+  <div id="eco-diff-modal" class="catalog-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="eco-title">
+    <div class="mcp-dialog compare">
+      <div class="catalog-head">
+        <div class="catalog-head-left">
+          <div>
+            <h2 id="eco-title" class="catalog-h2">Compare versions</h2>
+            <p class="catalog-sub">What changed on the board, and whether the circuit did.</p>
+          </div>
+        </div>
+        <div class="catalog-head-right">
+          <button type="button" id="btn-eco-modal-setbase" class="oc-btn" title="Compare later changes with the board as it is now">Set as baseline</button>
+          <button type="button" id="btn-eco-dl-json" class="oc-btn">Save as JSON</button>
+          <button type="button" id="btn-eco-dl-md" class="oc-btn">Save as Markdown</button>
+          <button type="button" id="btn-eco-copy-md" class="oc-btn main">Copy the summary</button>
+          <button type="button" id="btn-eco-modal-close" class="icon-btn" aria-label="Close the comparison"><svg class="oc-i" width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M3.5 3.5l9 9M12.5 3.5l-9 9" stroke="currentColor" stroke-width="1.5" stroke-miterlimit="10"/></svg></button>
+        </div>
+      </div>
+      <div class="compare-with">
+        <label for="eco-compare-target">Compare this board with</label>
+        <select id="eco-compare-target" class="swiss-select"></select>
+        <button type="button" id="btn-eco-run-compare" class="oc-btn">Compare again</button>
+        <span id="eco-impact-badge" class="oc-chip lit">The same</span>
+      </div>
+      <div id="eco-custom-src-wrap" class="compare-paste hidden">
+        <textarea id="eco-custom-src" class="yaml-area mono" rows="5" aria-label="Board file to compare with" placeholder="Paste an OpenCircuit, KiCad or SPICE file" spellcheck="false"></textarea>
+      </div>
+      <div class="compare-body">
+        <div id="eco-hash-strip" class="compare-sides"></div>
+        <div id="eco-kpi-strip" class="compare-counts"></div>
+        <section>
+          <header>
+            <h3>What changed</h3>
+            <div id="eco-domain-filters" class="oc-seg" role="group" aria-label="Changes to show">
+              <button type="button" data-eco-filter="all" aria-pressed="true">All</button>
+              <button type="button" data-eco-filter="component" aria-pressed="false">Parts</button>
+              <button type="button" data-eco-filter="net" aria-pressed="false">Nets</button>
+              <button type="button" data-eco-filter="board" aria-pressed="false">Board</button>
+            </div>
+          </header>
+          <div id="eco-modal-changes" class="drc-list mono"></div>
+        </section>
+        <section>
+          <header><h3>Summary for a pull request</h3><span id="eco-md-bytes" class="muted-xs"></span></header>
+          <pre id="eco-md-pre" class="mono"></pre>
+        </section>
       </div>
     </div>
   </div>

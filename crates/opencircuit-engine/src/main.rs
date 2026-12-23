@@ -113,9 +113,9 @@ enum Commands {
         #[command(subcommand)]
         action: SystemCommands,
     },
-    /// Export any single-board circuit/preset to PDF print pack, SVG drawings, KiCad 8/9, SPICE, STEP, IPC-2581, BOM, CAM ZIP, or Canonical v2 JSON.
+    /// Export any single-board circuit/preset to PDF print pack, iBOM HTML, SVG drawings, KiCad 8/9, SPICE, STEP, IPC-2581, BOM, CAM ZIP, or Canonical v2 JSON.
     Export {
-        /// Path to a `.yaml` circuit file or preset id (e.g. `mixed_signal_pvt_dft`, `mosfet_led_driver`).
+        /// Path to a `.yaml`/`.kicad_pcb`/`.kicad_sch`/`.cir` circuit file or preset id (e.g. `mixed_signal_pvt_dft`, `mosfet_led_driver`).
         target: String,
         /// Format: `pdf` | `ibom` | `schematic-svg` | `assembly-svg` | `kicad-sch` | `kicad-pcb` | `spice` | `spice-subckt` | `step` | `ipc2581` | `bom` | `cam-zip` | `canonical-v2`.
         #[arg(short, long, default_value = "pdf")]
@@ -123,6 +123,25 @@ enum Commands {
         /// Output file path (defaults to `<circuit_id>.<ext>`).
         #[arg(short, long)]
         out: Option<PathBuf>,
+    },
+    /// Structural Hardware ECO Diff & Dual RFC-8785 Hash Impact Report between two revisions (YAML, KiCad, SPICE, or preset).
+    Diff {
+        /// Baseline circuit file or preset id.
+        base: String,
+        /// Head/candidate circuit file or preset id.
+        head: String,
+        /// Output GitHub/Cuttlefish PR-ready Markdown table.
+        #[arg(long)]
+        markdown: bool,
+        /// Output structured JSON report.
+        #[arg(long)]
+        json: bool,
+        /// Optional output file path (omit for stdout).
+        #[arg(short, long)]
+        out: Option<PathBuf>,
+        /// Exit non-zero if `head` introduces more DRC/ERC errors than `base`.
+        #[arg(long)]
+        fail_on_drc_regression: bool,
     },
 }
 
@@ -907,6 +926,16 @@ async fn main() -> Result<()> {
         } => {
             run_export_cli(&target, &format, out)?;
         }
+        Commands::Diff {
+            base,
+            head,
+            markdown,
+            json,
+            out,
+            fail_on_drc_regression,
+        } => {
+            run_diff_cli(&base, &head, markdown, json, out, fail_on_drc_regression)?;
+        }
     }
 
     Ok(())
@@ -976,6 +1005,110 @@ fn run_export_cli(target: &str, format: &str, out: Option<PathBuf>) -> Result<()
         &digest[..12],
         path.display()
     );
+    Ok(())
+}
+
+fn run_diff_cli(
+    base_spec: &str,
+    head_spec: &str,
+    markdown: bool,
+    json: bool,
+    out: Option<PathBuf>,
+    fail_on_drc_regression: bool,
+) -> Result<()> {
+    let base = load_target_circuit(base_spec)?;
+    let head = load_target_circuit(head_spec)?;
+
+    let eco = core::compute_circuit_eco_diff(&base, &head);
+    let snap_base = core::build_canonical_snapshot(&base);
+    let snap_head = core::build_canonical_snapshot(&head);
+    let drc_base = core::run_drc_erc(&base, None);
+    let drc_head = core::run_drc_erc(&head, None);
+
+    let source_changed = snap_base.source_sha256 != snap_head.source_sha256;
+    let sim_changed = snap_base.sim_semantic_sha256 != snap_head.sim_semantic_sha256;
+    let impact_class = if !source_changed {
+        "IDENTICAL"
+    } else if !sim_changed {
+        "LAYOUT_OR_METADATA_ONLY"
+    } else {
+        "ELECTRICAL_CHANGE"
+    };
+    let drc_delta = drc_head.error_count as i64 - drc_base.error_count as i64;
+
+    let rendered = if json {
+        serde_json::to_string_pretty(&serde_json::json!({
+            "base": {
+                "id": base.id,
+                "name": base.name,
+                "source_sha256": snap_base.source_sha256,
+                "sim_semantic_sha256": snap_base.sim_semantic_sha256,
+                "drc_errors": drc_base.error_count,
+            },
+            "head": {
+                "id": head.id,
+                "name": head.name,
+                "source_sha256": snap_head.source_sha256,
+                "sim_semantic_sha256": snap_head.sim_semantic_sha256,
+                "drc_errors": drc_head.error_count,
+            },
+            "impact_class": impact_class,
+            "source_changed": source_changed,
+            "sim_semantic_changed": sim_changed,
+            "drc_error_delta": drc_delta,
+            "eco": eco,
+        }))?
+    } else if markdown {
+        use std::fmt::Write;
+        let mut md = String::with_capacity(2048);
+        let _ = writeln!(md, "## OpenCircuit Hardware ECO Diff");
+        let _ = writeln!(md);
+        let _ = writeln!(md, "- **Base**: `{}` ({}) · `src={}`", base.id, base.name, &snap_base.source_sha256[..12]);
+        let _ = writeln!(md, "- **Head**: `{}` ({}) · `src={}`", head.id, head.name, &snap_head.source_sha256[..12]);
+        let _ = writeln!(md, "- **Impact Classification**: **`{impact_class}`** (`sim_semantic_sha256`: {})", if sim_changed { "CHANGED — re-verify simulation" } else { "INVARIANT — electrical behavior preserved" });
+        let _ = writeln!(md, "- **Summary**: `+{}` / `-{}` / `~{}` components · `{}` net changes · `ΔCopper {:+.1} mm` · `ΔVias {:+}` · `ΔBOM ${:+.2}` · `ΔDRC {:+}` ({} → {})",
+            eco.components_added, eco.components_removed, eco.components_modified, eco.nets_changed,
+            eco.copper_delta_mm, eco.via_delta, eco.bom_cost_delta_usd, drc_delta, drc_base.error_count, drc_head.error_count);
+        if !eco.changes.is_empty() {
+            let _ = writeln!(md);
+            let _ = writeln!(md, "| Kind | Domain | Target | Detail |");
+            let _ = writeln!(md, "|---|---|---|---|");
+            for ch in &eco.changes {
+                let _ = writeln!(md, "| `{}` | `{}` | `{}` | {} |", ch.kind, ch.domain, ch.target, ch.detail);
+            }
+        }
+        md
+    } else {
+        use std::fmt::Write;
+        let mut s = String::with_capacity(1024);
+        let _ = writeln!(s, "◈ OpenCircuit Hardware ECO Diff ({} → {})", base.id, head.id);
+        let _ = writeln!(s, "  Impact: {impact_class} | source_sha256: {} | sim_semantic_sha256: {}",
+            if source_changed { "CHANGED" } else { "SAME" },
+            if sim_changed { "CHANGED" } else { "INVARIANT ✓" });
+        let _ = writeln!(s, "  Parts: +{} -{} ~{} | Nets: {} | ΔCopper: {:+.1} mm | ΔVias: {:+} | ΔBOM: ${:+.2} | DRC: {} → {} ({:+})",
+            eco.components_added, eco.components_removed, eco.components_modified, eco.nets_changed,
+            eco.copper_delta_mm, eco.via_delta, eco.bom_cost_delta_usd, drc_base.error_count, drc_head.error_count, drc_delta);
+        for ch in &eco.changes {
+            let _ = writeln!(s, "  [{} · {}] {}: {}", ch.kind.to_uppercase(), ch.domain, ch.target, ch.detail);
+        }
+        s
+    };
+
+    if let Some(path) = out {
+        std::fs::write(&path, &rendered)?;
+        eprintln!("✓ Wrote Hardware ECO Diff ({impact_class}, {} changes) -> {}", eco.total_changes, path.display());
+    } else {
+        print!("{rendered}");
+    }
+
+    if fail_on_drc_regression && drc_delta > 0 {
+        anyhow::bail!(
+            "DRC regression detected: errors increased from {} to {} (+{})",
+            drc_base.error_count,
+            drc_head.error_count,
+            drc_delta
+        );
+    }
     Ok(())
 }
 
@@ -1442,6 +1575,33 @@ bridges:
         let ibom_out = dir.join("board.ibom.html");
         run_export_cli("mixed_signal_pvt_dft", "ibom", Some(ibom_out.clone())).unwrap();
         assert!(std::fs::read_to_string(&ibom_out).unwrap().starts_with("<!DOCTYPE html>"));
+
+        // Verify structural Hardware ECO `diff` CLI (Markdown & JSON)
+        let diff_md = dir.join("eco.md");
+        run_diff_cli(
+            "mosfet_led_driver",
+            "mixed_signal_pvt_dft",
+            true,
+            false,
+            Some(diff_md.clone()),
+            false,
+        )
+        .unwrap();
+        let diff_txt = std::fs::read_to_string(&diff_md).unwrap();
+        assert!(diff_txt.contains("OpenCircuit Hardware ECO Diff"));
+        assert!(diff_txt.contains("ELECTRICAL_CHANGE"));
+
+        let diff_same = dir.join("eco_same.json");
+        run_diff_cli(
+            "mixed_signal_pvt_dft",
+            "mixed_signal_pvt_dft",
+            false,
+            true,
+            Some(diff_same.clone()),
+            true,
+        )
+        .unwrap();
+        assert!(std::fs::read_to_string(&diff_same).unwrap().contains("\"IDENTICAL\""));
 
         let _ = std::fs::remove_dir_all(&dir);
     }

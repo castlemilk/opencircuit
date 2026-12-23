@@ -10,6 +10,7 @@
   <link rel="icon" href="./assets/brand/opencircuit-mark.svg" type="image/svg+xml" />
   <link rel="stylesheet" href="./site/site.css" />
   <link rel="stylesheet" href="./site/home.css" />
+  <link rel="stylesheet" href="./site/tour.css" />
 </head>
 <body>
 <a class="skip" href="#main">Skip to the page</a>
@@ -89,6 +90,13 @@
     </div>
   </section>
 
+  <section class="tour" id="app">
+    <div class="wrap">
+      <div class="head"><h2>One bench, start to finish.</h2><p class="lead">Draw it, see it, run it, check it and send it out without changing tools. This is the desktop app. The browser studio is laid out the same way and opens the same files.</p></div>
+      <div class="bench" id="bench"></div>
+    </div>
+  </section>
+
   <section class="views" id="views">
     <div class="wrap head"><h2>Look at it five ways.</h2><p class="lead">The same renderer draws the browser and the desktop app. These pictures came straight out of it.</p></div>
     <div class="track" id="track" tabindex="0" role="group" aria-label="Pictures from the renderer. Drag or use the arrow keys."></div>
@@ -135,7 +143,6 @@
         <ul class="ways"><li><a href="./index.html"><b>Browser</b><span>Nothing to install. Runs on your machine through WebAssembly.</span></a></li><li><a href="./studio.html"><b>Desktop</b><span>Native, written in Rust, for macOS, Windows and Linux.</span></a></li><li><a href="./docs.html"><b>Libraries and API</b><span>TypeScript, Python and Go, over REST or gRPC, with an OpenAPI description.</span></a></li></ul></div>
       <div class="snip"><div class="seg" role="tablist" aria-label="Language"></div><pre><code></code></pre><button class="copy" type="button">Copy</button></div>
     </div>
-    <div class="wrap"><figure class="desk"><img src="./site/shots/desktop.webp" width="1600" height="1000" loading="lazy" alt="The desktop app: a board in 3D, its parts and nets on the left, the chosen part on the right and a live scope below" /><figcaption>The desktop app. The browser studio opens the same files and draws with the same engine.</figcaption></figure></div>
   </section>
 
   <section class="speed" id="speed">
@@ -171,5 +178,6 @@
   <div class="room"></div>
 </footer>
 <script type="module" src="./site/home.js"></script>
+<script type="module" src="./site/tour.js"></script>
 </body>
 </html>

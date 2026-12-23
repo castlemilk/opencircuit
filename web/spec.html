@@ -76,6 +76,7 @@
           <a href="#noise-probes">6. Spatial EMC noise probes</a>
           <a href="#ocspec">7. Component spec (ocspec: v1)</a>
           <a href="#validator">8. Interactive spec validator</a>
+          <a href="#system-v1">9. Multi-board systems (v1)</a>
         </nav>
 
         <div class="spec-toc-box">
@@ -588,6 +589,38 @@ custom_box        · Parametric sensor / enclosure block matching dimensions_mm<
               <div id="spec-report" class="spec-report" aria-live="polite"></div>
             </div>
           </div>
+        </section>
+
+        <!-- 9. MULTI-BOARD SYSTEM ASSEMBLIES (opencircuit_system: v1) -->
+        <section id="system-v1" class="spec-sec" aria-labelledby="h-system-v1">
+          <h2 id="h-system-v1" class="ts-title">9. Multi-Board System Assemblies (<code>opencircuit_system: v1</code>)</h2>
+          <p>
+            Real products rarely consist of a single PCB. The <code>opencircuit_system: v1</code> manifest (JSON Schema at <code>sdks/yaml/opencircuit-system.schema.json</code>) composes multiple OpenCircuit PCBs in 3D space, connects them via shielded multi-wire harnesses, wraps them in a mechanical enclosure, enforces five hardware sign-off gates, and packages a deterministic 47-file release archive audited by <code>SHA256SUMS.txt</code>.
+          </p>
+
+          <div class="spec-table-wrap">
+            <table class="spec-table m-rows">
+              <thead>
+                <tr>
+                  <th>Gate</th>
+                  <th>Scope</th>
+                  <th>Physics &amp; Enforcement</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr><td><code>Board DRC</code></td><td>Per-PCB</td><td>Every constituent board passes full <code>ERC</code> / <code>DRC</code> / <code>DFM</code> and emits dual RFC-8785 hashes (<code>source_sha256</code>, <code>sim_semantic_sha256</code>).</td></tr>
+                <tr><td><code>SYS-501</code></td><td>Interconnects</td><td>Pin-to-pin connector existence, pin count mating, and cross-board GND-to-power polarity short detection.</td></tr>
+                <tr><td><code>SYS-502</code></td><td>Cable Harnesses</td><td>Temperature-adjusted ASTM B258 annealed copper resistance <code>R(T)</code>, IR voltage drop (mV), power loss (mW), and AWG ampacity headroom.</td></tr>
+                <tr><td><code>SYS-503</code></td><td>3D Enclosure</td><td>3D bounding-box clearance check across stacked PCBs, tall packages, shrouded connectors, and CNC/plastic housing walls &amp; ceiling.</td></tr>
+                <tr><td><code>SYS-504</code></td><td>Coupled Thermal</td><td>MNA per-board electrical dissipation coupled with enclosure surface convection &amp; forced airflow (<code>airflow_cfm</code>) to compute steady-state cavity &amp; peak junction temperature.</td></tr>
+              </tbody>
+            </table>
+          </div>
+
+          <h3>Deterministic 47-file System Release Bundle (<code>.release.zip</code>)</h3>
+          <p>
+            Generated identically from Browser Studio, Desktop Studio, MCP (<code>verify_system_assembly(include_release_bundle=true)</code>), and CLI (<code>opencircuit-engine system release-zip stacked --require-pass</code>): bundles <code>system_manifest.yaml</code>, 5-gate <code>system_signoff.md</code>, consolidated <code>system_bom.csv</code> &amp; <code>system_wirelist.csv</code>, combined AP214 <code>.assembly.step</code>, hierarchical <code>.system.cir</code> SPICE netlist, and per-board RS-274X CAM Gerbers, 3-page <code>.printpack.pdf</code>, offline <code>.ibom.html</code>, ISO-7200 <code>.schematic.svg</code> + <code>.assembly.svg</code>, KiCad 8/9 <code>.kicad_sch</code> + <code>.kicad_pcb</code>, <code>.subckt.cir</code>, <code>.canonical.v2.json</code>, and GNU <code>SHA256SUMS.txt</code>.
+          </p>
         </section>
       </article>
     </div>

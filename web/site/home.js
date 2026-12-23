@@ -208,7 +208,7 @@ part("agent", () => {
 
 /* ---------- export ---------- */
 const SHEETS = [["gtp", "Solder paste"], ["gto", "Outlines"], ["gtl", "Top copper"], ["gbl", "Bottom copper"], ["drl", "Drill"]];
-const OUT = [["Fabrication pack", "Gerber, drill, placement", "43.0 KB"], ["STEP model", "AP214", "528.5 KB"], ["IPC-2581", "one XML file", "78.8 KB"], ["KiCad schematic", ".kicad_sch", "94.6 KB"], ["KiCad board", ".kicad_pcb", "89.6 KB"], ["SPICE netlist", ".cir", "2.5 KB"], ["SPICE block", ".SUBCKT", "2.7 KB"], ["Parts list", ".csv", "1.8 KB"], ["Print pack", "PDF, 3 pages", "135.2 KB"], ["Schematic sheet", "SVG", "88.5 KB"], ["Assembly sheet", "SVG", "89.5 KB"], ["Design record", "canonical JSON", "45.2 KB"]];
+const OUT = [["Fabrication pack", "Gerber, drill, placement", "43.0 KB"], ["STEP model", "AP214", "528.5 KB"], ["IPC-2581", "one XML file", "78.8 KB"], ["KiCad schematic", ".kicad_sch", "94.6 KB"], ["KiCad board", ".kicad_pcb", "89.6 KB"], ["SPICE netlist", ".cir", "2.5 KB"], ["SPICE block", ".SUBCKT", "2.7 KB"], ["Parts list", ".csv", "1.8 KB"], ["Interactive list", "one offline page", "42.8 KB"], ["Print pack", "PDF, 3 pages", "135.2 KB"], ["Schematic sheet", "SVG", "88.5 KB"], ["Assembly sheet", "SVG", "89.5 KB"], ["Design record", "canonical JSON", "45.2 KB"]];
 part("export", async () => {
   $("#fout").innerHTML = OUT.map(([n, f, s]) => `<li><b>${n}</b><span>${f} <span class="fig">${s}</span></span></li>`).join("");
   const d = await board, box = $("#sheets");

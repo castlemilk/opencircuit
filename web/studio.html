@@ -10,6 +10,7 @@
   <link rel="stylesheet" href="./site/site.css" />
   <link rel="stylesheet" href="./site/studio.css" />
   <link rel="stylesheet" href="./site/pages.css" />
+  <link rel="stylesheet" href="./site/tour.css" />
   <script type="module" src="./site/motion.js"></script>
   <script src="./site/studio.js" defer></script>
 </head>
@@ -46,9 +47,16 @@
         <figure class="st-hero-media">
           <img src="./site/shots/desktop.webp" width="1600" height="1000" alt="The desktop app: a board in 3D in the middle, parts and nets on the left, the chosen part on the right and a live scope below" />
           <figcaption class="st-media-bar">
-            <span>Live wgpu viewport · 4-layer PWM driver with electron flow</span>
+            <span>The desktop app: a PWM driver running, with current moving in its copper</span>
           </figcaption>
         </figure>
+      </div>
+    </section>
+
+    <section class="tour" aria-labelledby="tour-h">
+      <div class="wrap">
+        <h2 id="tour-h" style="margin-bottom: 36px">One bench, start to finish.</h2>
+        <div class="bench" id="bench"></div>
       </div>
     </section>
 
@@ -180,7 +188,7 @@
             <figure class="st-band-media">
               <img src="./site/shots/desktop-frequency.webp" width="1600" height="1000" loading="lazy" alt="The desktop app looking down on a board, with its frequency response below" />
               <figcaption class="st-media-bar">
-                <span>Live DSO capture + movable EMI probe near MOSFET gate</span>
+                <span>The desktop app, with a sweep of gain and phase under the board</span>
               </figcaption>
             </figure>
           </article>
@@ -192,14 +200,14 @@
                 Define RF antenna keepouts, mechanical exclusions, and M2/M2.5/M3 mounting holes. OpenCircuit's octilinear detour router bends copper traces cleanly around <code>DRC-301</code> keepout boxes and verifies <code>DFM-302</code> annular ring clearances automatically.
               </p>
               <p>
-                Export production-ready RS-274X Gerbers, Excellon drill files, IPC-2581 rev B XML, STEP AP214 3D assemblies, KiCad <code>.kicad_pcb</code>, LCSC BOMs, and Pick-and-Place CSV directly from Studio or CLI.
+                Export RS-274X Gerbers, Excellon drill files, IPC-2581 rev B XML, STEP AP214 3D assemblies, KiCad <code>.kicad_pcb</code>, LCSC BOMs, and Pick-and-Place CSV directly from Studio or CLI.
               </p>
               <a href="./components.html" class="st-link-dark m-line">Explore 100 LCSC-mapped components →</a>
             </div>
             <figure class="st-band-media">
               <img src="./site/shots/desktop-copper.webp" alt="The copper view: traces drawn alone, with the parts list below" width="1600" height="1000" loading="lazy" />
               <figcaption class="st-media-bar">
-                <span>DRC-301: 0 violations · Octilinear detour around RF keepout</span>
+                <span>Copper view: the parts fade and the traces stay</span>
               </figcaption>
             </figure>
           </article>
@@ -332,5 +340,6 @@
   <div class="room"></div>
 </footer>
   <script type="module" src="./site/chrome.js"></script>
+<script type="module" src="./site/tour.js"></script>
 </body>
 </html>

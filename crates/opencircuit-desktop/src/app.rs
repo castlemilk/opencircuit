@@ -31,6 +31,32 @@ enum BottomTab {
     LabNotebook,
 }
 
+/// Where you are on the rail: one job at a time, in the order a board gets made.
+#[derive(Clone, Copy, PartialEq)]
+enum Place {
+    Draw,
+    Board,
+    Run,
+    Check,
+    Make,
+    File,
+    Notes,
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum LeftTab {
+    Parts,
+    Nets,
+    Library,
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum RightTab {
+    Part,
+    Look,
+    Share,
+}
+
 pub struct OpenCircuitApp {
     circuit: Circuit,
     active_preset: String,
@@ -49,6 +75,14 @@ pub struct OpenCircuitApp {
 
     viewport_tab: ViewportTab,
     bottom_tab: BottomTab,
+    place: Place,
+    left_tab: LeftTab,
+    right_tab: RightTab,
+    layer_up: usize,
+    show_left: bool,
+    show_right: bool,
+    faults: usize,
+    faults_at: f64,
     selected_component: Option<String>,
     probed_nets: BTreeSet<String>,
 
@@ -133,6 +167,14 @@ impl OpenCircuitApp {
             mesh_dirty: false,
             viewport_tab: ViewportTab::Hardware3D,
             bottom_tab: BottomTab::Oscilloscope,
+            place: Place::Board,
+            left_tab: LeftTab::Parts,
+            right_tab: RightTab::Part,
+            layer_up: 0,
+            show_left: true,
+            show_right: true,
+            faults: 0,
+            faults_at: -9.0,
             selected_component: Some("Q1".to_string()),
             probed_nets,
             scope_history: BTreeMap::new(),
@@ -540,7 +582,8 @@ impl eframe::App for OpenCircuitApp {
 
         self.top_bar(ctx);
         self.status_bar(ctx);
-        self.left_rail(ctx);
+        self.rail(ctx);
+        self.left_dock(ctx);
         self.inspector(ctx);
         self.dock(ctx);
         self.view_bar(ctx);

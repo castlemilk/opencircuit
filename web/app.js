@@ -5411,6 +5411,12 @@ function bindEvents(canvas) {
   };
 
   el("btn-export-bom").onclick = () => downloadText(`${state.circuit.id}_bom.csv`, state.engine.export_bom_csv(), "text/csv");
+  el("btn-export-ibom")?.addEventListener("click", () => {
+    if (!state.engine?.export_interactive_bom_html) return;
+    const html = state.engine.export_interactive_bom_html();
+    downloadText(`${state.circuit.id}.ibom.html`, html, "text/html");
+    setWhisper(`Saved the interactive parts list, ${(html.length / 1024).toFixed(1)} KB. It works offline.`);
+  });
   el("btn-export-spice").onclick = () => downloadText(`${state.circuit.id}.cir`, state.engine.export_spice_netlist(), "text/plain");
   el("btn-export-spice-subckt")?.addEventListener("click", () => {
     if (!state.engine?.export_spice_subckt) return;
@@ -7265,7 +7271,7 @@ function renderDrcPanel() {
   }
   const qDrc = el("btn-quick-drc");
   if (qDrc) {
-    qDrc.textContent = rep.passed ? `DRC ✓` : `DRC ${rep.error_count}E`;
+    qDrc.textContent = rep.passed ? "Checks pass" : `${rep.error_count} to fix`;
     qDrc.classList.toggle("has-err", !rep.passed);
   }
   el("drc-summary").textContent = rep.passed
@@ -7280,7 +7286,7 @@ function renderDrcPanel() {
   }
   box.innerHTML = rep.violations
     .map(
-      (v, i) => `<div class="drc-row ${v.severity}" data-idx="${i}"><span class="drc-code">${v.code}</span><span>${escapeHtml(plainRule(v.message))}</span></div>`,
+      (v, i) => { const [what, ...todo] = plainRule(v.message).split(/(?<=\.)\s+(?=[A-Z])/); return `<button type="button" class="drc-row oc-check ${v.severity === "error" ? "bad" : "near"}" data-idx="${i}">${icon("fault")}<b>${escapeHtml(what)}</b><span class="oc-num">${v.code}</span>${todo.length ? `<p>${escapeHtml(todo.join(" "))}</p>` : ""}</button>`; },
     )
     .join("");
   for (const row of box.querySelectorAll(".drc-row")) {
@@ -7562,12 +7568,11 @@ function renderCamPanel() {
     .map(
       (f, idx) => `<div class="cam-file-row">
         <div class="cam-file-meta">
-          <span class="cam-file-name mono">${f.filename}</span>
-          <span class="muted-sm">${f.layer_role}</span>
+          <b title="${f.filename}">${f.layer_role}</b>
         </div>
         <div class="cam-file-actions">
-          <button class="mini-btn" data-cam-view="${idx}">Inspect</button>
-          <button class="mini-btn" data-cam-dl="${idx}">Download</button>
+          <button class="mini-btn" data-cam-view="${idx}" aria-label="Look at ${f.layer_role}">Look</button>
+          <button class="mini-btn" data-cam-dl="${idx}" aria-label="Save ${f.layer_role}">Save</button>
         </div>
       </div>`,
     )
@@ -8795,6 +8800,15 @@ function buildCmdKCatalog() {
       keywords: "pdf print pack schematic assembly bom provenance export drawing iso32000",
       badge: "PDF",
       run: () => el("btn-export-printpack-pdf")?.click(),
+    },
+    {
+      group: "Files",
+      tag: "HTML",
+      title: "Save the interactive parts list",
+      sub: "One offline page for the workbench: tick parts off, and see where each one goes",
+      keywords: "ibom interactive bom html soldering assembly checklist bench export parts list",
+      badge: "HTML",
+      run: () => el("btn-export-ibom")?.click(),
     },
     {
       group: "Files",
@@ -12552,5 +12566,7 @@ async function runBrowserLeakAndPerfAudit(soakFrames = 75) {
 }
 
 window.__opencircuitProfile = runBrowserLeakAndPerfAudit;
+// The frame (design/studio.js) reads the open board from here. It never writes to it.
+window.__opencircuitState = state;
 
 boot();

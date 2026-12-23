@@ -1,0 +1,10 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>OpenCircuit screens</title>
+<link rel="icon" href="../assets/brand/opencircuit-mark.svg"><link rel="stylesheet" href="fonts.css"><link rel="stylesheet" href="tokens.css"><link rel="stylesheet" href="kit.css"><link rel="stylesheet" href="frame.css"><link rel="stylesheet" href="elements.css"><style>html{scroll-behavior:smooth;background:#060607}body{margin:0}</style></head><body class="oc"><div id="app"></div>
+<script type="module">
+import { SCREENS } from "./screens.js";
+import { sheet } from "./elements.js";
+import { start } from "./live.js";
+SCREENS.elements = (b) => sheet(b);
+const b = await (await fetch("../site/data/show-board.json")).json(), s = (n) => `../site/shots/v-${n}.webp`;
+window.go = start(document.getElementById("app"), b, { big: s("big"), hot: s("hot"), m1: s("studio"), m2: s("flex"), m3: s("breadboard"), m4: s("thermal"), m5: s("perfboard") });
+</script></body></html>

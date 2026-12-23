@@ -4094,6 +4094,18 @@ function bindEvents(canvas) {
         setWhisper(`Removed ${sel} (⌘Z to undo)`);
         return;
       }
+      if (sel && (e.key === "r" || e.key === "R") && !e.metaKey && !e.ctrlKey && !e.altKey) {
+        e.preventDefault();
+        if (state.engine?.align_components_json) {
+          state.circuit = JSON.parse(state.engine.align_components_json(JSON.stringify([sel]), "rotate_90"));
+          if (el("yaml-editor")) el("yaml-editor").value = state.engine.export_yaml();
+          refreshEngineeringReports();
+          renderSchematicSvg();
+          const rotComp = state.circuit.components.find((c) => c.id === sel);
+          setWhisper(`Rotated ${sel} → ${(rotComp?.rotation_deg ?? 0).toFixed(0)}° (3D + 2D synced)`);
+        }
+        return;
+      }
     }
 
     if (e.key === "Escape") {
@@ -4109,7 +4121,11 @@ function bindEvents(canvas) {
         setWhisper("Cleared caliper measurement");
       } else if (state.wiringPin) {
         state.wiringPin = null;
+        el("schematic-svg")?.querySelector("#sch-wire-rubberband")?.remove();
         renderSchematicSvg();
+        setWhisper("Cancelled 2D wire tool");
+      } else if (el("gerber-modal") && !el("gerber-modal").classList.contains("hidden")) {
+        closeGerberViewerModal();
       } else if (!el("flow-popover").classList.contains("hidden")) {
         el("flow-popover").classList.add("hidden");
         el("btn-flow-pop")?.classList.remove("active");
@@ -11063,6 +11079,13 @@ function wireProStudioFeatures() {
   });
   el("btn-open-review")?.addEventListener("click", openDesignReviewModal);
   el("btn-export-review")?.addEventListener("click", openDesignReviewModal);
+  el("btn-open-gerber-viewer")?.addEventListener("click", openGerberViewerModal);
+  el("btn-open-printpack-cam")?.addEventListener("click", () => el("btn-export-printpack-pdf")?.click());
+  el("btn-gerber-close")?.addEventListener("click", closeGerberViewerModal);
+  el("gerber-modal")?.addEventListener("click", (e) => {
+    if (e.target === el("gerber-modal")) closeGerberViewerModal();
+  });
+  el("btn-gerber-dl-zip")?.addEventListener("click", () => el("btn-export-fab-zip")?.click());
   el("btn-review-close")?.addEventListener("click", closeDesignReviewModal);
   el("review-modal")?.addEventListener("click", (e) => {
     if (e.target === el("review-modal")) closeDesignReviewModal();
@@ -11697,6 +11720,296 @@ function openDesignReviewModal() {
 
 function closeDesignReviewModal() {
   el("review-modal")?.classList.add("hidden");
+}
+
+// ===== INTERACTIVE RS-274X GERBER & EXCELLON DRILL 2D LAYER VIEWER =====
+const gerberViewState = {
+  layers: [],
+  cam: { cx: 0, cy: 0, zoom: 1.0, bw: 96, bh: 68 },
+  drag: null,
+  bound: false,
+};
+
+function parseRs274xToSvgParts(content, color, opacity = 0.82) {
+  const parts = [];
+  let decDigits = 4;
+  const fsMatch = content.match(/%FSLAX\d(\d)Y\d(\d)\*%/);
+  if (fsMatch) decDigits = parseInt(fsMatch[1], 10) || 4;
+  const scale = Math.pow(10, decDigits);
+
+  const apertures = new Map();
+  let curAp = { shape: "C", d: 0.25, w: 0.25, h: 0.25 };
+  let curX = 0;
+  let curY = 0;
+  let inRegion = false;
+  let regionPts = [];
+  let flashes = 0;
+  let draws = 0;
+
+  for (const rawLine of content.split(/\r?\n/)) {
+    const line = rawLine.trim();
+    if (!line || line.startsWith("G04")) continue;
+    const apC = line.match(/^%ADD(\d+)C,([0-9.]+)(?:X[0-9.]+)?\*%$/);
+    if (apC) {
+      const d = parseFloat(apC[2]) || 0.25;
+      apertures.set(parseInt(apC[1], 10), { shape: "C", d, w: d, h: d });
+      continue;
+    }
+    const apR = line.match(/^%ADD(\d+)R,([0-9.]+)X([0-9.]+)\*%$/);
+    if (apR) {
+      const w = parseFloat(apR[2]) || 0.6;
+      const h = parseFloat(apR[3]) || 0.6;
+      apertures.set(parseInt(apR[1], 10), { shape: "R", d: Math.max(w, h), w, h });
+      continue;
+    }
+    if (line.startsWith("%")) continue;
+    if (line.startsWith("G36")) {
+      inRegion = true;
+      regionPts = [];
+      continue;
+    }
+    if (line.startsWith("G37")) {
+      if (regionPts.length >= 3) {
+        parts.push(`<polygon points="${regionPts.map((p) => `${p[0].toFixed(3)},${p[1].toFixed(3)}`).join(" ")}" fill="${color}" fill-opacity="${(opacity * 0.45).toFixed(2)}" stroke="${color}" stroke-width="0.12"/>`);
+      }
+      inRegion = false;
+      regionPts = [];
+      continue;
+    }
+    const selAp = line.match(/^(?:G54)?D(\d+)\*$/);
+    if (selAp) {
+      const id = parseInt(selAp[1], 10);
+      if (id >= 10 && apertures.has(id)) curAp = apertures.get(id);
+      continue;
+    }
+    const coord = line.match(/^(?:X(-?\d+))?(?:Y(-?\d+))?(?:D0?([123]))?\*$/);
+    if (coord && (coord[1] !== undefined || coord[2] !== undefined)) {
+      const nx = coord[1] !== undefined ? parseInt(coord[1], 10) / scale : curX;
+      const ny = coord[2] !== undefined ? parseInt(coord[2], 10) / scale : curY;
+      const dcode = coord[3] || "1";
+      if (inRegion) {
+        regionPts.push([nx, ny]);
+      } else if (dcode === "1") {
+        draws += 1;
+        const sw = Math.max(0.1, curAp.d);
+        parts.push(`<line x1="${curX.toFixed(3)}" y1="${curY.toFixed(3)}" x2="${nx.toFixed(3)}" y2="${ny.toFixed(3)}" stroke="${color}" stroke-width="${sw.toFixed(3)}" stroke-linecap="round" stroke-opacity="${opacity}"/>`);
+      } else if (dcode === "3") {
+        flashes += 1;
+        if (curAp.shape === "R") {
+          parts.push(`<rect x="${(nx - curAp.w * 0.5).toFixed(3)}" y="${(ny - curAp.h * 0.5).toFixed(3)}" width="${curAp.w.toFixed(3)}" height="${curAp.h.toFixed(3)}" fill="${color}" fill-opacity="${opacity}"/>`);
+        } else {
+          parts.push(`<circle cx="${nx.toFixed(3)}" cy="${ny.toFixed(3)}" r="${(curAp.d * 0.5).toFixed(3)}" fill="${color}" fill-opacity="${opacity}"/>`);
+        }
+      }
+      curX = nx;
+      curY = ny;
+    }
+  }
+  return { svg: parts.join(""), draws, flashes, apertures: apertures.size };
+}
+
+function parseExcellonToSvgParts(content, color = "#38bdf8") {
+  const parts = [];
+  const tools = new Map();
+  let curDiam = 0.8;
+  let hits = 0;
+  for (const rawLine of content.split(/\r?\n/)) {
+    const line = rawLine.trim();
+    if (!line || line.startsWith(";")) continue;
+    const tdef = line.match(/^T(\d+)C([0-9.]+)/);
+    if (tdef) {
+      tools.set(parseInt(tdef[1], 10), parseFloat(tdef[2]) || 0.8);
+      continue;
+    }
+    const tsel = line.match(/^T(\d+)$/);
+    if (tsel) {
+      const id = parseInt(tsel[1], 10);
+      if (tools.has(id)) curDiam = tools.get(id);
+      continue;
+    }
+    const xy = line.match(/^X(-?[0-9.]+)Y(-?[0-9.]+)$/);
+    if (xy) {
+      const x = parseFloat(xy[1]);
+      const y = parseFloat(xy[2]);
+      if (Number.isFinite(x) && Number.isFinite(y)) {
+        hits += 1;
+        const r = Math.max(0.18, curDiam * 0.5);
+        parts.push(`<circle cx="${x.toFixed(3)}" cy="${y.toFixed(3)}" r="${r.toFixed(3)}" fill="#070b14" stroke="${color}" stroke-width="0.16"/>`);
+      }
+    }
+  }
+  return { svg: parts.join(""), draws: 0, flashes: hits, apertures: tools.size };
+}
+
+function gerberLayerStyle(filename, role) {
+  const low = `${filename} ${role}`.toLowerCase();
+  if (low.includes(".gtl") || low.includes("top copper")) return { color: "#ef4444", opacity: 0.86, side: "top" };
+  if (low.includes(".g1l") || low.includes("inner1") || low.includes("inner layer 1")) return { color: "#f59e0b", opacity: 0.72, side: "inner" };
+  if (low.includes(".g2l") || low.includes("inner2") || low.includes("inner layer 2")) return { color: "#a855f7", opacity: 0.72, side: "inner" };
+  if (low.includes(".gbl") || low.includes("bottom copper")) return { color: "#3b82f6", opacity: 0.82, side: "bottom" };
+  if (low.includes(".gts") || low.includes("top soldermask")) return { color: "#10b981", opacity: 0.45, side: "top" };
+  if (low.includes(".gbs") || low.includes("bottom soldermask")) return { color: "#14b8a6", opacity: 0.35, side: "bottom" };
+  if (low.includes(".gto") || low.includes("silkscreen")) return { color: "#f8fafc", opacity: 0.88, side: "top" };
+  if (low.includes(".gtp") || low.includes("paste")) return { color: "#94a3b8", opacity: 0.58, side: "top" };
+  if (low.includes(".gko") || low.includes("outline")) return { color: "#eab308", opacity: 0.98, side: "both" };
+  if (low.includes(".drl") || low.includes("drill")) return { color: "#38bdf8", opacity: 0.96, side: "both" };
+  return { color: "#cbd5e1", opacity: 0.65, side: "both" };
+}
+
+function applyGerberViewBox() {
+  const svg = el("gerber-svg");
+  if (!svg) return;
+  const c = gerberViewState.cam;
+  const vw = (c.bw + 16) / c.zoom;
+  const vh = (c.bh + 16) / c.zoom;
+  svg.setAttribute("viewBox", `${(c.cx - vw * 0.5).toFixed(2)} ${(c.cy - vh * 0.5).toFixed(2)} ${vw.toFixed(2)} ${vh.toFixed(2)}`);
+}
+
+function renderGerberViewerSvg() {
+  const svg = el("gerber-svg");
+  if (!svg) return;
+  const c = gerberViewState.cam;
+  const hw = c.bw * 0.5;
+  const hh = c.bh * 0.5;
+  let out = `<defs><pattern id="grb-grid" width="5" height="5" patternUnits="userSpaceOnUse"><path d="M 5 0 L 0 0 0 5" fill="none" stroke="rgba(148,163,184,0.09)" stroke-width="0.12"/></pattern></defs>`;
+  out += `<rect x="${(-hw - 40).toFixed(1)}" y="${(-hh - 40).toFixed(1)}" width="${(c.bw + 80).toFixed(1)}" height="${(c.bh + 80).toFixed(1)}" fill="url(#grb-grid)"/>`;
+  out += `<line x1="${(-hw - 8).toFixed(1)}" y1="0" x2="${(hw + 8).toFixed(1)}" y2="0" stroke="rgba(148,163,184,0.18)" stroke-width="0.14"/>`;
+  out += `<line x1="0" y1="${(-hh - 8).toFixed(1)}" x2="0" y2="${(hh + 8).toFixed(1)}" stroke="rgba(148,163,184,0.18)" stroke-width="0.14"/>`;
+  for (const layer of gerberViewState.layers) {
+    if (!layer.visible) continue;
+    out += `<g data-gerber-layer="${escapeHtml(layer.filename)}">${layer.svg}</g>`;
+  }
+  svg.innerHTML = out;
+  applyGerberViewBox();
+}
+
+function renderGerberLayerToggles() {
+  const list = el("gerber-layers-list");
+  if (!list) return;
+  list.innerHTML = gerberViewState.layers
+    .map(
+      (l, idx) => `<label style="display:flex;align-items:center;gap:7px;padding:4px 6px;border-radius:4px;cursor:pointer;font-size:10.5px;background:${l.visible ? "rgba(148,163,184,0.08)" : "transparent"}" class="mono">
+        <input type="checkbox" data-gerber-idx="${idx}" ${l.visible ? "checked" : ""} />
+        <span style="width:9px;height:9px;border-radius:2px;background:${l.color};flex-shrink:0"></span>
+        <span style="flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="${escapeHtml(l.role)}">${escapeHtml(l.filename)}</span>
+        <span class="muted-xs">${l.draws + l.flashes}</span>
+      </label>`,
+    )
+    .join("");
+  for (const cb of list.querySelectorAll("input[data-gerber-idx]")) {
+    cb.onchange = (e) => {
+      const i = parseInt(e.target.dataset.gerberIdx, 10);
+      if (gerberViewState.layers[i]) {
+        gerberViewState.layers[i].visible = e.target.checked;
+        renderGerberViewerSvg();
+      }
+    };
+  }
+}
+
+function openGerberViewerModal() {
+  const modal = el("gerber-modal");
+  if (!modal || !state.engine?.get_cam_package_json) return;
+  const pkg = JSON.parse(state.engine.get_cam_package_json());
+  const bw = pkg.board_width_mm || state.circuit?.board?.width_mm || 92;
+  const bh = pkg.board_height_mm || state.circuit?.board?.height_mm || 64;
+  gerberViewState.cam = { cx: 0, cy: 0, zoom: 1.0, bw, bh };
+
+  const plotFiles = (pkg.files || []).filter(
+    (f) => f.format === "RS-274X" || f.format === "Excellon" || /\.(gtl|gbl|g1l|g2l|gts|gbs|gto|gtp|gko|drl)$/i.test(f.filename),
+  );
+  gerberViewState.layers = plotFiles.map((f) => {
+    const st = gerberLayerStyle(f.filename, f.layer_role || "");
+    const parsed =
+      f.format === "Excellon" || f.filename.toLowerCase().endsWith(".drl")
+        ? parseExcellonToSvgParts(f.content || "", st.color)
+        : parseRs274xToSvgParts(f.content || "", st.color, st.opacity);
+    return {
+      filename: f.filename,
+      role: f.layer_role || f.format,
+      color: st.color,
+      side: st.side,
+      visible: true,
+      ...parsed,
+    };
+  });
+
+  if (el("gerber-board-sub")) {
+    el("gerber-board-sub").textContent = `${state.circuit?.name || pkg.circuit_id} · ${bw.toFixed(1)}×${bh.toFixed(1)}mm (${pkg.layer_count}L) · ${pkg.total_pads} pads · ${pkg.total_vias} vias · ${pkg.total_drill_hits} drills`;
+  }
+  if (el("gerber-stats-lbl")) {
+    el("gerber-stats-lbl").textContent = `${gerberViewState.layers.length} layers`;
+  }
+
+  if (!gerberViewState.bound) {
+    gerberViewState.bound = true;
+    const svg = el("gerber-svg");
+    svg?.addEventListener(
+      "wheel",
+      (e) => {
+        e.preventDefault();
+        const factor = e.deltaY < 0 ? 1.18 : 1 / 1.18;
+        gerberViewState.cam.zoom = Math.max(0.4, Math.min(18.0, gerberViewState.cam.zoom * factor));
+        applyGerberViewBox();
+      },
+      { passive: false },
+    );
+    svg?.addEventListener("pointerdown", (e) => {
+      gerberViewState.drag = { x: e.clientX, y: e.clientY };
+      svg.style.cursor = "grabbing";
+    });
+    window.addEventListener("pointermove", (e) => {
+      if (modal.classList.contains("hidden")) return;
+      const rect = svg?.getBoundingClientRect();
+      if (rect && rect.width > 0 && (e.target === svg || svg?.contains(e.target))) {
+        const c = gerberViewState.cam;
+        const vw = (c.bw + 16) / c.zoom;
+        const vh = (c.bh + 16) / c.zoom;
+        const mx = c.cx + ((e.clientX - rect.left) / rect.width - 0.5) * vw;
+        const my = c.cy + ((e.clientY - rect.top) / rect.height - 0.5) * vh;
+        if (el("gerber-cursor-mm")) el("gerber-cursor-mm").textContent = `X: ${mx.toFixed(2)} · Y: ${my.toFixed(2)} mm`;
+      }
+      if (!gerberViewState.drag || !rect) return;
+      const c = gerberViewState.cam;
+      const vw = (c.bw + 16) / c.zoom;
+      const vh = (c.bh + 16) / c.zoom;
+      c.cx -= ((e.clientX - gerberViewState.drag.x) / Math.max(1, rect.width)) * vw;
+      c.cy -= ((e.clientY - gerberViewState.drag.y) / Math.max(1, rect.height)) * vh;
+      gerberViewState.drag = { x: e.clientX, y: e.clientY };
+      applyGerberViewBox();
+    });
+    window.addEventListener("pointerup", () => {
+      if (gerberViewState.drag) {
+        gerberViewState.drag = null;
+        if (svg) svg.style.cursor = "grab";
+      }
+    });
+    el("btn-gerber-fit")?.addEventListener("click", () => {
+      gerberViewState.cam.cx = 0;
+      gerberViewState.cam.cy = 0;
+      gerberViewState.cam.zoom = 1.0;
+      applyGerberViewBox();
+    });
+    const setPreset = (mode) => {
+      for (const l of gerberViewState.layers) {
+        l.visible = mode === "all" || l.side === "both" || l.side === mode;
+      }
+      renderGerberLayerToggles();
+      renderGerberViewerSvg();
+    };
+    el("btn-gerber-preset-all")?.addEventListener("click", () => setPreset("all"));
+    el("btn-gerber-preset-top")?.addEventListener("click", () => setPreset("top"));
+    el("btn-gerber-preset-bot")?.addEventListener("click", () => setPreset("bottom"));
+  }
+
+  renderGerberLayerToggles();
+  renderGerberViewerSvg();
+  modal.classList.remove("hidden");
+  setWhisper(`Opened RS-274X Gerber Viewer (${gerberViewState.layers.length} CAM layers parsed)`);
+}
+
+function closeGerberViewerModal() {
+  el("gerber-modal")?.classList.add("hidden");
 }
 
 // ============================================================================

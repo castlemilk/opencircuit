@@ -1297,6 +1297,10 @@
                   <button id="btn-export-png" class="btn-hairline">Render .PNG</button>
                   <button id="btn-export-review" class="btn-hairline">Sign-Off Dossier</button>
                 </div>
+                <div class="action-row-2" style="margin-top:0;margin-bottom:8px">
+                  <button id="btn-open-gerber-viewer" class="btn-solid" title="Visually inspect exported RS-274X Gerber copper, mask, silkscreen, outline &amp; Excellon drill layers">Inspect Gerbers (2D)</button>
+                  <button id="btn-open-printpack-cam" class="btn-hairline" title="Download 3-page ISO-32000 PDF Print Pack">Print Pack .PDF</button>
+                </div>
                 <div id="cam-summary-box" class="mono-box" style="margin-top:0;margin-bottom:8px"></div>
                 <div id="cam-files-list" class="cam-files-list"></div>
                 <pre id="cam-preview-pre" class="cam-preview mono hidden"></pre>
@@ -2027,6 +2031,50 @@
               <span id="review-bom-lbl" class="mono muted-xs">—</span>
             </div>
             <pre id="review-md-pre" class="mcp-code review-md-pre mono"></pre>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Interactive RS-274X Gerber & Excellon Drill 2D Manufacturing Layer Viewer -->
+  <div id="gerber-modal" class="catalog-backdrop hidden" aria-label="RS-274X Gerber & Excellon Drill Viewer">
+    <div class="mcp-dialog" style="max-width:1120px">
+      <div class="catalog-head">
+        <div class="catalog-head-left">
+          <div class="catalog-head-badge mono">RS-274X</div>
+          <div>
+            <h2 class="catalog-h2">Gerber &amp; Excellon CAM Layer Viewer</h2>
+            <p id="gerber-board-sub" class="catalog-sub">Live RS-274X aperture/draw/region &amp; Excellon drill inspection before fab release.</p>
+          </div>
+        </div>
+        <div class="catalog-head-right">
+          <span id="gerber-cursor-mm" class="mono muted-xs" style="min-width:128px;text-align:right">X: 0.00 · Y: 0.00 mm</span>
+          <button id="btn-gerber-preset-all" class="mini-btn mono">All</button>
+          <button id="btn-gerber-preset-top" class="mini-btn mono">Top</button>
+          <button id="btn-gerber-preset-bot" class="mini-btn mono">Bottom</button>
+          <button id="btn-gerber-fit" class="mini-btn mono">Fit</button>
+          <button id="btn-gerber-dl-zip" class="btn-solid mono" style="padding:4px 10px;font-size:11px">Fab .ZIP</button>
+          <button id="btn-gerber-close" class="icon-btn" aria-label="Close Gerber Viewer">
+            <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5">
+              <line x1="3" y1="3" x2="13" y2="13"/><line x1="13" y1="3" x2="3" y2="13"/>
+            </svg>
+          </button>
+        </div>
+      </div>
+      <div class="mcp-body" style="grid-template-columns:250px 1fr;gap:12px">
+        <div class="mcp-col">
+          <div class="mcp-card" style="height:100%">
+            <div class="mcp-card-head">
+              <span class="prop-title">CAM Layers</span>
+              <span id="gerber-stats-lbl" class="mono muted-xs">—</span>
+            </div>
+            <div id="gerber-layers-list" style="display:flex;flex-direction:column;gap:5px;padding:6px 0;max-height:480px;overflow:auto"></div>
+          </div>
+        </div>
+        <div class="mcp-col">
+          <div class="mcp-card" style="padding:0;overflow:hidden;background:#070b14;border:1px solid rgba(148,163,184,0.22)">
+            <svg id="gerber-svg" style="width:100%;height:500px;display:block;cursor:grab;user-select:none" viewBox="-60 -45 120 90"></svg>
           </div>
         </div>
       </div>

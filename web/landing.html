@@ -1,637 +1,183 @@
 <!DOCTYPE html>
-<html lang="en" data-curve="out" data-heading-reveal="words" data-picture-reveal="fade" data-hovers="colour" data-type="software">
+<html lang="en">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <meta name="page-type" content="software" />
-  <meta name="site-kind" content="software" />
-  <title>OpenCircuit — Hardware CAD, simulated live</title>
-  <meta name="description" content="Open-source Rust and WebGPU hardware CAD engine, real-time nonlinear circuit simulator, oscilloscope sampler, polyglot SDKs, and 20-tool MCP server." />
-  <link rel="icon" type="image/svg+xml" href="./assets/brand/opencircuit-mark.svg" />
-  <script>
-    document.documentElement.classList.add("m-enter", "sc-js");
-    window.addEventListener("DOMContentLoaded", function () {
-      setTimeout(function () {
-        document.documentElement.classList.add("m-enter-done", "sc-safe");
-      }, 2200);
-    }, { once: true });
-  </script>
-  <link rel="stylesheet" href="./site/font.css" />
-  <link rel="stylesheet" href="./site/motion.css" />
-  <link rel="stylesheet" href="./site/mast.css" />
-  <link rel="stylesheet" href="./site/landing.css" />
-  <script src="./site/mast.js" defer></script>
-  <script type="module" src="./site/motion.js"></script>
-  <script src="./site/landing.js" defer></script>
+  <title>OpenCircuit</title>
+  <meta name="claude:search" content="Landing page for OpenCircuit, an open source tool for designing circuit boards from one text file. Shows a ray traced board whose traces and lamps run live, the board coming apart into its layers, a live scope, Gerber plots, agent tools and export formats. Near black and white with metal colours for copper layers." />
+  <meta name="description" content="OpenCircuit is an open source tool to define, edit, simulate and export circuit boards from one text file, in the browser, on the desktop, in code or through an agent." />
+  <meta name="theme-color" content="#060607" />
+  <link rel="icon" href="./assets/brand/opencircuit-mark.svg" type="image/svg+xml" />
+  <link rel="stylesheet" href="./site/site.css" />
+  <link rel="stylesheet" href="./site/home.css" />
+  <link rel="stylesheet" href="./site/tour.css" />
 </head>
 <body>
-  <!-- SHARED FLOATING PILL MASTHEAD -->
-  <header class="oc-mast">
-    <div class="oc-mast-inner">
-      <a class="oc-brand" href="#hero" aria-label="OpenCircuit home">
-        <img src="./assets/brand/opencircuit-mark.svg" width="24" height="24" alt="" aria-hidden="true" />
-        <span>OpenCircuit</span>
-      </a>
+<a class="skip" href="#main">Skip to the page</a>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
+  <symbol id="mark" viewBox="3 4 60 56"><path fill="currentColor" d="M58 24.5V21.2L42.8 6H21.2L6 21.2v21.6L21.2 58h21.6L58 42.8v-3.3h-8L39.5 50h-15L14 39.5v-15L24.5 14h15L50 24.5z"/><circle class="dot" fill="currentColor" cx="54" cy="32" r="5.6"/><path class="bar" fill="currentColor" d="M50 24h8v16h-8z"/></symbol>
+</defs></svg>
 
-      <nav class="oc-nav" aria-label="Primary navigation">
-        <details class="oc-mast-menu" open>
-          <summary class="oc-menu-trigger">Menu <i class="oc-mast-chevron" aria-hidden="true"></i></summary>
-          <div class="oc-mast-links">
-            <details class="oc-mast-group" name="oc-sections">
-              <summary class="oc-mast-link">Studio <i class="oc-mast-chevron" aria-hidden="true"></i></summary>
-              <div class="oc-flyout">
-                <div class="oc-fly-panel">
-                  <div class="oc-fly-index">
-                    <a href="./studio.html" class="oc-fly-row" data-preview-img="./site/media/seam-studio-pbr.jpg" data-preview-caption="Studio features & downloads">
-                      <span class="oc-fly-thumb"><img src="./site/media/seam-studio-pbr.jpg" alt="" width="46" height="46" loading="lazy" /></span>
-                      <span><strong>Studio &amp; Downloads</strong><small>Native Rust desktop app, WebGPU browser CAD &amp; OS matrix.</small></span>
-                    </a>
-                    <a href="#studio-anatomy" class="oc-fly-row" data-preview-img="./site/media/seam-xray-copper.jpg" data-preview-caption="Inspect 3D workspace anatomy">
-                      <span class="oc-fly-thumb"><img src="./site/media/seam-xray-copper.jpg" alt="" width="46" height="46" loading="lazy" /></span>
-                      <span><strong>3D Workspace Anatomy</strong><small>Project sidebar, live PBR viewport, DSO &amp; BOM inspector.</small></span>
-                    </a>
-                    <a href="#optics" class="oc-fly-row" data-preview-img="./site/media/sub-breadboard.jpg" data-preview-caption="Switch optics & substrates">
-                      <span class="oc-fly-thumb"><img src="./site/media/sub-breadboard.jpg" alt="" width="46" height="46" loading="lazy" /></span>
-                      <span><strong>Optics &amp; Substrates</strong><small>5 real-time HDR shaders across PCB, breadboard, perf &amp; flex.</small></span>
-                    </a>
-                    <a href="#precision" class="oc-fly-row" data-preview-img="./site/media/bench-macro-probe.jpg" data-preview-caption="Probe DSO & EMC noise">
-                      <span class="oc-fly-thumb"><img src="./site/media/bench-macro-probe.jpg" alt="" width="46" height="46" loading="lazy" /></span>
-                      <span><strong>DSO &amp; EMC Noise Lab</strong><small>Triggered oscilloscope, Hann FFT &amp; movable EMI probes.</small></span>
-                    </a>
-                    <a class="oc-fly-all" href="#platform">Explore all 4 OpenCircuit views <span aria-hidden="true">→</span></a>
-                  </div>
-                  <a class="oc-fly-feature" href="./studio.html">
-                    <span class="oc-fly-preview-box"><img src="./site/media/seam-studio-pbr.jpg" alt="" width="320" height="200" loading="lazy" /></span>
-                    <span class="oc-fly-caption"><span class="oc-fly-caption-text">Studio features &amp; downloads</span><span aria-hidden="true">↗</span></span>
-                  </a>
-                </div>
-              </div>
-            </details>
+<header class="top" id="top">
+  <div class="wrap">
+    <a class="brand" href="./landing.html" aria-label="OpenCircuit home"><svg class="mark" viewBox="3 4 60 56" aria-hidden="true"><path fill="currentColor" d="M58 24.5V21.2L42.8 6H21.2L6 21.2v21.6L21.2 58h21.6L58 42.8v-3.3h-8L39.5 50h-15L14 39.5v-15L24.5 14h15L50 24.5z"/><circle class="dot" fill="currentColor" cx="54" cy="32" r="5.6"/><path class="bar" fill="currentColor" d="M50 24h8v16h-8z"/></svg><span>opencircuit</span></a>
+    <nav aria-label="Main">
+      <a href="./studio.html">Studio</a><a href="./components.html">Parts</a><a href="./spec.html">Spec</a><a href="./mcp.html">Agents</a><a href="./docs.html">Docs</a><a href="https://github.com/castlemilk/opencircuit">GitHub</a>
+    </nav>
+    <a class="btn small" href="./index.html">Open the studio</a>
+    <button class="menu" type="button" aria-label="Menu" aria-expanded="false" aria-controls="top"><i></i></button>
+  </div>
+</header>
 
-            <a class="oc-mast-link" href="./components.html">Components</a>
-            <a class="oc-mast-link" href="./spec.html">Spec</a>
-            <a class="oc-mast-link" href="./docs.html">Docs</a>
-            <a class="oc-mast-link" href="./mcp.html">
-              <span class="oc-mast-icon" aria-hidden="true">
-                <svg width="11" height="11" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8">
-                  <circle cx="3.5" cy="4" r="2" />
-                  <circle cx="3.5" cy="12" r="2" />
-                  <circle cx="12.5" cy="8" r="2" />
-                  <path d="M5.5 4h2.5l2.5 4M5.5 12h2.5l2.5-4" />
-                </svg>
-              </span>
-              <span>Circuit MCP</span>
-            </a>
-          </div>
-        </details>
-      </nav>
-
-      <a class="oc-mast-launch" href="./index.html">Open Studio <span class="oc-launch-arrow" aria-hidden="true">↗</span></a>
+<main id="main">
+  <section class="hero" id="hero">
+    <div class="shot"><img src="./site/board/hero.webp" width="1920" height="1080" fetchpriority="high" alt="A matte black circuit board in low light. Six traces squeeze together, fan out through rows of small parts and end at six glowing lamps." /><canvas aria-hidden="true"></canvas></div>
+    <div class="wrap">
+      <h1>Circuits,<br />written down.</h1>
+      <p class="lead">OpenCircuit is an open source tool for circuit boards. One text file holds the whole design. Edit it, simulate it, check it and send it out to be made, in your browser, on your desktop, from code or through an agent.</p>
+      <div class="acts"><a class="btn" href="./index.html">Open the studio</a><a class="btn quiet" href="https://github.com/castlemilk/opencircuit">View the source</a></div>
     </div>
-  </header>
-
-  <main>
-    <!-- 1. HERO OPENING (Taste Skill 2.6 exploded + data-enter="rise" + subtle 3D pointer parallax) -->
-    <section class="hero ts-exploded" id="hero" data-enter="rise" aria-label="OpenCircuit overview">
-
-      <div class="work hero-stage" data-enter-media>
-        <figure class="hero-assembly" id="hero-tilt-stage">
-          <img
-            src="./site/media/hero-exploded-pcb.jpg"
-            width="1360"
-            height="742"
-            alt="Exploded four-layer matte-obsidian printed circuit board with aluminum heatsink, brushed copper routing layer, woven FR4 core, and gold ground plane"
-            fetchpriority="high"
-          />
-          <figcaption class="fact-line">4-layer FR4 · 3.6 µs solver · 120 FPS WebGPU</figcaption>
-        </figure>
-      </div>
-
-      <h1 class="title">Hardware CAD, simulated live.</h1>
-
-      <p class="context">
-        Design multi-layer PCBs and solderless breadboards in Rust and WebGPU, solve nonlinear physics at 120 FPS, and export fabrication files.
-      </p>
-
-      <div class="action hero-actions">
-        <a href="./index.html" class="ts-button btn m-roll">Open Studio</a>
-        <a href="./docs.html" class="quiet-link m-line">Read documentation</a>
-      </div>
-    </section>
-
-    <div class="ts-flow">
-      <!-- 2. PINNED CHAPTERS (4-beat scroll-driven hardware progression) -->
-      <section class="piece-chapters" id="workflow" data-scroll="steps" aria-labelledby="workflow-heading">
-        <div class="chapters-shell">
-          <div class="chapters-col">
-            <h2 id="workflow-heading" class="heading ts-title" data-reveal="heading">One board model from schematic to copper</h2>
-            <p class="chapters-intro">
-              Traditional EDA splits schematic capture, SPICE simulation, and 3D layout across separate files. OpenCircuit solves the copper board you edit.
-            </p>
-            <ol class="chapters-list">
-              <li class="chapter-item is-active" data-step>
-                <span class="chapter-index" aria-hidden="true">Step 1</span>
-                <h3>Place parts and see live current</h3>
-                <p>Edit resistors, MOSFETs, and switches while the nonlinear MNA solver drives LED bloom and branch current paths in real time.</p>
-                <div class="chapter-media" data-step-media>
-                  <img
-                    src="./site/media/seam-studio-pbr.jpg"
-                    width="1440"
-                    height="852"
-                    alt="Studio PBR WebGPU render of the MOSFET PWM LED driver board on matte solder mask"
-                    loading="lazy"
-                  />
-                </div>
-              </li>
-              <li class="chapter-item" data-step>
-                <span class="chapter-index" aria-hidden="true">Step 2</span>
-                <h3>Peel the stackup into X-Ray Copper</h3>
-                <p>Inspect inner L1 and L4 copper planes, plated through-hole vias, and trace current density while the transient simulation keeps running.</p>
-                <div class="chapter-media" data-step-media>
-                  <img
-                    src="./site/media/seam-xray-copper.jpg"
-                    width="1440"
-                    height="852"
-                    alt="X-Ray Copper WebGPU view revealing internal copper traces, vias, and active current density"
-                    loading="lazy"
-                  />
-                </div>
-              </li>
-              <li class="chapter-item" data-step>
-                <span class="chapter-index" aria-hidden="true">Step 3</span>
-                <h3>Read junction temperature on copper</h3>
-                <p>Coupled RC junction-to-ambient thermal math projects heat directly onto power semiconductors and resistive loads as duty cycles shift.</p>
-                <div class="chapter-media" data-step-media>
-                  <img
-                    src="./site/media/seam-thermal.jpg"
-                    width="1440"
-                    height="852"
-                    alt="Thermal Vision WebGPU heat map across the power MOSFET and load resistors"
-                    loading="lazy"
-                  />
-                </div>
-              </li>
-              <li class="chapter-item" data-step>
-                <span class="chapter-index" aria-hidden="true">Step 4</span>
-                <h3>Detour copper around RF keepouts</h3>
-                <p>Drop a 2.4 GHz antenna keepout or M3 mounting hole over an existing layout. Smart Auto-Fix moves parts and detours traces to zero DRC-301 errors.</p>
-                <div class="chapter-media" data-step-media>
-                  <img
-                    src="./site/media/keepout-detour-clean.jpg"
-                    width="1440"
-                    height="900"
-                    alt="OpenCircuit Studio after keepout-aware autorouting cleared all DRC-301 violations"
-                    loading="lazy"
-                  />
-                </div>
-              </li>
-            </ol>
-          </div>
-
-          <div class="chapters-stage-col">
-            <div class="chapters-sticky">
-              <div class="chapters-viewport" data-stage aria-hidden="true"></div>
-              <div class="chapters-meter" aria-hidden="true">
-                <span id="chapter-counter">1 / 4</span>
-                <div class="chapters-track"><div id="chapter-bar" class="chapters-bar"></div></div>
-              </div>
-            </div>
-          </div>
-        </div>
-      </section>
-
-      <!-- 3. THE BIG MOMENT (Dealt Scene: window-names-its-parts — 3D CSS Tier Lift-Apart of OpenCircuit Studio) -->
-      <section class="piece-anatomy" id="studio-anatomy" data-signature data-own="studio-anatomy" aria-labelledby="wn-h">
-        <div class="wn-track" id="wn-track">
-          <div class="wn-stage">
-            <div class="wn-view">
-              <div class="wn-window" id="wn-window" role="img" aria-label="OpenCircuit Studio workspace showing project header, layer stackup sidebar, live solver telemetry, active MOSFET and keepout rows, and CAM export buttons">
-                <div class="wn-part wn-frame" data-ui aria-hidden="true"></div>
-
-                <div class="wn-part oc-head" data-part="project-bar" data-tier="1" data-ui data-crop>
-                  <p><b>Audio Amp Rev B</b> <span>MOSFET PWM LED Driver · 96 × 64 mm</span></p>
-                </div>
-
-                <div class="wn-part oc-search" data-part="cmdk" data-tier="2" data-ui data-crop>
-                  <p>⌘K Search 100 parts, nets, shaders</p>
-                </div>
-
-                <div class="wn-part oc-side" data-part="stackup" data-tier="1" data-ui data-crop>
-                  <ul>
-                    <li><b>L1 Top Cu</b><span>35 µm</span></li>
-                    <li><span>L2 GND Plane</span><span>Solid</span></li>
-                    <li><span>L3 PWR Plane</span><span>12 V</span></li>
-                    <li><span>L4 Bot Cu</span><span>35 µm</span></li>
-                    <li><b>Q1 IRLZ44N</b><span>ON</span></li>
-                    <li><span>R4 220 Ω</span><span>±1%</span></li>
-                    <li><span>LED1 Cyan</span><span>2.1 V</span></li>
-                    <li><span>KO1 2.4 GHz</span><span>Clear</span></li>
-                  </ul>
-                </div>
-
-                <div class="wn-part oc-fig oc-fig-1" data-part="solver" data-tier="2" data-ui>
-                  <p class="oc-k">MNA step</p>
-                  <p class="oc-v">3.6 µs</p>
-                  <p class="oc-s">253k steps/s</p>
-                </div>
-
-                <div class="wn-part oc-fig oc-fig-2" data-part="frame" data-tier="2" data-ui>
-                  <p class="oc-k">WebGPU rate</p>
-                  <p class="oc-v">120 FPS</p>
-                  <p class="oc-s">4 KB patch</p>
-                </div>
-
-                <div class="wn-part oc-fig oc-fig-3" data-part="drc" data-tier="2" data-ui>
-                  <p class="oc-k">DRC rules</p>
-                  <p class="oc-v">0 errors</p>
-                  <p class="oc-s">DRC-301 clear</p>
-                </div>
-
-                <div class="wn-part oc-row oc-row-1" data-part="mosfet" data-tier="3" data-ui>
-                  <b>Q1 · IRLZ44N MOSFET</b>
-                  <span>Gate 5.0 V PWM · RDS(on) 22 mΩ</span>
-                  <b>24.2 mA</b>
-                </div>
-
-                <div class="wn-part oc-row oc-row-2" data-part="dso" data-tier="3" data-ui>
-                  <b>DSO Probe · DRAIN net</b>
-                  <span>Rising trigger 2.5 V · Hann FFT 1.2% THD</span>
-                  <b>11.4 mW</b>
-                </div>
-
-                <div class="wn-part oc-row oc-row-3" data-part="keepout" data-tier="3" data-ui>
-                  <b>KO1 · 2.4 GHz RF Keepout</b>
-                  <span>Octilinear detour · 0.85 mm clearance</span>
-                  <b>Pass</b>
-                </div>
-
-                <div class="wn-part oc-row oc-row-4" data-part="emc" data-tier="3" data-ui data-crop>
-                  <b>EMI1 · Spatial Noise Probe</b>
-                  <span>16 mm radius · 1/r² trace coupling</span>
-                  <b>96 dB SNR</b>
-                </div>
-
-                <div class="wn-part oc-status" data-part="sse" data-tier="3" data-ui data-crop>
-                  <p>MCP live sync · 22 tools</p>
-                </div>
-
-                <div class="wn-part oc-btn oc-autofix" data-part="autofix" data-tier="4" data-ui>
-                  <p>Auto-Fix DRC</p>
-                </div>
-
-                <div class="wn-part oc-btn oc-export" data-part="cam" data-tier="4" data-ui>
-                  <p>Export Fab ZIP</p>
-                </div>
-              </div>
-            </div>
-
-            <div class="wn-copy">
-              <h2 class="wn-heading ts-title" id="wn-h">Every part answers the live circuit</h2>
-              <p class="wn-lead">Scroll to lift the live workspace apart by depth tier and inspect each subsystem in place.</p>
-              <ul class="wn-list" id="wn-list">
-                <li class="wn-slot" data-part="project-bar" data-crop><span class="wn-name">Switch boards in a project with auto-save</span></li>
-                <li class="wn-slot" data-part="stackup" data-crop><span class="wn-name">Peel four copper layers apart live</span></li>
-                <li class="wn-slot" data-part="solver"><span class="wn-name">Solve nonlinear MOSFET physics in 3.6 µs</span></li>
-                <li class="wn-slot" data-part="mosfet"><span class="wn-name">Inspect live branch current and heat</span></li>
-                <li class="wn-slot" data-part="dso"><span class="wn-name">Trigger a dual-channel DSO on any part</span></li>
-                <li class="wn-slot" data-part="frame"><span class="wn-name">Patch GPU uniforms with zero vertex writes</span></li>
-                <li class="wn-slot" data-part="cmdk" data-crop><span class="wn-name">Search 100 datasheet parts from one bar</span></li>
-                <li class="wn-slot" data-part="keepout"><span class="wn-name">Detour copper around RF keepout zones</span></li>
-                <li class="wn-slot" data-part="drc"><span class="wn-name">Verify courtyard and standoff clearances</span></li>
-                <li class="wn-slot" data-part="emc" data-crop><span class="wn-name">Drop movable EMI probes onto traces</span></li>
-                <li class="wn-slot" data-part="sse" data-crop><span class="wn-name">Sync AI agent edits live over SSE</span></li>
-                <li class="wn-slot" data-part="autofix"><span class="wn-name">Clear overlapping parts in one click</span></li>
-                <li class="wn-slot" data-part="cam"><span class="wn-name">Export Gerbers, drills, STEP, and BOM</span></li>
-              </ul>
-            </div>
-          </div>
-        </div>
-      </section>
-
-      <!-- 4. PLATFORM ARCHITECTURE (Four Distinct Product Surfaces) -->
-      <section class="piece-platform" id="platform" aria-labelledby="platform-heading">
-        <div class="platform-shell">
-          <div class="platform-head">
-            <h2 id="platform-heading" class="heading ts-title" data-reveal="heading">Four surfaces built on one engine</h2>
-            <p class="platform-intro">
-              Use the browser WebGPU Studio directly, script boards in code, or connect an AI agent to all 20 Rust EDA tools.
-            </p>
-          </div>
-          <div class="platform-list m-rows">
-            <a href="./studio.html" class="platform-row m-nudge">
-              <span class="platform-thumb"><img src="./site/media/seam-studio-pbr.jpg" alt="" width="120" height="75" loading="lazy" /></span>
-              <span class="platform-body">
-                <strong>OpenCircuit Studio &amp; Downloads</strong>
-                <span>Browser WebGPU and native Rust desktop CAD (Metal, Vulkan, DX12) with 5 optics, DSO probing, and CAM exports.</span>
-              </span>
-              <span class="platform-cta">Studio &amp; OS support <span class="m-arrow" aria-hidden="true">→</span></span>
-            </a>
-
-            <a href="./components.html" class="platform-row m-nudge">
-              <span class="platform-thumb"><img src="./site/media/rf-shield-detail.jpg" alt="" width="120" height="75" loading="lazy" /></span>
-              <span class="platform-body">
-                <strong>100-Part Component Library</strong>
-                <span>Explore normalized ESP32, STM32, MOSFET, PMIC, and passive specs with ratings, pinouts, LCSC sourcing, and live YAML/JSON export.</span>
-              </span>
-              <span class="platform-cta">Browse library <span class="m-arrow" aria-hidden="true">→</span></span>
-            </a>
-
-            <a href="./spec.html" class="platform-row m-nudge">
-              <span class="platform-thumb"><img src="./site/media/seam-xray-copper.jpg" alt="" width="120" height="75" loading="lazy" /></span>
-              <span class="platform-body">
-                <strong>The OpenCircuit Specification</strong>
-                <span>Formal reference and interactive schema validator for declarative <code>opencircuit: v1</code> boards and <code>ocspec/v1</code> components.</span>
-              </span>
-              <span class="platform-cta">Read &amp; validate spec <span class="m-arrow" aria-hidden="true">→</span></span>
-            </a>
-
-            <a href="./mcp.html" class="platform-row m-nudge">
-              <span class="platform-thumb"><img src="./site/media/keepout-detour-clean.jpg" alt="" width="120" height="75" loading="lazy" /></span>
-              <span class="platform-body">
-                <strong>Circuit MCP Setup &amp; Usage</strong>
-                <span>22 native Rust tools, LLM circuit synthesis, workflow recipes, live JSON-RPC runner, and Streamable HTTP SSE sync for Claude Code, Codex, and Cursor.</span>
-              </span>
-              <span class="platform-cta">Setup &amp; docs <span class="m-arrow" aria-hidden="true">→</span></span>
-            </a>
-          </div>
-        </div>
-      </section>
-
-      <!-- 5. INTERACTIVE OPTICS & SUBSTRATE BENCH (FLIP Sliding Tabs + Crossfade) -->
-      <section class="piece-3" id="optics" data-own="optics-switcher" aria-labelledby="modes-heading">
-        <h2 id="modes-heading" class="heading ts-title" data-reveal="heading">Switch optics or substrate live</h2>
-
-        <div class="work interactive-stage">
-          <div class="stage-viewport" id="stage-viewport">
-            <img
-              id="stage-preview-img"
-              src="./site/media/seam-studio-pbr.jpg"
-              width="1440"
-              height="852"
-              alt="Studio PBR hardware render of MOSFET PWM LED Driver"
-              loading="lazy"
-            />
-          </div>
-          <p id="stage-preview-caption" class="stage-caption" aria-live="polite">
-            Studio PBR — Physically shaded FR4 solder mask, brushed ENIG gold pads, and optical LED bloom.
-          </p>
-        </div>
-
-        <div class="action stage-controls">
-          <div class="control-group">
-            <span class="control-label">Render optics</span>
-            <div class="choice-row tabs m-tabs" id="shader-choices" role="tablist" aria-label="Render optics">
-              <button type="button" role="tab" aria-selected="true" class="tab choice-btn active" data-img="./site/media/seam-studio-pbr.jpg" data-cap="Studio PBR — Physically shaded FR4 solder mask, brushed ENIG gold pads, and optical LED bloom.">Studio PBR</button>
-              <button type="button" role="tab" aria-selected="false" class="tab choice-btn" data-img="./site/media/seam-xray-copper.jpg" data-cap="X-Ray Copper — Translucent dielectric revealing L1/L4 copper traces, plated vias, and live current density.">X-Ray Copper</button>
-              <button type="button" role="tab" aria-selected="false" class="tab choice-btn" data-img="./site/media/seam-thermal.jpg" data-cap="Thermal Vision — Coupled junction-to-ambient heat map projected across semiconductors and resistive loads.">Thermal</button>
-              <button type="button" role="tab" aria-selected="false" class="tab choice-btn" data-img="./site/media/seam-stipple.jpg" data-cap="Monograph Stipple — Halftone technical print shader built for documentation figures and engineering reviews.">Stipple</button>
-              <button type="button" role="tab" aria-selected="false" class="tab choice-btn" data-img="./site/media/seam-blueprint.jpg" data-cap="Technical Blueprint — Orthogonal cyanotype drafting view highlighting pin geometry and copper routing.">Blueprint</button>
-            </div>
-          </div>
-
-          <div class="control-group">
-            <span class="control-label">Hardware platform</span>
-            <div class="choice-row tabs m-tabs" id="substrate-choices" role="tablist" aria-label="Hardware platform">
-              <button type="button" role="tab" aria-selected="false" class="tab choice-btn" data-img="./site/media/sub-pcb.jpg" data-cap="4-Layer FR4 PCB — Controlled-impedance copper stackup with ENIG mounting holes and ground pour.">4-Layer PCB</button>
-              <button type="button" role="tab" aria-selected="false" class="tab choice-btn" data-img="./site/media/sub-breadboard.jpg" data-cap="830-Tie Breadboard — 2.54 mm pitch snap grid with arched solid-core jumper wires and power rails.">Breadboard</button>
-              <button type="button" role="tab" aria-selected="false" class="tab choice-btn" data-img="./site/media/sub-perfboard.jpg" data-cap="2.54 mm Perfboard — Solderable phenolic matrix with individual copper ring pads and point-to-point wiring.">Perfboard</button>
-              <button type="button" role="tab" aria-selected="false" class="tab choice-btn" data-img="./site/media/sub-flex.jpg" data-cap="Kapton Flex FPC — 0.35 mm amber polyimide ribbon with gold ZIF edge connector fingers.">Flex FPC</button>
-            </div>
-          </div>
-
-          <button type="button" id="btn-stage-reset" class="reset-btn m-line">Reset preview</button>
-        </div>
-      </section>
-
-      <!-- 5. PRECISION (DSO Capture Video + Scroll-Drawn Oscilloscope Trace + Bench Probe) -->
-      <section class="piece-4" id="precision" aria-labelledby="precision-heading">
-        <div class="work precision-media-col">
-          <div class="clip-frame">
-            <video
-              id="dso-demo-video"
-              class="live-clip"
-              poster="./site/media/keepout-detour-clean.jpg"
-              preload="none"
-              muted
-              loop
-              playsinline
-              aria-label="Live WebGPU recording of clicking a transistor in 3D to sample voltage on the DSO oscilloscope and firing a 4.5 volt ESD pulse"
-            >
-              <source src="./site/media/dso-emc-bench.webm" type="video/webm" />
-              <source src="./site/media/dso-emc-bench.mp4" type="video/mp4" />
-            </video>
-            <button type="button" class="clip-toggle" data-video-toggle="dso-demo-video" aria-pressed="false" aria-label="Play oscilloscope demo video">Play clip</button>
-          </div>
-
-          <div class="scope-draw-card" data-scroll="draw" aria-label="Scroll-drawn oscilloscope comparison showing clean PWM signal versus a 4.5 volt ESD transient ring">
-            <div class="scope-draw-head">
-              <span>CH1 DRAIN · Clean PWM vs +4.5 V ESD transient</span>
-              <span class="scope-draw-scale">2 V/div · 500 µs/div</span>
-            </div>
-            <svg viewBox="0 0 640 156" class="scope-svg" role="img" aria-hidden="true">
-              <g class="scope-grid" stroke="currentColor" stroke-opacity="0.12" stroke-width="1">
-                <line x1="0" y1="39" x2="640" y2="39" />
-                <line x1="0" y1="78" x2="640" y2="78" />
-                <line x1="0" y1="117" x2="640" y2="117" />
-                <line x1="160" y1="0" x2="160" y2="156" />
-                <line x1="320" y1="0" x2="320" y2="156" />
-                <line x1="480" y1="0" x2="480" y2="156" />
-              </g>
-              <path
-                class="scope-clean"
-                pathLength="1"
-                fill="none"
-                stroke="#161614"
-                stroke-width="2"
-                stroke-linecap="round"
-                stroke-linejoin="round"
-                d="M 12 116 L 120 116 L 126 42 L 288 42 L 294 116 L 444 116 L 450 42 L 628 42"
-              />
-              <path
-                class="scope-esd"
-                pathLength="1"
-                fill="none"
-                stroke="#a85224"
-                stroke-width="2.2"
-                stroke-linecap="round"
-                stroke-linejoin="round"
-                d="M 12 116 L 120 116 L 124 14 L 132 68 L 140 24 L 149 54 L 159 35 L 170 47 L 184 40 L 288 42 L 294 116 L 444 116 L 448 16 L 456 66 L 464 26 L 474 52 L 484 37 L 498 44 L 628 42"
-              />
-            </svg>
-          </div>
-        </div>
-
-        <div class="other precision-macro" data-reveal="up">
-          <img
-            src="./site/media/bench-macro-probe.jpg"
-            width="1360"
-            height="742"
-            alt="Brass test probe tip touching a gold pad on an emerald PCB beside an ivory solderless breadboard"
-            loading="lazy"
-          />
-        </div>
-
-        <div class="context precision-copy">
-          <h2 id="precision-heading" class="precision-h ts-title">Probe any part and inject real noise</h2>
-          <p>
-            Click a MOSFET or pin to open a dual-channel oscilloscope, Hann-windowed FFT, and I–V load curve. Drop movable EMI or ESD emitters onto the board to measure trace degradation by distance.
-          </p>
-          <dl class="delta-pair" aria-label="Measured EMC disturbance example">
-            <div>
-              <dt>Clean bench baseline</dt>
-              <dd>96 dB SNR · 0.0 mV RMS noise</dd>
-            </div>
-            <div>
-              <dt>With +4.5 V ESD surge</dt>
-              <dd>28 dB SNR · 142 mV RMS ripple</dd>
-            </div>
-          </dl>
-        </div>
-      </section>
-
-      <!-- 6. COVERAGE (Measured Release Benchmarks with Count-Up + .m-rows Hover Focus) -->
-      <section class="piece-5" id="benchmarks" aria-labelledby="bench-heading">
-        <h2 id="bench-heading" class="heading ts-title" data-reveal="heading">Measured in release mode</h2>
-
-        <div class="records">
-          <table class="bench-table">
-            <thead>
-              <tr>
-                <th scope="col">Subsystem</th>
-                <th scope="col">Workload</th>
-                <th scope="col" class="num">Median (P50)</th>
-                <th scope="col" class="num">Throughput</th>
-              </tr>
-            </thead>
-            <tbody class="m-rows">
-              <tr>
-                <td data-label="Subsystem">Nonlinear MNA solver</td>
-                <td data-label="Workload">MOSFET + PWM + LED transient step</td>
-                <td data-label="Median" class="num"><span data-reveal="count">3.6</span> µs</td>
-                <td data-label="Throughput" class="num">253,300 / s</td>
-              </tr>
-              <tr>
-                <td data-label="Subsystem">Large-scale MNA scaling</td>
-                <td data-label="Workload">102 parts · 64 nets nonlinear step</td>
-                <td data-label="Median" class="num"><span data-reveal="count">33.3</span> µs</td>
-                <td data-label="Throughput" class="num">18,050 / s</td>
-              </tr>
-              <tr>
-                <td data-label="Subsystem">GPU telemetry uniform patch</td>
-                <td data-label="Workload">4 KB update · 0 vertex writes</td>
-                <td data-label="Median" class="num"><span data-reveal="count">0.4</span> µs</td>
-                <td data-label="Throughput" class="num">2.68M / s</td>
-              </tr>
-              <tr>
-                <td data-label="Subsystem">Full 3D PCB mesh build</td>
-                <td data-label="Workload">7,950 vertices · 7,224 triangles</td>
-                <td data-label="Median" class="num"><span data-reveal="count">42.2</span> µs</td>
-                <td data-label="Throughput" class="num">23,470 / s</td>
-              </tr>
-              <tr>
-                <td data-label="Subsystem">Keepout-aware autorouter</td>
-                <td data-label="Workload">52 parts · 34 nets MST + 45° routing</td>
-                <td data-label="Median" class="num"><span data-reveal="count">35.0</span> µs</td>
-                <td data-label="Throughput" class="num">28,560 / s</td>
-              </tr>
-              <tr>
-                <td data-label="Subsystem">2D Thermal &amp; PDN FEM</td>
-                <td data-label="Workload">36 × 24 equilibrium heat &amp; IR-drop</td>
-                <td data-label="Median" class="num"><span data-reveal="count">131.8</span> µs</td>
-                <td data-label="Throughput" class="num">7,220 / s</td>
-              </tr>
-              <tr>
-                <td data-label="Subsystem">RF VNA, TDR &amp; Eye diagram</td>
-                <td data-label="Workload">1 MHz–5 GHz S11/S21 + PRBS-7</td>
-                <td data-label="Median" class="num"><span data-reveal="count">18.5</span> µs</td>
-                <td data-label="Throughput" class="num">54,100 / s</td>
-              </tr>
-              <tr>
-                <td data-label="Subsystem">Browser WebGPU soak</td>
-                <td data-label="Workload">1440×900 Retina · repeat preset cycle</td>
-                <td data-label="Median" class="num"><span data-reveal="count">0.12</span> ms</td>
-                <td data-label="Throughput" class="num">120 FPS · 0 leaks</td>
-              </tr>
-            </tbody>
-          </table>
-          <p class="table-note">
-            Captured locally via <code>cargo run --release -p opencircuit-engine -- bench</code> on Apple Silicon and Chrome DevTools Protocol heap soak.
-          </p>
-        </div>
-      </section>
-
-      <!-- 7. REAL INPUT (Obsidian Polyglot SDK & 20-Tool MCP Workbench) -->
-      <section class="piece-7" id="sdks" aria-labelledby="sdk-heading">
-        <div class="work code-band">
-          <div class="code-band-inner">
-            <div class="code-band-head">
-              <h2 id="sdk-heading" class="ts-title">Author boards in YAML, SDKs, or MCP</h2>
-              <div class="code-tabs tabs m-tabs" id="sdk-tabs" role="tablist" aria-label="SDK and protocol examples">
-                <button type="button" role="tab" aria-selected="true" class="tab code-tab active" data-lang="yaml">YAML DSL</button>
-                <button type="button" role="tab" aria-selected="false" class="tab code-tab" data-lang="ts">TypeScript</button>
-                <button type="button" role="tab" aria-selected="false" class="tab code-tab" data-lang="py">Python</button>
-                <button type="button" role="tab" aria-selected="false" class="tab code-tab" data-lang="go">Go</button>
-                <button type="button" role="tab" aria-selected="false" class="tab code-tab" data-lang="mcp">MCP (25 Tools)</button>
-              </div>
-            </div>
-
-            <div class="code-panel">
-              <div class="code-panel-bar">
-                <span id="code-filename">mosfet_driver.oc.yaml</span>
-                <button type="button" id="btn-copy-code" class="code-copy-btn">Copy snippet</button>
-              </div>
-              <pre id="code-display"><code></code></pre>
-            </div>
-          </div>
-        </div>
-        <p class="context">
-          Every circuit round-trips cleanly between declarative YAML, Protobuf over Connect-Go, and live SSE updates into the 3D WebGPU Studio.
-        </p>
-      </section>
-
-      <!-- 8. OUTPUT & LAUNCH (RF Hardware Detail + Fabrication Deliverables) -->
-      <section class="piece-8" id="export" aria-labelledby="output-heading">
-        <div class="work export-photo" data-reveal="up">
-          <img
-            src="./site/media/rf-shield-detail.jpg"
-            width="1360"
-            height="742"
-            alt="Wireless PCB showing brushed stainless EMI shield, gold meandered antenna keepout corner, and ENIG M3 mounting holes"
-            loading="lazy"
-          />
-        </div>
-        <div class="export-copy">
-          <h2 id="output-heading" class="heading ts-title" data-reveal="heading">Verify and export fabrication files</h2>
-          <p class="context">
-            Generate RS-274X Gerbers (with built-in 2D Gerber &amp; Excellon caliper inspection), 3-page ISO-32000 PDF Print Packs, ISO-7200 Schematic/Assembly SVGs, bidirectional KiCad 8/9 files, hierarchical SPICE <code>.SUBCKT</code> netlists, STEP AP214 assemblies, and 45-file SHA256SUMS multi-board release bundles in your browser or CLI.
-          </p>
-          <div class="action output-actions">
-            <a href="./index.html" class="ts-button btn m-roll">Open Studio</a>
-            <a href="./docs.html" class="secondary-btn btn m-fill">Read documentation</a>
-          </div>
-        </div>
-      </section>
+    <div class="wrap under">
+      <fieldset class="lamps"><legend>Switch a channel</legend></fieldset>
+      <p>This board is one of our examples: six channels, 70 parts, four layers. <a href="#file">Read its file</a></p>
     </div>
-  </main>
+  </section>
 
-  <footer class="site-footer">
-    <div class="footer-inner">
-      <div class="footer-brand">
-        <img src="./assets/brand/opencircuit-mark.svg" width="18" height="18" alt="" aria-hidden="true" />
-        <span>OpenCircuit</span>
-        <span class="footer-sep">·</span>
-        <span>MIT License</span>
+  <section class="file" id="file">
+    <div class="wrap">
+      <div class="head"><h2>The file is the board.</h2><p class="lead">Every part, net, trace and layer is a line you can read, compare and review in a pull request. Scroll the file and watch the board follow.</p></div>
+      <div class="pair">
+        <div class="code" id="code"></div>
+        <div class="stick"><svg id="plan" viewBox="-74 -42 148 84" role="img" aria-label="The board from above, drawn from its file"></svg><p class="fig" id="plansay"></p></div>
       </div>
-      <nav class="footer-links" aria-label="Footer links">
-        <a href="./studio.html" class="m-line">Studio &amp; Downloads</a>
-        <a href="./components.html" class="m-line">Components</a>
-        <a href="./spec.html" class="m-line">Spec</a>
-        <a href="./docs.html" class="m-line">Docs</a>
-        <a href="./mcp.html" class="m-line">Circuit MCP</a>
-        <a href="https://github.com/castlemilk/opencircuit" class="m-line" target="_blank" rel="noopener noreferrer">GitHub</a>
-        <a href="./site/OFL.txt" class="m-line">Instrument Sans OFL</a>
-      </nav>
     </div>
-  </footer>
+  </section>
+
+  <section class="apart" id="layers">
+    <div class="pinned">
+      <canvas width="1200" height="900" aria-hidden="true"></canvas><img src="./site/board/apart/still.webp" width="1200" height="900" loading="lazy" alt="The same board pulled apart: parts on top, then the black surface, then four sheets of metal in copper, brass, verdigris and cobalt." />
+      <div class="wrap">
+        <h2>Take it apart.</h2>
+        <ol class="stack">
+          <li style="--c:var(--copper)"><b>Top copper</b><span>Signals. The six sense lines and everything the parts sit on.</span></li>
+          <li style="--c:var(--brass)"><b>Ground plane</b><span>One quiet sheet under every signal, so each one has a short way home.</span></li>
+          <li style="--c:var(--verdigris)"><b>Power plane</b><span>Five volts, everywhere, through the smallest possible drop.</span></li>
+          <li style="--c:var(--cobalt)"><b>Bottom copper</b><span>A second route for power, joined to the rest by plated holes.</span></li>
+        </ol>
+        <p class="note">Each layer has its own metal, and keeps it in the studio, on the desktop and on this page. Colour is only ever used to say what something is.</p>
+      </div>
+    </div>
+  </section>
+
+  <section class="run" id="simulate">
+    <img class="ground" src="./site/board/macro.webp" width="1920" height="1080" loading="lazy" alt="" />
+    <div class="wrap">
+      <div class="head"><h2>Run it before you build it.</h2><p class="lead">The solver works on the board you are drawing, so moving a part or changing a value shows up in the voltages straight away. This is one second of the board above, as the solver returned it.</p></div>
+      <div class="scope" id="scope">
+        <div class="scopebar"><div class="seg" role="group" aria-label="Channel"></div><p class="fig" id="scopesay" aria-live="off"></p></div>
+        <canvas tabindex="0" role="slider" aria-label="Time" aria-valuemin="0" aria-valuemax="1000" aria-valuenow="0"></canvas>
+      </div>
+      <dl class="asks">
+        <div><dt>Will it get hot?</dt><dd>Heat across the board, and each part against its own limit</dd></div>
+        <div><dt>Will the supply sag?</dt><dd>Voltage drop and current density in the copper</dd></div>
+        <div><dt>Will it survive bad parts?</dt><dd>Monte Carlo runs across every tolerance, with yield</dd></div>
+        <div><dt>Will it hold at the edges?</dt><dd>Hot, cold, high and low supply, in one table</dd></div>
+        <div><dt>How fast can it go?</dt><dd>Frequency sweep with gain and phase</dd></div>
+        <div><dt>Will the signal arrive clean?</dt><dd>S-parameters to 5 GHz, reflections and an eye diagram</dd></div>
+        <div><dt>What if a part fails?</dt><dd>Open or short any part and watch what follows</dd></div>
+        <div><dt>What if it's noisy?</dt><dd>Drop interference anywhere on the board and measure it</dd></div>
+      </dl>
+    </div>
+  </section>
+
+  <section class="tour" id="app">
+    <div class="wrap">
+      <div class="head"><h2>One bench, start to finish.</h2><p class="lead">Draw it, see it, run it, check it and send it out without changing tools. This is the desktop app. The browser studio is laid out the same way and opens the same files.</p></div>
+      <div class="bench" id="bench"></div>
+    </div>
+  </section>
+
+  <section class="views" id="views">
+    <div class="wrap head"><h2>Look at it five ways.</h2><p class="lead">The same renderer draws the browser and the desktop app. These pictures came straight out of it.</p></div>
+    <div class="track" id="track" tabindex="0" role="group" aria-label="Pictures from the renderer. Drag or use the arrow keys."></div>
+  </section>
+
+  <section class="agent" id="agents">
+    <div class="wrap">
+      <div class="head"><h2>Hand it to an agent.</h2><p class="lead">A built-in MCP server gives Claude Code, Cursor or any other agent <b id="toolcount">25</b> tools for real board work. It gets measurements and rule numbers back, so it can check itself.</p></div>
+      <div class="pair">
+        <ol class="talk" id="talk"></ol>
+        <div class="tools" id="tools"></div>
+      </div>
+      <pre class="cmd"><code>claude mcp add opencircuit -- opencircuit-engine mcp</code><button class="copy" type="button">Copy</button></pre>
+    </div>
+  </section>
+
+  <section class="paper out" id="export">
+    <div class="wrap">
+      <div class="head"><h2>Leave with everything.</h2><p class="lead">Fabrication files, a mechanical model, a netlist, a parts list, printable drawings and the design itself, in formats other tools already read.</p></div>
+    </div>
+    <div class="sheets" id="sheets"></div>
+    <div class="wrap">
+      <div class="formats"><div><h3>Out</h3><ul id="fout"></ul></div><div><h3>In</h3><ul class="in">
+        <li><b>KiCad board</b><span>.kicad_pcb, versions 6 to 8</span></li><li><b>KiCad schematic</b><span>.kicad_sch, versions 7 to 9</span></li><li><b>Altium board</b><span>.PcbDoc, ASCII only</span></li><li><b>SPICE</b><span>.MODEL and .SUBCKT</span></li><li><b>Datasheet text</b><span>turned into a part you can check</span></li></ul>
+        <p class="small">Sizes are for the board on this page. OpenCircuit is an alpha: open the Gerbers in a second viewer before you order.</p></div></div>
+    </div>
+  </section>
+
+  <section class="spec" id="spec">
+    <div class="wrap">
+      <div class="head"><h2>An open format, start to finish.</h2><p class="lead">Three published formats, each with a JSON Schema and a version. The design record is written the same way every time, down to the nanometre, so two people can prove they are looking at the same board.</p></div>
+      <div class="specs">
+        <a href="./spec.html"><b class="fig">opencircuit: v1</b><span>What you write. Board, layers, parts, nets, routes, rules and tests.</span><i class="fig">v1-rc1, release candidate</i></a>
+        <a href="./spec.html"><b class="fig">opencircuit.design/v2</b><span>What the engine records. One canonical form with a hash for the design and a hash for its physics.</span><i class="fig">v2-alpha1</i></a>
+        <a href="./spec.html"><b class="fig">ocspec: v2</b><span>What a part is. Pins, pads, limits and models, for parts with more than one unit.</span><i class="fig">v2-alpha1</i></a>
+      </div>
+      <p class="hash fig"><span>source_sha256</span> <b id="hash">656fa48cb9558bf9dad3c9394a2d0781b89002e4baf62d66358a1493f2587344</b></p>
+    </div>
+  </section>
+
+  <section class="code2" id="build">
+    <div class="wrap pair">
+      <div><h2>Draw it, or write it.</h2><p class="lead">Use the studio with your hands, or build boards from TypeScript, Python, Go or plain HTTP. Both change the same file.</p>
+        <ul class="ways"><li><a href="./index.html"><b>Browser</b><span>Nothing to install. Runs on your machine through WebAssembly.</span></a></li><li><a href="./studio.html"><b>Desktop</b><span>Native, written in Rust, for macOS, Windows and Linux.</span></a></li><li><a href="./docs.html"><b>Libraries and API</b><span>TypeScript, Python and Go, over REST or gRPC, with an OpenAPI description.</span></a></li></ul></div>
+      <div class="snip"><div class="seg" role="tablist" aria-label="Language"></div><pre><code></code></pre><button class="copy" type="button">Copy</button></div>
+    </div>
+  </section>
+
+  <section class="speed" id="speed">
+    <div class="wrap">
+      <h2>Fast enough to stay out of your way.</h2>
+      <div class="nums"><div><b>4.9<i>µs</i></b><span>one solver step, 12 parts</span></div><div><b>166<i>µs</i></b><span>one solver step, 102 parts</span></div><div><b>92.3<i>µs</i></b><span>a full rule check, 52 parts</span></div><div><b>570<i>µs</i></b><span>a fabrication pack and a STEP model</span></div></div>
+      <p class="small">Median times from the repository's own benchmark report, <a href="https://github.com/castlemilk/opencircuit/blob/main/benchmarks/BENCHMARK_REPORT.md">benchmarks/BENCHMARK_REPORT.md</a>, in a release build.</p>
+    </div>
+  </section>
+
+  <section class="state" id="state">
+    <div class="wrap pair">
+      <h2>It's an alpha, and the list is public.</h2>
+      <div><p class="lead">Version 0.10.0-alpha.1 is out now. Version 1.0 waits until every one of these is shown to be true.</p>
+        <ul class="gates"><li>One release check that passes from end to end</li><li>Builds signed off on every platform</li><li>All three formats frozen, with nothing left unclear</li><li>Boards made from the exported files, with no edits by hand</li><li>Results compared with ngspice, within agreed limits</li><li>Long sessions with no crashes and no leaks</li></ul>
+        <p><a href="https://github.com/castlemilk/opencircuit/blob/main/docs/releases/PROGRESSION.md">Follow the release list</a></p></div>
+    </div>
+  </section>
+</main>
+
+<footer class="foot">
+  <div class="scene" aria-hidden="true"><canvas></canvas></div>
+  <div class="wrap">
+    <div><p class="big say">Close the circuit.</p><p>Free, open source and yours to change, under the MIT licence.</p><a class="btn" id="closer" href="./index.html">Open the studio</a></div>
+    <div class="cols">
+      <div><h3>Make</h3><ul><li><a href="./index.html">Browser studio</a></li><li><a href="./studio.html">Desktop app</a></li><li><a href="./components.html">Parts library</a></li></ul></div>
+      <div><h3>Connect</h3><ul><li><a href="./mcp.html">Agent tools</a></li><li><a href="./docs.html#sdks-gateway">Libraries</a></li><li><a href="./docs.html">REST and gRPC</a></li></ul></div>
+      <div><h3>Read</h3><ul><li><a href="./docs.html">Docs</a></li><li><a href="./spec.html">Spec</a></li><li><a href="https://github.com/castlemilk/opencircuit/blob/main/CHANGELOG.md">Changelog</a></li></ul></div>
+      <div><h3>Take part</h3><ul><li><a href="https://github.com/castlemilk/opencircuit">GitHub</a></li><li><a href="https://github.com/castlemilk/opencircuit/issues">Issues</a></li><li><a href="https://github.com/castlemilk/opencircuit/tree/main/docs/backlog">Backlog</a></li></ul></div>
+    </div>
+    <p class="fine"><span>MIT licence</span><span>v0.10.0-alpha.1</span><span>Set in Hubot Sans and Martian Mono</span></p>
+  </div>
+  <div class="room"></div>
+</footer>
+<script type="module" src="./site/home.js"></script>
+<script type="module" src="./site/tour.js"></script>
 </body>
 </html>

@@ -3286,6 +3286,14 @@ mod browser {
             opencircuit_core::export_kicad_pcb(&self.circuit)
         }
 
+        /// Imports a KiCad 7/8/9 `.kicad_sch` S-expression schematic into the live 3D Studio.
+        pub fn import_kicad_sch_str(&mut self, kicad_src: &str) -> Result<String, JsValue> {
+            let circuit = opencircuit_core::import_kicad_sch(kicad_src)
+                .map_err(|e| JsValue::from_str(&e))?;
+            self.set_circuit_internal(circuit);
+            Ok(serde_json::to_string(&self.circuit).unwrap_or_else(|_| "{}".into()))
+        }
+
         /// Exports an entire multi-board `opencircuit_system: v1` assembly as a hierarchical SPICE `.cir`
         /// netlist with per-board `.SUBCKT`s and ASTM B258 harness cable resistances.
         pub fn export_system_spice_netlist(&self, system_yaml: &str) -> Result<String, JsValue> {

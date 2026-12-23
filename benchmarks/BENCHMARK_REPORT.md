@@ -1,61 +1,69 @@
-# OpenCircuit Performance Checkpoint (`loop4-pillars8-10-zero-recompile` · `release`)
+# OpenCircuit Performance Checkpoint (`loop5-printpack-kicad-spice` · `release`)
 
-## Release Delta vs `loop2-sparse-mna-fmg`
+## Release Delta vs `loop4-pillars8-10-zero-recompile`
 
 | Benchmark | Baseline P50 | Current P50 | Speedup | Delta | Status |
 |---|---:|---:|---:|---:|---|
-| `sim::mosfet_transient_step` | 4.1 µs | 5.2 µs | **0.79×** | +26.5% | REGR |
-| `sim::breadboard_logic_step` | 3.2 µs | 4.2 µs | **0.75×** | +32.9% | REGR |
-| `sim::stress_52_comp_step` | 14.8 µs | 20.3 µs | **0.73×** | +37.2% | REGR |
-| `sim::stress_102_comp_step` | 39.8 µs | 50.8 µs | **0.78×** | +27.5% | REGR |
-| `sim::ac_bode_sweep` | 83.2 µs | 59.8 µs | **1.39×** | -28.2% | FAST |
-| `sim::monte_carlo_25` | 512.6 µs | 204.8 µs | **2.50×** | -60.1% | FAST |
-| `sim::fem_thermal_pdn` | 156.8 µs | 201.7 µs | **0.78×** | +28.6% | REGR |
-| `sim::rf_sparam_tdr_eye` | 20.3 µs | 22.8 µs | **0.89×** | +12.3% | OK |
-| `render::mesh_pcb_full` | 48.6 µs | 91.4 µs | **0.53×** | +87.9% | REGR |
-| `render::mesh_breadboard_full` | 89.6 µs | 132.5 µs | **0.68×** | +47.8% | REGR |
-| `render::mesh_perfboard_full` | 78.1 µs | 123.6 µs | **0.63×** | +58.2% | REGR |
-| `render::mesh_flex_fpc_full` | 49.7 µs | 68.2 µs | **0.73×** | +37.2% | REGR |
-| `render::mesh_stress_52_full` | 168.0 µs | 226.4 µs | **0.74×** | +34.7% | REGR |
-| `render::live_frame_update_breadboard` | 0.4 µs | 0.5 µs | **0.69×** | +44.5% | REGR |
-| `render::live_frame_update_stress_52` | 2.9 µs | 3.7 µs | **0.80×** | +25.8% | REGR |
-| `core::frame_json_serialize_52` | 14.5 µs | 17.5 µs | **0.83×** | +20.4% | REGR |
-| `core::autoroute_stress_52` | 41.2 µs | 50.2 µs | **0.82×** | +21.8% | REGR |
-| `core::optimize_placement_signal_flow` | 153.1 µs | 223.9 µs | **0.68×** | +46.2% | REGR |
-| `core::highspeed_diff_pair_and_meander` | 9.4 µs | 11.8 µs | **0.80×** | +25.7% | REGR |
-| `core::drc_erc_stress_52` | 66.8 µs | 102.2 µs | **0.65×** | +53.0% | REGR |
-| `core::cam_fab_zip_and_step` | 527.5 µs | 444.8 µs | **1.19×** | -15.7% | FAST |
-| `core::yaml_and_cad_import` | 253.2 µs | 396.7 µs | **0.64×** | +56.7% | REGR |
+| `sim::mosfet_transient_step` | 5.2 µs | 4.9 µs | **1.06×** | -5.7% | OK |
+| `sim::breadboard_logic_step` | 4.2 µs | 3.6 µs | **1.17×** | -14.8% | FAST |
+| `sim::stress_52_comp_step` | 20.3 µs | 42.1 µs | **0.48×** | +107.4% | REGR |
+| `sim::stress_102_comp_step` | 50.8 µs | 166.4 µs | **0.31×** | +227.8% | REGR |
+| `sim::ac_bode_sweep` | 59.8 µs | 49.5 µs | **1.21×** | -17.2% | FAST |
+| `sim::monte_carlo_25` | 204.8 µs | 364.8 µs | **0.56×** | +78.1% | REGR |
+| `sim::fem_thermal_pdn` | 201.7 µs | 193.5 µs | **1.04×** | -4.1% | OK |
+| `sim::rf_sparam_tdr_eye` | 22.8 µs | 27.2 µs | **0.84×** | +19.6% | REGR |
+| `render::mesh_pcb_full` | 91.4 µs | 68.7 µs | **1.33×** | -24.9% | FAST |
+| `render::mesh_breadboard_full` | 132.5 µs | 107.0 µs | **1.24×** | -19.3% | FAST |
+| `render::mesh_perfboard_full` | 123.6 µs | 92.7 µs | **1.33×** | -25.0% | FAST |
+| `render::mesh_flex_fpc_full` | 68.2 µs | 64.0 µs | **1.07×** | -6.2% | OK |
+| `render::mesh_stress_52_full` | 226.4 µs | 237.2 µs | **0.95×** | +4.8% | OK |
+| `render::live_frame_update_breadboard` | 0.5 µs | 0.5 µs | **1.18×** | -15.5% | FAST |
+| `render::live_frame_update_stress_52` | 3.7 µs | 3.5 µs | **1.06×** | -5.7% | OK |
+| `core::frame_json_serialize_52` | 17.5 µs | 13.6 µs | **1.28×** | -22.0% | FAST |
+| `core::autoroute_stress_52` | 50.2 µs | 50.1 µs | **1.00×** | -0.3% | OK |
+| `core::optimize_placement_signal_flow` | 223.9 µs | 143.5 µs | **1.56×** | -35.9% | FAST |
+| `core::highspeed_diff_pair_and_meander` | 11.8 µs | 11.2 µs | **1.06×** | -5.3% | OK |
+| `core::drc_erc_stress_52` | 102.2 µs | 92.3 µs | **1.11×** | -9.7% | FAST |
+| `core::cam_fab_zip_and_step` | 444.8 µs | 570.2 µs | **0.78×** | +28.2% | REGR |
+| `core::yaml_and_cad_import` | 396.7 µs | 439.0 µs | **0.90×** | +10.7% | OK |
+| `sim::pillar8_pvt_cpk_ac_suite` | 150.1 µs | 149.0 µs | **1.01×** | -0.7% | OK |
+| `core::pillar10_system_verify_step` | 2000.0 µs | 909.9 µs | **2.20×** | -54.5% | FAST |
+| `core::pillar10_system_release_zip` | 11734.4 µs | 12279.4 µs | **0.96×** | +4.6% | OK |
+| `render::pillar10_system_3d_assembly` | 81.3 µs | 83.8 µs | **0.97×** | +3.1% | OK |
 
 ## Full Suite Telemetry
 
 | Benchmark | Category | P50 (µs) | Mean (µs) | P95 (µs) | Ops/sec | Notes |
 |---|---|---:|---:|---:|---:|---|
-| `sim::mosfet_transient_step` | sim | 5.2 | 73.0 | 17.9 | 13703 | 12 parts · nonlinear MOSFET+LED+PWM |
-| `sim::breadboard_logic_step` | sim | 4.2 | 169.1 | 4.3 | 5914 | 16 parts · 3 switches + XOR/AND/OR + 3 LEDs |
-| `sim::stress_52_comp_step` | sim | 20.3 | 121.3 | 75.7 | 8244 | 52 parts · 34 nets · dense nonlinear MNA |
-| `sim::stress_102_comp_step` | sim | 50.8 | 989.6 | 7668.0 | 1011 | 102 parts · 64 nets · large-scale MNA scaling |
-| `sim::ac_bode_sweep` | sim | 59.8 | 1088.0 | 8078.8 | 919 | RLC Op-Amp 10Hz..100kHz sweep |
-| `sim::monte_carlo_25` | sim | 204.8 | 4386.0 | 17266.8 | 228 | 25 randomized parasitic/tolerance DC+transient runs |
-| `sim::fem_thermal_pdn` | sim | 201.7 | 5883.4 | 30456.0 | 170 | 36x24 steady-state thermal + IR-drop PDE |
-| `sim::rf_sparam_tdr_eye` | sim | 22.8 | 177.0 | 89.0 | 5650 | 1MHz-5GHz VNA + 50ps TDR + PRBS-7 Eye |
-| `render::mesh_pcb_full` | render | 91.4 | 272.4 | 960.2 | 3671 | 7950 verts / 7224 tris (745 KB) |
-| `render::mesh_breadboard_full` | render | 132.5 | 3240.0 | 14301.0 | 309 | 11843 verts / 9738 tris (1110 KB) |
-| `render::mesh_perfboard_full` | render | 123.6 | 2206.6 | 10886.5 | 453 | 13384 verts / 10014 tris (1255 KB) |
-| `render::mesh_flex_fpc_full` | render | 68.2 | 223.1 | 481.4 | 4483 | 7846 verts / 6996 tris (736 KB) |
-| `render::mesh_stress_52_full` | render | 226.4 | 5546.8 | 39451.5 | 180 | 24381 verts / 20422 tris (2286 KB) |
-| `render::live_frame_update_breadboard` | render | 0.5 | 0.6 | 0.7 | 1732122 | GPU 4 KB uniform telemetry update (0 / 11843 verts written) |
-| `render::live_frame_update_stress_52` | render | 3.7 | 737.6 | 7.9 | 1356 | GPU 4 KB uniform telemetry update (0 / 24381 verts written) |
-| `core::frame_json_serialize_52` | core | 17.5 | 425.5 | 143.0 | 2350 | SimulationFrame JSON bridge on 52-part board |
-| `core::autoroute_stress_52` | core | 50.2 | 537.8 | 2965.8 | 1860 | 52 parts · 34 nets · MST + Manhattan/45° routing |
-| `core::optimize_placement_signal_flow` | core | 223.9 | 2721.1 | 17243.4 | 367 | 220-iter force-directed + overlap legalizer |
-| `core::highspeed_diff_pair_and_meander` | core | 11.8 | 941.7 | 4856.2 | 1062 | 90Ω diff pair + 45° serpentine meander + shove |
-| `core::drc_erc_stress_52` | core | 102.2 | 879.3 | 5459.1 | 1137 | Courtyard, clearance, acid-trap, annular ring DFM |
-| `core::cam_fab_zip_and_step` | core | 444.8 | 9523.2 | 43416.4 | 105 | RS-274X + Excellon + CPL PKZIP + ISO-10303-21 STEP |
-| `core::yaml_and_cad_import` | core | 396.7 | 4070.5 | 21688.8 | 246 | YAML compile + KiCad 8 .kicad_pcb + Altium .PcbDoc |
-| `sim::pillar8_pvt_cpk_ac_suite` | sim | 150.1 | 166.3 | 206.6 | 6014 | 3 PVT corners + 25-trial MC (Cpk/12-bin hist) + AC Bode + Parametric |
-| `core::pillar10_system_verify_step` | core | 2000.0 | 15354.8 | 64410.6 | 65 | 2-PCB stacked SYS-501..504 verify + combined AP214 STEP (zero-recompile) |
-| `core::pillar10_system_release_zip` | core | 11734.4 | 28808.7 | 76054.5 | 35 | 32-file deterministic PKZIP (per-board CAM + STEP + Dossier + SHA256SUMS) |
-| `render::pillar10_system_3d_assembly` | render | 81.3 | 82.0 | 88.0 | 12192 | 7056 verts / 5220 tris (2 PCBs + M3 standoffs + cables + CNC cage) |
+| `sim::mosfet_transient_step` | sim | 4.9 | 33.6 | 37.8 | 29788 | 12 parts · nonlinear MOSFET+LED+PWM |
+| `sim::breadboard_logic_step` | sim | 3.6 | 9.6 | 4.6 | 104230 | 16 parts · 3 switches + XOR/AND/OR + 3 LEDs |
+| `sim::stress_52_comp_step` | sim | 42.1 | 156.1 | 577.2 | 6405 | 52 parts · 34 nets · dense nonlinear MNA |
+| `sim::stress_102_comp_step` | sim | 166.4 | 219.7 | 590.2 | 4551 | 102 parts · 64 nets · large-scale MNA scaling |
+| `sim::ac_bode_sweep` | sim | 49.5 | 281.8 | 1290.4 | 3549 | RLC Op-Amp 10Hz..100kHz sweep |
+| `sim::monte_carlo_25` | sim | 364.8 | 567.2 | 1643.5 | 1763 | 25 randomized parasitic/tolerance DC+transient runs |
+| `sim::fem_thermal_pdn` | sim | 193.5 | 234.6 | 387.2 | 4263 | 36x24 steady-state thermal + IR-drop PDE |
+| `sim::rf_sparam_tdr_eye` | sim | 27.2 | 52.1 | 112.6 | 19190 | 1MHz-5GHz VNA + 50ps TDR + PRBS-7 Eye |
+| `render::mesh_pcb_full` | render | 68.7 | 149.0 | 502.5 | 6709 | 7950 verts / 7224 tris (745 KB) |
+| `render::mesh_breadboard_full` | render | 107.0 | 243.6 | 743.5 | 4105 | 11843 verts / 9738 tris (1110 KB) |
+| `render::mesh_perfboard_full` | render | 92.7 | 177.2 | 315.0 | 5645 | 13384 verts / 10014 tris (1255 KB) |
+| `render::mesh_flex_fpc_full` | render | 64.0 | 81.2 | 157.4 | 12311 | 7846 verts / 6996 tris (736 KB) |
+| `render::mesh_stress_52_full` | render | 237.2 | 291.1 | 624.7 | 3435 | 24381 verts / 20422 tris (2286 KB) |
+| `render::live_frame_update_breadboard` | render | 0.5 | 0.5 | 0.6 | 1962901 | GPU 4 KB uniform telemetry update (0 / 11843 verts written) |
+| `render::live_frame_update_stress_52` | render | 3.5 | 3.5 | 3.6 | 285682 | GPU 4 KB uniform telemetry update (0 / 24381 verts written) |
+| `core::frame_json_serialize_52` | core | 13.6 | 15.4 | 20.4 | 64750 | SimulationFrame JSON bridge on 52-part board |
+| `core::autoroute_stress_52` | core | 50.1 | 56.6 | 61.7 | 17671 | 52 parts · 34 nets · MST + Manhattan/45° routing |
+| `core::optimize_placement_signal_flow` | core | 143.5 | 164.0 | 273.2 | 6099 | 220-iter force-directed + overlap legalizer |
+| `core::highspeed_diff_pair_and_meander` | core | 11.2 | 11.3 | 11.5 | 88741 | 90Ω diff pair + 45° serpentine meander + shove |
+| `core::drc_erc_stress_52` | core | 92.3 | 139.5 | 274.2 | 7166 | Courtyard, clearance, acid-trap, annular ring DFM |
+| `core::cam_fab_zip_and_step` | core | 570.2 | 669.6 | 1663.1 | 1493 | RS-274X + Excellon + CPL PKZIP + ISO-10303-21 STEP |
+| `core::yaml_and_cad_import` | core | 439.0 | 705.8 | 2148.9 | 1417 | YAML compile + KiCad 8 .kicad_pcb + Altium .PcbDoc |
+| `sim::pillar8_pvt_cpk_ac_suite` | sim | 149.0 | 233.3 | 619.3 | 4287 | 3 PVT corners + 25-trial MC (Cpk/12-bin hist) + AC Bode + Parametric |
+| `core::pillar10_system_verify_step` | core | 909.9 | 1165.2 | 3470.7 | 858 | 2-PCB stacked SYS-501..504 verify + combined AP214 STEP (zero-recompile) |
+| `core::pillar10_system_release_zip` | core | 12279.4 | 36509.8 | 156917.9 | 27 | 32-file deterministic PKZIP (per-board CAM + STEP + Dossier + SHA256SUMS) |
+| `render::pillar10_system_3d_assembly` | render | 83.8 | 92.8 | 131.1 | 10775 | 7056 verts / 5220 tris (2 PCBs + M3 standoffs + cables + CNC cage) |
+| `core::export_print_pack_pdf_3page` | core | 583.6 | 804.1 | 1764.7 | 1244 | 3-page ISO-32000 PDF (27.5 KB, zero deps) |
+| `core::export_schematic_and_assembly_svg` | core | 525.5 | 1076.7 | 1979.5 | 929 | ISO-7200 Schematic (16.5 KB) + Assembly (18.8 KB) |
+| `core::kicad_sch_pcb_roundtrip` | core | 631.0 | 1536.0 | 4529.7 | 651 | KiCad 8/9 .kicad_sch + .kicad_pcb export -> re-import round-trip |
+| `core::spice_subckt_and_system_netlist` | core | 28.7 | 40.6 | 104.8 | 24653 | SPICE .SUBCKT export -> import + 2-board hierarchical .system.cir |
 
 > **Status**: Clean — 0 critical performance anomalies detected.

@@ -645,6 +645,22 @@ fn load_target_circuit(target: &str) -> Result<core::Circuit> {
         return Ok(preset);
     }
     let src = std::fs::read_to_string(target)?;
+    let low = target.to_ascii_lowercase();
+    let trimmed = src.trim_start();
+    if low.ends_with(".kicad_sch") || trimmed.starts_with("(kicad_sch") {
+        return core::import_kicad_sch(&src).map_err(|e| anyhow::anyhow!(e));
+    }
+    if low.ends_with(".kicad_pcb") || trimmed.starts_with("(kicad_pcb") {
+        return core::import_kicad_pcb(&src).map_err(|e| anyhow::anyhow!(e));
+    }
+    if low.ends_with(".pcbdoc") || src.contains("|RECORD=") {
+        return core::import_altium_ascii(&src).map_err(|e| anyhow::anyhow!(e));
+    }
+    if low.ends_with(".cir") || low.ends_with(".subckt") || src.to_ascii_uppercase().contains(".SUBCKT") {
+        return core::import_spice_subckt_to_circuit(&src)
+            .map(|p| p.circuit)
+            .map_err(|e| anyhow::anyhow!(e));
+    }
     let (circuit, diags) = core::compile_yaml(&src)?;
     for d in diags {
         eprintln!("warning: {d}");

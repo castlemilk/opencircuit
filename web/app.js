@@ -4754,16 +4754,30 @@ function bindEvents(canvas) {
     };
   }
 
-  // KiCad 6/7/8 & Altium ASCII Importers
+  // KiCad 6/7/8/9 (.kicad_pcb & .kicad_sch), Altium ASCII & SPICE .SUBCKT Importers
   const loadImportedCad = (src, forceAltium = false) => {
     try {
+      const trimmed = src.trimStart();
       const isAltium = forceAltium || src.includes("|RECORD=");
-      if (isAltium) state.engine.import_altium_ascii_str(src);
-      else state.engine.import_kicad_pcb_str(src);
+      const isKicadSch = !isAltium && trimmed.startsWith("(kicad_sch");
+      const isSpiceSubckt = !isAltium && !isKicadSch && /\.SUBCKT\b/i.test(src);
+      let kindLabel = "KiCad PCB";
+      if (isAltium) {
+        state.engine.import_altium_ascii_str(src);
+        kindLabel = "Altium ASCII";
+      } else if (isKicadSch) {
+        state.engine.import_kicad_sch_str(src);
+        kindLabel = "KiCad Schematic";
+      } else if (isSpiceSubckt) {
+        state.engine.import_spice_subckt_json(src);
+        kindLabel = "SPICE .SUBCKT";
+      } else {
+        state.engine.import_kicad_pcb_str(src);
+      }
       closeComponentDso(false);
       refreshCircuitState(true);
       registerCurrentEngineCircuitInActiveProject();
-      setWhisper(`Imported ${isAltium ? "Altium ASCII" : "KiCad PCB"} into project: ${state.circuit.name} (${state.circuit.components.length} parts)`);
+      setWhisper(`Imported ${kindLabel} into project: ${state.circuit.name} (${state.circuit.components.length} parts)`);
     } catch (err) {
       setWhisper(`CAD import error: ${err}`);
     }

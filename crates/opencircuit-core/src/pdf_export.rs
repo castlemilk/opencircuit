@@ -198,6 +198,7 @@ fn net_rgb(net: &Net) -> (f64, f64, f64) {
 fn draw_iso_frame_and_title_block(
     cv: &mut PdfCanvas,
     circuit: &Circuit,
+    snap: &crate::canonical::CanonicalDesignSnapshot,
     sheet_title: &str,
     sheet_num: u8,
     accent_rgb: (f64, f64, f64),
@@ -237,7 +238,6 @@ fn draw_iso_frame_and_title_block(
         cv.line(panel_x, m2, panel_x, PAGE_H - m2);
 
         // ISO-7200 Title Block at bottom right
-        let snap = build_canonical_snapshot(circuit);
         let src_short = &snap.source_sha256[..16.min(snap.source_sha256.len())];
         let sim_short = &snap.sim_semantic_sha256[..16.min(snap.sim_semantic_sha256.len())];
         let tb_h = 150.0;
@@ -381,11 +381,15 @@ fn pdf_schematic_pin_anchor(comp: &Component, pin_idx: usize, cx: f64, cy: f64) 
     }
 }
 
-fn render_pdf_schematic_page(circuit: &Circuit) -> String {
+fn render_pdf_schematic_page(
+    circuit: &Circuit,
+    snap: &crate::canonical::CanonicalDesignSnapshot,
+) -> String {
     let mut cv = PdfCanvas::new();
     let (vx, vy, vw, vh, panel_x) = draw_iso_frame_and_title_block(
         &mut cv,
         circuit,
+        snap,
         "OPENCIRCUIT | ELECTRICAL SCHEMATIC",
         1,
         (0.05, 0.29, 0.43),
@@ -662,11 +666,15 @@ fn render_pdf_schematic_page(circuit: &Circuit) -> String {
     cv.ops
 }
 
-fn render_pdf_assembly_page(circuit: &Circuit) -> String {
+fn render_pdf_assembly_page(
+    circuit: &Circuit,
+    snap: &crate::canonical::CanonicalDesignSnapshot,
+) -> String {
     let mut cv = PdfCanvas::new();
     let (vx, vy, vw, vh, panel_x) = draw_iso_frame_and_title_block(
         &mut cv,
         circuit,
+        snap,
         "OPENCIRCUIT | PCB ASSEMBLY DRAWING",
         2,
         (0.06, 0.09, 0.16),
@@ -918,11 +926,15 @@ fn render_pdf_assembly_page(circuit: &Circuit) -> String {
     cv.ops
 }
 
-fn render_pdf_bom_and_provenance_page(circuit: &Circuit) -> String {
+fn render_pdf_bom_and_provenance_page(
+    circuit: &Circuit,
+    snap: &crate::canonical::CanonicalDesignSnapshot,
+) -> String {
     let mut cv = PdfCanvas::new();
     let _ = draw_iso_frame_and_title_block(
         &mut cv,
         circuit,
+        snap,
         "OPENCIRCUIT | BOM & PROVENANCE",
         3,
         (0.06, 0.09, 0.16),
@@ -932,7 +944,6 @@ fn render_pdf_bom_and_provenance_page(circuit: &Circuit) -> String {
     let x0 = 40.0;
     let content_w = PAGE_W - 80.0;
     let bom = generate_bom(circuit);
-    let snap = build_canonical_snapshot(circuit);
 
     // Header banner
     cv.set_fill_rgb(0.06, 0.09, 0.16);
@@ -1063,10 +1074,11 @@ fn render_pdf_bom_and_provenance_page(circuit: &Circuit) -> String {
 /// - Page 2: PCB Assembly & Fabrication Drawing
 /// - Page 3: Executive Distributor BOM & RFC-8785 Provenance Sheet
 pub fn export_print_pack_pdf(circuit: &Circuit) -> Vec<u8> {
+    let snap = build_canonical_snapshot(circuit);
     let streams = [
-        render_pdf_schematic_page(circuit),
-        render_pdf_assembly_page(circuit),
-        render_pdf_bom_and_provenance_page(circuit),
+        render_pdf_schematic_page(circuit, &snap),
+        render_pdf_assembly_page(circuit, &snap),
+        render_pdf_bom_and_provenance_page(circuit, &snap),
     ];
 
     // Object numbering:

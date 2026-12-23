@@ -538,6 +538,69 @@ pub fn run_benchmark_suite(
                 black_box(s.vertices.len());
             },
         ));
+
+        // 27-30. Print Pack PDF, ISO-7200 SVGs, Bidirectional KiCad 8/9 & Hierarchical SPICE .SUBCKT/System
+        let p8_circuit = core::load_preset("mixed_signal_pvt_dft").unwrap();
+        let sample_pdf = core::export_print_pack_pdf(&p8_circuit);
+        entries.push(core::run_bench(
+            "core::export_print_pack_pdf_3page",
+            "core",
+            4,
+            60,
+            format!("3-page ISO-32000 PDF ({:.1} KB, zero deps)", sample_pdf.len() as f64 / 1024.0),
+            || {
+                let pdf = core::export_print_pack_pdf(&p8_circuit);
+                black_box(pdf.len());
+            },
+        ));
+
+        let sample_sch_svg = core::export_schematic_drawing_svg(&p8_circuit);
+        let sample_asm_svg = core::export_assembly_drawing_svg(&p8_circuit);
+        entries.push(core::run_bench(
+            "core::export_schematic_and_assembly_svg",
+            "core",
+            4,
+            60,
+            format!(
+                "ISO-7200 Schematic ({:.1} KB) + Assembly ({:.1} KB)",
+                sample_sch_svg.len() as f64 / 1024.0,
+                sample_asm_svg.len() as f64 / 1024.0
+            ),
+            || {
+                let s1 = core::export_schematic_drawing_svg(&p8_circuit);
+                let s2 = core::export_assembly_drawing_svg(&p8_circuit);
+                black_box(s1.len() + s2.len());
+            },
+        ));
+
+        entries.push(core::run_bench(
+            "core::kicad_sch_pcb_roundtrip",
+            "core",
+            3,
+            30,
+            "KiCad 8/9 .kicad_sch + .kicad_pcb export -> re-import round-trip",
+            || {
+                let sch = core::export_kicad_sch(&p8_circuit);
+                let pcb = core::export_kicad_pcb(&p8_circuit);
+                let c_sch = core::import_kicad_sch(&sch).unwrap();
+                let c_pcb = core::import_kicad_pcb(&pcb).unwrap();
+                black_box((c_sch.components.len(), c_pcb.components.len()));
+            },
+        ));
+
+        entries.push(core::run_bench(
+            "core::spice_subckt_and_system_netlist",
+            "core",
+            4,
+            50,
+            "SPICE .SUBCKT export -> import + 2-board hierarchical .system.cir",
+            || {
+                let sub = core::export_spice_subckt(&p8_circuit);
+                let imp = core::import_spice_subckt_to_circuit(&sub).unwrap();
+                let sys_cir = core::export_compiled_system_spice_netlist(&sys_manifest, &compiled_boards);
+                black_box((imp.component_count, sys_cir.len()));
+            },
+        ));
     }
 
     let report = core::BenchSuiteReport {

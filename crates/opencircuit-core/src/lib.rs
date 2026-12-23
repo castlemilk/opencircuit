@@ -75,7 +75,9 @@ pub use hierarchy::{
     SubCircuitBlockMeta,
 };
 pub use ipc2581::export_ipc2581_xml;
-pub use kicad::{export_kicad_pcb, export_kicad_sch, import_kicad_pcb, sample_kicad_pcb};
+pub use kicad::{
+    export_kicad_pcb, export_kicad_sch, import_kicad_pcb, import_kicad_sch, sample_kicad_pcb,
+};
 pub use layout::{
     component_courtyard_half, compute_hpwl_mm, compute_total_trace_length_mm,
     count_courtyard_overlaps, estimate_trace_resistance_ohms, optimize_placement,
@@ -462,6 +464,10 @@ nets:
         assert!(ksch1.contains("(version 20231120)"));
         assert!(ksch1.contains("(lib_symbols"));
         assert!(ksch1.contains("(global_label "));
+        let reimported_sch = import_kicad_sch(&ksch1).expect("exported .kicad_sch must round-trip cleanly");
+        assert_eq!(reimported_sch.components.len(), base.components.len());
+        assert!(!reimported_sch.nets.is_empty());
+        assert!(!reimported_sch.traces.is_empty());
 
         let kpcb1 = export_kicad_pcb(&base);
         let kpcb2 = export_kicad_pcb(&base);

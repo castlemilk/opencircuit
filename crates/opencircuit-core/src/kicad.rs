@@ -1020,3 +1020,237 @@ pub fn export_kicad_sch(circuit: &Circuit) -> String {
     out.push_str(")\n");
     out
 }
+
+/// Imports a KiCad 7/8/9 `.kicad_sch` S-expression schematic into a live, autorouted OpenCircuit `Circuit`
+/// (resolving `(wire ...)`, `(label ...)`, `(global_label ...)`, `(symbol ...)` properties, DNP flags,
+/// footprints, and MPNs) — completing bidirectional KiCad schematic round-tripping.
+pub fn import_kicad_sch(src: &str) -> Result<Circuit, String> {
+    let root = parse_sexpr(src)?;
+    if root.tag() != Some("kicad_sch") {
+        return Err("Expected root '(kicad_sch ...)' S-expression".into());
+    }
+
+    let title = root
+        .child("title_block")
+        .and_then(|tb| tb.child("title"))
+        .and_then(|t| t.arg_str(1))
+        .unwrap_or("Imported KiCad Schematic")
+        .to_string();
+
+    // Union-Find over 0.1mm-quantized schematic grid points (wires + labels + power ports)
+    let quant = |x: f64, y: f64| -> (i64, i64) { ((x * 10.0).round() as i64, (y * 10.0).round() as i64) };
+    struct SchGraph {
+        pt_id: HashMap<(i64, i64), usize>,
+        coords: Vec<(f64, f64)>,
+        parent: Vec<usize>,
+    }
+    impl SchGraph {
+        fn new() -> Self {
+            Self {
+                pt_id: HashMap::new(),
+                coords: Vec::new(),
+                parent: Vec::new(),
+            }
+        }
+        fn intern(&mut self, x: f64, y: f64) -> usize {
+            let key = ((x * 10.0).round() as i64, (y * 10.0).round() as i64);
+            if let Some(&id) = self.pt_id.get(&key) {
+                id
+            } else {
+                let id = self.parent.len();
+                self.pt_id.insert(key, id);
+                self.coords.push((x, y));
+                self.parent.push(id);
+                id
+            }
+        }
+        fn find(&mut self, mut a: usize) -> usize {
+            while self.parent[a] != a {
+                self.parent[a] = self.parent[self.parent[a]];
+                a = self.parent[a];
+            }
+            a
+        }
+        fn union(&mut self, a: usize, b: usize) {
+            let ra = self.find(a);
+            let rb = self.find(b);
+            if ra != rb {
+                self.parent[rb] = ra;
+            }
+        }
+    }
+    let mut graph = SchGraph::new();
+
+    // 1. Parse all `(wire (pts (xy x1 y1) (xy x2 y2) ...))` segments
+    for w in root.children("wire") {
+        if let Some(pts) = w.child("pts") {
+            let mut prev: Option<usize> = None;
+            for xy in pts.children("xy") {
+                if let (Some(x), Some(y)) = (xy.arg_f64(1), xy.arg_f64(2)) {
+                    let cur = graph.intern(x, y);
+                    if let Some(p) = prev {
+                        graph.union(p, cur);
+                    }
+                    prev = Some(cur);
+                }
+            }
+        }
+    }
+
+    // 2. Parse labels (`global_label`, `label`, `hierarchical_label`) and attach net names to roots
+    let mut label_pts: Vec<(usize, String)> = Vec::new();
+    for tag in ["global_label", "label", "hierarchical_label"] {
+        for lbl in root.children(tag) {
+            let Some(name) = lbl.arg_str(1) else {
+                continue;
+            };
+            if let Some(at) = lbl.child("at") {
+                if let (Some(x), Some(y)) = (at.arg_f64(1), at.arg_f64(2)) {
+                    let id = graph.intern(x, y);
+                    label_pts.push((id, name.trim().to_string()));
+                }
+            }
+        }
+    }
+
+    // Also link identical global_label names across disconnected schematic stubs
+    let mut first_by_name: HashMap<String, usize> = HashMap::new();
+    for (id, name) in &label_pts {
+        if let Some(&first_id) = first_by_name.get(name) {
+            graph.union(first_id, *id);
+        } else {
+            first_by_name.insert(name.clone(), *id);
+        }
+    }
+
+    let mut root_net_name: HashMap<usize, String> = HashMap::new();
+    for (id, name) in &label_pts {
+        let r = graph.find(*id);
+        root_net_name.entry(r).or_insert_with(|| name.clone());
+    }
+
+    // 3. Parse placed `(symbol ...)` instances
+    let mut components: Vec<Component> = Vec::new();
+    let mut auto_net_counter = 1usize;
+
+    for sym in root.children("symbol") {
+        let lib_id = sym
+            .child("lib_id")
+            .and_then(|n| n.arg_str(1))
+            .unwrap_or("");
+        let (sx, sy) = sym
+            .child("at")
+            .and_then(|a| Some((a.arg_f64(1)?, a.arg_f64(2)?)))
+            .unwrap_or((148.5, 105.0));
+
+        // Power symbols (`power:GND`, `power:VCC`, etc.) label their anchor point instead of spawning a BOM part
+        if lib_id.starts_with("power:") {
+            let pwr_name = lib_id.trim_start_matches("power:").to_string();
+            let id = graph.intern(sx, sy);
+            let r = graph.find(id);
+            root_net_name.insert(r, pwr_name);
+            continue;
+        }
+
+        let mut refdes = String::new();
+        let mut value = String::new();
+        let mut fp_str = String::new();
+        let mut mpn = String::new();
+        for prop in sym.children("property") {
+            let k = prop.arg_str(1).unwrap_or("");
+            let v = prop.arg_str(2).unwrap_or("");
+            match k {
+                "Reference" => refdes = v.to_string(),
+                "Value" => value = v.to_string(),
+                "Footprint" => fp_str = v.to_string(),
+                "MPN" => mpn = v.to_string(),
+                _ => {}
+            }
+        }
+        if refdes.is_empty() || refdes.starts_with('#') {
+            continue;
+        }
+        let dnp = sym
+            .child("dnp")
+            .and_then(|d| d.arg_str(1))
+            .map(|v| v.eq_ignore_ascii_case("yes") || v == "true")
+            .unwrap_or(false);
+
+        let kind = infer_kind_from_ref_and_fp(&refdes, &fp_str, &value);
+        let fp = infer_footprint(&fp_str, kind);
+        let bx = ((sx - 148.5) / 1.8).clamp(-44.0, 44.0);
+        let by = ((sy - 105.0) / 1.8).clamp(-28.0, 28.0);
+
+        let mut comp = make_component(refdes.clone(), kind, Vec2::new(bx, by));
+        comp.footprint = fp;
+        if !value.is_empty() {
+            comp.label = value.clone();
+            if let Ok(v) = parse_si_value(&value) {
+                if v.is_finite() && v > 0.0 {
+                    comp.params.primary_value = v;
+                }
+            }
+        }
+        if !mpn.is_empty() {
+            comp.part_number = mpn;
+        }
+        if dnp {
+            comp.metadata.insert("dnp".into(), "true".into());
+        }
+
+        // Resolve pin nets from our wire/label connectivity graph
+        for (pi, pin) in comp.pins.iter_mut().enumerate() {
+            let px = if pi == 0 { sx - 5.08 } else { sx + 5.08 };
+            let py = if pi >= 2 {
+                sy + 2.54 * (pi as f64 - 1.0)
+            } else {
+                sy
+            };
+            let exact = graph.pt_id.get(&quant(px, py)).copied();
+            let matched_id = exact.or_else(|| {
+                graph
+                    .coords
+                    .iter()
+                    .enumerate()
+                    .filter_map(|(idx, &(cx, cy))| {
+                        let d2 = (cx - px).powi(2) + (cy - py).powi(2);
+                        if d2 <= 36.0 { Some((idx, d2)) } else { None }
+                    })
+                    .min_by(|a, b| a.1.total_cmp(&b.1))
+                    .map(|(idx, _)| idx)
+            });
+            if let Some(pid) = matched_id {
+                let r = graph.find(pid);
+                let net = root_net_name.entry(r).or_insert_with(|| {
+                    let n = format!("NET_{auto_net_counter}");
+                    auto_net_counter += 1;
+                    n
+                });
+                pin.net_name = net.clone();
+            }
+        }
+
+        components.push(comp);
+    }
+
+    if components.is_empty() {
+        return Err("No placed component symbols found in '.kicad_sch'".into());
+    }
+
+    let id = title
+        .to_ascii_lowercase()
+        .chars()
+        .map(|c| if c.is_ascii_alphanumeric() { c } else { '_' })
+        .collect::<String>()
+        .trim_matches('_')
+        .to_string();
+    let mut circuit = Circuit::new(
+        if id.is_empty() { "kicad_sch_import".to_string() } else { id },
+        title,
+    );
+    circuit.description = format!("Imported from KiCad 8/9 .kicad_sch ({} components)", components.len());
+    circuit.components = components;
+    circuit.rebuild_nets_from_pins();
+    autoroute_board(&mut circuit);
+    Ok(circuit)
+}

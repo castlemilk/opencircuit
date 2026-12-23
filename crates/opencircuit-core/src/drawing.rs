@@ -38,6 +38,14 @@ fn is_dnp(comp: &Component) -> bool {
 /// Exports a deterministic, print-ready ISO-7200 vector Assembly & Fabrication Drawing (`.svg`)
 /// for any OpenCircuit PCB.
 pub fn export_assembly_drawing_svg(circuit: &Circuit) -> String {
+    let snap = build_canonical_snapshot(circuit);
+    export_assembly_drawing_svg_with_snapshot(circuit, &snap)
+}
+
+pub(crate) fn export_assembly_drawing_svg_with_snapshot(
+    circuit: &Circuit,
+    snap: &crate::canonical::CanonicalDesignSnapshot,
+) -> String {
     let sheet_w = 1188.0_f64;
     let sheet_h = 840.0_f64;
     let margin = 24.0_f64;
@@ -58,7 +66,6 @@ pub fn export_assembly_drawing_svg(circuit: &Circuit) -> String {
     let tx = |x_mm: f64| cx_px + x_mm * scale;
     let ty = |y_mm: f64| cy_px + y_mm * scale;
 
-    let snap = build_canonical_snapshot(circuit);
     let bom = generate_bom(circuit);
     let src_hash_short = &snap.source_sha256[..16.min(snap.source_sha256.len())];
     let sim_hash_short = &snap.sim_semantic_sha256[..16.min(snap.sim_semantic_sha256.len())];
@@ -920,6 +927,14 @@ fn schematic_pin_anchor(comp: &Component, pin_idx: usize, cx: f64, cy: f64) -> (
 /// with crisp circuit symbols, orthogonal net wiring, GND earth symbols, connector J-blocks,
 /// net directory, and an RFC-8785 cryptographic provenance title block.
 pub fn export_schematic_drawing_svg(circuit: &Circuit) -> String {
+    let snap = build_canonical_snapshot(circuit);
+    export_schematic_drawing_svg_with_snapshot(circuit, &snap)
+}
+
+pub(crate) fn export_schematic_drawing_svg_with_snapshot(
+    circuit: &Circuit,
+    snap: &crate::canonical::CanonicalDesignSnapshot,
+) -> String {
     let sheet_w = 1188.0_f64;
     let sheet_h = 840.0_f64;
     let margin = 24.0_f64;
@@ -931,7 +946,6 @@ pub fn export_schematic_drawing_svg(circuit: &Circuit) -> String {
     let vp_w = panel_x - vp_x - 24.0;
     let vp_h = sheet_h - margin * 2.0 - 76.0;
 
-    let snap = build_canonical_snapshot(circuit);
     let src_hash_short = &snap.source_sha256[..16.min(snap.source_sha256.len())];
     let sim_hash_short = &snap.sim_semantic_sha256[..16.min(snap.sim_semantic_sha256.len())];
 

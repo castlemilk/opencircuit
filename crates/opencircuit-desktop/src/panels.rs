@@ -678,6 +678,7 @@ impl OpenCircuitApp {
                             (BottomTab::BodeAnalyzer, icons::NOISE, "Frequency"),
                             (BottomTab::DrcErc, icons::CHECK, "Checks"),
                             (BottomTab::BomExport, icons::EXPORT, "Parts list and files"),
+                            (BottomTab::EcoDiff, icons::FILE, "Compare"),
                             (BottomTab::YamlCode, icons::CODE, "Board file"),
                             (BottomTab::LabNotebook, icons::FILE, "Lab notes"),
                         ],
@@ -687,7 +688,7 @@ impl OpenCircuitApp {
                         // The rail says where you are, so it follows a tab picked here.
                         self.place = match self.bottom_tab {
                             BottomTab::Oscilloscope | BottomTab::BodeAnalyzer => Place::Run,
-                            BottomTab::DrcErc => Place::Check,
+                            BottomTab::DrcErc | BottomTab::EcoDiff => Place::Check,
                             BottomTab::BomExport => Place::Make,
                             BottomTab::YamlCode => Place::File,
                             BottomTab::LabNotebook => Place::Notes,
@@ -716,6 +717,72 @@ impl OpenCircuitApp {
                 if theme::button(ui, Some(icons::PLAY), "Build from this file", Weight::Plain).clicked() {
                     self.build_from_file();
                 }
+            }
+            BottomTab::EcoDiff => {
+                if theme::button(ui, None, "Save .md", Weight::Bare).clicked() {
+                    let base_ref = if self.eco_compare_target == "baseline" {
+                        self.baseline_circuit.clone()
+                    } else {
+                        load_preset(&self.eco_compare_target)
+                            .unwrap_or_else(|| self.baseline_circuit.clone())
+                    };
+                    let full = compute_full_eco_diff(&base_ref, &self.circuit);
+                    let md = format_eco_diff_markdown(&full);
+                    let _ = std::fs::create_dir_all("exports");
+                    let path = format!("exports/{}_eco_diff.md", self.circuit.id);
+                    if std::fs::write(&path, md).is_ok() {
+                        self.status_toast = format!("Saved comparison Markdown to {path}");
+                    }
+                }
+                if theme::button(ui, None, "Save .json", Weight::Bare).clicked() {
+                    let base_ref = if self.eco_compare_target == "baseline" {
+                        self.baseline_circuit.clone()
+                    } else {
+                        load_preset(&self.eco_compare_target)
+                            .unwrap_or_else(|| self.baseline_circuit.clone())
+                    };
+                    let full = compute_full_eco_diff(&base_ref, &self.circuit);
+                    if let Ok(js) = serde_json::to_string_pretty(&full) {
+                        let _ = std::fs::create_dir_all("exports");
+                        let path = format!("exports/{}_eco_diff.json", self.circuit.id);
+                        if std::fs::write(&path, js).is_ok() {
+                            self.status_toast = format!("Saved comparison JSON to {path}");
+                        }
+                    }
+                }
+                if theme::button(ui, Some(icons::RESET), "Revert", Weight::Bare).clicked() {
+                    self.circuit = self.baseline_circuit.clone();
+                    self.simulator.update_circuit(self.circuit.clone());
+                    self.yaml_buffer = export_yaml(&self.circuit).unwrap_or_default();
+                    self.mesh_dirty = true;
+                    self.status_toast = "Reverted board to baseline snapshot".into();
+                }
+                if theme::button(ui, None, "Set as baseline", Weight::Plain).clicked() {
+                    self.baseline_circuit = self.circuit.clone();
+                    self.eco_compare_target = "baseline".to_string();
+                    self.status_toast = "Saved current board as comparison baseline".into();
+                }
+                egui::ComboBox::from_id_salt("desktop_eco_target")
+                    .width(170.0)
+                    .selected_text(if self.eco_compare_target == "baseline" {
+                        "Baseline snapshot".to_string()
+                    } else {
+                        self.eco_compare_target.clone()
+                    })
+                    .show_ui(ui, |ui| {
+                        ui.selectable_value(
+                            &mut self.eco_compare_target,
+                            "baseline".to_string(),
+                            "Baseline snapshot",
+                        );
+                        for p in list_presets() {
+                            ui.selectable_value(
+                                &mut self.eco_compare_target,
+                                p.id.to_string(),
+                                format!("{} ({})", p.name, p.id),
+                            );
+                        }
+                    });
             }
             BottomTab::LabNotebook => {
                 if !self.lab_loaded_once {

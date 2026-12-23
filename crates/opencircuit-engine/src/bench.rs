@@ -498,7 +498,7 @@ pub fn run_benchmark_suite(
             "core",
             2,
             20,
-            "32-file deterministic PKZIP (per-board CAM + STEP + Dossier + SHA256SUMS)",
+            "47-file deterministic PKZIP (per-board CAM + PDF + iBOM + SVGs + KiCad + SPICE + STEP + SHA256SUMS)",
             || {
                 let (zip, sum) =
                     core::build_system_release_zip_bytes(&sys_manifest, Some(sys_raw), None)
@@ -599,6 +599,37 @@ pub fn run_benchmark_suite(
                 let imp = core::import_spice_subckt_to_circuit(&sub).unwrap();
                 let sys_cir = core::export_compiled_system_spice_netlist(&sys_manifest, &compiled_boards);
                 black_box((imp.component_count, sys_cir.len()));
+            },
+        ));
+
+        // 31-32. Loop-6: Offline Interactive BOM HTML (iBOM) & Full Structural ECO Diff + PR Markdown
+        let sample_ibom = core::export_interactive_bom_html(&p8_circuit);
+        entries.push(core::run_bench(
+            "core::export_interactive_bom_html",
+            "core",
+            4,
+            60,
+            format!(
+                "Standalone single-file offline iBOM HTML ({:.1} KB, SVG + JS)",
+                sample_ibom.len() as f64 / 1024.0
+            ),
+            || {
+                let html = core::export_interactive_bom_html(&p8_circuit);
+                black_box(html.len());
+            },
+        ));
+
+        let mosfet_base = core::load_preset("mosfet_led_driver").unwrap();
+        entries.push(core::run_bench(
+            "core::compute_full_eco_diff_and_markdown",
+            "core",
+            4,
+            50,
+            "Full Hardware ECO Diff (Dual RFC-8785 hashes + DRC + SI deltas + PR Markdown)",
+            || {
+                let full = core::compute_full_eco_diff(&mosfet_base, &p8_circuit);
+                let md = core::format_eco_diff_markdown(&full);
+                black_box((full.eco.total_changes, md.len()));
             },
         ));
     }

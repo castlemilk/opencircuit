@@ -3276,6 +3276,11 @@ mod browser {
             opencircuit_core::export_print_pack_pdf(&self.circuit)
         }
 
+        /// Exports a standalone offline Interactive HTML BOM (`.ibom.html`) for bench soldering & inspection.
+        pub fn export_interactive_bom_html(&self) -> String {
+            opencircuit_core::export_interactive_bom_html(&self.circuit)
+        }
+
         /// Exports a deterministic KiCad 8/9 `.kicad_sch` S-expression schematic.
         pub fn export_kicad_sch(&self) -> String {
             opencircuit_core::export_kicad_sch(&self.circuit)

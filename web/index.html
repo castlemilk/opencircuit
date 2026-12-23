@@ -1312,22 +1312,23 @@
                 </div>
                 <div class="action-row-3" style="margin-top:0">
                   <button id="btn-export-bom" class="btn-hairline">BOM CSV</button>
+                  <button id="btn-export-ibom" class="btn-hairline" title="Download standalone offline Interactive HTML BOM (.ibom.html) with clickable PCB cross-highlighting &amp; bench placement checklist">iBOM .HTML</button>
                   <button id="btn-export-spice" class="btn-hairline">SPICE .cir</button>
-                  <button id="btn-export-yaml" class="btn-hairline">YAML .oc</button>
                 </div>
                 <div class="action-row-3" style="margin-top:6px">
+                  <button id="btn-export-yaml" class="btn-hairline">YAML .oc</button>
                   <button id="btn-export-schematic-svg" class="btn-hairline" title="Download print-ready ISO-7200 IEEE/IEC 2D Electrical Schematic Print Sheet (.svg) with net directory &amp; RFC-8785 title block">Schematic .SVG</button>
                   <button id="btn-export-assembly-svg" class="btn-hairline" title="Download print-ready ISO-7200 Production Assembly &amp; Fabrication Drawing (.svg) with BOM &amp; RFC-8785 title block">Assembly .SVG</button>
-                  <button id="btn-export-printpack-pdf" class="btn-solid" title="Download deterministic 3-page ISO-32000 PDF 1.4 Vector Print Pack (Sheet 1 Schematic + Sheet 2 Assembly + Sheet 3 BOM &amp; Provenance)">Print Pack .PDF</button>
                 </div>
                 <div class="action-row-3" style="margin-top:6px">
+                  <button id="btn-export-printpack-pdf" class="btn-solid" title="Download deterministic 3-page ISO-32000 PDF 1.4 Vector Print Pack (Sheet 1 Schematic + Sheet 2 Assembly + Sheet 3 BOM &amp; Provenance)">Print Pack .PDF</button>
                   <button id="btn-export-kicad-sch" class="btn-hairline" title="Download deterministic KiCad 8/9 .kicad_sch S-expression schematic">KiCad .SCH</button>
                   <button id="btn-export-kicad-pcb" class="btn-hairline" title="Download deterministic KiCad 8/9 .kicad_pcb S-expression board layout">KiCad .PCB</button>
-                  <button id="btn-export-spice-subckt" class="btn-hairline" title="Download reusable hierarchical LTspice/ngspice .SUBCKT module for this board">SPICE .SUBCKT</button>
                 </div>
-                <div class="action-row-2" style="margin-top:6px">
-                  <button id="btn-save-project" class="btn-solid" title="Save active design to local Studio Projects (Cmd+S)">Save Project (⌘S)</button>
-                  <button id="btn-open-file-export" class="btn-hairline" title="Open .oc.yaml, .kicad_pcb, or .PcbDoc">Open File…</button>
+                <div class="action-row-3" style="margin-top:6px">
+                  <button id="btn-export-spice-subckt" class="btn-hairline" title="Download reusable hierarchical LTspice/ngspice .SUBCKT module for this board">SPICE .SUBCKT</button>
+                  <button id="btn-save-project" class="btn-solid" title="Save active design to local Studio Projects (Cmd+S)">Save (⌘S)</button>
+                  <button id="btn-open-file-export" class="btn-hairline" title="Open .oc.yaml, .kicad_pcb, .kicad_sch, .PcbDoc, or .SUBCKT">Open File…</button>
                 </div>
                 <div id="bom-summary-line" class="mono-box"></div>
                 <div id="bom-content" class="mono-table-wrap" style="margin-top:8px"></div>

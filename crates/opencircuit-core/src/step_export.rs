@@ -322,6 +322,14 @@ pub fn export_board_step_ap214(circuit: &Circuit) -> String {
 /// all populated 3D components, shrouded connectors, and stacked mezzanine M3 brass standoffs.
 pub fn export_system_step_ap214(manifest: &crate::system::SystemManifest) -> Result<String, String> {
     let boards = crate::system::compile_system_boards(manifest)?;
+    Ok(export_compiled_system_step_ap214(manifest, &boards))
+}
+
+/// Zero-recompile variant of `export_system_step_ap214` operating on pre-compiled system boards.
+pub fn export_compiled_system_step_ap214(
+    manifest: &crate::system::SystemManifest,
+    boards: &[(crate::system::SystemBoardNode, Circuit)],
+) -> String {
     let est_solids: usize = boards
         .iter()
         .map(|(n, c)| {
@@ -336,7 +344,7 @@ pub fn export_system_step_ap214(manifest: &crate::system::SystemManifest) -> Res
     let mut min_z = f64::INFINITY;
     let mut max_z = f64::NEG_INFINITY;
 
-    for (node, circuit) in &boards {
+    for (node, circuit) in boards {
         let ox = node.position_3d_mm[0];
         let oy = -node.position_3d_mm[1];
         let oz = node.position_3d_mm[2];
@@ -372,7 +380,7 @@ pub fn export_system_step_ap214(manifest: &crate::system::SystemManifest) -> Res
         span_z,
         enc_tag
     );
-    Ok(finalize_step_document(&manifest.id, &manifest.name, &desc, &sb))
+    finalize_step_document(&manifest.id, &manifest.name, &desc, &sb)
 }
 
 #[cfg(test)]

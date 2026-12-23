@@ -456,6 +456,90 @@ pub fn run_benchmark_suite(
         ));
     }
 
+    // 23. Pillar 8/9: Declarative Verification Plan (3 PVT corners + 25-trial MC w/ 12-bin histogram + AC Bode + Parametric)
+    {
+        let pvt = core::load_preset("mixed_signal_pvt_dft").expect("mixed_signal_pvt_dft preset");
+        entries.push(core::run_bench(
+            "sim::pillar8_pvt_cpk_ac_suite",
+            "sim",
+            3,
+            25,
+            "3 PVT corners + 25-trial MC (Cpk/12-bin hist) + AC Bode + Parametric",
+            || {
+                let rep = opencircuit_sim::run_declared_analyses(&pvt);
+                black_box(rep.passed_checks);
+            },
+        ));
+    }
+
+    // 24-26. Pillar 10: Multi-Board System Verify + AP214 STEP, Release ZIP, and 3D Stacked Assembly Mesh
+    {
+        let sys_raw = core::sample_stacked_mezzanine_system_yaml();
+        let sys_manifest = core::parse_system_manifest(sys_raw).expect("stacked system manifest");
+        let compiled_boards = core::compile_system_boards(&sys_manifest).expect("compile system boards");
+        let sys_rep = core::verify_compiled_system(&sys_manifest, &compiled_boards, None)
+            .expect("verify compiled system");
+
+        entries.push(core::run_bench(
+            "core::pillar10_system_verify_step",
+            "core",
+            3,
+            30,
+            "2-PCB stacked SYS-501..504 verify + combined AP214 STEP (zero-recompile)",
+            || {
+                let rep = core::verify_compiled_system(&sys_manifest, &compiled_boards, None).unwrap();
+                let step = core::export_compiled_system_step_ap214(&sys_manifest, &compiled_boards);
+                black_box((rep.total_wires, step.len()));
+            },
+        ));
+
+        entries.push(core::run_bench(
+            "core::pillar10_system_release_zip",
+            "core",
+            2,
+            20,
+            "32-file deterministic PKZIP (per-board CAM + STEP + Dossier + SHA256SUMS)",
+            || {
+                let (zip, sum) =
+                    core::build_system_release_zip_bytes(&sys_manifest, Some(sys_raw), None)
+                        .unwrap();
+                black_box((zip.len(), sum.file_count));
+            },
+        ));
+
+        let settings = core::RenderSettings::default();
+        let boards_with_none: Vec<_> = compiled_boards
+            .iter()
+            .map(|(n, c)| (n.clone(), c.clone(), None))
+            .collect();
+        let sample_sys_scene = opencircuit_render::build_system_assembly_scene(
+            &sys_manifest,
+            &boards_with_none,
+            &sys_rep,
+            &settings,
+        );
+        entries.push(core::run_bench(
+            "render::pillar10_system_3d_assembly",
+            "render",
+            4,
+            40,
+            format!(
+                "{} verts / {} tris (2 PCBs + M3 standoffs + cables + CNC cage)",
+                sample_sys_scene.vertices.len(),
+                sample_sys_scene.indices.len() / 3
+            ),
+            || {
+                let s = opencircuit_render::build_system_assembly_scene(
+                    &sys_manifest,
+                    &boards_with_none,
+                    &sys_rep,
+                    &settings,
+                );
+                black_box(s.vertices.len());
+            },
+        ));
+    }
+
     let report = core::BenchSuiteReport {
         label,
         profile,

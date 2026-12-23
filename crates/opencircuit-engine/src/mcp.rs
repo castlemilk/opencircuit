@@ -1137,24 +1137,24 @@ impl McpServer {
                     .and_then(|v| v.as_bool())
                     .unwrap_or(false);
                 let manifest = opencircuit_core::parse_system_manifest(yaml_src)?;
-                let mut sim_thermal = std::collections::HashMap::new();
-                if let Ok(raw_boards) = opencircuit_core::compile_system_boards(&manifest) {
-                    let sim_cfg = opencircuit_core::SimulationConfig {
-                        include_thermal: true,
-                        ..Default::default()
-                    };
-                    for (node, circuit) in raw_boards {
-                        let amb = circuit.board.ambient_temp_c;
-                        let mut sim = sim::LiveSimulator::new(circuit, sim_cfg.clone());
-                        let fr = sim.solve_dc_operating_point();
-                        sim_thermal.insert(
-                            node.id,
-                            (fr.total_power_w, (fr.peak_temperature_c - amb).max(0.0)),
-                        );
-                    }
+                let compiled_boards = opencircuit_core::compile_system_boards(&manifest)?;
+                let mut sim_thermal = std::collections::HashMap::with_capacity(compiled_boards.len());
+                let sim_cfg = opencircuit_core::SimulationConfig {
+                    include_thermal: true,
+                    ..Default::default()
+                };
+                for (node, circuit) in &compiled_boards {
+                    let amb = circuit.board.ambient_temp_c;
+                    let mut sim = sim::LiveSimulator::new(circuit.clone(), sim_cfg.clone());
+                    let fr = sim.solve_dc_operating_point();
+                    sim_thermal.insert(
+                        node.id.clone(),
+                        (fr.total_power_w, (fr.peak_temperature_c - amb).max(0.0)),
+                    );
                 }
-                let report = opencircuit_core::compile_and_verify_system_with_powers(
+                let report = opencircuit_core::verify_compiled_system(
                     &manifest,
+                    &compiled_boards,
                     Some(&sim_thermal),
                 )?;
                 let dossier_md = if include_dossier {
@@ -1175,7 +1175,10 @@ impl McpServer {
                 let mut val = serde_json::to_value(report)
                     .map_err(|e| format!("Serialize error: {e}"))?;
                 if include_step {
-                    let step = opencircuit_core::export_system_step_ap214(&manifest)?;
+                    let step = opencircuit_core::export_compiled_system_step_ap214(
+                        &manifest,
+                        &compiled_boards,
+                    );
                     if let Some(obj) = val.as_object_mut() {
                         obj.insert("step_bytes".into(), json!(step.len()));
                         obj.insert("system_step_ap214".into(), json!(step));

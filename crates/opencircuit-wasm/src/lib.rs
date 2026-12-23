@@ -3185,8 +3185,9 @@ mod browser {
                 );
                 first_frames.push(fr);
             }
-            let report = opencircuit_core::compile_and_verify_system_with_powers(
+            let report = opencircuit_core::verify_compiled_system(
                 &manifest,
+                &raw_boards,
                 Some(&sim_thermal),
             )?;
             let coupled_ambient = report

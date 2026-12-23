@@ -405,30 +405,26 @@ pub fn compile_and_verify_system_with_powers(
     manifest: &SystemManifest,
     sim_board_thermal: Option<&HashMap<String, (f64, f64)>>,
 ) -> Result<SystemVerificationReport, String> {
-    let mut compiled: HashMap<String, Circuit> = HashMap::new();
-    let mut board_summaries: Vec<SystemBoardSummary> = Vec::with_capacity(manifest.boards.len());
+    let boards = compile_system_boards(manifest)?;
+    verify_compiled_system(manifest, &boards, sim_board_thermal)
+}
+
+/// Zero-recompile multi-board system verifier operating directly on pre-compiled `(SystemBoardNode, Circuit)` pairs.
+pub fn verify_compiled_system(
+    manifest: &SystemManifest,
+    boards: &[(SystemBoardNode, Circuit)],
+    sim_board_thermal: Option<&HashMap<String, (f64, f64)>>,
+) -> Result<SystemVerificationReport, String> {
+    let mut compiled: HashMap<&str, &Circuit> = HashMap::with_capacity(boards.len());
+    let mut board_summaries: Vec<SystemBoardSummary> = Vec::with_capacity(boards.len());
     let mut issues: Vec<SystemIssue> = Vec::new();
     let mut bom_acc: BTreeMap<(String, String), (String, u32, Vec<String>)> = BTreeMap::new();
 
-    // 1. Compile all boards & aggregate component + connector BOM
-    for b in &manifest.boards {
+    // 1. Aggregate component + connector BOM & DRC/canonical receipts from pre-compiled boards
+    for (b, circuit) in boards {
         let qty = b.quantity.max(1);
-        let circuit = if let Some(yaml) = &b.circuit_yaml {
-            let (c, _diags) = compile_yaml(yaml)
-                .map_err(|e| format!("Board '{}' YAML compile failed: {e}", b.id))?;
-            c
-        } else if let Some(pid) = &b.preset_id {
-            load_preset(pid)
-                .ok_or_else(|| format!("Board '{}' references unknown preset '{}'", b.id, pid))?
-        } else {
-            return Err(format!(
-                "Board '{}' must specify either `preset_id` or `circuit_yaml`",
-                b.id
-            ));
-        };
-
-        let drc = run_drc_erc(&circuit, None);
-        let snap = build_canonical_snapshot(&circuit);
+        let drc = run_drc_erc(circuit, None);
+        let snap = build_canonical_snapshot(circuit);
 
         // Board PCB bare-board BOM line
         {
@@ -491,7 +487,7 @@ pub fn compile_and_verify_system_with_powers(
             source_sha256: snap.source_sha256,
             sim_semantic_sha256: snap.sim_semantic_sha256,
         });
-        compiled.insert(b.id.clone(), circuit);
+        compiled.insert(b.id.as_str(), circuit);
     }
 
     // 2. Verify Cross-Board Interconnects (`SYS-501` continuity & `SYS-502` thermal-adjusted copper IR drop)
@@ -519,8 +515,8 @@ pub fn compile_and_verify_system_with_powers(
             entry.2.push(format!("{}->{}", ic.from_board, ic.to_board));
         }
 
-        let from_board = compiled.get(&ic.from_board);
-        let to_board = compiled.get(&ic.to_board);
+        let from_board = compiled.get(ic.from_board.as_str()).copied();
+        let to_board = compiled.get(ic.to_board.as_str()).copied();
         if from_board.is_none() {
             issues.push(SystemIssue {
                 code: "SYS-501".into(),
@@ -767,7 +763,7 @@ pub fn compile_and_verify_system_with_powers(
         };
 
         for b in &manifest.boards {
-            let Some(c) = compiled.get(&b.id) else { continue };
+            let Some(&c) = compiled.get(b.id.as_str()) else { continue };
             let ox = b.position_3d_mm[0];
             let oy = b.position_3d_mm[1];
             let oz = b.position_3d_mm[2];
@@ -861,7 +857,7 @@ pub fn compile_and_verify_system_with_powers(
                 (b.power_w.unwrap_or(sim_p.max(0.05)), sim_dt.max(0.0))
             } else if let Some(declared_p) = b.power_w {
                 (declared_p.max(0.0), declared_p.max(0.0) * 6.5)
-            } else if let Some(c) = compiled.get(&b.id) {
+            } else if let Some(&c) = compiled.get(b.id.as_str()) {
                 // Conservative baseline power estimate from active parts when MNA is not supplied
                 let est_p = (c.components.len() as f64 * 0.08).clamp(0.15, 2.5);
                 (est_p, est_p * 6.0)
@@ -1296,10 +1292,11 @@ pub fn build_system_release_zip_bytes(
     raw_manifest_yaml: Option<&str>,
     sim_board_thermal: Option<&HashMap<String, (f64, f64)>>,
 ) -> Result<(Vec<u8>, SystemReleaseBundleSummary), String> {
-    let report = compile_and_verify_system_with_powers(manifest, sim_board_thermal)?;
+    // Compile all constituent boards ONCE and reuse them across verify, STEP, CAM, and canonical receipts!
     let boards = compile_system_boards(manifest)?;
+    let report = verify_compiled_system(manifest, &boards, sim_board_thermal)?;
     let dossier_md = export_system_signoff_markdown(&report);
-    let step_ap214 = crate::step_export::export_system_step_ap214(manifest)?;
+    let step_ap214 = crate::step_export::export_compiled_system_step_ap214(manifest, &boards);
     let manifest_yaml = match raw_manifest_yaml {
         Some(s) if !s.trim().is_empty() => s.to_string(),
         _ => serde_yaml::to_string(manifest).map_err(|e| format!("YAML serialize error: {e}"))?,

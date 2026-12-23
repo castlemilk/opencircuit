@@ -1,58 +1,108 @@
-/* OpenCircuit's controls, for the studio and for pages. Needs tokens.css. The desktop app draws the same set in egui. */
-.oc { font: 480 var(--text-ui)/1.4 var(--face); color: var(--ink-2); background: var(--ground); -webkit-font-smoothing: antialiased; }
+/* OpenCircuit's controls, for the studio and for pages. Needs tokens.css. The desktop app draws the same set in egui.
+   Three depths: the void a board sits in, plates laid on it, and wells cut into the plates. Every raised edge catches a hairline of light.
+   States have classes as well as pseudo-classes (.is-hover, .is-focus, .is-down, .is-on, .is-busy, .is-bad) so a sheet can show them all at once. */
+.oc { --glint: rgba(255,255,255,.09);
+  --lift: 0 1px 2px rgba(0,0,0,.6), 0 12px 32px rgba(0,0,0,.55); --lift-high: 0 2px 4px rgba(0,0,0,.6), 0 32px 80px rgba(0,0,0,.75);
+  font: 460 var(--text-ui)/1.4 var(--face); color: var(--ink-2); background: var(--void); -webkit-font-smoothing: antialiased; }
+:where(.oc) *, :where(.oc) *::before, :where(.oc) *::after { box-sizing: border-box; }
+[hidden] { display: none !important; }
+:where(.oc button, .oc input, .oc textarea) { font: inherit; color: inherit; }
 .oc-i { flex: none; display: block; }
-.oc-num { font-family: var(--figures); font-stretch: 75%; font-variant-numeric: tabular-nums; }
+.oc-num, :where(.oc) kbd, :where(.oc) code { font-family: var(--figures); font-stretch: 75%; font-variant-numeric: tabular-nums; }
 .oc-label { font-size: var(--text-small); color: var(--ink-3); }
-.oc :focus-visible, .oc-btn:focus-visible { outline: 2px solid var(--ink); outline-offset: -2px; }
+.oc-wide { font-family: var(--face); font-stretch: 125%; font-weight: 640; color: var(--ink); letter-spacing: -.01em; }
+:where(.oc) hr { width: 100%; height: 1px; margin: 0; border: 0; background: var(--plate-edge); }
+:where(.oc) :focus-visible, .oc-btn:focus-visible { outline: 2px solid var(--ink); outline-offset: 1px; }
+.grow { flex: 1 1 0px; min-width: 0; } .cut { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; } .dim { color: var(--ink-3); } .lit { color: var(--ink); } .right { margin-left: auto; }
 
-/* Button. White is the one main act in a view; everything else is quiet. */
-.oc-btn { --pin: var(--pin1); display: inline-flex; align-items: center; justify-content: center; gap: 8px; height: var(--control); padding: 0 12px; border: 0; background: var(--raised); color: var(--ink); font: 560 var(--text-ui)/1 var(--face); white-space: nowrap; text-decoration: none; cursor: pointer; transition: background var(--quick) var(--ease-quick), color var(--quick) var(--ease-quick); }
-.oc-btn:hover { background: var(--hover); } .oc-btn:active { background: var(--line); }
-.oc-btn[aria-pressed=true], .oc-btn.is-on { background: var(--ink); color: var(--on-ink); }
-.oc-btn.main { background: var(--ink); color: var(--on-ink); padding-left: 15px; clip-path: polygon(var(--pin) 0, 100% 0, 100% 100%, 0 100%, 0 var(--pin)); } .oc-btn.main:hover { background: var(--live); } .oc-btn.main:focus-visible { outline-color: var(--on-ink); outline-offset: -4px; }
-.oc-btn.bare { background: none; color: var(--ink-2); } .oc-btn.bare:hover { background: var(--hover); color: var(--ink); }
-.oc-btn.icon { width: var(--control); padding: 0; }
-.oc-btn.tall { height: var(--control-tall); padding: 0 16px; font-size: 14px; }
-.oc-btn.fault { color: var(--fault); }
-.oc-btn:disabled, .oc-btn[aria-disabled=true] { color: var(--ink-3); background: none; box-shadow: inset 0 0 0 1px var(--line); cursor: not-allowed; }
+/* Plate: a panel laid on the void. Well: a place to look into or type into. */
+.oc-plate { --cut: 10px; position: relative; isolation: isolate; background: var(--plate-edge); clip-path: polygon(var(--cut) 0, 100% 0, 100% 100%, 0 100%, 0 var(--cut)); }
+.oc-plate::before { content: ""; position: absolute; z-index: -1; left: 1px; top: 1px; right: 1px; bottom: 1px; background: linear-gradient(180deg, var(--plate-top), var(--plate-low) 220px); clip-path: polygon(var(--cut) 0, 100% 0, 100% 100%, 0 100%, 0 var(--cut)); }
+.oc-plate.square { clip-path: none; } .oc-plate.square::before { clip-path: none; }
+.oc-well { background: var(--well); box-shadow: inset 0 0 0 1px var(--well-edge), inset 0 2px 6px rgba(0,0,0,.7); }
 
-/* Segments: one of a few. The first one carries the pin 1 corner. */
-.oc-seg { display: inline-flex; gap: 1px; background: var(--line); clip-path: polygon(var(--pin1) 0, 100% 0, 100% 100%, 0 100%, 0 var(--pin1)); }
-.oc-seg > * { display: inline-flex; align-items: center; gap: 7px; height: var(--control); padding: 0 12px; border: 0; background: var(--raised); color: var(--ink-2); font: 540 var(--text-ui)/1 var(--face); cursor: pointer; transition: background var(--quick) var(--ease-quick); }
-.oc-seg > :first-child { padding-left: 15px; } .oc-seg > :hover { background: var(--hover); color: var(--ink); }
-.oc-seg > :is([aria-pressed=true], [aria-selected=true], .is-on) { background: var(--ink); color: var(--on-ink); }
+/* Buttons. White is the one main act in a view; everything else is a quiet key. */
+.oc-btn { --pin: var(--pin1); position: relative; display: inline-flex; flex: none; align-items: center; justify-content: center; gap: 8px; height: var(--control); padding: 0 12px; border: 0; background: linear-gradient(180deg, var(--key-top), var(--key-low)); box-shadow: inset 0 1px 0 var(--glint), 0 0 0 1px #0a0a0b; color: var(--ink); font: 560 var(--text-ui)/1 var(--face) !important; white-space: nowrap; text-decoration: none; cursor: pointer; transition: background var(--quick) var(--ease-quick), color var(--quick) var(--ease-quick), transform var(--quick) var(--ease-quick); }
+.oc-btn:hover, .oc-btn.is-hover { background: linear-gradient(180deg, #34343a, #27272b); } .oc-btn:active, .oc-btn.is-down { background: #131315; box-shadow: inset 0 2px 5px rgba(0,0,0,.8), 0 0 0 1px #0a0a0b; }
+.oc-btn.is-focus { outline: 2px solid var(--ink); outline-offset: 1px; }
+.oc-btn[aria-pressed=true], .oc-btn.is-on { background: var(--ink); color: var(--on-ink); box-shadow: none; }
+.oc-btn.main { background: linear-gradient(180deg, #ffffff, #e2e2de); color: var(--on-ink); box-shadow: none; padding-left: 15px; clip-path: polygon(var(--pin) 0, 100% 0, 100% 100%, 0 100%, 0 var(--pin)); } .oc-btn.main:hover, .oc-btn.main.is-hover { background: #ffffff; } .oc-btn.main:active, .oc-btn.main.is-down { background: #c9c9c4; } .oc-btn.main:focus-visible, .oc-btn.main.is-focus { outline: 2px solid var(--on-ink); outline-offset: -5px; }
+.oc-btn.line { background: none; box-shadow: inset 0 0 0 1px var(--edge); } .oc-btn.line:hover, .oc-btn.line.is-hover { box-shadow: inset 0 0 0 1px var(--ink-2); }
+.oc-btn.bare { background: none; box-shadow: none; color: var(--ink-2); } .oc-btn.bare:hover, .oc-btn.bare.is-hover { background: var(--hover); color: var(--ink); } .oc-btn.bare.is-on { color: var(--ink); background: none; }
+.oc-btn.icon { width: var(--control); padding: 0; } .oc-btn.small { height: 24px; padding: 0 9px; font-size: var(--text-small) !important; gap: 6px; } .oc-btn.small.icon { width: 24px; padding: 0; }
+.oc-btn.tall { height: 40px; padding: 0 18px; font-size: 14px !important; } .oc-btn.tall.icon { width: 40px; padding: 0; }
+.oc-btn.fault { color: var(--fault); } .oc-btn.fault.main { background: var(--fault); color: #17070a; }
+.oc-btn:disabled, .oc-btn.is-off { background: none; box-shadow: inset 0 0 0 1px var(--plate-edge); color: #5d5d64; cursor: not-allowed; }
+.oc-btn kbd { font-weight: 400; font-size: var(--text-micro); opacity: .6; margin-left: 2px; }
+.oc-btn.is-busy { color: var(--ink-3); } .oc-btn.is-busy::after { content: ""; position: absolute; left: 0; bottom: 0; width: 44%; height: 2px; background: var(--copper); animation: oc-run 1.2s linear infinite; } @keyframes oc-run { from { transform: translateX(-100%); } to { transform: translateX(230%); } }
+.oc-split { display: inline-flex; flex: none; gap: 1px; } .oc-group { display: inline-flex; flex: none; gap: 1px; background: #0a0a0b; }
+.oc-group .oc-btn { box-shadow: inset 0 1px 0 var(--glint); }
 
-/* Field: label on the left, figure and unit on the right, so columns of values line up. */
-.oc-field { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr); align-items: center; gap: 10px; min-height: var(--row); font-size: var(--text-small); color: var(--ink-2); }
-.oc-field > span:last-child, .oc-box { display: flex; align-items: center; height: var(--control); padding: 0 8px; background: var(--raised); border-radius: var(--radius); box-shadow: inset 0 0 0 1px transparent; transition: box-shadow var(--quick); }
-.oc-box:hover, .oc-field > span:last-child:hover { box-shadow: inset 0 0 0 1px var(--edge); } .oc-box:focus-within, .oc-field > span:last-child:focus-within { box-shadow: inset 0 0 0 1.5px var(--ink); }
-.oc-box input, .oc-field input { width: 100%; min-width: 0; border: 0; background: none; outline: 0; color: var(--ink); font: 480 var(--text-ui)/1 var(--figures); font-stretch: 75%; text-align: right; } .oc-box i, .oc-field i { font: 400 var(--text-small)/1 var(--figures); font-stretch: 75%; color: var(--ink-3); margin-left: 6px; }
-.oc-box.is-bad { box-shadow: inset 0 0 0 1.5px var(--fault); }
-.oc-box.find input { text-align: left; font-family: var(--face); font-stretch: 100%; margin-left: 8px; }
+/* Segments: one of a few, set into a well. */
+.oc-seg { display: inline-flex; flex: none; gap: 2px; padding: 2px; background: var(--well); box-shadow: inset 0 0 0 1px var(--well-edge); clip-path: polygon(var(--pin1) 0, 100% 0, 100% 100%, 0 100%, 0 var(--pin1)); }
+.oc-seg > * { display: inline-flex; flex: none; align-items: center; justify-content: center; gap: 7px; height: calc(var(--control) - 4px); padding: 0 11px; border: 0; background: none; color: var(--ink-3); font: 540 var(--text-ui)/1 var(--face) !important; white-space: nowrap; cursor: pointer; transition: background var(--quick) var(--ease-quick), color var(--quick) var(--ease-quick); }
+.oc-seg > :first-child { clip-path: polygon(6px 0, 100% 0, 100% 100%, 0 100%, 0 6px); } .oc-seg > :hover { color: var(--ink); }
+.oc-seg > :is([aria-pressed=true], [aria-selected=true], .is-on) { background: linear-gradient(180deg, #37373d, #2b2b30); color: var(--ink); box-shadow: inset 0 1px 0 rgba(255,255,255,.14); } .oc-seg.wide { display: flex; } .oc-seg.wide > * { flex: 1 1 0px; min-width: 0; padding: 0 6px; }
 
-/* Switch: a contact that opens and closes. */
-.oc-switch { appearance: none; position: relative; width: 34px; height: 18px; margin: 0; background: var(--raised); box-shadow: inset 0 0 0 1px var(--edge); cursor: pointer; transition: background var(--quick); } .oc-switch::after { content: ""; position: absolute; inset: 4px auto 4px 4px; width: 10px; background: var(--ink-3); transition: transform var(--quick) var(--ease-quick), background var(--quick); } .oc-switch:checked { background: var(--ink); box-shadow: none; } .oc-switch:checked::after { transform: translateX(16px); background: var(--on-ink); }
+/* Fields: label on the left, figure and unit on the right, so columns of values line up. */
+.oc-field { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr); align-items: center; gap: 10px; min-height: 32px; font-size: var(--text-ui); color: var(--ink-2); }
+.oc-box { position: relative; display: flex; align-items: center; gap: 6px; height: var(--control); padding: 0 8px; min-width: 0; background: var(--well); box-shadow: inset 0 0 0 1px var(--well-edge), inset 0 2px 5px rgba(0,0,0,.6); transition: box-shadow var(--quick); }
+.oc-box:hover, .oc-box.is-hover { box-shadow: inset 0 0 0 1px var(--edge), inset 0 2px 5px rgba(0,0,0,.6); } .oc-box:focus-within, .oc-box.is-focus { box-shadow: inset 0 0 0 1.5px var(--ink); } .oc-box.is-bad { box-shadow: inset 0 0 0 1.5px var(--fault); } .oc-box.is-off { background: none; color: #5d5d64; box-shadow: inset 0 0 0 1px var(--plate-edge); } .oc-box.is-off input { color: #5d5d64; }
+.oc-box input { flex: 1 1 0px; width: 100%; min-width: 0; height: 100%; padding: 0; border: 0; background: none; outline: 0; color: var(--ink); font: 480 var(--text-ui)/1 var(--figures); font-stretch: 75%; text-align: right; } .oc-box i { flex: none; font: 400 var(--text-small)/1 var(--figures); font-stretch: 75%; color: var(--ink-3); } .oc-box .oc-i { color: var(--ink-3); }
+.oc-box.find input, .oc-box.words input { text-align: left; font: 460 var(--text-ui)/1 var(--face); font-stretch: 100%; } .oc-box.pick { cursor: pointer; color: var(--ink); } .oc-box.pick > span { flex: 1 1 0px; min-width: 0; overflow: hidden; white-space: nowrap; }
+.oc-box textarea { flex: 1 1 0px; min-width: 0; padding: 8px 0; border: 0; background: none; outline: 0; resize: none; color: var(--ink); } .oc-box.area { height: auto; align-items: stretch; }
+.oc-box .nudge { display: grid; flex: none; gap: 1px; width: 14px; } .oc-box .nudge i { display: block; width: 14px; height: 9px; background: var(--key-top); }
+.oc-help { margin: 5px 0 0; font-size: var(--text-small); color: var(--ink-3); } .oc-help.bad { color: var(--fault); }
 
-/* Panel and its head. */
-.oc-panel { background: var(--panel); } .oc-head { display: flex; align-items: center; gap: 8px; height: 36px; padding: 0 6px 0 14px; color: var(--ink); font-weight: 600; font-size: var(--text-ui); } .oc-head > .oc-num { color: var(--ink-3); font-weight: 400; } .oc-head > :last-child:not(:first-child) { margin-left: auto; }
+/* Switch: a contact that opens and closes. Tick and dot. */
+.oc-switch { appearance: none; position: relative; flex: none; display: block; width: 32px; height: 18px; margin: 0; border: 0; background: var(--well); box-shadow: inset 0 0 0 1px var(--edge); cursor: pointer; transition: background var(--quick); } .oc-switch::after { content: ""; position: absolute; left: 3px; top: 3px; width: 12px; height: 12px; background: var(--ink-3); transition: transform var(--quick) var(--ease-quick), background var(--quick); } .oc-switch:hover, .oc-switch.is-hover { box-shadow: inset 0 0 0 1px var(--ink-2); } .oc-switch:checked { background: var(--ink); box-shadow: none; } .oc-switch:checked::after { transform: translateX(14px); background: var(--on-ink); } .oc-switch:disabled { opacity: .35; }
+.oc-tick, .oc-dot { appearance: none; position: relative; flex: none; display: block; width: 16px; height: 16px; margin: 0; border: 0; background: var(--well); box-shadow: inset 0 0 0 1px var(--edge); cursor: pointer; } .oc-tick { clip-path: polygon(4px 0, 100% 0, 100% 100%, 0 100%, 0 4px); } .oc-dot { border-radius: 8px; }
+.oc-tick:hover, .oc-tick.is-hover, .oc-dot:hover { box-shadow: inset 0 0 0 1px var(--ink-2); } .oc-tick:checked, .oc-tick.is-some { background: var(--ink); box-shadow: none; } .oc-tick:checked::after { content: ""; position: absolute; left: 3px; top: 4px; width: 10px; height: 6px; border-left: 2px solid var(--on-ink); border-bottom: 2px solid var(--on-ink); transform: rotate(-45deg); } .oc-tick.is-some::after { content: ""; position: absolute; left: 4px; top: 7px; width: 8px; height: 2px; background: var(--on-ink); }
+.oc-dot:checked { box-shadow: inset 0 0 0 1px var(--ink); } .oc-dot:checked::after { content: ""; position: absolute; left: 4px; top: 4px; width: 8px; height: 8px; border-radius: 4px; background: var(--ink); } .oc-tick:disabled, .oc-dot:disabled { opacity: .35; }
 
-/* Row: parts, nets, layers and files. The metal bar says which layer. */
-.oc-row { display: flex; align-items: center; gap: 10px; min-height: var(--row); padding: 0 10px 0 14px; color: var(--ink-2); font-size: var(--text-ui); cursor: default; position: relative; } .oc-row:hover { background: var(--hover); color: var(--ink); } .oc-row > .oc-num { margin-left: auto; color: var(--ink-3); font-size: var(--text-small); }
-.oc-row.is-on { background: var(--hover); color: var(--ink); } .oc-row.is-on::before { content: ""; position: absolute; inset: 0 auto 0 0; width: 3px; background: var(--ink); }
-.oc-row .metal, .oc-metal { flex: none; width: 14px; height: 4px; background: var(--c, var(--copper)); } .oc-row.is-off { color: var(--ink-3); } .oc-row.is-off .metal { background: none; box-shadow: inset 0 0 0 1px var(--c); }
+/* Slider: a rail with stops, and a figure you can type. */
+.oc-slide { --at: 50%; position: relative; height: 24px; min-width: 60px; cursor: ew-resize; } .oc-slide i { position: absolute; left: 0; right: 0; top: 11px; height: 2px; background: #35353a; } .oc-slide b { position: absolute; left: 0; top: 11px; width: var(--at); height: 2px; background: var(--ink); } .oc-slide u { position: absolute; left: var(--at); top: 4px; width: 8px; height: 16px; margin-left: -4px; background: linear-gradient(180deg, #fff, #cfcfca); clip-path: polygon(3px 0, 100% 0, 100% 100%, 0 100%, 0 3px); } .oc-slide s { position: absolute; top: 16px; width: 1px; height: 4px; background: var(--edge); }
+.oc-slide.is-hover u, .oc-slide:hover u { background: #fff; } .oc-slide.is-off { opacity: .35; }
 
-/* Check: what was tested, and what came back. Words first, colour second. */
-.oc-check { display: grid; grid-template-columns: 16px minmax(0, 1fr) auto; gap: 2px 10px; padding: 9px 14px; color: var(--ink-2); font-size: var(--text-ui); border-top: 1px solid var(--line); } .oc-check b { color: var(--ink); font-weight: 560; } .oc-check .oc-num { color: var(--ink-3); font-size: var(--text-small); } .oc-check p { grid-column: 2/-1; margin: 0; font-size: var(--text-small); } .oc-check.bad .oc-i { color: var(--fault); } .oc-check.near .oc-i { color: var(--caution); } .oc-check.ok .oc-i { color: var(--ink); }
+/* Heads, rows, trees. The metal bar says which layer. */
+.oc-head { display: flex; flex: none; align-items: center; gap: 8px; height: 36px; padding: 0 8px 0 14px; color: var(--ink); font-weight: 620; font-size: var(--text-ui); } .oc-head > .oc-num { color: var(--ink-3); font-weight: 400; font-size: var(--text-small); } .oc-head .oc-btn { color: var(--ink-3); } .oc-head .oc-btn:hover { color: var(--ink); }
+.oc-row { position: relative; display: flex; flex: none; align-items: center; gap: 9px; height: 28px; padding: 0 10px 0 14px; color: var(--ink-2); font-size: var(--text-ui); cursor: default; white-space: nowrap; } .oc-row:hover, .oc-row.is-hover { background: rgba(255,255,255,.045); color: var(--ink); } .oc-row > .oc-num:last-child { margin-left: auto; color: var(--ink-3); font-size: var(--text-small); }
+.oc-row .oc-i { color: var(--ink-3); } .oc-row.is-on .oc-i { color: var(--ink); }
+.oc-row.is-on { background: linear-gradient(90deg, rgba(255,255,255,.13), rgba(255,255,255,.05)); color: var(--ink); } .oc-row.is-on::before { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 2px; background: var(--ink); }
+.oc-metal, .oc-row .metal { flex: none; display: block; width: 14px; height: 4px; background: var(--c, var(--copper)); box-shadow: 0 0 10px -1px var(--c, var(--copper)); } .oc-row.is-off { color: #66666d; } .oc-row.is-off .metal { background: none; box-shadow: inset 0 0 0 1px var(--c); }
+.oc-row .twist { flex: none; width: 12px; margin-left: -4px; color: var(--ink-3); } .oc-row.in1 { padding-left: 34px; } .oc-row.in2 { padding-left: 54px; } .oc-row .thread { position: absolute; left: 19px; top: 0; bottom: 0; width: 1px; background: var(--plate-edge); } .oc-row.in2 .thread { left: 39px; }
+.oc-row .acts { display: flex; gap: 0; margin-left: auto; } .oc-row .acts .oc-btn { width: 24px; height: 24px; }
 
-/* Menu and hint. */
-.oc-menu { min-width: 200px; padding: 5px 0; background: var(--raised); color: var(--ink); clip-path: polygon(var(--pin1) 0, 100% 0, 100% 100%, 0 100%, 0 var(--pin1)); } .oc-menu > button { display: flex; align-items: center; gap: 10px; width: 100%; height: 30px; padding: 0 14px; border: 0; background: none; color: inherit; font: 480 var(--text-ui)/1 var(--face); text-align: left; cursor: pointer; } .oc-menu > button:hover { background: var(--ink); color: var(--on-ink); } .oc-menu kbd { margin-left: auto; font: 400 var(--text-small)/1 var(--figures); font-stretch: 75%; opacity: .65; } .oc-menu hr { margin: 5px 0; border: 0; border-top: 1px solid var(--edge); }
-.oc-hint { display: inline-flex; align-items: center; gap: 10px; padding: 6px 10px; background: var(--ink); color: var(--on-ink); font-size: var(--text-small); font-weight: 540; } .oc-hint kbd { font: 400 var(--text-micro)/1 var(--figures); font-stretch: 75%; opacity: .7; }
+/* Tabs: a folder tab is part of the plate it opens. Line tabs sit inside a panel. */
+.oc-tabs { display: flex; flex: none; align-items: stretch; gap: 0; height: 36px; padding: 0 6px 0 0; } .oc-tabs > button { position: relative; display: flex; flex: none; align-items: center; gap: 7px; padding: 0 12px; border: 0; background: none; color: var(--ink-3); font: 560 var(--text-ui)/1 var(--face) !important; white-space: nowrap; cursor: pointer; } .oc-tabs > button:first-child { padding-left: 14px; } .oc-tabs > button:hover, .oc-tabs > button.is-hover { color: var(--ink); } .oc-tabs > button[aria-selected=true] { color: var(--ink); } .oc-tabs > button[aria-selected=true]::after { content: ""; position: absolute; left: 12px; right: 12px; bottom: 0; height: 2px; background: var(--ink); } .oc-tabs .oc-num { font-weight: 400; font-size: var(--text-small); color: var(--ink-3); } .oc-tabs.ruled { box-shadow: inset 0 -1px 0 var(--plate-edge); }
+.oc-files { display: flex; flex: none; align-items: flex-end; gap: 2px; height: 34px; } .oc-files > button { position: relative; display: flex; flex: none; align-items: center; gap: 8px; height: 32px; padding: 0 10px 0 14px; border: 0; background: #0e0e10; color: var(--ink-3); font: 520 var(--text-ui)/1 var(--face) !important; white-space: nowrap; cursor: pointer; clip-path: polygon(8px 0, 100% 0, 100% 100%, 0 100%, 0 8px); } .oc-files > button:hover { color: var(--ink); } .oc-files > button[aria-selected=true] { background: linear-gradient(180deg, #232327, #17171a); color: var(--ink); } .oc-files .wet { width: 6px; height: 6px; border-radius: 3px; background: var(--ink-2); }
 
-/* Reading: one live figure. */
-.oc-read { display: inline-grid; gap: 1px; } .oc-read span { font-size: var(--text-micro); color: var(--ink-3); } .oc-read b { font: 500 17px/1.2 var(--figures); font-stretch: 75%; color: var(--ink); font-variant-numeric: tabular-nums; } .oc-read i { font-style: normal; font-size: var(--text-small); color: var(--ink-3); margin-left: 3px; }
+/* Crumbs, chips, badges, keys, faces */
+.oc-crumbs { display: flex; flex: none; align-items: center; gap: 2px; } .oc-crumbs > span { color: var(--edge); }
+.oc-chip { display: inline-flex; flex: none; align-items: center; gap: 6px; height: 22px; padding: 0 8px; background: rgba(255,255,255,.06); color: var(--ink-2); font-size: var(--text-small); white-space: nowrap; } .oc-chip.net { font-family: var(--figures); font-stretch: 75%; color: var(--ink); clip-path: polygon(5px 0, 100% 0, 100% 100%, 0 100%, 0 5px); } .oc-chip b { width: 6px; height: 6px; border-radius: 3px; background: var(--c, var(--ink-3)); } .oc-chip.good { color: var(--ink); } .oc-chip.bad { color: var(--fault); background: rgba(255,102,82,.12); } .oc-chip.near { color: var(--caution); background: rgba(240,192,90,.12); }
+.oc-badge { display: inline-flex; flex: none; align-items: center; justify-content: center; min-width: 16px; height: 16px; padding: 0 4px; background: var(--ink-3); color: var(--on-ink); font: 520 10px/1 var(--figures); font-stretch: 75%; } .oc-badge.bad { background: var(--fault); }
+.oc-key { display: inline-flex; flex: none; align-items: center; justify-content: center; min-width: 22px; height: 22px; padding: 0 6px; background: linear-gradient(180deg, #2b2b30, #1c1c1f); box-shadow: inset 0 1px 0 var(--glint), 0 2px 0 #060607; color: var(--ink); font: 460 11px/1 var(--figures); font-stretch: 75%; }
+.oc-face { display: inline-flex; flex: none; align-items: center; justify-content: center; width: 26px; height: 26px; background: var(--c, #3a3a40); color: var(--on-ink); font: 640 10px/1 var(--face); clip-path: polygon(7px 0, 19px 0, 26px 7px, 26px 19px, 19px 26px, 7px 26px, 0 19px, 0 7px); } .oc-face.agent { background: var(--ink); }
 
-/* Status line. */
-.oc-status { display: flex; align-items: center; gap: 18px; height: 26px; padding: 0 14px; background: var(--ground); border-top: 1px solid var(--line); font: 400 var(--text-small)/1 var(--figures); font-stretch: 75%; color: var(--ink-3); } .oc-status b { font-weight: 480; color: var(--ink-2); }
+/* Checks. Words first, colour second. */
+.oc-check { display: grid; grid-template-columns: 16px minmax(0, 1fr) auto; gap: 3px 10px; padding: 10px 14px; color: var(--ink-2); font-size: var(--text-ui); box-shadow: inset 0 1px 0 var(--plate-edge); } .oc-check b { color: var(--ink); font-weight: 560; } .oc-check .oc-num { color: var(--ink-3); font-size: var(--text-small); white-space: nowrap; } .oc-check p { grid-column: 2/-1; margin: 0; font-size: var(--text-small); } .oc-check.bad .oc-i { color: var(--fault); } .oc-check.near .oc-i { color: var(--caution); } .oc-check.ok .oc-i { color: var(--ink); } .oc-check.is-on { background: linear-gradient(90deg, rgba(255,102,82,.16), rgba(255,102,82,.03)); }
 
-@media (pointer: coarse) { .oc { --control: 40px; --row: 40px; } }
-@media (prefers-reduced-motion: reduce) { .oc *, .oc-btn { transition-duration: 0s !important; } }
+/* Menu, hint, notice, dialog */
+.oc-menu { min-width: 224px; padding: 6px 0; background: var(--edge); position: relative; isolation: isolate; color: var(--ink); clip-path: polygon(10px 0, 100% 0, 100% 100%, 0 100%, 0 10px); } .oc-menu::before { content: ""; position: absolute; z-index: -1; left: 1px; top: 1px; right: 1px; bottom: 1px; background: linear-gradient(180deg, #212125, #18181b); clip-path: polygon(10px 0, 100% 0, 100% 100%, 0 100%, 0 10px); } .oc-menu > button { display: flex; align-items: center; justify-content: flex-start; gap: 10px; width: 100%; height: 30px; padding: 0 12px 0 14px; border: 0; background: none; color: inherit; font: 480 var(--text-ui)/1 var(--face) !important; text-align: left; white-space: nowrap; cursor: pointer; } .oc-menu > button .oc-i { color: var(--ink-3); } .oc-menu > button:hover, .oc-menu > button.is-hover { background: var(--ink); color: var(--on-ink); } .oc-menu > button.is-hover .oc-i, .oc-menu > button:hover .oc-i { color: var(--on-ink); } .oc-menu > button:disabled { color: #66666d; } .oc-menu > button.fault { color: var(--fault); } .oc-menu kbd { margin-left: auto; font-size: var(--text-small); color: var(--ink-3); } .oc-menu > .is-hover kbd { color: #55555a; } .oc-menu hr { margin: 6px 0; background: #35353a; } .oc-menu > p { margin: 0; padding: 6px 14px 4px; font-size: var(--text-small); color: var(--ink-3); } .oc-menu .end { margin-left: auto; }
+.oc-hint { display: inline-flex; flex: none; align-items: center; gap: 10px; height: 28px; padding: 0 10px; background: var(--ink); color: var(--on-ink); font-size: var(--text-small); font-weight: 560; white-space: nowrap; clip-path: polygon(6px 0, 100% 0, 100% 100%, 0 100%, 0 6px); } .oc-hint kbd { font-size: var(--text-micro); opacity: .6; }
+.oc-note { display: flex; align-items: flex-start; gap: 12px; padding: 12px 14px; color: var(--ink-2); } .oc-note b { display: block; color: var(--ink); font-weight: 600; } .oc-note .oc-i { margin-top: 1px; } .oc-note.bad .oc-i { color: var(--fault); } .oc-note.near .oc-i { color: var(--caution); }
+.oc-dialog { width: 440px; } .oc-dialog h3 { margin: 0; font: 640 17px/1.25 var(--face); font-stretch: 112%; color: var(--ink); }
+
+/* Readings, meters, progress, waiting */
+.oc-read { display: grid; gap: 2px; min-width: 0; } .oc-read span { font-size: var(--text-small); color: var(--ink-3); white-space: nowrap; } .oc-read b { font: 460 18px/1.15 var(--figures); font-stretch: 75%; color: var(--ink); font-variant-numeric: tabular-nums; white-space: nowrap; } .oc-read i { font: 400 var(--text-small)/1 var(--figures); font-stretch: 75%; color: var(--ink-3); margin-left: 4px; } .oc-read.big b { font: 600 34px/1.05 var(--face); font-stretch: 125%; letter-spacing: -.02em; }
+.oc-meter { position: relative; height: 6px; background: var(--well); box-shadow: inset 0 0 0 1px var(--well-edge); } .oc-meter b { position: absolute; left: 0; top: 0; bottom: 0; width: var(--at, 40%); background: var(--c, var(--ink)); } .oc-meter u { position: absolute; left: var(--limit, 80%); top: -3px; bottom: -3px; width: 1px; background: var(--fault); }
+.oc-bone { height: 10px; background: linear-gradient(90deg, #1b1b1e, #29292e, #1b1b1e); }
+.oc-empty { display: grid; justify-items: center; gap: 10px; padding: 28px 20px; text-align: center; color: var(--ink-3); } .oc-empty b { color: var(--ink); font-weight: 600; font-size: 15px; }
+
+/* Table */
+.oc-table { display: grid; font-size: var(--text-ui); } .oc-table > div { display: grid; grid-template-columns: var(--cols); align-items: center; gap: 12px; height: 28px; padding: 0 14px; color: var(--ink-2); white-space: nowrap; } .oc-table > div:hover { background: rgba(255,255,255,.04); } .oc-table > .h { height: 30px; color: var(--ink-3); font-size: var(--text-small); box-shadow: inset 0 -1px 0 var(--plate-edge); } .oc-table > .is-on { background: rgba(255,255,255,.1); color: var(--ink); } .oc-table .oc-num { font-size: var(--text-small); } .oc-table .r { text-align: right; }
+
+/* Status line */
+.oc-status { display: flex; flex: none; align-items: center; gap: 16px; height: 26px; padding: 0 12px; font: 400 var(--text-small)/1 var(--figures); font-stretch: 75%; color: var(--ink-3); white-space: nowrap; } .oc-status b { font-weight: 480; color: var(--ink-2); } .oc-status > .grow { flex: 1 1 0px; } .oc-status > :is(span, button):not(.grow) { display: flex; flex: none; align-items: center; gap: 6px; }
+@media (pointer: coarse) { .oc { --control: 40px; } .oc-row { height: 44px; } }
+@media (prefers-reduced-motion: reduce) { .oc *, .oc-btn { transition-duration: 0s !important; animation-duration: 0s !important; } }

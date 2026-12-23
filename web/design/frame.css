@@ -1,0 +1,42 @@
+/* The working frame: a rail of places, a bar, two side docks, a stage and a bench. Needs kit.css. */
+.wb { --left: 284px; --side: 324px; --bench: 214px; position: relative; display: flex; flex-direction: column; height: 100vh; min-height: 560px; background: radial-gradient(120% 90% at 50% 0%, #111113 0%, #060607 60%); overflow: hidden; color: var(--ink-2); font-size: var(--text-ui); }
+.wb-bar { display: flex; flex: none; align-items: center; gap: 10px; height: 52px; padding: 0 12px 0 0; }
+.wb-mark { display: flex; flex: none; align-items: center; justify-content: center; width: 60px; color: var(--ink); }
+.wb-find { display: flex; align-items: center; gap: 9px; width: 340px; height: 30px; margin: 0 auto; padding: 0 8px 0 12px; border: 0; background: var(--well); box-shadow: inset 0 0 0 1px var(--well-edge), inset 0 2px 5px rgba(0,0,0,.6); color: var(--ink-3); text-align: left; cursor: pointer; clip-path: polygon(8px 0, 100% 0, 100% 100%, 0 100%, 0 8px); } .wb-find:hover { color: var(--ink); } .wb-find span { flex: 1 1 0px; min-width: 0; }
+.wb-side-bar { display: flex; flex: none; align-items: center; gap: 8px; }
+.wb-place { height: 32px; padding: 0 8px; border: 0; background: none; color: var(--ink-2); display: flex; flex: none; align-items: center; gap: 7px; font-weight: 540; cursor: pointer; } .wb-place:hover, .wb-place.is-hover { background: var(--hover); color: var(--ink); } .wb-place.now { color: var(--ink); font-weight: 620; }
+.wb-mid { display: flex; flex: 1 1 0px; min-height: 0; gap: 4px; padding: 0 6px 0 0; }
+
+/* The rail is a bus. The place you are in is a jog in the trace, with a via beside it. */
+.wb-rail { position: relative; display: flex; flex: none; flex-direction: column; width: 60px; } .wb-rail > button { position: relative; display: flex; flex: none; flex-direction: column; align-items: center; justify-content: center; gap: 5px; width: 60px; height: 54px; padding: 0 0 0 6px; border: 0; background: none; color: var(--ink-3); font: 540 11px/1 var(--face) !important; cursor: pointer; } .wb-rail > button:hover, .wb-rail > button.is-hover { color: var(--ink); } .wb-rail > button[aria-current] { color: var(--ink); } .wb-rail .trace { position: absolute; left: 0; top: 0; } .wb-rail .run { flex: 1 1 0px; position: relative; } .wb-rail .run::before { content: ""; position: absolute; left: 5px; top: 0; bottom: 0; width: 1.5px; background: #3a3a40; } .wb-rail .oc-badge { position: absolute; right: 5px; top: 5px; }
+
+/* Docks */
+.wb-dock { display: flex; flex: none; flex-direction: column; gap: 4px; width: var(--left); min-height: 0; } .wb-dock.side { width: var(--side); } .wb-dock > .oc-plate { display: flex; flex-direction: column; min-height: 0; overflow: hidden; } .wb-dock > .fill { flex: 1 1 0px; }
+.wb-dock .scroll { flex: 1 1 0px; min-height: 0; overflow: hidden auto; display: flex; flex-direction: column; }
+.wb-grip { position: relative; flex: none; width: 4px; margin: 0 -4px; z-index: 3; cursor: col-resize; } .wb-grip:hover::before, .wb-grip.is-hover::before { content: ""; position: absolute; left: 1px; top: 0; bottom: 0; width: 2px; background: var(--copper); }
+.wb-sect { flex: none; padding: 2px 14px 14px; } .wb-sect + .wb-sect, .wb-rule { box-shadow: inset 0 1px 0 var(--plate-edge); } .wb-sect > .oc-head { margin: 0 -14px; }
+
+/* Stage */
+.wb-centre { display: flex; flex: 1 1 0px; flex-direction: column; gap: 4px; min-width: 0; min-height: 0; } .wb-strip { display: flex; flex: none; align-items: flex-end; gap: 10px; height: 34px; } .wb-strip .right { display: flex; align-items: center; gap: 6px; height: 34px; }
+.wb-stage { position: relative; flex: 1 1 0px; min-height: 0; background: #050506; box-shadow: inset 0 0 0 1px #1d1d20; overflow: hidden; } .wb-stage > .plan, .wb-stage > .sch { position: absolute; left: 0; top: 0; width: 100%; height: 100%; } .wb-stage > img { position: absolute; left: 0; top: 0; width: 100%; height: 100%; object-fit: cover; }
+.wb-stage > .ruler { position: absolute; left: 0; top: 0; background: #0b0b0c; } .wb-stage > .ruler.top { left: 18px; } .wb-stage > .ruler.left { top: 18px; } .wb-stage > .corner { position: absolute; left: 0; top: 0; width: 18px; height: 18px; background: #0b0b0c; }
+.wb-tools { position: absolute; left: 30px; top: 30px; width: 40px; padding: 4px; display: flex; flex-direction: column; gap: 2px; } .wb-tools .oc-btn { width: 32px; height: 32px; } .wb-tools hr { margin: 3px 0; } .wb-tools .oc-btn.is-on { background: var(--ink); color: var(--on-ink); }
+.wb-hud { position: absolute; display: flex; align-items: center; gap: 12px; height: 38px; padding: 0 6px 0 16px; white-space: nowrap; } .wb-hud .oc-num { color: var(--ink); }
+.wb-tip { position: absolute; }
+
+/* Bench: the tray under the stage */
+.wb-bench { display: flex; flex: none; flex-direction: column; height: var(--bench); } .wb-lanes { display: flex; flex: 1 1 0px; min-height: 0; } .wb-lanes > .names { display: flex; flex: none; flex-direction: column; width: 170px; } .wb-lanes > .names > div { display: flex; flex: 1 1 0px; align-items: center; gap: 9px; padding: 0 14px; color: var(--ink); } .wb-lanes > .plot { position: relative; flex: 1 1 0px; min-width: 0; background: var(--well); overflow: hidden; }
+
+/* Lists on wide screens */
+.wb-page { flex: 1 1 0px; min-width: 0; min-height: 0; overflow: hidden auto; display: flex; flex-direction: column; gap: 22px; padding: 22px 26px 30px; } .wb-page h1 { margin: 0; font: 640 34px/1.05 var(--face); font-stretch: 125%; color: var(--ink); letter-spacing: -.02em; } .wb-page h2 { margin: 0; font: 620 15px/1.2 var(--face); font-stretch: 112%; color: var(--ink); }
+.wb-cards { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; } .wb-card { display: flex; flex-direction: column; cursor: pointer; } .wb-card .pic { position: relative; height: 168px; margin: 1px; background: #050506; overflow: hidden; } .wb-card .pic > img { width: 100%; height: 168px; object-fit: cover; display: block; } .wb-card .pic > .plan { display: block; width: 100%; height: 168px; } .wb-card .say { display: flex; align-items: center; gap: 10px; padding: 11px 14px 12px; } .wb-card.is-hover, .wb-card:hover { background: var(--edge); }
+
+/* Over everything */
+.wb-over { position: absolute; left: 0; top: 0; right: 0; bottom: 0; z-index: 20; display: flex; justify-content: center; align-items: flex-start; background: rgba(4,4,5,.66); }
+.wb-palette { width: 660px; margin-top: 104px; display: flex; flex-direction: column; } .wb-palette .ask { display: flex; align-items: center; gap: 12px; height: 56px; padding: 0 18px; color: var(--ink); font-size: 17px; } .wb-palette .ask input { flex: 1 1 0px; min-width: 0; border: 0; outline: 0; background: none; color: var(--ink); font: 480 17px/1 var(--face); } .wb-palette .oc-row { height: 36px; padding: 0 18px; } .wb-palette p { margin: 0; padding: 10px 18px 4px; font-size: var(--text-small); color: var(--ink-3); }
+
+/* Agent */
+.wb-say { padding: 12px 14px; color: var(--ink-2); font-size: var(--text-ui); line-height: 1.5; } .wb-say.me { margin: 4px 14px 4px 40px; background: rgba(255,255,255,.08); color: var(--ink); clip-path: polygon(0 0, 100% 0, 100% 100%, 0 100%, 0 0); } .wb-step { display: flex; align-items: center; gap: 10px; height: 28px; padding: 0 14px; } .wb-step .oc-num { margin-left: auto; color: var(--ink-3); font-size: var(--text-small); }
+
+@media (max-width: 1180px) { .wb { --left: 248px; --side: 292px; } .wb-find { width: 200px; } }
+@media (max-width: 900px) { .wb-dock, .wb-grip, .wb-strip .right, .wb-bench { display: none; } .wb-dock.open { display: flex; } .wb-cards { grid-template-columns: minmax(0, 1fr); } .wb-find { display: none; } }

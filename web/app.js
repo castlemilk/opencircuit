@@ -11855,6 +11855,10 @@ const gerberViewState = {
   layers: [],
   cam: { cx: 0, cy: 0, zoom: 1.0, bw: 96, bh: 68 },
   drag: null,
+  measureMode: false,
+  measureActive: false,
+  measureStart: null,
+  measureEnd: null,
   bound: false,
 };
 
@@ -12007,6 +12011,29 @@ function renderGerberViewerSvg() {
     if (!layer.visible) continue;
     out += `<g data-gerber-layer="${escapeHtml(layer.filename)}">${layer.svg}</g>`;
   }
+  if (gerberViewState.measureStart && gerberViewState.measureEnd) {
+    const a = gerberViewState.measureStart;
+    const b = gerberViewState.measureEnd;
+    const dx = b.x - a.x;
+    const dy = b.y - a.y;
+    const dist = Math.hypot(dx, dy);
+    const mil = dist / 0.0254;
+    const mx = (a.x + b.x) * 0.5;
+    const my = (a.y + b.y) * 0.5;
+    out += `<g id="gerber-caliper-overlay" pointer-events="none">
+      <line x1="${a.x.toFixed(3)}" y1="${a.y.toFixed(3)}" x2="${b.x.toFixed(3)}" y2="${b.y.toFixed(3)}" stroke="#22d3ee" stroke-width="0.35" stroke-dasharray="1.1,0.7"/>
+      <circle cx="${a.x.toFixed(3)}" cy="${a.y.toFixed(3)}" r="0.65" fill="#22d3ee"/>
+      <circle cx="${b.x.toFixed(3)}" cy="${b.y.toFixed(3)}" r="0.65" fill="#22d3ee"/>
+      <text x="${(mx + 1.2).toFixed(2)}" y="${(my - 1.2).toFixed(2)}" fill="#22d3ee" font-size="2.6" font-family="ui-monospace, monospace" font-weight="700">${dist.toFixed(2)}mm (${mil.toFixed(0)}mil)</text>
+    </g>`;
+    const ml = el("gerber-measure-lbl");
+    if (ml) {
+      ml.textContent = `D=${dist.toFixed(2)}mm (${mil.toFixed(0)}mil) · ΔX=${Math.abs(dx).toFixed(2)} · ΔY=${Math.abs(dy).toFixed(2)}`;
+      ml.classList.remove("hidden");
+    }
+  } else {
+    el("gerber-measure-lbl")?.classList.add("hidden");
+  }
   svg.innerHTML = out;
   applyGerberViewBox();
 }
@@ -12072,6 +12099,29 @@ function openGerberViewerModal() {
   if (!gerberViewState.bound) {
     gerberViewState.bound = true;
     const svg = el("gerber-svg");
+    const gerberClientToMm = (clientX, clientY) => {
+      const rect = svg?.getBoundingClientRect();
+      if (!rect || rect.width <= 0) return { x: 0, y: 0 };
+      const c = gerberViewState.cam;
+      const vw = (c.bw + 16) / c.zoom;
+      const vh = (c.bh + 16) / c.zoom;
+      return {
+        x: c.cx + ((clientX - rect.left) / rect.width - 0.5) * vw,
+        y: c.cy + ((clientY - rect.top) / rect.height - 0.5) * vh,
+      };
+    };
+    const setMeasureMode = (on) => {
+      gerberViewState.measureMode = on;
+      el("btn-gerber-measure")?.classList.toggle("active", on);
+      if (svg) svg.style.cursor = on ? "crosshair" : "grab";
+      if (!on) {
+        gerberViewState.measureActive = false;
+        gerberViewState.measureStart = null;
+        gerberViewState.measureEnd = null;
+        renderGerberViewerSvg();
+      }
+    };
+    el("btn-gerber-measure")?.addEventListener("click", () => setMeasureMode(!gerberViewState.measureMode));
     svg?.addEventListener(
       "wheel",
       (e) => {
@@ -12083,6 +12133,19 @@ function openGerberViewerModal() {
       { passive: false },
     );
     svg?.addEventListener("pointerdown", (e) => {
+      if (gerberViewState.measureMode || e.shiftKey) {
+        const pt = gerberClientToMm(e.clientX, e.clientY);
+        if (!gerberViewState.measureActive) {
+          gerberViewState.measureStart = pt;
+          gerberViewState.measureEnd = pt;
+          gerberViewState.measureActive = true;
+        } else {
+          gerberViewState.measureEnd = pt;
+          gerberViewState.measureActive = false;
+        }
+        renderGerberViewerSvg();
+        return;
+      }
       gerberViewState.drag = { x: e.clientX, y: e.clientY };
       svg.style.cursor = "grabbing";
     });
@@ -12090,12 +12153,12 @@ function openGerberViewerModal() {
       if (modal.classList.contains("hidden")) return;
       const rect = svg?.getBoundingClientRect();
       if (rect && rect.width > 0 && (e.target === svg || svg?.contains(e.target))) {
-        const c = gerberViewState.cam;
-        const vw = (c.bw + 16) / c.zoom;
-        const vh = (c.bh + 16) / c.zoom;
-        const mx = c.cx + ((e.clientX - rect.left) / rect.width - 0.5) * vw;
-        const my = c.cy + ((e.clientY - rect.top) / rect.height - 0.5) * vh;
-        if (el("gerber-cursor-mm")) el("gerber-cursor-mm").textContent = `X: ${mx.toFixed(2)} · Y: ${my.toFixed(2)} mm`;
+        const pt = gerberClientToMm(e.clientX, e.clientY);
+        if (el("gerber-cursor-mm")) el("gerber-cursor-mm").textContent = `X: ${pt.x.toFixed(2)} · Y: ${pt.y.toFixed(2)} mm`;
+        if (gerberViewState.measureActive && gerberViewState.measureStart) {
+          gerberViewState.measureEnd = pt;
+          renderGerberViewerSvg();
+        }
       }
       if (!gerberViewState.drag || !rect) return;
       const c = gerberViewState.cam;
@@ -12109,7 +12172,7 @@ function openGerberViewerModal() {
     window.addEventListener("pointerup", () => {
       if (gerberViewState.drag) {
         gerberViewState.drag = null;
-        if (svg) svg.style.cursor = "grab";
+        if (svg) svg.style.cursor = gerberViewState.measureMode ? "crosshair" : "grab";
       }
     });
     el("btn-gerber-fit")?.addEventListener("click", () => {

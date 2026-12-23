@@ -178,11 +178,11 @@ task bench</code></pre>
             </tr>
           </thead>
           <tbody>
-            <tr><td><code>crates/opencircuit-core</code></td><td>Circuit IR, YAML compiler, 100-part catalog, <code>ocspec/v1</code> datasheet parser, placement optimizer, keepout-aware octilinear autorouter, DRC/ERC/DFM rules, IPC-2141 stackup, Gerber/Excellon/CPL/STEP/IPC-2581 exporters, and profiler.</td></tr>
-            <tr><td><code>crates/opencircuit-sim</code></td><td>Modified Nodal Analysis (MNA) DC/transient Newton-Raphson solver, coupled thermal model, AC Bode sweep, Monte Carlo, 2D Thermal/PDN FEM, VNA S-parameters, TDR, Eye diagrams, spatial EMI coupling, FMEA faults, and 6-gate sign-off reports.</td></tr>
-            <tr><td><code>crates/opencircuit-render</code></td><td>Stylized PBR <code>wgpu</code> renderer (Studio, Stipple, Thermal, X-Ray, Blueprint), procedural 3D packages (PCB, Breadboard, Perfboard, Flex FPC), 4 KB zero-vertex-write GPU telemetry uniform patching, and smooth 24×16 surface thermal/PDN heatmaps.</td></tr>
+            <tr><td><code>crates/opencircuit-core</code></td><td>Circuit IR, YAML compiler, 100-part catalog, <code>ocspec/v2</code> datasheet parser, placement optimizer, keepout-aware octilinear autorouter, DRC/ERC/DFM + multi-board <code>SYS-501..504</code> verification, IPC-2141 stackup, Gerber/Excellon/CPL/STEP/IPC-2581, bidirectional KiCad 8/9 (<code>.kicad_sch</code>/<code>.kicad_pcb</code>), hierarchical SPICE <code>.SUBCKT</code>, ISO-7200 SVGs, and zero-dep 3-page ISO-32000 PDF Print Packs.</td></tr>
+            <tr><td><code>crates/opencircuit-sim</code></td><td>Modified Nodal Analysis (MNA) DC/transient Newton-Raphson solver, coupled thermal model, PVT corner &amp; 12-bin Monte Carlo Cpk suite, AC Bode sweep, 2D Thermal/PDN FEM, VNA S-parameters, TDR, Eye diagrams, spatial EMI coupling, FMEA faults, and 6-gate sign-off reports.</td></tr>
+            <tr><td><code>crates/opencircuit-render</code></td><td>Stylized PBR <code>wgpu</code> renderer (Studio, Stipple, Thermal, X-Ray, Blueprint), procedural 3D packages (PCB, Breadboard, Perfboard, Flex FPC, 3D Stacked Multi-Board Systems with M3 standoffs &amp; Bezier cables), 4 KB zero-vertex-write GPU telemetry uniform patching, and smooth 24×16 surface thermal/PDN heatmaps.</td></tr>
             <tr><td><code>crates/opencircuit-wasm</code></td><td><code>wasm-bindgen</code> bridge compiling <code>core + sim + render</code> directly to WebGPU/WebGL2 inside modern browsers with exact linear-memory introspection.</td></tr>
-            <tr><td><code>crates/opencircuit-engine</code></td><td>Native gRPC server, CLI benchmark &amp; design review runner (<code>bench</code>, <code>review</code>), and native 20-tool stdio MCP server (<code>opencircuit-engine mcp</code>).</td></tr>
+            <tr><td><code>crates/opencircuit-engine</code></td><td>Native gRPC server, unified CLI (<code>export</code> across 12 formats, <code>system verify|step|spice|dossier|release-zip</code>, <code>bench</code>, <code>review</code>), and native 25-tool stdio MCP server (<code>opencircuit-engine mcp</code>).</td></tr>
             <tr><td><code>server/</code></td><td>Connect-Go HTTP/2 gateway exposing Connect-RPC, gRPC-Web, REST <code>/api/v1/*</code>, OpenAPI 3.1, Streamable HTTP MCP, and live SSE collaboration &amp; AI sync rooms (<code>/collab/stream</code>).</td></tr>
           </tbody>
         </table>
@@ -364,12 +364,20 @@ simulation:
             <tr><td><code>DRC-301</code></td><td>Error</td><td>Component courtyard or copper trace intruding into an RF Antenna, Copper, or Courtyard Keepout Zone. Auto-Fix pushes components clear and detours copper around keepouts.</td></tr>
             <tr><td><code>DFM-302</code></td><td>Warning</td><td>Component violating plated/NPTH mounting-hole mechanical screw-head clearance (<code>pad/2 + 1.2 mm</code>).</td></tr>
             <tr><td><code>THM-201..202</code></td><td>Error / Warn</td><td>Junction temperature exceeding maximum rating or thermal power derating threshold.</td></tr>
+            <tr><td><code>SYS-501..504</code></td><td>Error / Warn</td><td>Multi-board system gates: harness polarity/mating continuity, temperature-adjusted ASTM B258 IR drop &amp; ampacity, 3D enclosure collision clearance, and MNA-coupled enclosure cavity thermal rise.</td></tr>
           </tbody>
         </table>
 
-        <h3>CLI Design Sign-Off Dossier</h3>
+        <h3>CLI Sign-Off, 12-Format Export &amp; Multi-Board Release Bundles</h3>
         <pre><code># Generate 6-gate fabrication sign-off report (Electrical, Thermal, EMC, DRC, BOM, CAM)
-cargo run --manifest-path crates/Cargo.toml --release -p opencircuit-engine -- review mosfet_led_driver</code></pre>
+opencircuit-engine review mosfet_led_driver
+
+# Export any YAML/KiCad/SPICE circuit or preset (pdf, schematic-svg, assembly-svg, kicad-sch, kicad-pcb, spice-subckt, step, cam-zip, ...)
+opencircuit-engine export mixed_signal_pvt_dft --format pdf -o board.printpack.pdf
+
+# Verify a multi-board system (SYS-501..504, strict DRC) &amp; emit a 45-file SHA256SUMS release bundle
+opencircuit-engine system verify stacked --strict
+opencircuit-engine system release-zip stacked --require-pass -o stacked.release.zip</code></pre>
       </section>
 
       <!-- 7. SDKS & CONNECT-GO GATEWAY -->
@@ -391,16 +399,16 @@ cargo run --manifest-path crates/Cargo.toml --release -p opencircuit-engine -- r
             <tr><td><code>POST /api/v1/circuits/compile</code></td><td>Compile and autoroute OpenCircuit YAML</td></tr>
             <tr><td><code>POST /api/v1/simulate</code></td><td>Run MNA DC, transient, or AC sweep simulation</td></tr>
             <tr><td><code>POST /api/v1/impedance</code></td><td>IPC-2141 microstrip/stripline Z₀, Zdiff &amp; IPC-2221 ampacity</td></tr>
-            <tr><td><code>POST /api/v1/mcp/tools/{tool}</code></td><td>Invoke any of the 20 MCP tools over REST (auto-broadcasts SSE sync)</td></tr>
+            <tr><td><code>POST /api/v1/mcp/tools/{tool}</code></td><td>Invoke any of the 25 MCP tools over REST (auto-broadcasts SSE sync)</td></tr>
             <tr><td><code>GET /collab/stream?room=studio-live</code></td><td>Server-Sent Events live stream for multi-user &amp; AI agent sync</td></tr>
             <tr><td><code>GET /openapi.json</code></td><td>Machine-readable OpenAPI 3.1.0 schema</td></tr>
           </tbody>
         </table>
       </section>
 
-      <!-- 8. MCP SERVER (20 TOOLS) -->
-      <section id="mcp-server" class="doc-section" data-search="mcp model context protocol 22 tools claude cursor antigravity stdio sse live sync">
-        <h2>AI Agent MCP Server (20 Tools) &amp; Live 3D Sync</h2>
+      <!-- 8. MCP SERVER (25 TOOLS) -->
+      <section id="mcp-server" class="doc-section" data-search="mcp model context protocol 25 tools claude cursor antigravity stdio sse live sync">
+        <h2>AI Agent MCP Server (25 Tools) &amp; Live 3D Sync</h2>
         <p>
           Connect Claude Desktop, Cursor, or Antigravity directly over stdio with zero network overhead, or connect over Streamable HTTP (<code>POST http://127.0.0.1:8080/mcp</code>). When <strong>Live Sync</strong> is enabled inside the Studio MCP modal, mutating MCP calls stream YAML updates over SSE directly onto the live 3D WebGPU board without resetting camera framing.
         </p>
@@ -438,8 +446,11 @@ cargo run --manifest-path crates/Cargo.toml --release -p opencircuit-engine -- r
             <tr><td><code>analyze_si_and_thermal_fem</code></td><td>2D Thermal/PDN FEM, S11/S21 VNA, TDR profile &amp; PRBS-7 Eye diagram</td></tr>
             <tr><td><code>optimize_layout_and_drc</code> / <code>auto_fix_drc</code></td><td>Force-directed placement optimization, keepout-aware routing &amp; Smart DRC Auto-Fix</td></tr>
             <tr><td><code>inject_component_fault</code></td><td>FMEA hardware failure injector (<code>normal</code> / <code>open</code> / <code>short</code>)</td></tr>
-            <tr><td><code>export_fabrication</code></td><td>Gerber/Excellon/CPL manifest, BOM CSV, SPICE <code>.cir</code>, IPC-2581 XML, STEP AP214</td></tr>
+            <tr><td><code>export_fabrication</code></td><td>Gerber/Excellon/CPL manifest, BOM CSV, 3-page <code>printpack_pdf</code>, <code>schematic_svg</code>, <code>assembly_svg</code>, KiCad 8/9 (<code>kicad_sch</code>/<code>kicad_pcb</code>), SPICE <code>.cir</code> &amp; <code>.SUBCKT</code>, IPC-2581 XML, STEP AP214, Canonical v2 JSON</td></tr>
             <tr><td><code>generate_design_review</code></td><td>6-gate Engineering Design Sign-Off Dossier with Markdown report</td></tr>
+            <tr><td><code>get_opencircuit_spec</code> / <code>build_and_verify_circuit</code></td><td>Machine-readable spec discovery + single-call YAML compile, autoroute, autofix, MNA sim &amp; Hardware TDD assertion verification</td></tr>
+            <tr><td><code>run_declared_analyses</code> / <code>inspect_harness_wirelist</code></td><td>Execute declared PVT corners, 12-bin Monte Carlo Cpk &amp; AC Bode suites, and audit connector/cable harness ERC-408 / DRC-306 wirelists</td></tr>
+            <tr><td><code>verify_system_assembly</code></td><td>Verify multi-board <code>opencircuit_system: v1</code> manifests (<code>SYS-501..504</code>) with optional combined AP214 STEP, 5-gate Dossier, hierarchical System SPICE <code>.cir</code>, and 45-file SHA256SUMS Release <code>.zip</code></td></tr>
           </tbody>
         </table>
       </section>
@@ -452,7 +463,7 @@ cargo run --manifest-path crates/Cargo.toml --release -p opencircuit-engine -- r
         </p>
 
         <ul>
-          <li><strong>Native 22-Benchmark Gate:</strong> Runs on every CI commit (<code>--fail-on-regression 100</code>) covering MNA scaling up to 102 components, AC Bode, Monte Carlo, FEM, RF S-parameters, 3D mesh builds across all 4 board styles, GPU 4 KB telemetry patches, autorouting, DRC, and CAM/STEP export.</li>
+          <li><strong>Native 30-Benchmark &amp; 20-Brief MCP Gate (Cuttlefish CI):</strong> Runs on every isolated Cuttlefish CI commit (<code>cuttlefish.yaml</code>) covering MNA scaling up to 102 components, PVT/Cpk, FEM/RF, 3D single/multi-board meshes, GPU 4 KB telemetry patches, autorouting, DRC, 3-page PDF/SVG print packs, bidirectional KiCad 8/9, SPICE <code>.SUBCKT</code>, 45-file System Release <code>.zip</code>, and 20 end-to-end MCP synthesis briefs.</li>
           <li><strong>Zero-GC Browser Studio Loop:</strong> Pre-allocated <code>RingHistory</code> buffers eliminate per-frame <code>Array.shift()</code> and object churn; paused frames skip WASM→JS JSON serialization; SVG 2D schematic &amp; sidebar readouts patch in-place; <code>wgpu::Buffer</code> and resize render textures explicitly call <code>.destroy()</code>; <code>visibilitychange</code> pauses background tabs and <code>pagehide</code> deterministically releases WebGPU &amp; SSE handles.</li>
           <li><strong>Built-In Engine Profiler HUD (<code>P</code>):</strong> Click the live telemetry bar in Studio (or press <code>P</code>) to inspect real-time FPS, WASM+GPU P50/P95, JS loop P50/P95, frame pacing, WASM linear memory, JS heap, DOM node count, export Perfetto Chrome traces, or run the built-in multi-preset <strong>Leak Check</strong> (<code>window.__opencircuitProfile()</code>).</li>
         </ul>

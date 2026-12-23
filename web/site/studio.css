@@ -1,21 +1,5 @@
 /* OpenCircuit Studio Features & Downloads Page (/studio-features) */
-:root {
-  --paper: #f2f1ec;
-  --bg: #f2f1ec;
-  --surface: #faf9f6;
-  --surface-2: #e9e7e0;
-  --ink: #161614;
-  --ink-2: #4a4842;
-  --ink-3: #525049;
-  --line: rgba(22, 22, 20, 0.12);
-  --copper: #a85224;
-  --obsidian: #131417;
-  --obsidian-2: #1c1e24;
-  --obsidian-ink: #f3f2ee;
-  --obsidian-muted: #b0b3be;
-  --sans: "Instrument Sans", -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
-  --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-}
+
 
 *, *::before, *::after {
   box-sizing: border-box;
@@ -64,7 +48,7 @@ body {
   color: var(--obsidian-muted);
   text-decoration: none;
   font-size: 0.9rem;
-  border-bottom: 1px solid rgba(243, 242, 238, 0.28);
+  border-bottom: 1px solid rgb(255 255 255 / 0.28);
   padding-bottom: 2px;
   transition: color 150ms ease, border-color 150ms ease;
 }
@@ -109,8 +93,8 @@ body {
 }
 
 .st-btn-light:hover {
-  background: #c76e3b;
-  color: #ffffff;
+  background: var(--copper);
+  color: var(--on-ink);
 }
 
 .st-link-quiet {
@@ -118,25 +102,25 @@ body {
   text-decoration: none;
   font-size: 0.95rem;
   font-weight: 500;
-  border-bottom: 1px solid rgba(243, 242, 238, 0.35);
+  border-bottom: 1px solid rgb(255 255 255 / 0.35);
   padding-bottom: 2px;
   transition: color 150ms ease, border-color 150ms ease;
 }
 
 .st-link-quiet:hover {
-  color: #e49463;
-  border-color: #e49463;
+  color: var(--ink);
+  border-color: var(--ink);
 }
 
 .st-detected {
   margin: 1.1rem 0 0;
   font-size: 0.86rem;
-  color: #d69c77;
+  color: var(--ink-2);
 }
 
 .st-hero-media {
   margin: 0;
-  border: 1px solid rgba(243, 242, 238, 0.14);
+  border: 1px solid rgb(255 255 255 / 0.14);
   background: var(--obsidian-2);
   overflow: hidden;
 }
@@ -155,7 +139,7 @@ body {
   justify-content: space-between;
   gap: 0.75rem;
   padding: 0.6rem 0.9rem;
-  border-top: 1px solid rgba(243, 242, 238, 0.12);
+  border-top: 1px solid rgb(255 255 255 / 0.12);
   background: var(--obsidian-2);
   color: var(--obsidian-muted);
   font-size: 0.8rem;
@@ -163,7 +147,7 @@ body {
 
 .st-vid-toggle {
   padding: 0.25rem 0.6rem;
-  border: 1px solid rgba(243, 242, 238, 0.28);
+  border: 1px solid rgb(255 255 255 / 0.28);
   background: transparent;
   color: var(--obsidian-ink);
   font-family: var(--sans);
@@ -174,8 +158,8 @@ body {
 }
 
 .st-vid-toggle:hover {
-  border-color: #c76e3b;
-  color: #e49463;
+  border-color: var(--copper);
+  color: var(--ink);
 }
 
 /* Sections */
@@ -232,7 +216,7 @@ body {
 }
 
 .st-dl-card {
-  border: 1px solid rgba(22, 22, 20, 0.15);
+  border: 1px solid rgb(255 255 255 / 0.15);
   background: var(--surface);
   padding: 1.5rem;
   display: flex;
@@ -307,7 +291,7 @@ body {
 
 .st-os-btn {
   padding: 0.42rem 0.9rem;
-  border: 1px solid rgba(22, 22, 20, 0.2);
+  border: 1px solid rgb(255 255 255 / 0.2);
   background: var(--paper);
   color: var(--ink-2);
   font-family: var(--sans);
@@ -325,13 +309,13 @@ body {
 .st-os-btn.active {
   background: var(--ink);
   border-color: var(--ink);
-  color: var(--surface);
+  color: var(--on-ink);
 }
 
 .st-cmd-box {
   background: var(--obsidian);
   color: var(--obsidian-ink);
-  border: 1px solid rgba(22, 22, 20, 0.2);
+  border: 1px solid rgb(255 255 255 / 0.2);
   overflow: hidden;
 }
 
@@ -343,14 +327,14 @@ body {
   gap: 0.5rem;
   padding: 0.55rem 0.85rem;
   background: var(--obsidian-2);
-  border-bottom: 1px solid rgba(243, 242, 238, 0.12);
+  border-bottom: 1px solid rgb(255 255 255 / 0.12);
   font-size: 0.78rem;
   color: var(--obsidian-muted);
 }
 
 .st-copy-btn {
   padding: 0.28rem 0.65rem;
-  border: 1px solid rgba(243, 242, 238, 0.28);
+  border: 1px solid rgb(255 255 255 / 0.28);
   background: transparent;
   color: var(--obsidian-ink);
   font-family: var(--sans);
@@ -371,7 +355,7 @@ body {
   font-family: var(--mono);
   font-size: 0.78rem;
   line-height: 1.54;
-  color: #e9e7e0;
+  color: var(--raised);
 }
 
 .st-dl-actions {
@@ -388,7 +372,7 @@ body {
   min-height: 42px;
   padding: 0.55rem 1.2rem;
   background: var(--ink);
-  color: var(--surface);
+  color: var(--on-ink);
   text-decoration: none;
   font-size: 0.92rem;
   font-weight: 560;
@@ -404,7 +388,7 @@ body {
   text-decoration: none;
   font-size: 0.9rem;
   font-weight: 540;
-  border-bottom: 1px solid rgba(22, 22, 20, 0.35);
+  border-bottom: 1px solid rgb(255 255 255 / 0.35);
   padding-bottom: 2px;
   transition: color 150ms ease, border-color 150ms ease;
 }
@@ -442,7 +426,7 @@ body {
 
 .st-pick {
   padding: 0.45rem 0.8rem;
-  border: 1px solid rgba(22, 22, 20, 0.18);
+  border: 1px solid rgb(255 255 255 / 0.18);
   background: var(--paper);
   color: var(--ink-2);
   font-family: var(--sans);
@@ -460,12 +444,12 @@ body {
 .st-pick.active {
   background: var(--ink);
   border-color: var(--ink);
-  color: var(--surface);
+  color: var(--on-ink);
 }
 
 .st-viewer-stage {
   margin: 0;
-  border: 1px solid rgba(22, 22, 20, 0.16);
+  border: 1px solid rgb(255 255 255 / 0.16);
   background: var(--obsidian);
   overflow: hidden;
 }
@@ -526,7 +510,7 @@ body {
 
 .st-band-media {
   margin: 0;
-  border: 1px solid rgba(22, 22, 20, 0.16);
+  border: 1px solid rgb(255 255 255 / 0.16);
   background: var(--obsidian);
   overflow: hidden;
 }
@@ -625,7 +609,7 @@ body {
 kbd {
   display: inline-block;
   padding: 0.12rem 0.42rem;
-  border: 1px solid rgba(22, 22, 20, 0.24);
+  border: 1px solid rgb(255 255 255 / 0.24);
   background: var(--paper);
   font-family: var(--mono);
   font-size: 0.82rem;

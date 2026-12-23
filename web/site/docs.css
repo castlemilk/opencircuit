@@ -1,18 +1,5 @@
 /* OpenCircuit Engineering Documentation Portal — Instrument Sans + Editorial Paper */
-:root {
-  --paper: #f6f5f1;
-  --surface: #ffffff;
-  --surface-2: #eceae3;
-  --ink: #161614;
-  --ink-2: #4a4842;
-  --ink-3: #514f48;
-  --line: rgba(22, 22, 20, 0.11);
-  --copper: #a85224;
-  --code-bg: #15161a;
-  --code-ink: #e8e9ef;
-  --sans: "Instrument Sans", -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
-  --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-}
+
 
 *, *::before, *::after { box-sizing: border-box; }
 
@@ -158,7 +145,7 @@ body {
 
 .nav-link:hover {
   color: var(--ink);
-  background: rgba(22, 22, 20, 0.04);
+  background: rgb(255 255 255 / 0.04);
 }
 
 .nav-link.active {
@@ -266,7 +253,7 @@ body {
   font-family: var(--mono);
   font-size: 0.84rem;
   line-height: 1.6;
-  border: 1px solid rgba(22, 22, 20, 0.14);
+  border: 1px solid rgb(255 255 255 / 0.14);
 }
 
 .code-wrap pre {
@@ -281,7 +268,7 @@ body {
   appearance: none;
   border: 1px solid rgba(255, 255, 255, 0.24);
   background: rgba(255, 255, 255, 0.08);
-  color: #e8e9ef;
+  color: var(--ink-2);
   font-family: var(--sans);
   font-size: 0.8rem;
   font-weight: 520;

@@ -7,7 +7,7 @@ OpenCircuit combines a SPICE-grade Modified Nodal Analysis (MNA) physics engine,
 ---
 
 <p align="center">
-  <img src="docs/images/studio-landing.png" alt="OpenCircuit Figma × Swiss RPDC 3-Zone Spatial Studio" width="100%" />
+  <img src="web/site/shots/desktop.webp" alt="The OpenCircuit desktop app: a board in 3D, its parts and nets, the chosen part and a live scope" width="100%" />
 </p>
 
 <table>
@@ -80,7 +80,7 @@ OpenCircuit combines a SPICE-grade Modified Nodal Analysis (MNA) physics engine,
 | **Benchmarks, Instrumentation & Native Cuttlefish CI (`opencircuit-core::perf`, `cuttlefish.yaml`)** | **30-benchmark statistical release suite** (`Loop-5`, `benchmarks/baseline.json` + `benchmarks/BENCHMARK_REPORT.md`) across MNA simulation (up to 102-part stress boards), PVT/Cpk, FEM/RF, 3D single/multi-board mesh gen, layout, DRC, PDF/SVG/KiCad/SPICE/CAM exports, and 45-file System Release `.ZIP` (`12.3 ms` P50) with **0 critical anomalies**; Perfetto Chrome Trace export; live in-browser Engine Profiler HUD (`P`); and a native **Cuttlefish CI** pipeline (`cuttlefish.yaml`) + self-hosted Cuttlefish GitHub Actions gates. |
 | **Performance Lab, Scope Bench & Altium Precision UX (`opencircuit-sim::performance`, `web/`)** | Holistic **Circuit Performance & Experiment Lab** (`Perf` tab) + **PVT Corner Table & 12-Bin Monte Carlo Cpk Histogram**, **Baseline A ↔ Live B** snapshot diff, **4-channel synchronized Scope Bench (`S`)**, interactive **2D Schematic symbol dragging, live rubber-band pin wiring & `R`/`Esc` ergonomics**, **Shift+Click Multi-Select Altium Align & Distribute Bar**, **Right-Click Shadcn Context Menu**, movable **Noise & EMC Emitter Components**, and **IPC-2141 Controlled Impedance Calculator**. |
 | **Native MCP Server, REST API & OpenAPI 3.1 (`opencircuit-engine mcp`, `server/`)** | First-class **Model Context Protocol (MCP 2025-03-26)** stdio server (`opencircuit-engine mcp` / `task mcp`) exposing **25 native Rust EDA tools** verified end-to-end by a **20-brief MCP Hardware Synthesis Benchmark** (`100% pass`, `5.8 ms/brief` avg) — plus Connect-Go Streamable HTTP MCP (`POST /mcp`), REST API (`/api/v1/*`), OpenAPI 3.1 (`/openapi.json`), and bidirectional SSE live sync into the 3D WebGPU Studio. |
-| **Product Landing Page & Engineering Docs (`web/landing.html`, `web/docs.html`)** | Editorial product overview at `/landing` (interactive 5-shader & 4-substrate preview, scroll-driven Studio PBR ↔ X-Ray Copper seam, live WebGPU WebM/MP4 clips, release benchmark table, and 5-language SDK/MCP workbench) and a searchable 3-column Engineering Documentation Portal at `/docs` covering quickstart, engine internals, YAML DSL, `ocspec/v1`, MNA/DSO/EMC, keepout DRC/CAM, SDKs, MCP, and browser memory profiling. |
+| **Landing page and docs (`web/landing.html`, `web/docs.html`)** | The overview at `/landing`: a board from `examples/boards` that lights up and comes apart as you scroll, live scope traces from the solver, all five looks and four board types, the export list and the benchmark figures. The docs at `/docs` are searchable and cover quick start, engine internals, the file format, measuring, rules and exports, SDKs, MCP and memory profiling. |
 
 ---
 

@@ -6,48 +6,48 @@
 
 const PALETTE_DARK = Object.freeze({
   dark: true,
-  bg: "#0a0f18",
-  bgGlow: "rgba(30, 58, 138, 0.14)",
-  grid: "rgba(148, 163, 184, 0.11)",
-  gridMajor: "rgba(148, 163, 184, 0.24)",
-  ink: "#f1f5f9",
-  inkMuted: "#94a3b8",
-  ch1: "#fb7185",
-  ch1Glow: "rgba(251, 113, 133, 0.22)",
-  ch1FillTop: "rgba(251, 113, 133, 0.18)",
-  ch1FillBot: "rgba(251, 113, 133, 0.0)",
-  ch2: "#38bdf8",
-  ch2Glow: "rgba(56, 189, 248, 0.20)",
-  ch3: "#34d399",
-  trig: "#fbbf24",
-  trigSoft: "rgba(251, 191, 36, 0.45)",
-  cursorBg: "rgba(248, 250, 252, 0.08)",
-  barFill: "rgba(56, 189, 248, 0.30)",
-  barPeak: "#fb7185",
-  envelope: "rgba(226, 232, 240, 0.85)",
+  bg: "#060607",
+  bgGlow: "rgba(255, 255, 255, 0.14)",
+  grid: "rgba(245, 245, 242, 0.11)",
+  gridMajor: "rgba(245, 245, 242, 0.24)",
+  ink: "#f5f5f2",
+  inkMuted: "#8b8b92",
+  ch1: "#f29b6b",
+  ch1Glow: "rgba(242, 155, 107, 0.22)",
+  ch1FillTop: "rgba(242, 155, 107, 0.18)",
+  ch1FillBot: "rgba(242, 155, 107, 0.0)",
+  ch2: "#d9c46a",
+  ch2Glow: "rgba(217, 196, 106, 0.20)",
+  ch3: "#7fc9b0",
+  trig: "#f0c05a",
+  trigSoft: "rgba(240, 192, 90, 0.45)",
+  cursorBg: "rgba(255, 255, 255, 0.08)",
+  barFill: "rgba(217, 196, 106, 0.30)",
+  barPeak: "#f29b6b",
+  envelope: "rgba(245, 245, 242, 0.85)",
 });
 
 const PALETTE_LIGHT = Object.freeze({
   dark: false,
-  bg: "#fbfbf9",
+  bg: "#ffffff",
   bgGlow: "rgba(0, 0, 0, 0.0)",
-  grid: "#ecece7",
-  gridMajor: "#d4d4cc",
-  ink: "#18181b",
-  inkMuted: "#71717a",
-  ch1: "#dc3826",
-  ch1Glow: "rgba(220, 56, 38, 0.16)",
-  ch1FillTop: "rgba(220, 56, 38, 0.14)",
-  ch1FillBot: "rgba(220, 56, 38, 0.0)",
-  ch2: "#1d4ed8",
-  ch2Glow: "rgba(29, 78, 216, 0.14)",
-  ch3: "#15803d",
-  trig: "#d97706",
-  trigSoft: "rgba(217, 119, 6, 0.45)",
+  grid: "#e9e9e6",
+  gridMajor: "#d6d6d2",
+  ink: "#0b0b0c",
+  inkMuted: "#66666c",
+  ch1: "#a5461a",
+  ch1Glow: "rgba(165, 70, 26, 0.16)",
+  ch1FillTop: "rgba(165, 70, 26, 0.14)",
+  ch1FillBot: "rgba(165, 70, 26, 0.0)",
+  ch2: "#756000",
+  ch2Glow: "rgba(117, 96, 0, 0.14)",
+  ch3: "#1d6d56",
+  trig: "#7d5a00",
+  trigSoft: "rgba(125, 90, 0, 0.45)",
   cursorBg: "rgba(24, 24, 27, 0.06)",
-  barFill: "rgba(29, 78, 216, 0.24)",
-  barPeak: "#dc3826",
-  envelope: "#18181b",
+  barFill: "rgba(117, 96, 0, 0.24)",
+  barPeak: "#a5461a",
+  envelope: "#0b0b0c",
 });
 
 function scopePalette(dark = true) {
@@ -464,7 +464,7 @@ export function drawComponentDso(canvas, allSamples, opts) {
     const tLabel = `T ${trigRes.trigLevelV.toFixed(2)}V`;
     ctx.font = `600 ${8.5 * dpr}px ui-monospace, monospace`;
     const tw = ctx.measureText(tLabel).width + 8 * dpr;
-    ctx.fillStyle = pal.dark ? "rgba(15, 23, 42, 0.88)" : "rgba(255, 255, 255, 0.92)";
+    ctx.fillStyle = pal.dark ? "rgba(11, 11, 12, 0.88)" : "rgba(255, 255, 255, 0.92)";
     ctx.strokeStyle = pal.trigSoft;
     ctx.lineWidth = 1;
     const bx = padL + pw - tw - 4 * dpr;
@@ -1145,7 +1145,7 @@ export function drawBodePlot(canvas, bode, darkScope = true) {
   ctx.fillText(`-180°`, padL + pw + 3 * dpr, padT + ph);
 }
 
-export const BENCH_CHANNEL_COLORS = ["#f97316", "#38bdf8", "#a855f7", "#10b981"];
+export const BENCH_CHANNEL_COLORS = ["#f29b6b", "#d9c46a", "#7fc9b0", "#7fa6f0"];
 
 /**
  * Draws the collapsible Multi-Channel Logic & Analog Scope Bench (1..4 synchronized live circuit nets).
@@ -1153,12 +1153,12 @@ export const BENCH_CHANNEL_COLORS = ["#f97316", "#38bdf8", "#a855f7", "#10b981"]
 export function drawMultiNetScopeBench(canvas, channels, netHistory) {
   if (!canvas) return;
   const { ctx, w, h, dpr } = prepCanvas(canvas);
-  ctx.fillStyle = "#080d16";
+  ctx.fillStyle = "#060607";
   ctx.fillRect(0, 0, w, h);
 
   if (!channels || channels.length === 0) {
     ctx.font = `600 ${11 * dpr}px ui-monospace, monospace`;
-    ctx.fillStyle = "#64748b";
+    ctx.fillStyle = "#8b8b92";
     ctx.fillText("Select 1–4 circuit nets above to watch synchronized real-time waveforms", 16 * dpr, h * 0.52);
     return;
   }
@@ -1170,7 +1170,7 @@ export function drawMultiNetScopeBench(canvas, channels, netHistory) {
   const laneH = h / n;
 
   // Vertical time grid
-  ctx.strokeStyle = "rgba(148, 163, 184, 0.11)";
+  ctx.strokeStyle = "rgba(245, 245, 242, 0.11)";
   ctx.lineWidth = 1;
   for (let i = 0; i <= 10; i++) {
     const gx = Math.round(padL + (pw * i) / 10) + 0.5;
@@ -1181,7 +1181,7 @@ export function drawMultiNetScopeBench(canvas, channels, netHistory) {
     const y0 = idx * laneH;
     const col = BENCH_CHANNEL_COLORS[idx % BENCH_CHANNEL_COLORS.length];
     if (idx > 0) {
-      ctx.strokeStyle = "rgba(148, 163, 184, 0.18)";
+      ctx.strokeStyle = "rgba(245, 245, 242, 0.18)";
       ctx.beginPath();
       ctx.moveTo(0, Math.round(y0) + 0.5);
       ctx.lineTo(w, Math.round(y0) + 0.5);
@@ -1206,7 +1206,7 @@ export function drawMultiNetScopeBench(canvas, channels, netHistory) {
     ctx.fillStyle = col;
     ctx.font = `700 ${9.5 * dpr}px ui-monospace, monospace`;
     ctx.fillText(`CH${idx + 1}`, 8 * dpr, y0 + laneH * 0.44);
-    ctx.fillStyle = "#e2e8f0";
+    ctx.fillStyle = "#b6b6b8";
     ctx.font = `600 ${9.5 * dpr}px ui-monospace, monospace`;
     ctx.fillText(netName.slice(0, 9), 8 * dpr, y0 + laneH * 0.78);
 
@@ -1230,10 +1230,10 @@ export function drawMultiNetScopeBench(canvas, channels, netHistory) {
         if (v > rawMax) rawMax = v;
       }
       const vpp = rawMax - rawMin;
-      ctx.fillStyle = "#f8fafc";
+      ctx.fillStyle = "#f5f5f2";
       ctx.font = `700 ${9.5 * dpr}px ui-monospace, monospace`;
       ctx.fillText(`${lastV >= 0 ? "+" : ""}${lastV.toFixed(2)}V`, padL + pw + 8 * dpr, y0 + laneH * 0.44);
-      ctx.fillStyle = "#94a3b8";
+      ctx.fillStyle = "#8b8b92";
       ctx.font = `500 ${8.5 * dpr}px ui-monospace, monospace`;
       ctx.fillText(`pp ${vpp.toFixed(2)}V`, padL + pw + 8 * dpr, y0 + laneH * 0.78);
     }

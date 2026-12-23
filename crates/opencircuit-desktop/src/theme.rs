@@ -179,9 +179,9 @@ pub fn well(p: &Painter, rect: Rect) {
 
 fn key(p: &Painter, rect: Rect, bg: Color32) {
     if bg == KEY_LOW || bg == HOVER {
-        let (a, b) = if bg == HOVER { (Color32::from_rgb(52, 52, 58), Color32::from_rgb(39, 39, 43)) } else { (KEY_TOP, KEY_LOW) };
+        let (a, b) = if bg == HOVER { (KEY_HOVER_TOP, KEY_HOVER_LOW) } else { (KEY_TOP, KEY_LOW) };
         shade(p, &[rect.left_top(), rect.right_top(), rect.right_bottom(), rect.left_bottom()], a, b, rect.height());
-        p.hline(rect.x_range(), rect.top() + 0.5, Stroke::new(1.0_f32, Color32::from_white_alpha(22)));
+        p.hline(rect.x_range(), rect.top() + 0.5, Stroke::new(1.0_f32, LIGHT.gamma_multiply(WASH_2)));
     } else {
         p.rect_filled(rect, 0.0, bg);
     }
@@ -205,7 +205,7 @@ pub fn layer_stack(ui: &mut Ui, shown: [bool; 4], up: usize) -> (Option<usize>, 
         if !lit || !shown[i] {
             p.add(Shape::closed_line(sheet, Stroke::new(1.0_f32, c.gamma_multiply(if shown[i] { 1.0 } else { 0.4 }))));
         } else {
-            let dark = Stroke::new(2.4_f32, Color32::from_rgb(23, 16, 11));
+            let dark = Stroke::new(2.4_f32, ON_INK);
             let k = w / 224.0;
             p.add(Shape::line(vec![pos2(x + s + 26.0 * k, y + 7.0), pos2(x + s + 70.0 * k, y + 7.0), pos2(x + s + 82.0 * k, y + 14.0), pos2(x + s + 134.0 * k, y + 14.0)], dark));
             p.add(Shape::line(vec![pos2(x + s + 6.0 * k, y + 18.0), pos2(x + s + 48.0 * k, y + 18.0), pos2(x + s + 58.0 * k, y + 24.0), pos2(x + s + 92.0 * k, y + 24.0)], dark));
@@ -367,7 +367,7 @@ pub fn segments<T: PartialEq + Copy>(ui: &mut Ui, value: &mut T, choices: &[(T, 
         let show = !tight || on;
         let r = ui.interact(cell, ui.id().with(("segment", words)), Sense::click());
         if on {
-            shade(ui.painter(), &pin1(cell, if i == 0 { 6.0 } else { 0.0 }), Color32::from_rgb(55, 55, 61), Color32::from_rgb(43, 43, 48), cell.height());
+            shade(ui.painter(), &pin1(cell, if i == 0 { 6.0 } else { 0.0 }), SET_TOP, PLATE_EDGE, cell.height());
         }
         let fg = if on || r.hovered() { INK } else { INK_3 };
         let at = if show { cell.left() + 18.0 } else { cell.center().x };
@@ -394,9 +394,9 @@ pub fn folders<T: PartialEq + Copy>(ui: &mut Ui, value: &mut T, choices: &[(T, I
         let show = on || !tight;
         let (rect, r) = ui.allocate_exact_size(vec2(if show { g.size().x + 52.0 } else { 44.0 }, 32.0), Sense::click());
         if on {
-            shade(ui.painter(), &pin1(rect, PIN1), Color32::from_rgb(35, 35, 39), Color32::from_rgb(23, 23, 26), rect.height());
+            shade(ui.painter(), &pin1(rect, PIN1), WELL_EDGE, PLATE_TOP, rect.height());
         } else {
-            fill_pin1(ui.painter(), rect, PIN1, Color32::from_rgb(14, 14, 16));
+            fill_pin1(ui.painter(), rect, PIN1, PLATE_LOW);
         }
         let fg = if on || r.hovered() { INK } else { INK_3 };
         draw_icon(ui.painter(), icon, Rect::from_center_size(pos2(rect.left() + 22.0, rect.center().y), Vec2::splat(16.0)), fg);

@@ -438,13 +438,17 @@ fn parse_color_hex_or_name(s: &str) -> ColorRgba {
 }
 
 /// Resolves exact or LLM-friendly aliased pin names (`anode`->`A`, `gate`->`G`, `pos`->`+`, etc.).
-fn resolve_pin_index(comp: &Component, raw_pin: &str) -> (Option<usize>, Option<String>) {
+fn resolve_pin_index(comp: &mut Component, raw_pin: &str) -> (Option<usize>, Option<String>) {
     let trimmed = raw_pin.trim();
     if let Some(idx) = comp
         .pins
         .iter()
         .position(|p| p.name.eq_ignore_ascii_case(trimmed))
     {
+        return (Some(idx), None);
+    }
+    // A chip with a pin table answers to the names in its data sheet.
+    if let Some(idx) = crate::footprints::pin_for_name(comp, trimmed) {
         return (Some(idx), None);
     }
 
@@ -773,14 +777,14 @@ pub fn compile_yaml_with_variant(
         let inline_pins = ys.pins.clone();
         let mut comp = compile_source_into_component(&src_id, ys, pos)?;
         for (pin_name, net_name) in inline_pins {
-            let (idx_opt, alias_note) = resolve_pin_index(&comp, &pin_name);
+            let (idx_opt, alias_note) = resolve_pin_index(&mut comp, &pin_name);
             if let Some(note) = alias_note {
                 diagnostics.push(note);
             }
             if let Some(idx) = idx_opt {
                 comp.pins[idx].net_name = net_name;
             } else {
-                let valid: Vec<&str> = comp.pins.iter().map(|p| p.name.as_str()).collect();
+                let valid = crate::footprints::usable_pin_names(&comp);
                 diagnostics.push(format!(
                     "Source '{src_id}' has no pin named '{pin_name}' (valid pins: {})",
                     valid.join(", ")
@@ -907,14 +911,14 @@ pub fn compile_yaml_with_variant(
 
         // Inline component pin-to-net bindings (with intelligent alias resolution)
         for (pin_name, net_name) in yc.pins {
-            let (idx_opt, alias_note) = resolve_pin_index(&comp, &pin_name);
+            let (idx_opt, alias_note) = resolve_pin_index(&mut comp, &pin_name);
             if let Some(note) = alias_note {
                 diagnostics.push(note);
             }
             if let Some(idx) = idx_opt {
                 comp.pins[idx].net_name = net_name;
             } else {
-                let valid: Vec<&str> = comp.pins.iter().map(|p| p.name.as_str()).collect();
+                let valid = crate::footprints::usable_pin_names(&comp);
                 diagnostics.push(format!(
                     "Component '{comp_id}' has no pin named '{pin_name}' (valid pins: {})",
                     valid.join(", ")
@@ -942,7 +946,7 @@ pub fn compile_yaml_with_variant(
                 if let Some(idx) = idx_opt {
                     comp.pins[idx].net_name = net_name.clone();
                 } else {
-                    let valid: Vec<&str> = comp.pins.iter().map(|p| p.name.as_str()).collect();
+                    let valid = crate::footprints::usable_pin_names(&comp);
                     diagnostics.push(format!(
                         "Net '{net_name}': pin '{pin_name}' not found on '{comp_id}' (valid pins: {})",
                         valid.join(", ")
@@ -1249,9 +1253,8 @@ routing:
         let v12_trace = circuit.traces.iter().find(|t| t.net_name == "V12").expect("V12 trace");
         assert_eq!(v12_trace.layer, CopperLayer::Inner2);
         assert!((v12_trace.width_mm - 1.15).abs() < 1e-6);
-        // GND routed on Inner1 from layer_stackup ground_plane net binding
-        let gnd_trace = circuit.traces.iter().find(|t| t.net_name == "GND").expect("GND trace");
-        assert_eq!(gnd_trace.layer, CopperLayer::Inner1);
+        // GND routed on Inner1 from layer_stackup ground_plane net binding, besides the stubs from its pads
+        assert!(circuit.traces.iter().any(|t| t.net_name == "GND" && t.layer == CopperLayer::Inner1), "GND trace");
         // Explicit trace MOS_DRAIN preserved verbatim (width 1.05mm, 3 points)
         let drain_trace = circuit.traces.iter().find(|t| t.net_name == "MOS_DRAIN").expect("MOS_DRAIN explicit trace");
         assert!((drain_trace.width_mm - 1.05).abs() < 1e-6);

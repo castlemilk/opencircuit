@@ -305,6 +305,7 @@ impl McpServer {
                             "category": p.category,
                             "package": p.package,
                             "summary": p.summary,
+                            "pins": p.pins.iter().map(|pin| pin.name.as_str()).collect::<Vec<_>>(),
                             "unit_price_usd": p.unit_price_usd,
                             "datasheet_specs": p.specs
                         })
@@ -1873,6 +1874,7 @@ fn opencircuit_spec_payload() -> Value {
             "probe": ["IN"]
         },
         "pin_alias_support": "Common aliases (anode->A, cathode->K, gate->G, drain->D, source->S, pos->+, neg->-, base->B, collector->C, emitter->E) are automatically normalized with diagnostics.",
+        "catalog_chip_pins": "Chips from the catalog (microcontrollers, regulators, drivers, sensors) take the pin names in their data sheet, such as U1.IO18, U1.EN or U1.3V3. `search_component_catalog` lists them. A pin with several pads, such as GND, is named once. Sign-off refuses a chip whose supply, ground or must-have pins are not connected.",
         "canonical_example_yaml": "opencircuit: v1\nid: esp32_pwm_node\nname: \"ESP32-C3 4L PWM Driver\"\nboard:\n  width_mm: 96\n  height_mm: 64\n  layers: 4\n  style: pcb\n  solder_mask: matte_obsidian\n  gnd_copper_pour: true\n  keepouts:\n    - { id: KO1, label: \"2.4GHz BLE Antenna\", kind: rf_antenna, center_mm: { x: 36, y: -20 }, width_mm: 14, height_mm: 10 }\nlayers:\n  - { name: top, role: signal, copper_oz: 1.0 }\n  - { name: inner1, role: ground_plane, net: GND, copper_oz: 1.0 }\n  - { name: inner2, role: power_plane, net: V12, copper_oz: 1.0 }\n  - { name: bottom, role: signal, copper_oz: 1.0 }\nsources:\n  V1: { kind: dc, voltage: 12V, position: [-34, 14] }\n  PWM1: { kind: pwm, amplitude: 3.3V, frequency: 12kHz, duty_cycle: 0.5, position: [-34, -14] }\ncomponents:\n  R1: { type: resistor, value: 220ohm, position: [-6, -10] }\n  Q1: { part_id: ao3400a, position: [10, 0] }\n  R2: { type: resistor, value: 180ohm, position: [10, 16] }\n  LED1: { type: led, value: 2.1V, color: cyan, position: [24, 16] }\nnets:\n  V12: [V1.+, R2.1]\n  GATE_DRV: [PWM1.+, R1.1]\n  MOS_GATE: [R1.2, Q1.G]\n  LED_A: [R2.2, LED1.A]\n  MOS_DRAIN: [LED1.K, Q1.D]\n  GND: [V1.-, PWM1.-, Q1.S]\nrouting:\n  strategy: octilinear\n  avoid_keepouts: true\n  net_rules:\n    V12: { layer: inner2, width_mm: 1.1, class: power, via_stitch: true }\n    MOS_GATE: { layer: top, width_mm: 0.35, impedance_ohms: 50 }\n"
     })
 }

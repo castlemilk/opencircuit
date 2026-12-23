@@ -5,8 +5,9 @@
 use crate::autorouter::autoroute_board;
 use crate::library::{default_footprint_for, make_component, parse_si_value};
 use crate::model::*;
-use crate::footprints::{fit_pins, land_pattern, placement_angle_deg, Land, LandPattern, LANDS_KEY, PINOUT_KEY};
+use crate::footprints::{fit_pins, land_pattern, pin_on_pad, placement_angle_deg, Land, LandPattern, LANDS_KEY, PINOUT_KEY};
 use crate::pads::{component_pads, connector_pads, mounting_holes, BoardPad};
+use crate::parts::part_named;
 use std::collections::HashMap;
 
 #[derive(Debug, Clone)]
@@ -366,7 +367,9 @@ pub fn import_kicad_pcb(src: &str) -> Result<Circuit, String> {
             continue;
         }
 
-        let kind = infer_kind_from_ref_and_fp(&refdes, fp_name, &val_str);
+        let mpn = fp.children("property").find(|p| p.arg_str(1) == Some("MPN")).and_then(|p| p.arg_str(2));
+        let part = part_named(mpn.unwrap_or(&val_str));
+        let kind = part.map_or_else(|| infer_kind_from_ref_and_fp(&refdes, fp_name, &val_str), |p| p.kind);
         let mut comp = make_component(&refdes, kind, Vec2::new(x - cx, y - cy));
         comp.footprint = infer_footprint(fp_name, kind);
         if !val_str.is_empty() {
@@ -375,16 +378,16 @@ pub fn import_kicad_pcb(src: &str) -> Result<Circuit, String> {
                 comp.params.primary_value = parsed;
             }
         }
-        if let Some(mpn) = fp.children("property").find(|p| p.arg_str(1) == Some("MPN")).and_then(|p| p.arg_str(2)) {
+        if let Some(mpn) = mpn {
             comp.part_number = mpn.to_string();
-        } else if crate::library::pin_names(kind).len() > 3 && val_str.chars().any(|c| c.is_ascii_digit()) {
+        } else if part.is_some() || crate::library::pin_names(kind).len() > 3 && val_str.chars().any(|c| c.is_ascii_digit()) {
             // The value of a chip is its part number, and that decides its pinout.
             comp.part_number = val_str.clone();
         }
 
         // KiCad pads by number: the net of each, and where it is
         let mut pad_nets: Vec<(String, String)> = Vec::new();
-        for pad in fp.children("pad") {
+        for pad in fp.children("pad").filter(|p| !is_stencil_only(p)) {
             let pnum = pad.arg_str(1).unwrap_or("1").to_string();
             let net_name = pad
                 .child("net")
@@ -402,6 +405,15 @@ pub fn import_kicad_pcb(src: &str) -> Result<Circuit, String> {
         for (i, pin) in comp.pins.iter_mut().enumerate() {
             let numbered = pad_nets.iter().find(|(n, _)| *n == numbers[i] || *n == pin.name);
             pin.net_name = numbered.or(pad_nets.get(i)).map(|(_, net)| net.clone()).unwrap_or_default();
+        }
+        // A chip with a pin table has every pin the file connects, and no others but its supply.
+        if part_named(&comp.part_number).is_some() {
+            comp.pins.iter_mut().for_each(|pin| pin.net_name.clear());
+            for (number, net) in pad_nets.iter().filter(|(_, net)| !net.is_empty()) {
+                if let Some(i) = pin_on_pad(&mut comp, number) {
+                    comp.pins[i].net_name = net.clone();
+                }
+            }
         }
 
         circuit.components.push(comp);
@@ -596,11 +608,16 @@ fn kicad_footprint_name(comp: &Component) -> String {
     }
 }
 
+/// Whether a pad is only an opening in the stencil, as the ones over the large pad under a chip are.
+fn is_stencil_only(pad: &SExpr) -> bool {
+    pad.child("layers").is_some_and(|l| l.arg_str(1) == Some("F.Paste") && l.arg_str(2).is_none())
+}
+
 /// Pads of a `(footprint ...)`, in its own frame. `None` when one has no plain position and size, or sits at an odd
 /// angle to the footprint.
 fn read_kicad_lands(fp: &SExpr, fp_angle: f64) -> Option<Vec<Land>> {
     let mut lands = Vec::new();
-    for pad in fp.children("pad").filter(|p| p.arg_str(2) != Some("np_thru_hole")) {
+    for pad in fp.children("pad").filter(|p| p.arg_str(2) != Some("np_thru_hole") && !is_stencil_only(p)) {
         let at = pad.child("at")?;
         let (w, h) = pad.child("size").and_then(|s| Some((s.arg_f64(1)?, s.arg_f64(2)?)))?;
         let turn = (at.arg_f64(3).unwrap_or(fp_angle) - fp_angle).rem_euclid(180.0);
@@ -621,6 +638,7 @@ fn read_kicad_lands(fp: &SExpr, fp_angle: f64) -> Option<Vec<Land>> {
             size_mm,
             corner_mm,
             drill_mm: pad.child("drill").and_then(|d| d.arg_f64(1)),
+            paste_windows: (1, 1),
         });
     }
     (!lands.is_empty()).then_some(lands)
@@ -708,6 +726,16 @@ fn kicad_pin_number(comp: &Component, pin: usize) -> String {
         .unwrap_or_else(|| (pin + 1).to_string())
 }
 
+/// Every pad number of a pin, the first one first. None for a pin that only the simulation model has.
+fn kicad_pin_numbers(comp: &Component, pin: usize) -> Vec<String> {
+    let name = &comp.pins[pin].name;
+    match land_pattern(comp) {
+        Ok(p) if p.model_only.contains(name) => Vec::new(),
+        Ok(p) => p.pins.iter().filter(|(n, _)| n == name).map(|(_, l)| p.lands[*l].number.clone()).collect(),
+        Err(_) => vec![(pin + 1).to_string()],
+    }
+}
+
 /// One pad of a part, in the frame of its KiCad footprint. `angle` is the part's, which KiCad repeats on each pad.
 fn kicad_pad(number: &str, pad: &BoardPad, at: Vec2, angle: f64, net: &str) -> String {
     let (w, h) = (pad.size_mm.x, pad.size_mm.y);
@@ -723,7 +751,7 @@ fn kicad_pad(number: &str, pad: &BoardPad, at: Vec2, angle: f64, net: &str) -> S
     };
     let (kind, layers) = match pad.drill_mm {
         Some(d) => ("thru_hole", format!("(drill {d:.3}) (layers \"*.Cu\" \"*.Mask\")")),
-        None if pad.paste => ("smd", "(layers \"F.Cu\" \"F.Paste\" \"F.Mask\")".to_string()),
+        None if pad.paste && pad.paste_windows == (1, 1) => ("smd", "(layers \"F.Cu\" \"F.Paste\" \"F.Mask\")".to_string()),
         None => ("smd", "(layers \"F.Cu\" \"F.Mask\")".to_string()),
     };
     let turned = if angle == 0.0 { String::new() } else { format!(" {angle:.1}") };
@@ -956,6 +984,23 @@ pub fn export_kicad_pcb(circuit: &Circuit) -> String {
                 None => ((i + 1).to_string(), comp.pins[i].local_position_mm),
             };
             let _ = writeln!(out, "{}", kicad_pad(&number, pad, at, angle, &net_of(&pad.net)));
+            if pad.paste_windows != (1, 1) {
+                // The same openings, counted from the footprint's own origin.
+                let still = BoardPad { position_mm: at, rotation_deg: 0.0, ..pad.clone() };
+                for window in still.stencil() {
+                    let turned = if angle == 0.0 { String::new() } else { format!(" {angle:.1}") };
+                    let (at, size) = (window.position_mm, window.size_mm);
+                    let _ = writeln!(
+                        out,
+                        "    (pad \"\" smd roundrect (at {:.4} {:.4}{turned}) (size {:.4} {:.4}) (layers \"F.Paste\") (roundrect_rratio {:.6}))",
+                        at.x,
+                        at.y,
+                        size.x,
+                        size.y,
+                        window.corner_mm / window.narrow_mm()
+                    );
+                }
+            }
         }
         out.push_str("  )\n");
     }
@@ -1187,27 +1232,33 @@ pub fn export_kicad_sch(circuit: &Circuit) -> String {
 
     // Collect distinct library symbol IDs used in this schematic
     // One symbol for each kind of part and pad numbering, so that a symbol pin and its footprint pad share a number.
-    let mut symbols: BTreeMap<&'static str, Vec<String>> = BTreeMap::new();
+    let mut symbols: BTreeMap<String, Vec<String>> = BTreeMap::new();
     let mut symbol_of: Vec<String> = Vec::new();
     for comp in &circuit.components {
         let mut pins = String::new();
         for (pi, pin) in comp.pins.iter().enumerate() {
             let (x, turn) = if pi == 0 { (-5.08, 0) } else { (5.08, 180) };
             let y = if pi >= 2 { -2.54 * (pi as f64 - 1.0) } else { 0.0 };
-            let _ = write!(
-                pins,
-                " (pin passive line (at {x} {y} {turn}) (length 2.54) (name \"{}\") (number \"{}\"))",
-                kicad_escape(&pin.name),
-                kicad_escape(&kicad_pin_number(comp, pi))
-            );
+            // Pads that share a pin sit on top of each other in the symbol, which KiCad reads as joined.
+            for number in kicad_pin_numbers(comp, pi) {
+                let _ = write!(
+                    pins,
+                    " (pin passive line (at {x} {y} {turn}) (length 2.54) (name \"{}\") (number \"{}\"))",
+                    kicad_escape(&pin.name),
+                    kicad_escape(&number)
+                );
+            }
         }
-        let base = kicad_symbol_lib_id(comp.kind);
-        let known = symbols.entry(base).or_default();
+        let base = match part_named(&comp.part_number) {
+            Some(_) => format!("OpenCircuit:{}", kicad_file_name(&comp.part_number)),
+            None => kicad_symbol_lib_id(comp.kind).to_string(),
+        };
+        let known = symbols.entry(base.clone()).or_default();
         let nth = known.iter().position(|p| *p == pins).unwrap_or_else(|| {
             known.push(pins);
             known.len() - 1
         });
-        symbol_of.push(if nth == 0 { base.to_string() } else { format!("{base}_{nth}") });
+        symbol_of.push(if nth == 0 { base } else { format!("{base}_{nth}") });
     }
     out.push_str("  (lib_symbols\n");
     for (lib_id, pins) in symbols.iter().flat_map(|(base, all)| {
@@ -1268,12 +1319,17 @@ pub fn export_kicad_sch(circuit: &Circuit) -> String {
             );
         }
         for (pi, pin) in comp.pins.iter().enumerate() {
-            let pnum = kicad_pin_number(comp, pi);
-            let _ = writeln!(
-                out,
-                "    (pin \"{pnum}\" (uuid \"{}\"))",
-                deterministic_uuid(&format!("{}:sch_pin:{}:{pnum}", circuit.id, comp.id))
-            );
+            let numbers = kicad_pin_numbers(comp, pi);
+            for pnum in &numbers {
+                let _ = writeln!(
+                    out,
+                    "    (pin \"{pnum}\" (uuid \"{}\"))",
+                    deterministic_uuid(&format!("{}:sch_pin:{}:{pnum}", circuit.id, comp.id))
+                );
+            }
+            if numbers.is_empty() {
+                continue;
+            }
             let px = if pi == 0 { cx - 5.08 } else { cx + 5.08 };
             let py = if pi >= 2 { cy + 2.54 * (pi as f64 - 1.0) } else { cy };
             if !pin.net_name.trim().is_empty() {
@@ -1497,7 +1553,8 @@ pub fn import_kicad_sch(src: &str) -> Result<Circuit, String> {
             .map(|v| v.eq_ignore_ascii_case("yes") || v == "true")
             .unwrap_or(false);
 
-        let kind = infer_kind_from_ref_and_fp(&refdes, &fp_str, &value);
+        let part = part_named(if mpn.is_empty() { &value } else { &mpn });
+        let kind = part.map_or_else(|| infer_kind_from_ref_and_fp(&refdes, &fp_str, &value), |p| p.kind);
         let fp = infer_footprint(&fp_str, kind);
         let bx = ((sx - 148.5) / 1.8).clamp(-44.0, 44.0);
         let by = ((sy - 105.0) / 1.8).clamp(-28.0, 28.0);
@@ -1514,6 +1571,8 @@ pub fn import_kicad_sch(src: &str) -> Result<Circuit, String> {
         }
         if !mpn.is_empty() {
             comp.part_number = mpn;
+        } else if part.is_some() {
+            comp.part_number = value.clone();
         }
         take_kicad_package(&mut comp, &fp_str);
         fit_pins(&mut comp);
@@ -1521,16 +1580,36 @@ pub fn import_kicad_sch(src: &str) -> Result<Circuit, String> {
             comp.metadata.insert("dnp".into(), "true".into());
         }
 
+        // Where each pin is on the sheet. The symbol says so for a chip with a pin table, whose pins vary.
+        let mut spots: Vec<(usize, f64, f64)> = Vec::new();
+        if part.is_some() {
+            let turn = sym.child("at").and_then(|a| a.arg_f64(3)).unwrap_or(0.0);
+            let symbol = root.child("lib_symbols").and_then(|l| l.children("symbol").find(|s| s.arg_str(1) == Some(lib_id)));
+            for pin in symbol.iter().flat_map(|s| s.children("symbol")).flat_map(|unit| unit.children("pin")) {
+                let number = pin.child("number").and_then(|n| n.arg_str(1)).unwrap_or_default();
+                let at = pin.child("at").map(|a| Vec2::new(a.arg_f64(1).unwrap_or(0.0), a.arg_f64(2).unwrap_or(0.0)));
+                if let (Some(at), Some(i)) = (at, pin_on_pad(&mut comp, number)) {
+                    // Symbols have Y up, and turn anticlockwise.
+                    let at = Vec2::new(at.x, -at.y).rotate_deg(-turn);
+                    spots.push((i, sx + at.x, sy + at.y));
+                }
+            }
+        } else {
+            for pi in 0..comp.pins.len() {
+                let px = if pi == 0 { sx - 5.08 } else { sx + 5.08 };
+                let py = if pi >= 2 { sy + 2.54 * (pi as f64 - 1.0) } else { sy };
+                spots.push((pi, px, py));
+            }
+        }
         // Resolve pin nets from our wire/label connectivity graph
-        for (pi, pin) in comp.pins.iter_mut().enumerate() {
-            let px = if pi == 0 { sx - 5.08 } else { sx + 5.08 };
-            let py = if pi >= 2 {
-                sy + 2.54 * (pi as f64 - 1.0)
-            } else {
-                sy
-            };
+        for (pi, px, py) in spots {
+            let pin = &mut comp.pins[pi];
             let exact = graph.pt_id.get(&quant(px, py)).copied();
+            // The nearest wire is a guess, which a chip with closely spaced pins can't take.
             let matched_id = exact.or_else(|| {
+                if part.is_some() {
+                    return None;
+                }
                 graph
                     .coords
                     .iter()

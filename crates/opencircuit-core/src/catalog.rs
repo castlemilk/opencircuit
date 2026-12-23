@@ -111,6 +111,39 @@ struct PartSeed {
     spec3: (&'static str, &'static str),
 }
 
+/// The pins of a part with a pin table, by the names in its data sheet. A pin with several pads is listed once, under
+/// the first of them.
+fn pins_from_table(mpn: &str, kind: ComponentKind) -> Option<Vec<CatalogPin>> {
+    let part = crate::parts::part_pins(mpn, kind)?;
+    let mut pins: Vec<(Vec<String>, Vec<&'static str>)> = Vec::new();
+    for (number, names) in part.pads() {
+        match pins.iter_mut().find(|(_, n)| n[0] == names[0]) {
+            Some((numbers, _)) => numbers.push(number),
+            None => pins.push((vec![number], names)),
+        }
+    }
+    let list = pins.into_iter().enumerate().map(|(i, (numbers, names))| {
+        let is = |of: Vec<&str>| of.iter().any(|n| names.contains(n));
+        let ground = crate::parts::is_ground_name(names[0]);
+        let (supply, needed) = (is(part.supply().collect()), is(part.needs().collect()));
+        let mut said = format!("{} {}", if numbers.len() > 1 { "Pads" } else { "Pad" }, numbers.join(", "));
+        if names.len() > 1 {
+            said += &format!(", also called {}", names[1..].join(" or "));
+        }
+        if supply || needed {
+            said += ". Has to be connected";
+        }
+        CatalogPin {
+            // Some packages number their pads like A8.
+            number: numbers[0].parse().unwrap_or(i as u32 + 1),
+            name: names[0].into(),
+            pin_type: if ground { "Power" } else if supply { "Power In" } else { "I/O" }.into(),
+            description: said + ".",
+        }
+    });
+    Some(list.collect())
+}
+
 fn default_pins_for(kind: ComponentKind, cat: &str) -> Vec<CatalogPin> {
     if cat == "MCUs & Wireless" {
         return vec![
@@ -256,7 +289,7 @@ fn build_part(s: PartSeed) -> CatalogPart {
                 s.kind, s.tol, s.tempco, s.esd
             ),
         },
-        pins: default_pins_for(s.kind, s.cat),
+        pins: pins_from_table(s.mpn, s.kind).unwrap_or_else(|| default_pins_for(s.kind, s.cat)),
     }
 }
 

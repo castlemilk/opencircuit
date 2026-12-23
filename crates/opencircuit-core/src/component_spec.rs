@@ -203,6 +203,14 @@ impl SpecPadstack {
                 SpecPadShape::RoundRect => (narrow * 0.25).min(0.25),
             },
             drill_mm: self.drill_mm,
+            // Openings of about 1.5 mm where the pad under a chip gets less solder than its whole area.
+            paste_windows: match self.shape {
+                SpecPadShape::ThermalExposed if self.paste_ratio < 0.9 => {
+                    let count = |side: f64| (side / 1.5).ceil().clamp(1.0, 8.0) as u8;
+                    (count(w), count(h))
+                }
+                _ => (1, 1),
+            },
         }
     }
 }
@@ -370,7 +378,10 @@ impl ComponentSpec {
             .pins
             .iter()
             .map(|cp| {
-                let sim_pin = infer_sim_pin(&cp.name, p.kind);
+                let sim_pin = match crate::parts::part_pins(&p.mpn, p.kind) {
+                    Some(part) => part.model_pin(&cp.name).map(String::from),
+                    None => infer_sim_pin(&cp.name, p.kind),
+                };
                 SpecPin {
                     number: cp.number,
                     name: cp.name.clone(),

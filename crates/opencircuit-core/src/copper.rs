@@ -40,6 +40,10 @@ pub(crate) const THERMAL_SPOKE_WIDTH_MM: f64 = 0.50;
 const THERMAL_SPOKE_OVERLAP_MM: f64 = 0.15;
 /// Copper has to overlap its own pad or trace by at least this much to count as joined.
 const MIN_JOIN_MM: f64 = 0.02;
+/// Gap between two pads of one part that is fine unless the design asks for more. The maker sets the spacing,
+/// and every board house holds 5 mil.
+const WITHIN_PART_MM: f64 = 0.127;
+
 /// `gnd_copper_pour` carries no clearance of its own; this matches the default for `zones[]`.
 pub(crate) const GND_POUR_CLEARANCE_MM: f64 = 0.25;
 /// Identifier of the zone that `board.gnd_copper_pour` stands for.
@@ -936,7 +940,14 @@ pub fn audit_resolved_copper(circuit: &Circuit, resolved: &ResolvedCopper) -> Co
         label: String,
         clearance: f64,
         poly: Option<&'a PourPolygon>,
+        /// Part whose pad this is.
+        part: Option<&'a str>,
     }
+    let part_of = |i: &'_ CopperItem| {
+        let pad = i.kind == ItemKind::Pad;
+        circuit.components.iter().filter(|_| pad).map(|c| c.id.as_str()).find(|id| i.label.strip_prefix(id).is_some_and(|rest| rest.starts_with(['.', ' '])))
+    };
+    let own_gap = circuit.constraints.as_ref().and_then(|c| c.min_clearance_mm).unwrap_or(WITHIN_PART_MM).min(rules.min_clearance_mm);
     let mut pieces: Vec<Piece> = items
         .iter()
         .map(|i| Piece {
@@ -944,6 +955,7 @@ pub fn audit_resolved_copper(circuit: &Circuit, resolved: &ResolvedCopper) -> Co
             label: i.label.clone(),
             clearance: net_clearance(circuit, &i.net).max(rules.min_clearance_mm),
             poly: None,
+            part: part_of(i),
         })
         .collect();
     let mut poly_layers: Vec<(usize, CopperLayer)> = Vec::new();
@@ -955,6 +967,7 @@ pub fn audit_resolved_copper(circuit: &Circuit, resolved: &ResolvedCopper) -> Co
                 label: format!("zone {}", pour.id),
                 clearance: pour.clearance_mm.max(net_clearance(circuit, &pour.net)),
                 poly: Some(poly),
+                part: None,
             });
         }
     }
@@ -1019,7 +1032,10 @@ pub fn audit_resolved_copper(circuit: &Circuit, resolved: &ResolvedCopper) -> Co
             }
             let (first, second) = if p.net <= q.net { (p, q) } else { (q, p) };
             let key = (first.net.to_string(), second.net.to_string());
-            let need = p.clearance.max(q.clearance);
+            let need = match p.part {
+                Some(_) if p.part == q.part => net_clearance(circuit, p.net).max(net_clearance(circuit, q.net)).max(own_gap),
+                _ => p.clearance.max(q.clearance),
+            };
             if n.gap <= 1e-6 {
                 let what = format!("{} and {}", first.label, second.label);
                 shorts.entry(key).and_modify(|e| e.3 += 1).or_insert((layer, n.at, what, 1));
@@ -1189,16 +1205,30 @@ pub fn audit_resolved_copper(circuit: &Circuit, resolved: &ResolvedCopper) -> Co
 }
 
 /// Chips with a supply pin that no source, connector or other part feeds: the net and one sentence each.
+/// The same goes for other pins a chip can't work without, such as a converter's switch and feedback pins.
 fn unpowered_chips(circuit: &Circuit) -> Vec<(String, String)> {
-    let supply = |pin: &str| matches!(pin, "VCC" | "GND" | "V+" | "V-");
+    let needed: Vec<(Vec<String>, Vec<String>)> = circuit.components.iter().map(crate::footprints::needed_pins).collect();
     let mut fed: BTreeSet<&str> = circuit.connectors.iter().flat_map(|c| &c.pins).map(|p| p.net.trim()).collect();
-    for comp in &circuit.components {
-        fed.extend(comp.pins.iter().filter(|p| !supply(&p.name)).map(|p| p.net_name.as_str()));
+    for (comp, (supply, _)) in circuit.components.iter().zip(&needed) {
+        fed.extend(comp.pins.iter().filter(|p| !supply.contains(&p.name)).map(|p| p.net_name.as_str()));
     }
     fed.remove("");
+    // How many pins and connector pins are on a net.
+    let ends = |net: &str| {
+        let pins = circuit.components.iter().flat_map(|c| &c.pins).filter(|p| p.net_name == net).count();
+        pins + circuit.connectors.iter().flat_map(|c| &c.pins).filter(|p| p.net.trim() == net).count()
+    };
     let mut out = Vec::new();
-    for comp in &circuit.components {
-        for pin in comp.pins.iter().filter(|p| supply(&p.name) && !fed.contains(p.net_name.as_str())) {
+    for (comp, (supply, needs)) in circuit.components.iter().zip(&needed) {
+        for pin in comp.pins.iter().filter(|p| needs.contains(&p.name) && (p.net_name.is_empty() || ends(&p.net_name) < 2)) {
+            let why = match pin.net_name.as_str() {
+                "" => "has no net".to_string(),
+                net => format!("is alone on net '{net}'"),
+            };
+            let part = if comp.part_number.is_empty() { comp.id.clone() } else { format!("{} ({})", comp.id, comp.part_number) };
+            out.push((pin.net_name.clone(), format!("{part} can't work as wired: its pin {} {why}.", pin.name)));
+        }
+        for pin in comp.pins.iter().filter(|p| supply.contains(&p.name) && !fed.contains(p.net_name.as_str())) {
             let why = match pin.net_name.as_str() {
                 "" => "has no net".to_string(),
                 net => format!("is on net '{net}', which nothing else feeds"),

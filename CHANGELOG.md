@@ -16,10 +16,25 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - **Placement file**: angles count anticlockwise from the package's KiCad orientation, as assembly houses expect. They used to run the other way.
 - **Pin to pad**: op-amps, logic gates, transistors, diodes and other parts with a usual pinout connect to the right pad number. Metadata `package`, `pinout` and `lands` override the choice for one part. KiCad and `ocspec` imports keep their own pads where these differ.
 
+### Added — Chips have their real pads and pin names
+- **Pin tables** (`opencircuit-core::parts`) for 45 catalogue parts that had only placeholder pads, the ESP32 modules first, then the RP2040, STM32, AVR, PIC and nRF52840 microcontrollers, regulators, chargers, sensors, drivers and small transistors. Pads come from the KiCad footprint library or the maker's data sheet.
+- **Pins by name**: a design writes `U1.IO18` or `U1.VBAT`, as in the data sheet. `GPIO18` and `IO18` are the same pin, a pin with several pads is named once, and a name the chip doesn't have is reported with the ones it does. The catalogue and the MCP tools list the real names and pad numbers.
+- **Large pads under chips** get their solder paste through several openings, and vias to the ground plane may go through them.
+- **Lead-outs**: the router reaches pads as close as 0.4 mm with a short track no wider than the pad, then carries on at the net's own width. `DFM-204` and `DRC-401` allow for that stretch, and the automatic fix no longer widens a track into its neighbour.
+- **KiCad**: chips keep their pins, pad numbers and part numbers both ways, with a symbol of their own.
+- The 3D view draws these chips at their real size, with leads on their pads.
+
+### Changed — Sign-off knows what a chip needs
+- A chip whose supply, ground or must-have pins (enable, feedback, boot) are left open blocks fabrication.
+- An antenna keepout may hold the antenna end of a radio module, but not its pads or any other part.
+- Pads of one part may be as close as 0.127 mm, unless the design sets its own `min_clearance_mm`.
+- The ESP32 example has a 3.3 V supply, drives its output from the module and passes sign-off.
+- Four catalogue parts still block: `TPS63020DSJR` and `BH1750FVI-TR` (no confirmed pad sizes), `2N2222A` (makers number its leads in opposite orders) and `USB4105-GF-A` (needs slotted holes).
+
 ### Changed — Chips need power, and unknown packages block sign-off
 - Logic gates have `VCC` and `GND` pins, and op-amps use their supply pins. `audit_copper` reports a chip whose supply pin has no source.
-- A part whose package or pinout isn't in the library keeps placeholder pads for viewing, and blocks fabrication until its `lands` are given. That includes modules such as the ESP32, QFN, SOT-223 and TO-92.
-- The example boards and presets were moved, powered and re-routed to fit. The ESP32 example is blocked by its module's pads.
+- A part whose package or pinout isn't in the library keeps placeholder pads for viewing, and blocks fabrication until its `lands` are given.
+- The example boards and presets were moved, powered and re-routed to fit.
 
 ### Fixed — The auto-router no longer shorts nets
 - **Clearance-aware maze router** (`opencircuit-core::autorouter`): the old router drew each connection by its shape alone and ran through other nets' pads, traces and vias. Every track, via and stub now keeps the board's clearance (or the net's own, if larger) from other nets, holes, keepouts, slots and the board edge, and changes layer through vias when it has to. The same board always routes the same way.

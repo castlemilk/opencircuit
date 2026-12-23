@@ -448,8 +448,8 @@ fn every_package_has_the_pads_of_its_real_footprint() {
 #[test]
 fn a_part_whose_pads_are_not_known_blocks_fabrication_until_they_are_given() {
     for (body, why) in [
-        ("part_id: esp32_c3_mini_1", "Module-53P"),
-        ("part_id: ams1117_3v3", "SOT-223"),
+        ("part_id: tps63020", "no pad sizes for its 3 × 4 mm VSON-14 package could be confirmed"),
+        ("part_id: usb4105_5v", "its shell tabs go in slots"),
         ("type: clock, footprint: soic8", "which SOIC-8 pad each pin of OSC-PWM-5V is, is not known"),
         ("type: op_amp, part_number: MAX4238", "which SOIC-8 pad each pin of MAX4238 is, is not known"),
         // One gate in a five-pin package, not four in a SOIC-14.

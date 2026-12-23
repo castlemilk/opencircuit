@@ -30,7 +30,7 @@ pub struct LayoutMetrics {
 
 /// Returns physical courtyard half-extents `(half_w_mm, half_h_mm)` including assembly clearance.
 pub fn component_courtyard_half(comp: &Component) -> (f64, f64) {
-    let (w, h) = match comp.footprint {
+    let (w, h): (f64, f64) = match comp.footprint {
         PackageFootprint::Smd0603 => (2.4, 1.8),
         PackageFootprint::Smd0805 => (3.0, 2.2),
         PackageFootprint::Smd1206 => (3.8, 2.6),
@@ -48,6 +48,10 @@ pub fn component_courtyard_half(comp: &Component) -> (f64, f64) {
     };
     // A few real packages reach further than the footprint choice they share.
     let (w, h) = crate::footprints::land_pattern(comp).map_or((w, h), |p| {
+        let (w, h) = p.body_mm.map_or((w, h), |[x0, y0, x1, y1]| {
+            let far = Vec2::new(x0.abs().max(x1.abs()), y0.abs().max(y1.abs())).rotate_deg(p.turn_deg);
+            (w.max(far.x.abs() + 0.25), h.max(far.y.abs() + 0.25))
+        });
         p.lands.iter().enumerate().fold((w, h), |(w, h): (f64, f64), (i, land)| {
             let (at, size) = (p.local_mm(i), land.size_mm.rotate_deg(p.turn_deg));
             (w.max(at.x.abs() + size.x.abs() * 0.5 + 0.25), h.max(at.y.abs() + size.y.abs() * 0.5 + 0.25))

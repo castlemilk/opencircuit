@@ -4,12 +4,13 @@
 //! KiCad footprint it matches. Each exporter, the router, the 3D view and the copper audit get their pads from
 //! here through [`crate::pads::board_pads`], and [`fit_pins`] puts a part's pins on them.
 //!
-//! A part whose package or pinout isn't known gets no guess: [`land_pattern`] says why, and the copper audit
-//! blocks sign-off with that reason. Two metadata entries settle it:
-//! - `pinout`: which pad each pin is, as in `IN+=3, IN-=4, OUT=1, V+=5, V-=2`
+//! [`crate::parts`] has the pin tables of chips and modules. Any other part whose package or pinout isn't known gets
+//! no guess: [`land_pattern`] says why, and the copper audit blocks sign-off with that reason. Two metadata entries settle it:
+//! - `pinout`: which pad each pin is, by number or by name, as in `IN+=3, IN-=4, OUT=1, V+=5, V-=2` or `+=IO18`
 //! - `lands`: the pads themselves, as a JSON list of [`Land`] (written for `ocspec: v2` parts with padstacks)
 
 use crate::model::*;
+use crate::parts::{part_pins, same_name, unsettled, PartPins};
 use serde::{Deserialize, Serialize};
 
 /// Metadata key for a pinout that overrides the usual one.
@@ -32,6 +33,17 @@ pub struct Land {
     pub corner_mm: f64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub drill_mm: Option<f64>,
+    /// Columns and rows of openings the stencil has over the pad. One opening is the size of the pad itself.
+    #[serde(default = "one_window", skip_serializing_if = "is_one_window")]
+    pub paste_windows: (u8, u8),
+}
+
+fn one_window() -> (u8, u8) {
+    (1, 1)
+}
+
+fn is_one_window(windows: &(u8, u8)) -> bool {
+    *windows == (1, 1)
 }
 
 /// The pads of one part, in the orientation of its KiCad footprint.
@@ -44,8 +56,13 @@ pub struct LandPattern {
     /// Clockwise turn from the KiCad footprint to an OpenCircuit part at 0 degrees.
     pub turn_deg: f64,
     pub lands: Vec<Land>,
-    /// Design pin name and index into `lands`. The first land of a number is the one that carries the pin.
+    /// Design pin name and index into `lands`. A pin with pads of several numbers, as ground often has, is listed
+    /// once for each. Where two lands share a number, the first carries the pin.
     pub pins: Vec<(String, usize)>,
+    /// Pins that only the simulation model has, with no pad of their own.
+    pub model_only: Vec<String>,
+    /// Corners of the body where it reaches past the pads, as on a radio module.
+    pub body_mm: Option<[f64; 4]>,
     /// Bare copper with nothing soldered to it, so it gets no paste.
     pub bare: bool,
 }
@@ -69,14 +86,14 @@ fn corner(size: Vec2) -> f64 {
 
 fn smd(number: usize, x: f64, y: f64, w: f64, h: f64) -> Land {
     let size_mm = Vec2::new(w, h);
-    Land { number: number.to_string(), at_mm: Vec2::new(x, y), size_mm, corner_mm: corner(size_mm), drill_mm: None }
+    Land { number: number.to_string(), at_mm: Vec2::new(x, y), size_mm, corner_mm: corner(size_mm), drill_mm: None, paste_windows: (1, 1) }
 }
 
 /// A plated lead hole. Pad 1 is square, the others round or oval.
 fn lead(number: usize, x: f64, y: f64, w: f64, h: f64, drill: f64) -> Land {
     let size_mm = Vec2::new(w, h);
     let corner_mm = if number == 1 { corner(size_mm) } else { w.min(h) * 0.5 };
-    Land { number: number.to_string(), at_mm: Vec2::new(x, y), size_mm, corner_mm, drill_mm: Some(drill) }
+    Land { number: number.to_string(), at_mm: Vec2::new(x, y), size_mm, corner_mm, drill_mm: Some(drill), paste_windows: (1, 1) }
 }
 
 /// Two equal pads either side of the middle.
@@ -133,17 +150,25 @@ fn lqfp32() -> Vec<Land> {
 }
 
 /// A package before its pins are assigned.
-struct Package {
-    name: &'static str,
-    kicad: &'static str,
-    turn_deg: f64,
-    lands: Vec<Land>,
+pub(crate) struct Package {
+    pub name: &'static str,
+    pub kicad: &'static str,
+    pub turn_deg: f64,
+    pub lands: Vec<Land>,
     /// How `metadata.package` may name it, besides by its KiCad footprint.
     aliases: &'static [&'static str],
+    body_mm: Option<[f64; 4]>,
 }
 
-fn package(name: &'static str, kicad: &'static str, turn_deg: f64, lands: Vec<Land>, aliases: &'static [&'static str]) -> Package {
-    Package { name, kicad, turn_deg, lands, aliases }
+impl Package {
+    /// Sets the corners of a body that reaches past the pads.
+    pub fn body(self, x0: f64, y0: f64, x1: f64, y1: f64) -> Self {
+        Self { body_mm: Some([x0, y0, x1, y1]), ..self }
+    }
+}
+
+pub(crate) fn package(name: &'static str, kicad: &'static str, turn_deg: f64, lands: Vec<Land>, aliases: &'static [&'static str]) -> Package {
+    Package { name, kicad, turn_deg, lands, aliases, body_mm: None }
 }
 
 /// Whether `text` names a package as a whole word: "SOIC-8" is in "SOIC-8 / SO-8" but not in "SOIC-8E" or "ESOP-8".
@@ -370,11 +395,37 @@ fn stated_pinout(text: &str) -> Vec<(&str, &str)> {
         .collect()
 }
 
+fn table(comp: &Component) -> Option<&'static PartPins> {
+    part_pins(&comp.part_number, comp.kind)
+}
+
+/// Pins the metadata puts somewhere of their own.
+fn overrides(comp: &Component) -> Vec<(&str, &str)> {
+    comp.metadata.get(PINOUT_KEY).map(|text| stated_pinout(text)).unwrap_or_default()
+}
+
+/// The design pin behind a pad's names: a pin of the model, one the part already has, or the pad's own name.
+fn pin_named(comp: &Component, part: &PartPins, names: &[&str]) -> String {
+    let own = overrides(comp);
+    if let Some((pin, _)) = own.iter().find(|(_, at)| names.iter().any(|n| same_name(n, at))) {
+        return pin.to_string();
+    }
+    let model = part.model.iter().find(|(pin, name)| *name == names[0] && !own.iter().any(|(p, _)| p == pin));
+    if let Some((pin, _)) = model {
+        return pin.to_string();
+    }
+    // A pin of the model can have the name of a pad that is something else, as `A` has on a bus driver.
+    let is_model = |pin: &str| part.model.iter().any(|(p, _)| *p == pin);
+    let have = comp.pins.iter().find(|p| !is_model(&p.name) && names.iter().any(|n| same_name(n, &p.name)));
+    have.map_or_else(|| names[0].to_string(), |p| p.name.clone())
+}
+
 /// The pads of a part and which pin each one is, or why they aren't known.
 pub fn land_pattern(comp: &Component) -> Result<LandPattern, String> {
     let meta = |key: &str| comp.metadata.get(key).map(|s| s.trim()).filter(|s| !s.is_empty());
     let stated = meta("package").unwrap_or_default();
-    let pinout = meta(PINOUT_KEY).map(stated_pinout);
+    let part = table(comp);
+    let mut own = overrides(comp);
 
     let mut pattern = if let Some(json) = meta(LANDS_KEY) {
         let lands: Vec<Land> = serde_json::from_str(json).map_err(|e| format!("its pad list can't be read ({e})"))?;
@@ -395,23 +446,31 @@ pub fn land_pattern(comp: &Component) -> Result<LandPattern, String> {
             turn_deg: 0.0,
             lands,
             pins: Vec::new(),
+            model_only: Vec::new(),
+            body_mm: None,
             bare: false,
         }
     } else {
-        let pkg = package_for(comp.footprint, comp.kind, stated);
-        if !stated.is_empty() && !stated.eq_ignore_ascii_case(pkg.kicad) && !pkg.aliases.iter().any(|a| names(stated, a)) {
+        if let Some(why) = unsettled(&comp.part_number).filter(|_| part.is_none() && own.is_empty()) {
+            return Err(why.into());
+        }
+        let pkg = match part {
+            Some(part) => (part.package)(),
+            None => package_for(comp.footprint, comp.kind, stated),
+        };
+        let named = part.is_some() || stated.eq_ignore_ascii_case(pkg.kicad) || pkg.aliases.iter().any(|a| names(stated, a));
+        if !stated.is_empty() && !named {
             return Err(format!("it comes in {stated}, and the library has no pads for this part in that package"));
         }
-        let pins = match &pinout {
-            Some(_) => Vec::new(),
-            None => usual_pinout(comp, &pkg)?,
-        };
+        let pins = if part.is_none() && own.is_empty() { usual_pinout(comp, &pkg)? } else { Vec::new() };
         let mut pattern = LandPattern {
             package: pkg.name.into(),
             kicad: pkg.kicad.into(),
             turn_deg: pkg.turn_deg,
             lands: pkg.lands,
             pins: Vec::new(),
+            model_only: Vec::new(),
+            body_mm: pkg.body_mm,
             bare: matches!(comp.kind, ComponentKind::Ground | ComponentKind::Probe),
         };
         for (pin, number) in pins {
@@ -420,18 +479,74 @@ pub fn land_pattern(comp: &Component) -> Result<LandPattern, String> {
         }
         pattern
     };
-    for (pin, number) in pinout.unwrap_or_default() {
+    if let Some(part) = part {
+        for (number, names) in part.pads() {
+            let pin = pin_named(comp, part, &names);
+            // Pads a design doesn't use stay without a net, except those the part can't do without.
+            let wanted = part.supply().chain(part.needs()).any(|n| n == names[0]);
+            if own.iter().any(|(_, at)| at.eq_ignore_ascii_case(&number)) || !(wanted || comp.pins.iter().any(|p| p.name == pin)) {
+                continue;
+            }
+            if let Some(land) = pattern.land_numbered(&number) {
+                pattern.pins.push((pin, land));
+            }
+        }
+        // What is left names a pad by its number.
+        own.retain(|(_, at)| part.names_for(at).is_none());
+        pattern.model_only = part.model.iter().filter(|(_, name)| name.is_empty()).map(|(pin, _)| pin.to_string()).collect();
+        pattern.model_only.retain(|pin| !pattern.pins.iter().any(|(p, _)| p == pin) && !own.iter().any(|(p, _)| p == pin));
+    }
+    for (pin, number) in own {
         let land = pattern
             .land_numbered(number)
             .ok_or_else(|| format!("its pinout puts {pin} on pad {number}, which {} doesn't have", pattern.package))?;
         pattern.pins.push((pin.to_string(), land));
     }
     for pin in &comp.pins {
-        if !pattern.pins.iter().any(|(name, _)| *name == pin.name) {
+        if !pattern.pins.iter().any(|(name, _)| *name == pin.name) && !pattern.model_only.contains(&pin.name) {
             return Err(format!("no pad is given for its pin {}", pin.name));
         }
     }
     Ok(pattern)
+}
+
+/// The pin of a part that a design means by `name`, for parts with a pin table. A pin the part doesn't have yet is
+/// added: a microcontroller starts with its supply pins and gets the others as nets use them.
+pub fn pin_for_name(comp: &mut Component, name: &str) -> Option<usize> {
+    let part = table(comp)?;
+    if let Some(i) = comp.pins.iter().position(|p| p.name.eq_ignore_ascii_case(name.trim())) {
+        return Some(i);
+    }
+    let pin = pin_named(comp, part, &part.names_for(name)?);
+    Some(add_pin(comp, pin))
+}
+
+/// Every pin name a design can use for this part.
+pub(crate) fn usable_pin_names(comp: &Component) -> Vec<String> {
+    let mut names: Vec<String> = comp.pins.iter().map(|p| p.name.clone()).collect();
+    for (_, pad) in table(comp).into_iter().flat_map(|part| part.pads()) {
+        if !names.iter().any(|n| n == pad[0]) {
+            names.push(pad[0].to_string());
+        }
+    }
+    names
+}
+
+/// The pin on a pad, given the pad's number, for parts with a pin table.
+pub(crate) fn pin_on_pad(comp: &mut Component, number: &str) -> Option<usize> {
+    let part = table(comp)?;
+    let (_, names) = part.pads().find(|(n, _)| n.eq_ignore_ascii_case(number))?;
+    let pin = pin_named(comp, part, &names);
+    Some(add_pin(comp, pin))
+}
+
+fn add_pin(comp: &mut Component, name: String) -> usize {
+    if let Some(i) = comp.pins.iter().position(|p| p.name == name) {
+        return i;
+    }
+    comp.pins.push(Pin { name, local_position_mm: Vec2::default(), net_name: String::new() });
+    put_on_lands(comp);
+    comp.pins.len() - 1
 }
 
 /// Puts every pin of a part on the middle of its pad, adding a supply pin the package has and the part lacks.
@@ -444,13 +559,82 @@ pub fn fit_pins(comp: &mut Component) {
             comp.pins.push(Pin { name: name.to_string(), local_position_mm: Vec2::default(), net_name: net.to_string() });
         }
     }
+    if let Some(part) = table(comp) {
+        // A pin left over from another part number goes, unless a net still uses it.
+        let known = |p: &Pin| part.names_for(&p.name).is_some() || wanted.iter().any(|(name, _)| *name == p.name);
+        comp.pins.retain(|p| !p.net_name.is_empty() || known(p));
+        for name in part.supply().chain(part.needs()) {
+            if let Some(names) = part.names_for(name) {
+                let pin = pin_named(comp, part, &names);
+                let new = !comp.pins.iter().any(|p| p.name == pin);
+                let i = add_pin(comp, pin);
+                if new && crate::parts::is_ground_name(names[0]) {
+                    comp.pins[i].net_name = "GND".into();
+                }
+            }
+        }
+    }
+    put_on_lands(comp);
+}
+
+fn put_on_lands(comp: &mut Component) {
     if let Ok(pattern) = land_pattern(comp) {
         for pin in &mut comp.pins {
             if let Some((_, land)) = pattern.pins.iter().find(|(name, _)| *name == pin.name) {
                 pin.local_position_mm = pattern.local_mm(*land);
+            } else if pattern.model_only.contains(&pin.name) {
+                pin.local_position_mm = Vec2::default();
             }
         }
     }
+}
+
+/// Pins a part can't work without: those that feed or ground it, then the others.
+pub(crate) fn needed_pins(comp: &Component) -> (Vec<String>, Vec<String>) {
+    let Some(part) = table(comp) else {
+        let supply = |name: &&str| matches!(*name, "VCC" | "GND" | "V+" | "V-");
+        return (crate::library::pin_names(comp.kind).iter().map(|(name, _)| *name).filter(supply).map(String::from).collect(), Vec::new());
+    };
+    let pin = |name: &str| part.names_for(name).map(|names| pin_named(comp, part, &names));
+    (part.supply().filter_map(pin).collect(), part.needs().filter_map(pin).collect())
+}
+
+/// Where the body and the leads of a chip are, relative to the part before it is turned.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ChipOutline {
+    pub middle_mm: Vec2,
+    /// Half its width and height.
+    pub half_mm: Vec2,
+    /// Middle and half size of every pad that isn't under the chip.
+    pub leads: Vec<(Vec2, Vec2)>,
+}
+
+/// The outline of a chip with a pin table, whose package is often another size than the footprint choice it shares.
+pub fn chip_outline(comp: &Component) -> Option<ChipOutline> {
+    use PackageFootprint::*;
+    table(comp).filter(|_| matches!(comp.footprint, Qfp32 | Soic8 | Sot23 | Dip8))?;
+    let p = land_pattern(comp).ok()?;
+    let turned = |v: Vec2| v.rotate_deg(p.turn_deg);
+    let half = |v: Vec2| Vec2::new(v.x.abs(), v.y.abs());
+    let leads: Vec<(Vec2, Vec2)> = p
+        .lands
+        .iter()
+        .enumerate()
+        .filter(|(_, l)| l.paste_windows == (1, 1))
+        .map(|(i, l)| (p.local_mm(i), half(turned(Vec2::new(l.size_mm.x * 0.5, l.size_mm.y * 0.5)))))
+        .collect();
+    if let Some([x0, y0, x1, y1]) = p.body_mm {
+        let (a, b) = (turned(Vec2::new(x0, y0)), turned(Vec2::new(x1, y1)));
+        let middle_mm = Vec2::new((a.x + b.x) * 0.5, (a.y + b.y) * 0.5);
+        return Some(ChipOutline { middle_mm, half_mm: half(Vec2::new((b.x - a.x) * 0.5, (b.y - a.y) * 0.5)), leads });
+    }
+    // Pads that point out of a side start under it; along the other sides the body ends just past the last pad.
+    let reach = |at: fn(&Vec2) -> f64, across: fn(&Vec2) -> f64| {
+        let out = leads.iter().filter(|(c, h)| at(h) > across(h) && at(c).abs() > at(h)).map(|(c, h)| at(c).abs() - at(h) * 0.5);
+        let past = leads.iter().map(|(c, h)| at(c).abs() + at(h) + 0.2).fold(0.0, f64::max);
+        out.reduce(f64::min).unwrap_or(past)
+    };
+    Some(ChipOutline { middle_mm: Vec2::default(), half_mm: Vec2::new(reach(|v| v.x, |v| v.y), reach(|v| v.y, |v| v.x)), leads })
 }
 
 /// Why a part can't be soldered as designed: unknown pads, a pin that isn't on its pad, or a missing pin.
@@ -463,7 +647,8 @@ pub fn pad_fault(comp: &Component) -> Option<String> {
         Ok(p) => p,
         Err(why) => return Some(format!("{named} has only placeholder pads: {why}.")),
     };
-    for (name, land) in &pattern.pins {
+    let mut seen = std::collections::BTreeSet::new();
+    for (name, land) in pattern.pins.iter().filter(|(name, _)| seen.insert(name.clone())) {
         let Some(pin) = comp.pins.iter().find(|p| p.name == *name) else {
             return Some(format!("{named} has no pin {name}, which pad {} of {} is.", pattern.lands[*land].number, pattern.package));
         };

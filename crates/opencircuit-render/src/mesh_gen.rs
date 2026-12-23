@@ -2561,7 +2561,16 @@ fn add_component_geometry(
     let flow = [0.0, 0.0, 0.0, sel_flag];
 
     // Spec-Driven Parametric 3D Geometry (`ocspec/v1` metadata: RF shield modules, custom IC dimensions & sensor lids)
-    if let Some(body_style) = comp.metadata.get("spec_body_style").map(String::as_str) {
+    // A chip whose real package is known is drawn at that size, with its leads on its pads.
+    let outline = chip_outline(comp);
+    if let Some(body_style) = comp.metadata.get("spec_body_style").map(String::as_str).or(outline.as_ref().map(|_| "ic_package")) {
+        let base = outline.as_ref().map_or(base, |o| {
+            base + Mat3::from_rotation_y(yaw) * Vec3::new(o.middle_mm.x as f32, 0.0, o.middle_mm.y as f32)
+        });
+        // Middle and half size of each lead, from the middle of the body.
+        let leads: Vec<(Vec3, Vec3)> = outline.iter().flat_map(|o| o.leads.iter().map(move |(at, half)| {
+            (Vec3::new((at.x - o.middle_mm.x) as f32, 0.0, (at.y - o.middle_mm.y) as f32), Vec3::new(half.x as f32, 0.0, half.y as f32))
+        })).collect();
         let dim_x = comp
             .metadata
             .get("spec_dim_x")
@@ -2600,8 +2609,9 @@ fn add_component_geometry(
 
         if body_style == "ic_module_rf" {
             let rot = Mat3::from_rotation_y(yaw);
-            let hx = (dim_x * 0.5).clamp(4.5, 14.0);
-            let hz = (dim_z * 0.5).clamp(5.5, 16.0);
+            let (hx, hz) = outline.as_ref().map_or(((dim_x * 0.5).clamp(4.5, 14.0), (dim_z * 0.5).clamp(5.5, 16.0)), |o| {
+                (o.half_mm.x as f32, o.half_mm.y as f32)
+            });
             let pcb_h = 0.82f32;
             let can_h = (dim_y - pcb_h).clamp(1.3, 4.2);
             let gold = [0.92, 0.72, 0.24, 1.0];
@@ -2699,7 +2709,10 @@ fn add_component_geometry(
                 flow,
             );
             // 4. Castellated gold half-moon perimeter pads along left & right edges
-            let pads_side = (pin_count / 2).clamp(6, 12);
+            for (at, half) in &leads {
+                mb.add_box(base + rot * *at + Vec3::Y * 0.12, *half + Vec3::Y * 0.1, yaw, gold, [0.0; 3], gold_mat, flow);
+            }
+            let pads_side = if leads.is_empty() { (pin_count / 2).clamp(6, 12) } else { 0 };
             for side in [-1.0f32, 1.0] {
                 for p in 0..pads_side {
                     let frac = (p as f32 / (pads_side - 1).max(1) as f32) * 2.0 - 1.0;
@@ -2720,10 +2733,12 @@ fn add_component_geometry(
 
         if (body_style == "ic_package" && comp.footprint != PackageFootprint::Sot23)
             || body_style == "custom_box"
+            || outline.is_some()
         {
             let rot = Mat3::from_rotation_y(yaw);
-            let hx = (dim_x * 0.5).clamp(2.0, 14.0);
-            let hz = (dim_z * 0.5).clamp(2.0, 14.0);
+            let (hx, hz) = outline.as_ref().map_or(((dim_x * 0.5).clamp(2.0, 14.0), (dim_z * 0.5).clamp(2.0, 14.0)), |o| {
+                (o.half_mm.x as f32, o.half_mm.y as f32)
+            });
             let hy = (dim_y * 0.5).clamp(0.45, 6.0);
             let is_metal_lid = (body_rgb[0] + body_rgb[1] + body_rgb[2]) > 1.3;
             let body_mat = if is_metal_lid {
@@ -2744,8 +2759,8 @@ fn add_component_geometry(
             // Laser-etched Pin 1 circle dot on top-left corner
             mb.add_cylinder_y(
                 base + rot * Vec3::new(-hx * 0.62, hy * 2.0 + 0.28, -hz * 0.62),
-                (hx.min(hz) * 0.10).clamp(0.24, 0.5),
-                (hx.min(hz) * 0.10).clamp(0.24, 0.5),
+                (hx.min(hz) * 0.10).clamp(0.1, 0.5),
+                (hx.min(hz) * 0.10).clamp(0.1, 0.5),
                 0.08,
                 12,
                 if is_metal_lid { [0.14, 0.16, 0.20, 1.0] } else { [0.80, 0.84, 0.88, 1.0] },
@@ -2753,7 +2768,12 @@ fn add_component_geometry(
                 [0.1, 0.5, temp_norm, 5.0],
                 flow,
             );
-            let per_side = (pin_count / 2).clamp(2, 10);
+            for (at, half) in &leads {
+                // Narrower than the pad it stands on.
+                let lead = Vec3::new(half.x * 0.8, 0.12, half.z * 0.8);
+                mb.add_box(base + rot * *at + Vec3::Y * 0.2, lead, yaw, silver, [0.0; 3], silver_mat, flow);
+            }
+            let per_side = if leads.is_empty() { (pin_count / 2).clamp(2, 10) } else { 0 };
             for side in [-1.0f32, 1.0] {
                 for p in 0..per_side {
                     let t = if per_side > 1 {

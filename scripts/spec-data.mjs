@@ -1,4 +1,4 @@
-// Writes what the pages show of the specs: the three published schemas listed in specs/manifest.json, and one example board.
+// Writes what the pages show of the specs: the three published schemas listed in specs/manifest.json.
 //   node scripts/spec-data.mjs          write it
 //   node scripts/spec-data.mjs --check  fail if it is out of date
 import { createHash } from "node:crypto";
@@ -21,10 +21,10 @@ export const RELEASE = ${JSON.stringify(manifest.release_version)};
 export const SPECS = ${JSON.stringify(specs)};
 export const NEXT = ${JSON.stringify(next)};
 `;
-const files = { "web/site/data/specs.js": out, "web/site/data/six-channel.oc.yaml": readFileSync(at("examples/boards/six-channel-sense-drive.oc.yaml"), "utf8") };
+const files = { "web/site/data/specs.js": out };
 for (const [file, text] of Object.entries(files)) {
   let now = ""; try { now = readFileSync(at(file), "utf8"); } catch {}
   if (!process.argv.includes("--check")) { writeFileSync(at(file), text); console.log(`Wrote ${file}, ${text.length} characters.`); }
   else if (now !== text) { console.error(`${file} is out of date. Run: node scripts/spec-data.mjs`); process.exit(1); }
 }
-if (process.argv.includes("--check")) console.log("The schemas and the example on the pages match the published ones.");
+if (process.argv.includes("--check")) console.log("The schemas on the pages match the published ones.");

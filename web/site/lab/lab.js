@@ -60,7 +60,7 @@ const PARTBREAKS = [
 export async function bench(box, { from = "lamp" } = {}) {
   const S = { tab: "board", text: STARTERS.find((s) => s[0] === from)[2], part: "", partId: "mcp6002", sel: "", from: "", key: "board", stage: "", back: [], ahead: [], broke: "", moved: null, view: "build" };
   box.innerHTML = `<div class="lab oc oc-plate" data-tab="board" data-view="board">
-    <div class="lab-top"><div class="oc-files" role="tablist" aria-label="The three formats">${FORMATS.map(([k, n, s]) => `<button type="button" role="tab" data-tab="${k}"><b>${n}</b><code>${SPECS[s].identifier}</code></button>`).join("")}</div>
+    <div class="lab-top"><div class="oc-files" role="tablist" aria-label="The three formats">${FORMATS.map(([k, n, s]) => `<button type="button" role="tab" data-tab="${k}"><b>${n}</b><code>${k === "part" ? "ocspec: v1, v2" : SPECS[s].identifier}</code></button>`).join("")}</div>
       <div class="lab-acts"><label class="oc-box pick start"><span></span>${icon("down")}<select aria-label="Start from"></select></label>
         <button type="button" class="oc-btn bare" data-act="undo" aria-label="Undo">${icon("undo")}</button><button type="button" class="oc-btn bare" data-act="redo" aria-label="Redo">${icon("redo")}</button>
         <button type="button" class="oc-btn" data-act="copy">${icon("copy")}<span>Copy</span></button><button type="button" class="oc-btn" data-act="save">${icon("export")}<span>Save</span></button><button type="button" class="oc-btn main" data-act="open">Open in the studio</button></div></div>
@@ -122,7 +122,7 @@ export async function bench(box, { from = "lamp" } = {}) {
     for (const x of faults) items.push({ stage: "format", level: "bad", message: x.message, line: F.line(x.path) });
     for (const x of strays) items.push({ stage: "format", level: "near", message: `The format has no key called ${x.path.join(".")}.${x.meant ? ` Did you mean ${x.meant}?` : ""}`, line: F.line(x.path) });
     if (!R.ok && !items.some((i) => i.level === "bad")) items.push({ stage: "checks", level: "bad", message: tidy(R.error.message), line: 1 });
-    for (const x of R.report?.issues || []) { const p = x.field.split(/[.[\]]+/).filter(Boolean).map((k) => (/^\d+$/.test(k) ? +k : k)), path = F.has(p) ? p : [p[0], ...Object.keys(F.value?.[p[0]] || {}).filter((k) => k.startsWith(p[1] || "\0")).slice(0, 1)]; items.push({ stage: "checks", level: x.severity === "error" ? "bad" : "near", message: partly(x.message), line: F.line(path), raw: `${x.message} ${x.remediation || ""}` }); }
+    for (const x of R.report?.issues || []) { const v = F.value?.ratings || {}, named = x.field === "ratings.v_supply" ? (v.v_supply_nom_v >= v.v_supply_min_v && v.v_supply_nom_v <= v.v_supply_max_v ? "ratings.v_supply_min_v" : "ratings.v_supply_nom_v") : x.field, p = named.split(/[.[\]]+/).filter(Boolean).map((k) => (/^\d+$/.test(k) ? +k : k)), path = F.has(p) ? p : [p[0], ...Object.keys(F.value?.[p[0]] || {}).filter((k) => k.startsWith(p[1] || "\0")).slice(0, 1)]; items.push({ stage: "checks", level: x.severity === "error" ? "bad" : "near", message: partly(x.message), line: F.line(path), raw: `${x.message} ${x.remediation || ""}` }); }
     const n = (s, l) => items.filter((i) => i.stage === s && i.level === l).length, r = R.report;
     out = { ...out, part: R.part || F.value, P: R, f: F, items, stages: [["Format", "format", { level: n("format", "bad") ? "bad" : n("format", "near") ? "near" : "ok", say: n("format", "bad") ? many(n("format", "bad"), "fault") : "Matches the schema" }], ["Checks", "checks", r ? { level: r.valid ? (n("checks", "near") ? "near" : "ok") : "bad", say: `${r.checks_passed} of ${r.checks_total} pass` } : { level: "wait", say: "Not reached" }], ["Ready", "ready", r?.valid ? { level: "ok", say: "Can go on a board" } : { level: "wait", say: "Not reached" }]] };
   };
@@ -171,7 +171,7 @@ export async function bench(box, { from = "lamp" } = {}) {
     box.querySelectorAll("[role=tab]").forEach((b) => { b.setAttribute("aria-selected", b.dataset.tab === S.tab); b.tabIndex = b.dataset.tab === S.tab ? 0 : -1; });
     box.querySelectorAll(".views button").forEach((b) => b.setAttribute("aria-pressed", b.dataset.view === lab.dataset.view));
     const s = SPECS[FORMATS.find((x) => x[0] === S.tab)[2]];
-    q(".lab-foot span").innerHTML = `<b>${STATUS[s.status]}</b> ${s.channel}. ${s.status === "alpha" ? "It will change." : "It changes only if something is wrong."} <a href="https://github.com/castlemilk/opencircuit/blob/main/${s.doc}">Read the spec</a> <a href="https://github.com/castlemilk/opencircuit/blob/main/${s.file}">JSON Schema</a>`;
+    q(".lab-foot span").innerHTML = `<b>${STATUS[s.status]}</b> ${s.channel}. ${s.status === "alpha" ? "It will change." : "It changes only if something is wrong."} ${S.tab === "part" && out?.part?.ocspec === "v1" ? "This part is written in version 1, which version 2 still reads. " : ""}<a href="https://github.com/castlemilk/opencircuit/blob/main/${s.doc}">Read the spec</a> <a href="https://github.com/castlemilk/opencircuit/blob/main/${s.file}">JSON Schema</a>`;
     q(".ver").textContent = E ? `Engine ${E.version}, in this page. Checked in ${Math.max(1, Math.round(took))} ms` : `Engine ${RELEASE}`;
     const opts = S.tab === "part" ? panel.list().map((p) => [p.part_id, p.name]) : STARTERS.map(([k, n]) => [k, n]), now = S.tab === "part" ? S.partId : S.start || from;
     pick.innerHTML = opts.map(([k, n]) => `<option value="${esc(k)}"${k === now ? " selected" : ""}>${esc(n)}</option>`).join(""); q(".start span").textContent = opts.find((o) => o[0] === now)?.[1] || "Start from";
@@ -265,9 +265,9 @@ export async function bench(box, { from = "lamp" } = {}) {
   });
   const go = (t) => { S.tab = t; S.stage = ""; S.sel = ""; S.key = t === "part" ? "ratings" : t === "record" ? "source_sha256" : "board"; if (t === "part" && !S.part) S.part = E.source(S.partId); sheet.scrollTop = 0; run(); };
   q("[role=tablist]").addEventListener("keydown", (e) => { const i = FORMATS.findIndex((x) => x[0] === S.tab), k = { ArrowRight: 1, ArrowLeft: -1 }[e.key]; if (k) { const t = FORMATS[(i + k + 3) % 3][0]; go(t); q(`[role=tab][data-tab=${t}]`).focus(); } });
-  pick.addEventListener("change", async () => {
+  pick.addEventListener("change", () => {
     if (S.tab === "part") return api.load(pick.value);
-    const s = STARTERS.find((x) => x[0] === pick.value); let t = s[2]; if (!t) t = s[2] = await (await fetch(new URL("../data/six-channel.oc.yaml", import.meta.url))).text();
+    const s = STARTERS.find((x) => x[0] === pick.value); const t = s[2];
     S.start = s[0]; if (S.tab !== "board") S.tab = "board"; S.sel = ""; S.stage = ""; S.key = "board"; sheet.scrollTop = 0; change(t); });
 
   let seen = true; new IntersectionObserver(([e]) => { seen = e.isIntersecting; if (seen && !held) held = requestAnimationFrame(live); }).observe(lab);

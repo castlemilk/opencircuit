@@ -8,7 +8,7 @@ board: { width_mm: 46, height_mm: 30, layers: 2 }
 components:
   V1: { type: voltage_source, value: 5, position: [-14, 0] }
   R1: { type: resistor, value: 330R, position: [0, -6] }
-  D1: { type: led, color: red, position: [13, 0] }
+  D1: { type: led, color: red, position: [13, 0], rotation: 90 }
 nets:
   VCC: [V1.+, R1.1]
   LAMP: [R1.2, D1.A]
@@ -30,7 +30,7 @@ board: { width_mm: 46, height_mm: 30, layers: 2, solder_mask: cobalt }
 components:
   CLK1: { type: clock, value: 5, frequency: 2, position: [-14, 0] }
   R1: { type: resistor, value: 330R, position: [0, -6] }
-  D1: { type: led, color: green, position: [13, 0] }
+  D1: { type: led, color: green, position: [13, 0], rotation: 90 }
 nets:
   TICK: [CLK1.+, R1.1]
   LAMP: [R1.2, D1.A]
@@ -89,7 +89,6 @@ assertions:
     component: Q1
     max_c: 70
 `],
-  ["six", "Six channels, 70 parts", null],
   ["empty", "Empty board", `opencircuit: v1
 id: my-board
 name: My board

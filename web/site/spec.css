@@ -1,24 +1,5 @@
 /* The OpenCircuit Specification (/spec) */
-:root {
-  --paper: #f2f1ec;
-  --bg: #f2f1ec;
-  --surface: #faf9f6;
-  --surface-2: #e9e7e0;
-  --ink: #161614;
-  --ink-2: #4a4842;
-  --ink-3: #525049;
-  --line: rgba(22, 22, 20, 0.12);
-  --copper: #a85224;
-  --obsidian: #131417;
-  --obsidian-2: #1c1e24;
-  --obsidian-ink: #f3f2ee;
-  --obsidian-muted: #b0b3be;
-  --ok: #266a41;
-  --warn: #9b5c15;
-  --err: #a42c24;
-  --sans: "Instrument Sans", -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
-  --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-}
+
 
 *, *::before, *::after {
   box-sizing: border-box;
@@ -30,9 +11,9 @@ html {
 
 body {
   margin: 0;
-  background: var(--paper);
+  background: var(--void);
   color: var(--ink);
-  font-family: var(--sans);
+  font-family: var(--face);
   line-height: 1.56;
   -webkit-font-smoothing: antialiased;
 }
@@ -50,15 +31,15 @@ body {
 }
 
 .ts-title {
-  font-family: var(--sans);
+  font-family: var(--face);
   font-weight: 540;
   letter-spacing: -0.025em;
 }
 
 /* Dark Obsidian Hero */
 .spec-hero {
-  background: var(--obsidian);
-  color: var(--obsidian-ink);
+  background: var(--panel);
+  color: var(--ink);
   margin-top: -72px;
   padding: clamp(6.2rem, 10vw, 8rem) clamp(1.25rem, 4vw, 3.5rem) clamp(2.75rem, 5vw, 4.25rem);
 }
@@ -75,17 +56,17 @@ body {
 .spec-back-link {
   display: inline-block;
   margin-bottom: 1rem;
-  color: var(--obsidian-muted);
+  color: var(--ink-3);
   text-decoration: none;
   font-size: 0.9rem;
-  border-bottom: 1px solid rgba(243, 242, 238, 0.28);
+  border-bottom: 1px solid var(--wash-4);
   padding-bottom: 2px;
   transition: color 150ms ease, border-color 150ms ease;
 }
 
 .spec-back-link:hover {
-  color: var(--obsidian-ink);
-  border-color: var(--obsidian-ink);
+  color: var(--ink);
+  border-color: var(--ink);
 }
 
 .spec-hero h1 {
@@ -98,7 +79,7 @@ body {
 .spec-lead {
   margin: 0 0 1.6rem;
   font-size: clamp(1rem, 1.15vw, 1.14rem);
-  color: var(--obsidian-muted);
+  color: var(--ink-3);
   max-inline-size: 55ch;
 }
 
@@ -115,8 +96,8 @@ body {
   justify-content: center;
   min-height: 44px;
   padding: 0.6rem 1.3rem;
-  background: var(--obsidian-ink);
-  color: var(--obsidian);
+  background: var(--ink);
+  color: var(--panel);
   text-decoration: none;
   font-weight: 580;
   font-size: 0.95rem;
@@ -124,37 +105,37 @@ body {
 }
 
 .spec-btn-light:hover {
-  background: #c76e3b;
-  color: #ffffff;
+  background: var(--copper);
+  color: var(--on-ink);
 }
 
 .spec-link-quiet {
-  color: var(--obsidian-ink);
+  color: var(--ink);
   text-decoration: none;
   font-size: 0.95rem;
   font-weight: 500;
-  border-bottom: 1px solid rgba(243, 242, 238, 0.35);
+  border-bottom: 1px solid var(--wash-5);
   padding-bottom: 2px;
   transition: color 150ms ease, border-color 150ms ease;
 }
 
 .spec-link-quiet:hover {
-  color: #e49463;
-  border-color: #e49463;
+  color: var(--ink);
+  border-color: var(--ink);
 }
 
 .spec-meta-card {
   margin: 0;
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  border: 1px solid rgba(243, 242, 238, 0.14);
-  background: var(--obsidian-2);
+  border: 1px solid var(--wash-3);
+  background: var(--raised);
 }
 
 .spec-meta-card > div {
   padding: 0.95rem 1.1rem;
-  border-right: 1px solid rgba(243, 242, 238, 0.1);
-  border-bottom: 1px solid rgba(243, 242, 238, 0.1);
+  border-right: 1px solid var(--wash-2);
+  border-bottom: 1px solid var(--wash-2);
 }
 
 .spec-meta-card > div:nth-child(2n) { border-right: 0; }
@@ -162,7 +143,7 @@ body {
 
 .spec-meta-card dt {
   font-size: 0.8rem;
-  color: var(--obsidian-muted);
+  color: var(--ink-3);
   margin-bottom: 0.25rem;
 }
 
@@ -170,13 +151,13 @@ body {
   margin: 0;
   font-size: 0.98rem;
   font-weight: 580;
-  color: var(--obsidian-ink);
+  color: var(--ink);
 }
 
 .spec-meta-card code {
-  font-family: var(--mono);
+  font-family: var(--figures);
   font-size: 0.92em;
-  color: #e9a374;
+  color: var(--ink);
 }
 
 /* Two-Column Specification Shell */
@@ -230,7 +211,7 @@ body {
   margin-top: 1.5rem;
   padding: 1rem;
   border: 1px solid var(--line);
-  background: var(--surface);
+  background: var(--panel);
   font-size: 0.84rem;
   color: var(--ink-2);
 }
@@ -240,9 +221,9 @@ body {
 }
 
 .spec-toc-box code {
-  font-family: var(--mono);
+  font-family: var(--figures);
   font-size: 0.88em;
-  background: var(--surface-2);
+  background: var(--raised);
   padding: 0.08rem 0.25rem;
 }
 
@@ -293,9 +274,9 @@ body {
 }
 
 .spec-sec code {
-  font-family: var(--mono);
+  font-family: var(--figures);
   font-size: 0.86em;
-  background: var(--surface-2);
+  background: var(--raised);
   color: var(--ink);
   padding: 0.1rem 0.34rem;
   overflow-wrap: anywhere;
@@ -310,7 +291,7 @@ body {
 
 .spec-card {
   padding: 1.2rem;
-  background: var(--surface);
+  background: var(--panel);
   border: 1px solid var(--line);
   display: flex;
   flex-direction: column;
@@ -337,7 +318,7 @@ body {
 .spec-table-wrap {
   overflow-x: auto;
   border: 1px solid var(--line);
-  background: var(--surface);
+  background: var(--panel);
   margin: 1.15rem 0;
 }
 
@@ -356,7 +337,7 @@ body {
 }
 
 .spec-table th {
-  background: var(--paper);
+  background: var(--void);
   font-weight: 600;
   color: var(--ink);
   white-space: nowrap;
@@ -367,8 +348,8 @@ body {
 }
 
 .spec-code-wrap {
-  background: var(--obsidian);
-  border: 1px solid rgba(22, 22, 20, 0.2);
+  background: var(--panel);
+  border: 1px solid var(--wash-4);
   margin: 0.75rem 0 1.25rem;
 }
 
@@ -376,10 +357,10 @@ body {
   margin: 0;
   padding: 1rem 1.1rem;
   overflow-x: auto;
-  font-family: var(--mono);
+  font-family: var(--figures);
   font-size: 0.82rem;
   line-height: 1.56;
-  color: #e9e7e0;
+  color: var(--raised);
 }
 
 .spec-code-wrap code {
@@ -398,10 +379,10 @@ body {
 
 .spec-pill {
   padding: 0.46rem 0.85rem;
-  border: 1px solid rgba(22, 22, 20, 0.2);
-  background: var(--surface);
+  border: 1px solid var(--wash-4);
+  background: var(--panel);
   color: var(--ink-2);
-  font-family: var(--sans);
+  font-family: var(--face);
   font-size: 0.86rem;
   font-weight: 520;
   cursor: pointer;
@@ -416,7 +397,7 @@ body {
 .spec-pill.active {
   background: var(--ink);
   border-color: var(--ink);
-  color: var(--surface);
+  color: var(--on-ink);
 }
 
 .spec-playground {
@@ -428,8 +409,8 @@ body {
 
 .spec-editor-pane,
 .spec-result-pane {
-  border: 1px solid rgba(22, 22, 20, 0.18);
-  background: var(--surface);
+  border: 1px solid var(--wash-4);
+  background: var(--panel);
   display: flex;
   flex-direction: column;
   min-width: 0;
@@ -442,8 +423,8 @@ body {
   justify-content: space-between;
   gap: 0.5rem;
   padding: 0.6rem 0.85rem;
-  background: var(--obsidian);
-  color: var(--obsidian-muted);
+  background: var(--panel);
+  color: var(--ink-3);
   font-size: 0.8rem;
 }
 
@@ -454,10 +435,10 @@ body {
 
 .spec-sm-btn {
   padding: 0.3rem 0.65rem;
-  border: 1px solid rgba(243, 242, 238, 0.28);
+  border: 1px solid var(--wash-4);
   background: transparent;
-  color: var(--obsidian-ink);
-  font-family: var(--sans);
+  color: var(--ink);
+  font-family: var(--face);
   font-size: 0.79rem;
   font-weight: 520;
   cursor: pointer;
@@ -465,15 +446,15 @@ body {
 }
 
 .spec-sm-btn:hover {
-  border-color: var(--obsidian-ink);
+  border-color: var(--ink);
 }
 
 .spec-run-btn {
   padding: 0.3rem 0.75rem;
-  border: 1px solid #a85224;
-  background: #a85224;
-  color: #ffffff;
-  font-family: var(--sans);
+  border: 1px solid var(--ink);
+  background: var(--ink);
+  color: var(--on-ink);
+  font-family: var(--face);
   font-size: 0.79rem;
   font-weight: 580;
   cursor: pointer;
@@ -481,8 +462,8 @@ body {
 }
 
 .spec-run-btn:hover {
-  background: #8d421b;
-  border-color: #8d421b;
+  background: var(--ink);
+  border-color: var(--ink);
 }
 
 .spec-textarea {
@@ -492,9 +473,9 @@ body {
   padding: 0.95rem 1rem;
   border: 0;
   resize: vertical;
-  background: var(--obsidian-2);
-  color: #f0eee9;
-  font-family: var(--mono);
+  background: var(--raised);
+  color: var(--ink);
+  font-family: var(--figures);
   font-size: 0.8rem;
   line-height: 1.52;
 }
@@ -519,15 +500,15 @@ body {
 }
 
 .rep-banner.ok {
-  background: rgba(38, 106, 65, 0.09);
-  border-color: rgba(38, 106, 65, 0.35);
-  color: var(--ok);
+  background: color-mix(in srgb, var(--verdigris) 9%, transparent);
+  border-color: color-mix(in srgb, var(--verdigris) 35%, transparent);
+  color: var(--verdigris);
 }
 
 .rep-banner.err {
-  background: rgba(164, 44, 36, 0.08);
-  border-color: rgba(164, 44, 36, 0.35);
-  color: var(--err);
+  background: color-mix(in srgb, var(--fault) 8%, transparent);
+  border-color: color-mix(in srgb, var(--fault) 35%, transparent);
+  color: var(--fault);
 }
 
 .rep-summary-kv {
@@ -539,7 +520,7 @@ body {
 
 .rep-summary-kv > div {
   padding: 0.45rem 0.6rem;
-  background: var(--paper);
+  background: var(--void);
   border: 1px solid var(--line);
 }
 
@@ -564,26 +545,26 @@ body {
 
 .rep-list li {
   padding: 0.5rem 0.65rem;
-  background: var(--paper);
-  border-left: 3px solid var(--ok);
+  background: var(--void);
+  border-left: 3px solid var(--verdigris);
   font-size: 0.84rem;
   color: var(--ink);
 }
 
 .rep-list li.is-warn {
-  border-left-color: var(--warn);
+  border-left-color: var(--caution);
 }
 
 .rep-list li.is-err {
-  border-left-color: var(--err);
+  border-left-color: var(--fault);
 }
 
 .rep-pre {
   margin: 0.75rem 0 0;
   padding: 0.75rem;
-  background: var(--obsidian);
-  color: #e9e7e0;
-  font-family: var(--mono);
+  background: var(--panel);
+  color: var(--raised);
+  font-family: var(--figures);
   font-size: 0.76rem;
   overflow-x: auto;
   max-height: 220px;
@@ -592,7 +573,7 @@ body {
 /* Footer */
 .spec-foot {
   border-top: 1px solid var(--line);
-  background: var(--surface);
+  background: var(--panel);
   padding: 2rem clamp(1.25rem, 4vw, 3.5rem);
 }
 

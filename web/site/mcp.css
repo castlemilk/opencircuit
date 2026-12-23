@@ -1,21 +1,5 @@
 /* OpenCircuit Circuit MCP Setup Page */
-:root {
-  --paper: #f2f1ec;
-  --bg: #f2f1ec;
-  --surface: #faf9f6;
-  --surface-2: #e9e7e0;
-  --ink: #161614;
-  --ink-2: #4a4842;
-  --ink-3: #525049;
-  --line: rgba(22, 22, 20, 0.12);
-  --copper: #a85224;
-  --obsidian: #131417;
-  --obsidian-2: #1c1e24;
-  --obsidian-ink: #f3f2ee;
-  --obsidian-muted: #b0b3be;
-  --sans: "Instrument Sans", -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
-  --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-}
+
 
 *, *::before, *::after {
   box-sizing: border-box;
@@ -23,23 +7,23 @@
 
 body {
   margin: 0;
-  background: var(--paper);
+  background: var(--void);
   color: var(--ink);
-  font-family: var(--sans);
+  font-family: var(--face);
   line-height: 1.54;
   -webkit-font-smoothing: antialiased;
 }
 
 .ts-title {
-  font-family: var(--sans);
+  font-family: var(--face);
   font-weight: 540;
   letter-spacing: -0.025em;
 }
 
 /* Dark Obsidian Hero Band (mast floats cleanly over top) */
 .mcp-hero {
-  background: var(--obsidian);
-  color: var(--obsidian-ink);
+  background: var(--panel);
+  color: var(--ink);
   margin-top: -72px;
   padding: clamp(6.5rem, 11vw, 8.5rem) clamp(1.25rem, 4vw, 4.5rem) clamp(3.5rem, 7vw, 5.5rem);
 }
@@ -56,17 +40,17 @@ body {
 .mcp-back-link {
   display: inline-block;
   margin-bottom: 1.25rem;
-  color: var(--obsidian-muted);
+  color: var(--ink-3);
   text-decoration: none;
   font-size: 0.92rem;
-  border-bottom: 1px solid rgba(243, 242, 238, 0.28);
+  border-bottom: 1px solid var(--wash-4);
   padding-bottom: 2px;
   transition: color 150ms ease, border-color 150ms ease;
 }
 
 .mcp-back-link:hover {
-  color: var(--obsidian-ink);
-  border-color: var(--obsidian-ink);
+  color: var(--ink);
+  border-color: var(--ink);
 }
 
 .mcp-hero h1 {
@@ -80,7 +64,7 @@ body {
 .mcp-lead {
   margin: 0 0 1.85rem;
   font-size: clamp(1.02rem, 1.2vw, 1.16rem);
-  color: var(--obsidian-muted);
+  color: var(--ink-3);
   max-inline-size: 46ch;
   line-height: 1.56;
 }
@@ -98,8 +82,8 @@ body {
   justify-content: center;
   min-height: 46px;
   padding: 0.65rem 1.35rem;
-  background: var(--obsidian-ink);
-  color: var(--obsidian);
+  background: var(--ink);
+  color: var(--panel);
   text-decoration: none;
   font-weight: 580;
   font-size: 0.96rem;
@@ -107,28 +91,28 @@ body {
 }
 
 .mcp-btn-light:hover {
-  background: #c76e3b;
-  color: #ffffff;
+  background: var(--copper);
+  color: var(--on-ink);
 }
 
 .mcp-link-quiet {
-  color: var(--obsidian-ink);
+  color: var(--ink);
   text-decoration: none;
   font-size: 0.96rem;
   font-weight: 500;
-  border-bottom: 1px solid rgba(243, 242, 238, 0.35);
+  border-bottom: 1px solid var(--wash-5);
   padding-bottom: 2px;
   transition: color 150ms ease, border-color 150ms ease;
 }
 
 .mcp-link-quiet:hover {
-  color: #e49463;
-  border-color: #e49463;
+  color: var(--ink);
+  border-color: var(--ink);
 }
 
 .mcp-hero-card {
-  border: 1px solid rgba(243, 242, 238, 0.14);
-  background: var(--obsidian-2);
+  border: 1px solid var(--wash-3);
+  background: var(--raised);
   overflow: hidden;
 }
 
@@ -143,10 +127,10 @@ body {
   justify-content: space-between;
   gap: 0.75rem;
   padding: 0.65rem 1rem;
-  border-top: 1px solid rgba(243, 242, 238, 0.12);
-  font-family: var(--mono);
+  border-top: 1px solid var(--wash-3);
+  font-family: var(--figures);
   font-size: 0.78rem;
-  color: var(--obsidian-muted);
+  color: var(--ink-3);
 }
 
 /* Sections */
@@ -156,7 +140,7 @@ body {
 }
 
 .mcp-section-tinted {
-  background: var(--surface);
+  background: var(--panel);
   border-top: 1px solid var(--line);
   border-bottom: 1px solid var(--line);
 }
@@ -192,9 +176,9 @@ body {
 .mcp-output-foot code,
 .mcp-flow-copy code,
 .mcp-table code {
-  font-family: var(--mono);
+  font-family: var(--figures);
   font-size: 0.86em;
-  background: var(--surface-2);
+  background: var(--raised);
   color: var(--ink);
   padding: 0.12rem 0.35rem;
   overflow-wrap: anywhere;
@@ -209,7 +193,7 @@ body {
 }
 
 .mcp-controls-card {
-  background: var(--surface);
+  background: var(--panel);
   border: 1px solid var(--line);
   padding: 1.4rem;
   display: grid;
@@ -237,9 +221,9 @@ body {
 .mcp-pill {
   appearance: none;
   border: 1px solid var(--line);
-  background: var(--paper);
+  background: var(--void);
   color: var(--ink-2);
-  font-family: var(--sans);
+  font-family: var(--face);
   font-size: 0.88rem;
   font-weight: 520;
   padding: 0.48rem 0.85rem;
@@ -260,7 +244,7 @@ html:not([data-motion="off"]) .tabs.m-has-ind .mcp-seg[aria-selected="true"],
 .mcp-pill.active {
   background: var(--ink);
   border-color: var(--ink);
-  color: var(--surface);
+  color: var(--on-ink);
 }
 
 #mcp-client-group .m-tab-ind {
@@ -274,10 +258,10 @@ html:not([data-motion="off"]) .tabs.m-has-ind .mcp-seg[aria-selected="true"],
   width: 100%;
   min-height: 40px;
   padding: 0.5rem 0.75rem;
-  border: 1px solid rgba(22, 22, 20, 0.22);
-  background: #ffffff;
+  border: 1px solid var(--wash-4);
+  background: var(--raised);
   color: var(--ink);
-  font-family: var(--mono);
+  font-family: var(--figures);
   font-size: 0.86rem;
 }
 
@@ -294,9 +278,9 @@ html:not([data-motion="off"]) .tabs.m-has-ind .mcp-seg[aria-selected="true"],
 
 .mcp-output-card,
 .mcp-pane {
-  background: var(--obsidian);
-  color: var(--obsidian-ink);
-  border: 1px solid rgba(22, 22, 20, 0.2);
+  background: var(--panel);
+  color: var(--ink);
+  border: 1px solid var(--wash-4);
   overflow: hidden;
   display: flex;
   flex-direction: column;
@@ -309,20 +293,20 @@ html:not([data-motion="off"]) .tabs.m-has-ind .mcp-seg[aria-selected="true"],
   justify-content: space-between;
   gap: 0.5rem;
   padding: 0.65rem 1rem;
-  background: var(--obsidian-2);
-  border-bottom: 1px solid rgba(255, 255, 255, 0.1);
-  font-family: var(--mono);
+  background: var(--raised);
+  border-bottom: 1px solid var(--wash-2);
+  font-family: var(--figures);
   font-size: 0.82rem;
-  color: var(--obsidian-muted);
+  color: var(--ink-3);
 }
 
 .mcp-copy-btn,
 .mcp-run-btn {
   appearance: none;
-  border: 1px solid rgba(255, 255, 255, 0.24);
+  border: 1px solid var(--wash-4);
   background: transparent;
-  color: var(--obsidian-ink);
-  font-family: var(--sans);
+  color: var(--ink);
+  font-family: var(--face);
   font-size: 0.82rem;
   font-weight: 550;
   min-height: 34px;
@@ -332,17 +316,17 @@ html:not([data-motion="off"]) .tabs.m-has-ind .mcp-seg[aria-selected="true"],
 }
 
 .mcp-copy-btn:hover {
-  background: rgba(255, 255, 255, 0.12);
+  background: var(--wash-3);
 }
 
 .mcp-run-btn {
   background: var(--copper);
   border-color: var(--copper);
-  color: #ffffff;
+  color: var(--on-ink);
 }
 
 .mcp-run-btn:hover {
-  background: #be602c;
+  background: var(--ink);
 }
 
 .mcp-output-card pre,
@@ -350,10 +334,10 @@ html:not([data-motion="off"]) .tabs.m-has-ind .mcp-seg[aria-selected="true"],
   margin: 0;
   padding: 1.15rem 1.2rem;
   overflow-x: auto;
-  font-family: var(--mono);
+  font-family: var(--figures);
   font-size: 0.84rem;
   line-height: 1.58;
-  color: #f0f1f6;
+  color: var(--ink);
   flex: 1;
 }
 
@@ -364,7 +348,7 @@ html:not([data-motion="off"]) .tabs.m-has-ind .mcp-seg[aria-selected="true"],
   align-items: center;
   gap: 0.65rem 1rem;
   padding: 0.75rem 1rem;
-  background: var(--surface);
+  background: var(--panel);
   color: var(--ink-2);
   font-size: 0.86rem;
   border-top: 1px solid var(--line);
@@ -391,9 +375,9 @@ html:not([data-motion="off"]) .tabs.m-has-ind .mcp-seg[aria-selected="true"],
 }
 
 .mcp-badge-mono {
-  font-family: var(--mono);
+  font-family: var(--figures);
   font-size: 0.74rem;
-  color: #e49463;
+  color: var(--ink);
 }
 
 /* Protocol Flow */
@@ -430,7 +414,7 @@ html:not([data-motion="off"]) .tabs.m-has-ind .mcp-seg[aria-selected="true"],
   min-height: 46px;
   padding: 0.65rem 1.4rem;
   background: var(--ink);
-  color: var(--surface);
+  color: var(--on-ink);
   text-decoration: none;
   font-weight: 560;
   font-size: 0.96rem;
@@ -450,11 +434,11 @@ html:not([data-motion="off"]) .tabs.m-has-ind .mcp-seg[aria-selected="true"],
 .mcp-ascii-flow {
   margin: 0;
   padding: 1.25rem 1.35rem;
-  background: var(--obsidian);
-  color: #e8e9ef;
-  border: 1px solid rgba(22, 22, 20, 0.16);
+  background: var(--panel);
+  color: var(--ink-2);
+  border: 1px solid var(--wash-3);
   overflow-x: auto;
-  font-family: var(--mono);
+  font-family: var(--figures);
   font-size: 0.8rem;
   line-height: 1.55;
 }
@@ -463,7 +447,7 @@ html:not([data-motion="off"]) .tabs.m-has-ind .mcp-seg[aria-selected="true"],
 .mcp-table {
   width: 100%;
   border-collapse: collapse;
-  background: var(--paper);
+  background: var(--void);
   border: 1px solid var(--line);
   font-size: 0.92rem;
 }
@@ -478,7 +462,7 @@ html:not([data-motion="off"]) .tabs.m-has-ind .mcp-seg[aria-selected="true"],
 }
 
 .mcp-table thead th {
-  background: var(--surface-2);
+  background: var(--raised);
   font-weight: 600;
   color: var(--ink);
   font-size: 0.84rem;
@@ -500,7 +484,7 @@ html:not([data-motion="off"]) .tabs.m-has-ind .mcp-seg[aria-selected="true"],
 
 /* In-page sub-navigation strip */
 .mcp-subnav {
-  background: var(--surface);
+  background: var(--panel);
   border-bottom: 1px solid var(--line);
   padding: 0 clamp(1.25rem, 4vw, 4.5rem);
 }
@@ -538,7 +522,7 @@ html:not([data-motion="off"]) .tabs.m-has-ind .mcp-seg[aria-selected="true"],
 
 .mcp-recipe-card {
   border: 1px solid var(--line);
-  background: var(--paper);
+  background: var(--void);
   padding: 1.15rem;
   display: flex;
   flex-direction: column;
@@ -561,10 +545,10 @@ html:not([data-motion="off"]) .tabs.m-has-ind .mcp-seg[aria-selected="true"],
 
 .mcp-recipe-copy {
   padding: 0.25rem 0.6rem;
-  border: 1px solid rgba(22, 22, 20, 0.24);
-  background: var(--surface);
+  border: 1px solid var(--wash-4);
+  background: var(--panel);
   color: var(--ink);
-  font-family: var(--sans);
+  font-family: var(--face);
   font-size: 0.78rem;
   font-weight: 540;
   cursor: pointer;
@@ -575,7 +559,7 @@ html:not([data-motion="off"]) .tabs.m-has-ind .mcp-seg[aria-selected="true"],
 .mcp-recipe-copy:hover {
   background: var(--ink);
   border-color: var(--ink);
-  color: var(--surface);
+  color: var(--on-ink);
 }
 
 .mcp-recipe-chain {
@@ -586,9 +570,9 @@ html:not([data-motion="off"]) .tabs.m-has-ind .mcp-seg[aria-selected="true"],
 }
 
 .mcp-recipe-chain code {
-  font-family: var(--mono);
+  font-family: var(--figures);
   font-size: 0.92em;
-  background: var(--surface);
+  background: var(--panel);
   color: var(--ink);
   padding: 0.08rem 0.28rem;
 }
@@ -596,9 +580,9 @@ html:not([data-motion="off"]) .tabs.m-has-ind .mcp-seg[aria-selected="true"],
 .mcp-recipe-prompt {
   margin: 0;
   padding: 0.85rem;
-  background: var(--obsidian);
-  color: #e9e7e0;
-  font-family: var(--mono);
+  background: var(--panel);
+  color: var(--raised);
+  font-family: var(--figures);
   font-size: 0.77rem;
   line-height: 1.52;
   white-space: pre-wrap;
@@ -615,7 +599,7 @@ html:not([data-motion="off"]) .tabs.m-has-ind .mcp-seg[aria-selected="true"],
 
 .mcp-doc-card {
   border: 1px solid var(--line);
-  background: var(--paper);
+  background: var(--void);
   padding: 1.35rem;
 }
 
@@ -625,9 +609,9 @@ html:not([data-motion="off"]) .tabs.m-has-ind .mcp-seg[aria-selected="true"],
 }
 
 .mcp-doc-card h3 code {
-  font-family: var(--mono);
+  font-family: var(--figures);
   font-size: 0.86em;
-  background: var(--surface-2);
+  background: var(--raised);
   padding: 0.1rem 0.32rem;
 }
 
@@ -652,11 +636,11 @@ html:not([data-motion="off"]) .tabs.m-has-ind .mcp-seg[aria-selected="true"],
 }
 
 .mcp-dl dt code {
-  font-family: var(--mono);
+  font-family: var(--figures);
   font-size: 0.84rem;
   font-weight: 600;
   color: var(--copper);
-  background: var(--surface);
+  background: var(--panel);
   padding: 0.1rem 0.35rem;
   overflow-wrap: anywhere;
 }
@@ -676,7 +660,7 @@ html:not([data-motion="off"]) .tabs.m-has-ind .mcp-seg[aria-selected="true"],
 
 .mcp-trouble-card {
   border: 1px solid var(--line);
-  background: var(--surface);
+  background: var(--panel);
   padding: 1.2rem;
 }
 
@@ -693,9 +677,9 @@ html:not([data-motion="off"]) .tabs.m-has-ind .mcp-seg[aria-selected="true"],
 }
 
 .mcp-trouble-card code {
-  font-family: var(--mono);
+  font-family: var(--figures);
   font-size: 0.85em;
-  background: var(--surface-2);
+  background: var(--raised);
   color: var(--ink);
   padding: 0.08rem 0.28rem;
   overflow-wrap: anywhere;
@@ -705,7 +689,7 @@ html:not([data-motion="off"]) .tabs.m-has-ind .mcp-seg[aria-selected="true"],
 .mcp-footer {
   border-top: 1px solid var(--line);
   padding: 1.5rem clamp(1.25rem, 4vw, 4.5rem) 2.2rem;
-  background: var(--paper);
+  background: var(--void);
 }
 
 .mcp-footer-inner {

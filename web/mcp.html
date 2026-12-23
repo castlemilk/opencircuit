@@ -1,84 +1,32 @@
 <!DOCTYPE html>
-<html lang="en" data-curve="out" data-heading-reveal="fade" data-hovers="colour" data-type="software">
+<html lang="en" data-curve="out" data-heading-reveal="none" data-hovers="colour" data-type="software">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Circuit MCP — Setup, Docs &amp; Usage for OpenCircuit's 22-Tool MCP Server</title>
-  <meta name="description" content="Connect Claude Code, Codex, or Cursor to OpenCircuit's 22 native Rust EDA tools over stdio or Streamable HTTP with live 3D WebGPU Studio sync, LLM circuit synthesis, resources, and prompts." />
+  <title>Circuit MCP — Setup, Docs &amp; Usage for OpenCircuit's 25-Tool MCP Server</title>
+  <meta name="description" content="Connect Claude Code, Codex, or Cursor to OpenCircuit's 26 native Rust EDA tools over stdio or Streamable HTTP with live 3D WebGPU Studio sync, LLM circuit synthesis, resources, and prompts." />
   <link rel="icon" type="image/svg+xml" href="./assets/brand/opencircuit-mark.svg" />
-  <link rel="stylesheet" href="./site/font.css" />
   <link rel="stylesheet" href="./site/motion.css" />
-  <link rel="stylesheet" href="./site/mast.css" />
+  <link rel="stylesheet" href="./site/site.css" />
   <link rel="stylesheet" href="./site/mcp.css" />
-  <script src="./site/mast.js" defer></script>
+  <link rel="stylesheet" href="./site/pages.css" />
   <script type="module" src="./site/motion.js"></script>
   <script src="./site/mcp.js" defer></script>
 </head>
 <body>
-  <!-- SHARED FLOATING PILL MASTHEAD -->
-  <header class="oc-mast">
-    <div class="oc-mast-inner">
-      <a class="oc-brand" href="./landing.html" aria-label="OpenCircuit home">
-        <img src="./assets/brand/opencircuit-mark.svg" width="24" height="24" alt="" aria-hidden="true" />
-        <span>OpenCircuit</span>
-      </a>
-
-      <nav class="oc-nav" aria-label="Primary navigation">
-        <details class="oc-mast-menu" open>
-          <summary class="oc-menu-trigger">Menu <i class="oc-mast-chevron" aria-hidden="true"></i></summary>
-          <div class="oc-mast-links">
-            <details class="oc-mast-group" name="oc-sections">
-              <summary class="oc-mast-link">Studio <i class="oc-mast-chevron" aria-hidden="true"></i></summary>
-              <div class="oc-flyout">
-                <div class="oc-fly-panel">
-                  <div class="oc-fly-index">
-                    <a href="./studio.html" class="oc-fly-row" data-preview-img="./site/media/seam-studio-pbr.jpg" data-preview-caption="Studio features & downloads">
-                      <span class="oc-fly-thumb"><img src="./site/media/seam-studio-pbr.jpg" alt="" width="46" height="46" loading="lazy" /></span>
-                      <span><strong>Studio &amp; Downloads</strong><small>Native Rust desktop app, WebGPU browser CAD &amp; OS matrix.</small></span>
-                    </a>
-                    <a href="./landing.html#studio-anatomy" class="oc-fly-row" data-preview-img="./site/media/seam-xray-copper.jpg" data-preview-caption="Inspect 3D workspace anatomy">
-                      <span class="oc-fly-thumb"><img src="./site/media/seam-xray-copper.jpg" alt="" width="46" height="46" loading="lazy" /></span>
-                      <span><strong>3D Workspace Anatomy</strong><small>Project sidebar, live PBR viewport, DSO &amp; BOM inspector.</small></span>
-                    </a>
-                    <a href="./landing.html#optics" class="oc-fly-row" data-preview-img="./site/media/sub-breadboard.jpg" data-preview-caption="Switch optics & substrates">
-                      <span class="oc-fly-thumb"><img src="./site/media/sub-breadboard.jpg" alt="" width="46" height="46" loading="lazy" /></span>
-                      <span><strong>Optics &amp; Substrates</strong><small>5 real-time HDR shaders across PCB, breadboard, perf &amp; flex.</small></span>
-                    </a>
-                    <a href="./landing.html#precision" class="oc-fly-row" data-preview-img="./site/media/bench-macro-probe.jpg" data-preview-caption="Probe DSO & EMC noise">
-                      <span class="oc-fly-thumb"><img src="./site/media/bench-macro-probe.jpg" alt="" width="46" height="46" loading="lazy" /></span>
-                      <span><strong>DSO &amp; EMC Noise Lab</strong><small>Triggered oscilloscope, Hann FFT &amp; movable EMI probes.</small></span>
-                    </a>
-                    <a class="oc-fly-all" href="./landing.html">Full product overview <span aria-hidden="true">→</span></a>
-                  </div>
-                  <a class="oc-fly-feature" href="./studio.html">
-                    <span class="oc-fly-preview-box"><img src="./site/media/seam-studio-pbr.jpg" alt="" width="320" height="200" loading="lazy" /></span>
-                    <span class="oc-fly-caption"><span class="oc-fly-caption-text">Studio features &amp; downloads</span><span aria-hidden="true">↗</span></span>
-                  </a>
-                </div>
-              </div>
-            </details>
-
-            <a class="oc-mast-link" href="./components.html">Components</a>
-            <a class="oc-mast-link" href="./spec.html">Spec</a>
-            <a class="oc-mast-link" href="./docs.html">Docs</a>
-            <a class="oc-mast-link" href="./mcp.html" aria-current="page">
-              <span class="oc-mast-icon" aria-hidden="true">
-                <svg width="11" height="11" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8">
-                  <circle cx="3.5" cy="4" r="2" />
-                  <circle cx="3.5" cy="12" r="2" />
-                  <circle cx="12.5" cy="8" r="2" />
-                  <path d="M5.5 4h2.5l2.5 4M5.5 12h2.5l2.5-4" />
-                </svg>
-              </span>
-              <span>Circuit MCP</span>
-            </a>
-          </div>
-        </details>
-      </nav>
-
-      <a class="oc-mast-launch" href="./index.html">Open Studio <span class="oc-launch-arrow" aria-hidden="true">↗</span></a>
-    </div>
-  </header>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
+  <symbol id="mark" viewBox="3 4 60 56"><path fill="currentColor" d="M58 24.5V21.2L42.8 6H21.2L6 21.2v21.6L21.2 58h21.6L58 42.8v-3.3h-8L39.5 50h-15L14 39.5v-15L24.5 14h15L50 24.5z"/><circle class="dot" fill="currentColor" cx="54" cy="32" r="5.6"/><path class="bar" fill="currentColor" d="M50 24h8v16h-8z"/></symbol>
+</defs></svg>
+  <header class="top" id="top">
+  <div class="wrap">
+    <a class="brand" href="./landing.html" aria-label="OpenCircuit home"><svg class="mark" viewBox="3 4 60 56" aria-hidden="true"><path fill="currentColor" d="M58 24.5V21.2L42.8 6H21.2L6 21.2v21.6L21.2 58h21.6L58 42.8v-3.3h-8L39.5 50h-15L14 39.5v-15L24.5 14h15L50 24.5z"/><circle class="dot" fill="currentColor" cx="54" cy="32" r="5.6"/><path class="bar" fill="currentColor" d="M50 24h8v16h-8z"/></svg><span>opencircuit</span></a>
+    <nav aria-label="Main">
+      <a href="./studio.html">Studio</a><a href="./components.html">Parts</a><a href="./spec.html">Spec</a><a href="./mcp.html" aria-current="page">Agents</a><a href="./docs.html">Docs</a><a href="https://github.com/castlemilk/opencircuit">GitHub</a>
+    </nav>
+    <a class="btn small" href="./index.html">Open the studio</a>
+    <button class="menu" type="button" aria-label="Menu" aria-expanded="false" aria-controls="top"><i></i></button>
+  </div>
+</header>
 
   <main>
     <!-- DARK OBSIDIAN HERO BAND -->
@@ -86,19 +34,17 @@
       <div class="mcp-hero-inner">
         <div class="mcp-hero-copy">
           <a href="./landing.html#platform" class="mcp-back-link">← OpenCircuit platform</a>
-          <h1 id="mcp-hero-h" class="ts-title">An MCP server for your hardware</h1>
-          <p class="mcp-lead">
-            Give Claude Code, Codex, or Cursor direct access to OpenCircuit's Rust physics engine, declarative multi-layer routing, keepout-aware DRC, datasheet ingestion, and CAM exporters through 22 native MCP tools, live resources, and workflow prompts.
-          </p>
+          <h1 id="mcp-hero-h" class="ts-title">Hand your board to an agent</h1>
+          <p class="mcp-lead">OpenCircuit has its own MCP server. Claude Code, Codex, Cursor and others get 26 tools to build, check, measure and export a board, and see the same numbers you do.</p>
           <div class="mcp-hero-actions">
-            <a href="#connect" class="mcp-btn-light m-roll">Connect an assistant</a>
-            <a href="#recipes" class="mcp-link-quiet">Usage recipes ↓</a>
+            <a href="#connect" class="mcp-btn-light m-roll">Connect an agent</a>
+            <a href="#recipes" class="mcp-link-quiet">See what to ask</a>
           </div>
         </div>
 
         <div class="mcp-hero-card" aria-hidden="true">
           <svg viewBox="0 0 380 220" class="mcp-diagram-svg">
-            <g stroke="rgba(243,242,238,0.08)" stroke-width="1">
+            <g stroke="var(--wash-2)" stroke-width="1">
               <line x1="0" y1="55" x2="380" y2="55" />
               <line x1="0" y1="110" x2="380" y2="110" />
               <line x1="0" y1="165" x2="380" y2="165" />
@@ -106,19 +52,19 @@
               <line x1="190" y1="0" x2="190" y2="220" />
               <line x1="285" y1="0" x2="285" y2="220" />
             </g>
-            <path d="M 76 62 L 154 62 L 188 110 L 296 110" fill="none" stroke="#c76e3b" stroke-width="10" stroke-linecap="round" stroke-linejoin="round" />
-            <path d="M 76 158 L 154 158 L 188 110" fill="none" stroke="#c76e3b" stroke-width="10" stroke-linecap="round" stroke-linejoin="round" />
-            <path d="M 218 110 L 254 58 L 304 58" fill="none" stroke="rgba(243,242,238,0.28)" stroke-width="4" stroke-linecap="round" stroke-linejoin="round" />
-            <path d="M 218 110 L 254 162 L 304 162" fill="none" stroke="rgba(243,242,238,0.28)" stroke-width="4" stroke-linecap="round" stroke-linejoin="round" />
-            <circle cx="76" cy="62" r="14" fill="#f3f2ee" stroke="#c76e3b" stroke-width="4" />
-            <circle cx="76" cy="158" r="14" fill="#f3f2ee" stroke="#c76e3b" stroke-width="4" />
-            <circle cx="296" cy="110" r="15" fill="#f3f2ee" stroke="#c76e3b" stroke-width="4" />
-            <circle cx="304" cy="58" r="8" fill="#faf9f6" />
-            <circle cx="304" cy="162" r="8" fill="#faf9f6" />
+            <path d="M 76 62 L 154 62 L 188 110 L 296 110" fill="none" stroke="var(--copper)" stroke-width="10" stroke-linecap="round" stroke-linejoin="round" />
+            <path d="M 76 158 L 154 158 L 188 110" fill="none" stroke="var(--copper)" stroke-width="10" stroke-linecap="round" stroke-linejoin="round" />
+            <path d="M 218 110 L 254 58 L 304 58" fill="none" stroke="var(--wash-4)" stroke-width="4" stroke-linecap="round" stroke-linejoin="round" />
+            <path d="M 218 110 L 254 162 L 304 162" fill="none" stroke="var(--wash-4)" stroke-width="4" stroke-linecap="round" stroke-linejoin="round" />
+            <circle cx="76" cy="62" r="14" fill="var(--ink)" stroke="var(--copper)" stroke-width="4" />
+            <circle cx="76" cy="158" r="14" fill="var(--ink)" stroke="var(--copper)" stroke-width="4" />
+            <circle cx="296" cy="110" r="15" fill="var(--ink)" stroke="var(--copper)" stroke-width="4" />
+            <circle cx="304" cy="58" r="8" fill="var(--ink)" />
+            <circle cx="304" cy="162" r="8" fill="var(--ink)" />
           </svg>
           <div class="mcp-hero-card-bar">
             <span>Circuit MCP · 2025-03-26</span>
-            <span>22 tools · 5 resources · 4 prompts</span>
+            <span>26 tools · 5 resources · 4 prompts · 20-brief gate</span>
           </div>
         </div>
       </div>
@@ -131,7 +77,7 @@
         <a href="#recipes">Usage recipes</a>
         <a href="#live-demo">Live tester</a>
         <a href="#http-flow">SSE sync</a>
-        <a href="#tools">22 tools</a>
+        <a href="#tools">26 tools</a>
         <a href="#resources">Resources &amp; prompts</a>
         <a href="#troubleshooting">Troubleshooting</a>
       </div>
@@ -300,12 +246,12 @@
       </div>
     </section>
 
-    <!-- 5. COMPLETE 22-TOOL REFERENCE TABLE (VERIFIED 1:1 WITH RUST MCP SERVER) -->
+    <!-- 5. COMPLETE 25-TOOL REFERENCE TABLE (VERIFIED 1:1 WITH RUST MCP SERVER) -->
     <section class="mcp-section" id="tools" aria-labelledby="tools-h">
       <div class="mcp-container">
         <div class="mcp-section-head">
-          <h2 id="tools-h" class="ts-title">All 22 native Rust MCP tools</h2>
-          <p>Verified 1:1 against <code>crates/opencircuit-engine/src/mcp.rs</code> and exposed identically over stdio (<code>opencircuit-engine mcp</code>) and Streamable HTTP (<code>POST /mcp</code>).</p>
+          <h2 id="tools-h" class="ts-title">All 26 native Rust MCP tools</h2>
+          <p>Verified 1:1 against <code>crates/opencircuit-engine/src/mcp.rs</code> (and gated by a 20-brief synthesis benchmark passing in ~250ms) — exposed identically over stdio (<code>opencircuit-engine mcp</code>) and Streamable HTTP (<code>POST /mcp</code>).</p>
         </div>
 
         <table class="mcp-table">
@@ -317,7 +263,7 @@
             </tr>
           </thead>
           <tbody class="m-rows">
-            <tr><td><code>list_presets</code></td><td>Authoring</td><td>Lists all 10 built-in hardware topologies and active circuit ID.</td></tr>
+            <tr><td><code>list_presets</code></td><td>Authoring</td><td>Lists all 11 built-in hardware topologies (including Mixed-Signal Schmitt Sensor + PVT/DFT) and active circuit ID.</td></tr>
             <tr><td><code>load_preset</code></td><td>Authoring</td><td>Loads a reference board (<code>preset_id</code>) into the active MCP workspace.</td></tr>
             <tr><td><code>list_workspace_circuits</code></td><td>Authoring</td><td>Lists all circuits currently loaded or compiled in the active MCP session.</td></tr>
             <tr><td><code>compile_yaml_circuit</code></td><td>Authoring</td><td>Compiles an <code>opencircuit: v1</code> YAML document (<code>yaml_source</code>), autoroutes PCB traces, and activates it.</td></tr>
@@ -331,7 +277,7 @@
             <tr><td><code>run_monte_carlo</code></td><td>Simulation</td><td>Runs component tolerance Monte Carlo sensitivity sweeps across N randomized Gaussian trials.</td></tr>
             <tr><td><code>analyze_si_and_thermal_fem</code></td><td>Thermal &amp; RF</td><td>Solves 2D Thermal/PDN IR-drop FEM, 1 MHz–5 GHz VNA S11/S21 parameters, TDR impedance, and PRBS-7 Eye diagrams.</td></tr>
             <tr><td><code>optimize_layout_and_drc</code></td><td>Layout &amp; DRC</td><td>Runs placement optimization (<code>signal_flow</code>, <code>min_wirelength</code>, <code>thermal_spread</code>, <code>compact_grid</code>), autorouting, and DRC/ERC checks.</td></tr>
-            <tr><td><code>export_fabrication</code></td><td>CAM &amp; Review</td><td>Exports Gerber/Drill/CPL <code>cam_manifest</code>, <code>bom_csv</code>, SPICE <code>.cir</code>, <code>ipc2581</code> XML, or 3D <code>step</code> AP214.</td></tr>
+            <tr><td><code>export_fabrication</code></td><td>CAM &amp; Review</td><td>Exports 13 production formats: Gerber/Drill/CPL <code>cam_manifest</code>, <code>bom_csv</code>, 3-page <code>printpack_pdf</code>, offline <code>ibom_html</code>, ISO-7200 <code>schematic_svg</code> &amp; <code>assembly_svg</code>, bidirectional KiCad 8/9 (<code>kicad_sch</code> / <code>kicad_pcb</code>), SPICE <code>.cir</code> &amp; <code>spice_subckt</code>, <code>ipc2581</code> XML, 3D <code>step</code> AP214, and RFC-8785 <code>canonical_v2</code> JSON.</td></tr>
             <tr><td><code>auto_fix_drc</code></td><td>Layout &amp; DRC</td><td>Relocates conflicting parts, fixes undersized trace widths, and runs keepout-aware octilinear detour autorouting.</td></tr>
             <tr><td><code>inject_component_fault</code></td><td>EMC &amp; FMEA</td><td>Injects component <code>open</code> (1 GΩ), <code>short</code> (0.05 Ω), or <code>normal</code> fault states to inspect electrical and thermal cascades.</td></tr>
             <tr><td><code>generate_design_review</code></td><td>CAM &amp; Review</td><td>Generates the 6-gate Engineering Design Sign-Off Dossier, BOM cost rollup, and Markdown review report.</td></tr>
@@ -339,6 +285,10 @@
             <tr><td><code>add_mounting_holes</code></td><td>Layout &amp; DRC</td><td>Adds 4 corner M2/M2.5/M3 plated holes or custom PTH/NPTH holes and verifies <code>DFM-302</code> clearance rules.</td></tr>
             <tr><td><code>get_opencircuit_spec</code></td><td>LLM Authoring</td><td>Returns the machine-readable <code>opencircuit: v1</code> authoring schema (layers, sources, catalog <code>part_id</code>, all 20 pin maps, routing rules, and a canonical working YAML example).</td></tr>
             <tr><td><code>build_and_verify_circuit</code></td><td>LLM Authoring</td><td>Single-call compile → route → transient MNA sim → DRC/ERC → optional Smart Auto-Fix with pin-alias normalization, layer copper summary, node voltages, and live 3D Studio SSE broadcast.</td></tr>
+            <tr><td><code>run_declared_analyses</code></td><td>Verification</td><td>Executes declarative PVT corners, 12-bin Monte Carlo Cpk yield histograms, AC Bode sweeps, and parametric sweeps attached to a circuit.</td></tr>
+            <tr><td><code>inspect_harness_wirelist</code></td><td>Harnesses</td><td>Audits board-to-board connectors and shielded cable harnesses against <code>ERC-408</code>/<code>DRC-306</code>, computing ASTM B258 copper resistance, ampacity, and <code>wirelist.csv</code>.</td></tr>
+            <tr><td><code>verify_system_assembly</code></td><td>Multi-Board Systems</td><td>Compiles and verifies multi-board <code>opencircuit_system: v1</code> assemblies across <code>SYS-501..504</code> (continuity/polarity, ASTM B258 IR drop, 3D enclosure clearance, MNA-coupled cavity thermal rise) with optional combined AP214 <code>STEP</code>, 5-gate Markdown Dossier, hierarchical System SPICE <code>.cir</code>, and a 47-file deterministic <code>.release.zip</code> with <code>SHA256SUMS.txt</code>.</td></tr>
+            <tr><td><code>diff_circuits</code></td><td>ECO &amp; Review</td><td>Computes a Structural Hardware ECO Diff &amp; Dual RFC-8785 Hash Impact Report (<code>IDENTICAL</code> / <code>LAYOUT_OR_METADATA_ONLY</code> / <code>ELECTRICAL_CHANGE</code>) between presets, workspace circuits, or inline YAML/KiCad/SPICE with SI-formatted value deltas and PR-ready Markdown.</td></tr>
           </tbody>
         </table>
       </div>
@@ -358,7 +308,7 @@
             <dl class="mcp-dl">
               <div>
                 <dt><code>opencircuit://presets</code></dt>
-                <dd>JSON catalog of all 10 built-in reference circuits ready to load and simulate.</dd>
+                <dd>JSON catalog of all 11 built-in reference circuits ready to load and simulate.</dd>
               </div>
               <div>
                 <dt><code>opencircuit://catalog</code></dt>
@@ -434,23 +384,20 @@
     </section>
   </main>
 
-  <footer class="mcp-footer">
-    <div class="mcp-footer-inner">
-      <div class="mcp-footer-brand">
-        <img src="./assets/brand/opencircuit-mark.svg" width="18" height="18" alt="" aria-hidden="true" />
-        <span>OpenCircuit</span>
-        <span>·</span>
-        <span>MIT License</span>
-      </div>
-      <nav class="mcp-footer-links" aria-label="Footer links">
-        <a href="./landing.html" class="m-line">Overview</a>
-        <a href="./studio.html" class="m-line">Studio &amp; Downloads</a>
-        <a href="./components.html" class="m-line">Components</a>
-        <a href="./spec.html" class="m-line">Spec</a>
-        <a href="./docs.html" class="m-line">Docs</a>
-        <a href="https://github.com/castlemilk/opencircuit" class="m-line" target="_blank" rel="noopener noreferrer">GitHub</a>
-      </nav>
+  <footer class="foot">
+  <div class="scene" aria-hidden="true"><canvas></canvas></div>
+  <div class="wrap">
+    <div><p class="big say">Close the circuit.</p><p>Free, open source and yours to change, under the MIT licence.</p><a class="btn" id="closer" href="./index.html">Open the studio</a></div>
+    <div class="cols">
+      <div><h3>Make</h3><ul><li><a href="./index.html">Browser studio</a></li><li><a href="./studio.html">Desktop app</a></li><li><a href="./components.html">Parts library</a></li></ul></div>
+      <div><h3>Connect</h3><ul><li><a href="./mcp.html">Agent tools</a></li><li><a href="./docs.html#sdks-gateway">Libraries</a></li><li><a href="./docs.html">REST and gRPC</a></li></ul></div>
+      <div><h3>Read</h3><ul><li><a href="./docs.html">Docs</a></li><li><a href="./spec.html">Spec</a></li><li><a href="https://github.com/castlemilk/opencircuit/blob/main/CHANGELOG.md">Changelog</a></li></ul></div>
+      <div><h3>Take part</h3><ul><li><a href="https://github.com/castlemilk/opencircuit">GitHub</a></li><li><a href="https://github.com/castlemilk/opencircuit/issues">Issues</a></li><li><a href="https://github.com/castlemilk/opencircuit/tree/main/docs/backlog">Backlog</a></li></ul></div>
     </div>
-  </footer>
+    <p class="fine"><span>MIT licence</span><span>v0.10.0-alpha.1</span><span>Set in Hubot Sans and Martian Mono</span></p>
+  </div>
+  <div class="room"></div>
+</footer>
+  <script type="module" src="./site/chrome.js"></script>
 </body>
 </html>

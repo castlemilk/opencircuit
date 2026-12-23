@@ -1,0 +1,16 @@
+/* Reading pages: docs, spec, agents, parts and desktop. Loaded last, over each page's own layout. */
+body { background: var(--void); color: var(--ink-2); padding-top: 0; }
+main { padding-top: 64px; }
+main :is(h1, h2, h3, h4) { color: var(--ink); font-family: var(--face); }
+main :is(code, pre, kbd, samp, .mono) { font-family: var(--figures); font-stretch: 75%; }
+main a:not([class]) { color: var(--ink); }
+main table { border-collapse: collapse; width: 100%; } main :is(th, td) { border-color: var(--line); }
+main :is(input, select, textarea) { background: var(--raised); color: var(--ink); border: 1px solid transparent; border-radius: var(--radius); } main :is(input, select, textarea):hover { border-color: var(--edge); } main :is(input, select, textarea):focus { border-color: var(--ink); outline: 0; }
+main img { background: var(--ground); }
+main h1 { font-size: clamp(38px, 5.6vw, 92px) !important; font-weight: 580; font-stretch: 122%; letter-spacing: -.034em; line-height: 1; word-spacing: .07em; max-width: 13em; text-wrap: balance; }
+main h2 { font-size: clamp(27px, 3vw, 46px) !important; font-weight: 580; font-stretch: 120%; letter-spacing: -.028em; line-height: 1.06; word-spacing: .07em; }
+main h3 { font-size: 20px; font-weight: 600; font-stretch: 108%; letter-spacing: -.012em; }
+main :is(pre, pre code) { color: var(--ink-2); background: none; } main pre { background: linear-gradient(var(--plate-top), var(--plate-low) 220px); border: 1px solid var(--plate-edge); padding: 18px 20px; overflow-x: auto; font-size: 13.5px; line-height: 1.65; }
+main :is(.spec-lead, .mcp-lead, .lib-lead, .st-lead, .lead) { font-size: clamp(18px, 1.5vw, 23px); line-height: 1.45; color: var(--ink-2); max-width: 36em; }
+main :is(.spec-btn-light, .mcp-btn-light, .lib-btn-light, .st-btn-light) { background: var(--ink); color: var(--on-ink); border: 0; clip-path: polygon(10px 0, 100% 0, 100% 100%, 0 100%, 0 10px); padding-left: 24px; font-weight: 600; } main :is(.spec-btn-light, .mcp-btn-light, .lib-btn-light, .st-btn-light):hover { background: var(--live); }
+main button:not([class*=btn]):is([aria-pressed=true], [aria-selected=true], .active) { background: var(--ink); color: var(--on-ink); }

@@ -6,14 +6,15 @@
 //! copper uses its result, so the files can't disagree with each other.
 //!
 //! [`audit_copper`] then checks the finished copper net by net: shorts, spacing below the rules, nets left
-//! in separate pieces, and copper that could not be resolved. Sign-off relies on it.
+//! in separate pieces, and copper that could not be resolved. It also reads the drill files back and compares
+//! every hole with the design. Sign-off relies on it.
 //!
 //! All boolean geometry runs on the integer grid of the Gerber files (0.1 µm), so what is checked is what
 //! is written, and the same board always gives the same bytes.
 
-use crate::cam::{component_pin_world_mm, pad_size_for_footprint};
 use crate::drc::{resolve_design_rules_for_circuit, DesignRules};
 use crate::model::*;
+use crate::pads::{board_holes, board_pads, mounting_holes, PadOwner};
 use i_overlay::core::fill_rule::FillRule;
 use i_overlay::core::overlay::{Overlay, ShapeType};
 use i_overlay::core::overlay_rule::OverlayRule;
@@ -52,7 +53,7 @@ const LAYERS: [CopperLayer; 4] = [
 
 /// Diameter that the Gerber aperture table really uses for a requested width or diameter.
 pub(crate) fn exported_aperture_mm(diam_mm: f64) -> f64 {
-    (diam_mm.clamp(0.15, 5.0) * 100.0).round() / 100.0
+    (diam_mm.clamp(0.15, 100.0) * 100.0).round() / 100.0
 }
 
 /// One solid piece of pour copper: an outer boundary with the openings cut into it (board mm).
@@ -126,6 +127,8 @@ pub enum CopperFindingKind {
     OpenNet,
     /// A mounting hole is drilled through copper.
     HoleThroughCopper,
+    /// A hole that is missing, extra, the wrong size, without a ring, or cuts into another hole.
+    HoleFault,
     /// Copper the design asks for could not be produced.
     Unresolved,
     /// Copper of two nets is closer than the rules allow, but does not touch.
@@ -153,18 +156,20 @@ pub struct CopperAudit {
     pub open_nets: usize,
     pub unresolved: usize,
     pub clearance_faults: usize,
+    #[serde(default)]
+    pub hole_faults: usize,
     pub findings: Vec<CopperFinding>,
 }
 
 impl CopperAudit {
-    /// True when the board must not be ordered: shorted, open or unresolved copper.
+    /// True when the board must not be ordered: shorted, open or unresolved copper, or a wrong hole.
     pub fn blocks_fabrication(&self) -> bool {
-        self.shorts + self.open_nets + self.unresolved > 0
+        self.shorts + self.open_nets + self.unresolved + self.hole_faults > 0
     }
 
     pub fn summary(&self) -> String {
         if self.passed {
-            return "copper clear on every net".into();
+            return "copper clear on every net, every hole as designed".into();
         }
         let count = |n: usize, one: &str, many: &str| match n {
             0 => None,
@@ -175,6 +180,7 @@ impl CopperAudit {
             count(self.shorts, "short", "shorts"),
             count(self.open_nets, "open net", "open nets"),
             count(self.unresolved, "unresolved copper item", "unresolved copper items"),
+            count(self.hole_faults, "hole fault", "hole faults"),
             count(self.clearance_faults, "gap below the rule", "gaps below the rule"),
         ]
         .into_iter()
@@ -194,6 +200,8 @@ pub(crate) enum ItemKind {
     Pad,
     Via,
     Testpoint,
+    /// Ring of a plated mounting hole. It belongs to no net.
+    MountingRing,
 }
 
 /// A disc (one point) or a round-ended stroke, exactly as the Gerber file draws it.
@@ -222,7 +230,7 @@ impl CopperItem {
     }
 }
 
-/// All traces, pads, vias and testpoints. A pin without a net gets a name of its own: nothing may touch it.
+/// All traces, pads, vias, testpoints and mounting-hole rings. A pin without a net gets a name of its own: nothing may touch it.
 pub(crate) fn copper_items(circuit: &Circuit) -> Vec<CopperItem> {
     let own_net = |net: &str, label: &str| {
         if net.trim().is_empty() {
@@ -246,20 +254,19 @@ pub(crate) fn copper_items(circuit: &Circuit) -> Vec<CopperItem> {
             radius: exported_aperture_mm(t.width_mm) * 0.5,
         });
     }
-    for comp in &circuit.components {
-        let (pad_d, is_tht) = pad_size_for_footprint(comp.footprint);
-        for pin in &comp.pins {
-            let (x, y) = component_pin_world_mm(comp, pin);
-            let label = format!("{}.{}", comp.id, pin.name);
-            items.push(CopperItem {
-                net: own_net(&pin.net_name, &label),
-                label,
-                kind: ItemKind::Pad,
-                layers: if is_tht { LAYERS.to_vec() } else { vec![CopperLayer::Top] },
-                points: vec![Vec2::new(x, y)],
-                radius: exported_aperture_mm(pad_d) * 0.5,
-            });
-        }
+    for pad in board_pads(circuit) {
+        items.push(CopperItem {
+            net: own_net(&pad.net, &pad.label),
+            kind: match pad.owner {
+                PadOwner::Component | PadOwner::Connector => ItemKind::Pad,
+                PadOwner::MountingHole => ItemKind::MountingRing,
+                PadOwner::Testpoint => ItemKind::Testpoint,
+            },
+            label: pad.label,
+            layers: pad.layers,
+            points: vec![pad.position_mm],
+            radius: exported_aperture_mm(pad.diameter_mm) * 0.5,
+        });
     }
     for (i, v) in circuit.vias.iter().enumerate() {
         let label = format!("via {}", i + 1);
@@ -272,59 +279,7 @@ pub(crate) fn copper_items(circuit: &Circuit) -> Vec<CopperItem> {
             radius: exported_aperture_mm(v.outer_diameter_mm) * 0.5,
         });
     }
-    for tp in &circuit.board.testpoints {
-        items.push(CopperItem {
-            net: own_net(&tp.net, &tp.id),
-            label: tp.id.clone(),
-            kind: ItemKind::Testpoint,
-            layers: vec![match tp.side {
-                TestpointSide::Top => CopperLayer::Top,
-                TestpointSide::Bottom => CopperLayer::Bottom,
-            }],
-            points: vec![tp.position_mm],
-            radius: exported_aperture_mm(tp.diameter_mm) * 0.5,
-        });
-    }
     items
-}
-
-struct BoardHole {
-    label: String,
-    center: Vec2,
-    drill_r: f64,
-    keep_r: f64,
-}
-
-/// Holes that the Excellon file drills through every layer, including the four default corner holes.
-fn mounting_holes(circuit: &Circuit) -> Vec<BoardHole> {
-    let b = &circuit.board;
-    if let Some(first) = b.mounting_holes.first() {
-        // The drill file uses one tool, sized from the first hole, for all of them.
-        return b
-            .mounting_holes
-            .iter()
-            .map(|h| {
-                let drill_r = h.drill_mm.max(first.drill_mm) * 0.5;
-                BoardHole {
-                    label: h.id.clone(),
-                    center: h.position_mm,
-                    drill_r,
-                    keep_r: drill_r.max(h.pad_mm * 0.5),
-                }
-            })
-            .collect();
-    }
-    let (mx, my) = (b.width_mm * 0.5 - 4.2, b.height_mm * 0.5 - 4.2);
-    [(-mx, -my), (mx, -my), (mx, my), (-mx, my)]
-        .into_iter()
-        .enumerate()
-        .map(|(i, (x, y))| BoardHole {
-            label: format!("corner hole {}", i + 1),
-            center: Vec2::new(x, y),
-            drill_r: 1.25,
-            keep_r: 1.25,
-        })
-        .collect()
 }
 
 pub(crate) fn board_outline(board: &BoardConfig) -> Vec<Vec2> {
@@ -703,8 +658,8 @@ fn resolve_zone(
             cuts.push(ccw(&rect(k.center_mm, k.width_mm * 0.5 + m, k.height_mm * 0.5 + m)));
         }
     }
-    for h in mounting_holes(circuit) {
-        cuts.push(capsule(h.center, h.center, h.keep_r + base_clearance + GRID_GUARD_MM));
+    for h in mounting_holes(board) {
+        cuts.push(capsule(h.position_mm, h.position_mm, h.keepout_mm * 0.5 + base_clearance + GRID_GUARD_MM));
     }
     let mut own: Vec<&CopperItem> = Vec::new();
     for item in items.iter().filter(|i| i.on(job.layer)) {
@@ -1041,18 +996,20 @@ pub fn audit_resolved_copper(circuit: &Circuit, resolved: &ResolvedCopper) -> Co
         }
     }
 
-    for hole in mounting_holes(circuit) {
+    // A plated hole's ring is in `items`, so anything that reaches the hole is already a short.
+    for hole in mounting_holes(&circuit.board).iter().filter(|h| h.ring_mm <= h.drill_mm) {
+        let drill_r = hole.drill_mm * 0.5;
         let disc = CopperItem {
             net: String::new(),
             label: String::new(),
             kind: ItemKind::Pad,
             layers: Vec::new(),
-            points: vec![hole.center],
-            radius: hole.drill_r,
+            points: vec![hole.position_mm],
+            radius: drill_r,
         };
         let mut hit: BTreeSet<&str> = items
             .iter()
-            .filter(|i| i.segments().any(|(a, b)| point_segment(hole.center, a, b) < i.radius + hole.drill_r))
+            .filter(|i| i.segments().any(|(a, b)| point_segment(hole.position_mm, a, b) < i.radius + drill_r))
             .map(|i| i.net.as_str())
             .collect();
         for pour in &resolved.pours {
@@ -1065,7 +1022,7 @@ pub fn audit_resolved_copper(circuit: &Circuit, resolved: &ResolvedCopper) -> Co
                 kind: CopperFindingKind::HoleThroughCopper,
                 layer: None,
                 nets: hit.iter().map(|s| s.to_string()).collect(),
-                at_mm: place(hole.center),
+                at_mm: place(hole.position_mm),
                 detail: format!("Mounting hole {} is drilled through copper.", hole.label),
             });
         }
@@ -1082,17 +1039,20 @@ pub fn audit_resolved_copper(circuit: &Circuit, resolved: &ResolvedCopper) -> Co
             ));
         }
     }
-    for conn in circuit.connectors.iter().filter(|c| !c.pins.is_empty()) {
-        findings.push(unresolved(
-            None,
-            "",
-            format!(
-                "Connector {} has {} pins, but the Gerber and drill files carry no pads or holes for it.",
-                conn.id,
-                conn.pins.len()
-            ),
-        ));
-    }
+    findings.extend(
+        circuit
+            .connectors
+            .iter()
+            .filter_map(crate::pads::connector_without_pads)
+            .map(|why| unresolved(None, "", why)),
+    );
+    findings.extend(hole_faults(circuit).into_iter().map(|(at, detail)| CopperFinding {
+        kind: CopperFindingKind::HoleFault,
+        layer: None,
+        nets: Vec::new(),
+        at_mm: at.and_then(place),
+        detail,
+    }));
 
     for ((a, b), (layer, at, gap, need, n)) in &tight {
         findings.push(CopperFinding {
@@ -1112,8 +1072,54 @@ pub fn audit_resolved_copper(circuit: &Circuit, resolved: &ResolvedCopper) -> Co
         open_nets: count(&[K::OpenNet]),
         unresolved: count(&[K::Unresolved]),
         clearance_faults: count(&[K::Clearance]),
+        hole_faults: count(&[K::HoleFault]),
         findings,
     }
+}
+
+/// Holes that can't be drilled as the design means them, and differences between the drill files and the design.
+fn hole_faults(circuit: &Circuit) -> Vec<(Option<Vec2>, String)> {
+    let holes = board_holes(circuit);
+    if holes.iter().any(|h| ![h.position_mm.x, h.position_mm.y, h.drill_mm].iter().all(|v| v.is_finite() && v.abs() < 10_000.0)) {
+        return vec![(None, "A hole has no usable size or position.".into())];
+    }
+    let mut out = Vec::new();
+    for h in &holes {
+        if h.drill_mm < 0.001 {
+            out.push((Some(h.position_mm), format!("The hole of {} has no size.", h.label)));
+        } else if h.plated && h.ring_mm <= h.drill_mm {
+            out.push((
+                Some(h.position_mm),
+                format!("The plated hole of {} is {:.2} mm wide and has no copper ring around it.", h.label, h.drill_mm),
+            ));
+        }
+    }
+    let discs: Vec<(usize, Vec2, Vec2, f64)> =
+        holes.iter().enumerate().map(|(i, h)| (i, h.position_mm, h.position_mm, h.drill_mm.max(0.0) * 0.5)).collect();
+    let mut overlaps: BTreeSet<(usize, usize)> = BTreeSet::new();
+    for_each_close_pair(&discs, 0.0, |s, t| {
+        let ((i, a, _, ra), (j, b, _, rb)) = (discs[s], discs[t]);
+        if a.dist(b) < ra + rb {
+            overlaps.insert((i.min(j), i.max(j)));
+        }
+    });
+    for (i, j) in overlaps {
+        let (a, b) = (&holes[i], &holes[j]);
+        out.push((Some(a.position_mm), format!("The holes of {} and {} cut into each other.", a.label, b.label)));
+    }
+
+    let differences = crate::pads::check_drill_files(
+        circuit,
+        &crate::cam::export_excellon_drill(circuit),
+        crate::cam::export_excellon_drill_unplated(circuit).as_deref(),
+    );
+    const SHOWN: usize = 12;
+    let more = differences.len().saturating_sub(SHOWN);
+    out.extend(differences.into_iter().take(SHOWN).map(|d| (None, format!("Drill check: {d}."))));
+    if more > 0 {
+        out.push((None, format!("Drill check: {more} more holes differ.")));
+    }
+    out
 }
 
 /// Calls `f` for every pair of segments whose copper could be within `reach` of each other.

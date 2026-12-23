@@ -5,6 +5,7 @@
 use crate::autorouter::autoroute_board;
 use crate::library::{default_footprint_for, make_component, parse_si_value};
 use crate::model::*;
+use crate::pads::{connector_pads, lead_drill_mm, mounting_holes};
 use std::collections::HashMap;
 
 #[derive(Debug, Clone)]
@@ -326,9 +327,43 @@ pub fn import_kicad_pcb(src: &str) -> Result<Circuit, String> {
             }
         }
 
+        // A mounting hole is part of the board, not a component.
+        if fp_name.to_ascii_uppercase().contains("MOUNTINGHOLE") {
+            if let Some(pad) = fp.child("pad") {
+                let size = pad.child("size").and_then(|s| s.arg_f64(1)).unwrap_or(0.0);
+                let drill = pad.child("drill").and_then(|d| d.arg_f64(1)).unwrap_or(size);
+                let clear = pad.child("clearance").and_then(|c| c.arg_f64(1)).unwrap_or(0.0);
+                let plated = pad.arg_str(2) != Some("np_thru_hole");
+                circuit.board.mounting_holes.push(MountingHole {
+                    id: refdes,
+                    position_mm: Vec2::new(x - cx, y - cy),
+                    drill_mm: drill,
+                    pad_mm: if plated { size } else { size.max(drill + 2.0 * clear) },
+                    plated,
+                });
+            }
+            continue;
+        }
+
+        if fp_name.starts_with("TestPoint:TestPoint_Pad") {
+            if let Some(pad) = fp.child("pad") {
+                let bottom = fp.child("layer").and_then(|l| l.arg_str(1)) == Some("B.Cu");
+                circuit.board.testpoints.push(TestpointSpec {
+                    id: refdes,
+                    net: pad.child("net").and_then(|n| n.arg_str(2)).unwrap_or_default().to_string(),
+                    position_mm: Vec2::new(x - cx, y - cy),
+                    diameter_mm: pad.child("size").and_then(|s| s.arg_f64(1)).unwrap_or(1.0),
+                    side: if bottom { TestpointSide::Bottom } else { TestpointSide::Top },
+                    kind: TestpointKind::default(),
+                    label: String::new(),
+                });
+            }
+            continue;
+        }
+
         let kind = infer_kind_from_ref_and_fp(&refdes, fp_name, &val_str);
         let mut comp = make_component(&refdes, kind, Vec2::new(x - cx, y - cy));
-        comp.rotation_deg = rot;
+        comp.rotation_deg = kicad_angle(rot);
         comp.footprint = infer_footprint(fp_name, kind);
         if !val_str.is_empty() {
             comp.label = val_str.clone();
@@ -609,6 +644,25 @@ fn copper_layer_from_kicad(name: &str) -> Option<CopperLayer> {
     }
 }
 
+/// Turns an angle between the two conventions: KiCad counts anticlockwise on screen, the board model clockwise.
+fn kicad_angle(deg: f64) -> f64 {
+    let turned = (-deg).rem_euclid(360.0);
+    if turned == 0.0 { 0.0 } else { turned }
+}
+
+/// Footprint that a connector with exported pads is named after.
+fn kicad_connector_name(conn: &ConnectorSpec) -> String {
+    let n = conn.pins.len();
+    match conn.family {
+        ConnectorFamily::JstXh => format!("Connector_JST:JST_XH_B{n}B-XH-A_1x{n:02}_P2.50mm_Vertical"),
+        ConnectorFamily::PinHeader => format!("Connector_PinHeader_2.54mm:PinHeader_1x{n:02}_P2.54mm_Vertical"),
+        ConnectorFamily::TerminalBlock => {
+            format!("TerminalBlock_Phoenix:TerminalBlock_Phoenix_MKDS-1,5-{n}-5.08_1x{n:02}_P5.08mm_Horizontal")
+        }
+        _ => format!("OpenCircuit:{}_{n}P", conn.family.label().replace(' ', "_")),
+    }
+}
+
 fn kicad_layer_name(layer: CopperLayer) -> &'static str {
     match layer {
         CopperLayer::Top => "F.Cu",
@@ -677,10 +731,20 @@ pub(crate) fn export_kicad_pcb_with_snapshot(
     // Deterministic sorted net table: (net 0 "") + 1..N
     let mut net_ids: BTreeMap<String, usize> = BTreeMap::new();
     let _ = writeln!(out, "  (net 0 \"\")");
-    for (idx, net) in circuit.nets.iter().enumerate() {
-        let nid = idx + 1;
-        net_ids.insert(net.name.clone(), nid);
-        let _ = writeln!(out, "  (net {nid} \"{}\")", kicad_escape(&net.name));
+    // Nets that only a connector, testpoint, trace, via or zone uses follow the ones the parts are on.
+    let named = circuit.nets.iter().map(|n| n.name.as_str());
+    let others = (circuit.connectors.iter().flat_map(|c| c.pins.iter().map(|p| p.net.trim())))
+        .chain(circuit.board.testpoints.iter().map(|t| t.net.as_str()))
+        .chain(circuit.traces.iter().map(|t| t.net_name.as_str()))
+        .chain(circuit.vias.iter().map(|v| v.net_name.as_str()))
+        .chain(circuit.board.zones.iter().map(|z| z.net.as_str()));
+    for name in named.chain(others) {
+        if name.is_empty() || net_ids.contains_key(name) {
+            continue;
+        }
+        let nid = net_ids.len() + 1;
+        net_ids.insert(name.to_string(), nid);
+        let _ = writeln!(out, "  (net {nid} \"{}\")", kicad_escape(name));
     }
 
     // Board outline on Edge.Cuts
@@ -740,7 +804,7 @@ pub(crate) fn export_kicad_pcb_with_snapshot(
             "    (at {:.3} {:.3} {:.1})",
             kx(comp.position_mm.x),
             ky(comp.position_mm.y),
-            comp.rotation_deg
+            kicad_angle(comp.rotation_deg)
         );
         let _ = writeln!(
             out,
@@ -762,56 +826,40 @@ pub(crate) fn export_kicad_pcb_with_snapshot(
         if dnp {
             out.push_str("    (attr smd dnp exclude_from_bom)\n");
         }
-        let is_tht = matches!(
-            comp.footprint,
-            PackageFootprint::AxialTht
-                | PackageFootprint::ElectrolyticRadial
-                | PackageFootprint::Led5mm
-                | PackageFootprint::To220
-                | PackageFootprint::Dip8
-                | PackageFootprint::Terminal2P
-        );
+        let (pad_mm, _) = crate::cam::pad_size_for_footprint(comp.footprint);
+        let drill_mm = lead_drill_mm(comp.footprint);
         for (pi, pin) in comp.pins.iter().enumerate() {
             let nid = net_ids.get(&pin.net_name).copied().unwrap_or(0);
             let nname = if nid > 0 { pin.net_name.as_str() } else { "" };
             let pnum = pi + 1;
-            if is_tht {
-                let _ = writeln!(
-                    out,
-                    "    (pad \"{pnum}\" thru_hole circle (at {:.3} {:.3}) (size 1.7 1.7) (drill 1.0) (layers \"*.Cu\" \"*.Mask\") (net {nid} \"{}\"))",
-                    pin.local_position_mm.x,
-                    pin.local_position_mm.y,
-                    kicad_escape(nname)
-                );
-            } else {
-                let _ = writeln!(
-                    out,
-                    "    (pad \"{pnum}\" smd rect (at {:.3} {:.3}) (size 1.0 1.2) (layers \"F.Cu\" \"F.Paste\" \"F.Mask\") (net {nid} \"{}\"))",
-                    pin.local_position_mm.x,
-                    pin.local_position_mm.y,
-                    kicad_escape(nname)
-                );
-            }
+            let (x, y) = (pin.local_position_mm.x, pin.local_position_mm.y);
+            let (shape, layers) = match drill_mm {
+                Some(d) => ("thru_hole", format!("(drill {d:.2}) (layers \"*.Cu\" \"*.Mask\")")),
+                None => ("smd", "(layers \"F.Cu\" \"F.Paste\" \"F.Mask\")".to_string()),
+            };
+            let _ = writeln!(
+                out,
+                "    (pad \"{pnum}\" {shape} circle (at {x:.3} {y:.3}) (size {pad_mm:.2} {pad_mm:.2}) {layers} (net {nid} \"{}\"))",
+                kicad_escape(nname)
+            );
         }
         out.push_str("  )\n");
     }
 
-    // Connectors
+    // Connectors. A family without a known pattern keeps its place and name, but gets no guessed pads.
     for conn in &circuit.connectors {
         let uid = deterministic_uuid(&format!("{}:conn:{}", circuit.id, conn.id));
-        let pitch = conn.family.pitch_mm();
-        let n = conn.pins.len().max(1);
         let _ = writeln!(
             out,
-            "  (footprint \"Connector_PinHeader_2.54mm:PinHeader_1x{:02}_P{:.2}mm_Vertical\" (layer \"F.Cu\") (uuid \"{uid}\")",
-            n, pitch
+            "  (footprint \"{}\" (layer \"F.Cu\") (uuid \"{uid}\")",
+            kicad_escape(&kicad_connector_name(conn))
         );
         let _ = writeln!(
             out,
             "    (at {:.3} {:.3} {:.1})",
             kx(conn.position_mm.x),
             ky(conn.position_mm.y),
-            conn.rotation_deg
+            kicad_angle(conn.rotation_deg)
         );
         let _ = writeln!(
             out,
@@ -823,25 +871,56 @@ pub(crate) fn export_kicad_pcb_with_snapshot(
             "    (property \"Value\" \"{}\" (at 0 3.0 0) (layer \"F.Fab\"))",
             kicad_escape(&conn.label)
         );
-        for (i, pin) in conn.pins.iter().enumerate() {
-            let lx = (i as f64 - (n as f64 - 1.0) * 0.5) * pitch;
-            let nid = net_ids.get(&pin.net).copied().unwrap_or(0);
-            let nname = if nid > 0 { pin.net.as_str() } else { "" };
+        for (i, pad) in connector_pads(conn).iter().enumerate() {
+            let local = crate::pads::connector_pin_local_mm(conn, i);
             let _ = writeln!(
                 out,
-                "    (pad \"{}\" thru_hole circle (at {:.3} 0) (size 1.7 1.7) (drill 1.0) (layers \"*.Cu\" \"*.Mask\") (net {nid} \"{}\"))",
-                pin.pin,
-                lx,
-                kicad_escape(nname)
+                "    (pad \"{}\" thru_hole circle (at {:.3} {:.3}) (size {:.2} {:.2}) (drill {:.2}) (layers \"*.Cu\" \"*.Mask\") (net {} \"{}\"))",
+                conn.pins[i].pin,
+                local.x,
+                local.y,
+                pad.diameter_mm,
+                pad.diameter_mm,
+                pad.drill_mm.unwrap_or(0.0),
+                net_ids.get(&pad.net).copied().unwrap_or(0),
+                kicad_escape(&pad.net)
             );
         }
         out.push_str("  )\n");
     }
 
-    // Mounting Holes
-    for mh in &circuit.board.mounting_holes {
-        let uid = deterministic_uuid(&format!("{}:mh:{}", circuit.id, mh.id));
-        let pad_kind = if mh.plated { "thru_hole" } else { "np_thru_hole" };
+    // Testpoints
+    for tp in &circuit.board.testpoints {
+        let uid = deterministic_uuid(&format!("{}:tp:{}", circuit.id, tp.id));
+        let side = if tp.side == TestpointSide::Bottom { "B" } else { "F" };
+        let _ = writeln!(
+            out,
+            "  (footprint \"TestPoint:TestPoint_Pad_D{:.1}mm\" (layer \"{side}.Cu\") (uuid \"{uid}\") (at {:.3} {:.3})",
+            tp.diameter_mm,
+            kx(tp.position_mm.x),
+            ky(tp.position_mm.y)
+        );
+        let _ = writeln!(
+            out,
+            "    (property \"Reference\" \"{}\" (at 0 -2.0 0) (layer \"{side}.SilkS\"))",
+            kicad_escape(&tp.id)
+        );
+        let _ = writeln!(
+            out,
+            "    (pad \"1\" smd circle (at 0 0) (size {:.2} {:.2}) (layers \"{side}.Cu\" \"{side}.Mask\") (net {} \"{}\"))",
+            tp.diameter_mm,
+            tp.diameter_mm,
+            net_ids.get(&tp.net).copied().unwrap_or(0),
+            kicad_escape(&tp.net)
+        );
+        out.push_str("  )\n");
+    }
+
+    // Mounting holes, including the corner holes that a board without any declared gets in the drill file
+    let declared = !circuit.board.mounting_holes.is_empty();
+    for (i, mh) in mounting_holes(&circuit.board).iter().enumerate() {
+        let id = if declared { mh.label.clone() } else { format!("H{}", i + 1) };
+        let uid = deterministic_uuid(&format!("{}:mh:{id}", circuit.id));
         let _ = writeln!(
             out,
             "  (footprint \"MountingHole:MountingHole_{:.1}mm\" (layer \"F.Cu\") (uuid \"{uid}\") (at {:.3} {:.3})",
@@ -852,13 +931,24 @@ pub(crate) fn export_kicad_pcb_with_snapshot(
         let _ = writeln!(
             out,
             "    (property \"Reference\" \"{}\" (at 0 -4.0 0) (layer \"F.SilkS\"))",
-            kicad_escape(&mh.id)
+            kicad_escape(&id)
         );
-        let _ = writeln!(
-            out,
-            "    (pad \"1\" {pad_kind} circle (at 0 0) (size {:.2} {:.2}) (drill {:.2}) (layers \"*.Cu\" \"*.Mask\"))",
-            mh.pad_mm, mh.pad_mm, mh.drill_mm
-        );
+        if mh.plated {
+            let _ = writeln!(
+                out,
+                "    (pad \"1\" thru_hole circle (at 0 0) (size {:.2} {:.2}) (drill {:.3}) (layers \"*.Cu\" \"*.Mask\"))",
+                mh.ring_mm, mh.ring_mm, mh.drill_mm
+            );
+        } else {
+            let _ = writeln!(
+                out,
+                "    (pad \"\" np_thru_hole circle (at 0 0) (size {:.3} {:.3}) (drill {:.3}) (layers \"*.Cu\" \"*.Mask\") (clearance {:.3}))",
+                mh.drill_mm,
+                mh.drill_mm,
+                mh.drill_mm,
+                (mh.keepout_mm - mh.drill_mm) * 0.5
+            );
+        }
         out.push_str("  )\n");
     }
 

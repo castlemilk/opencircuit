@@ -1175,7 +1175,8 @@ impl ConnectorFamily {
 
     pub fn pitch_mm(&self) -> f64 {
         match self {
-            Self::JstXh | Self::PinHeader => 2.54,
+            Self::JstXh => 2.50,
+            Self::PinHeader => 2.54,
             Self::MolexMicroFit => 3.0,
             Self::TerminalBlock => 5.08,
             Self::Xt60 => 7.2,

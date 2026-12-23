@@ -316,7 +316,7 @@ opencircuit/
 - [x] Live Sim Speed, Electron Flow Velocity/Density, and Source Frequency/Duty controls
 - [x] Force-directed + overlap-legalization PCB Placement Optimizer + interactive 3D drag-and-move
 - [x] Multi-layer 3D Stackup Peel-Apart + Hammerstad $Z_0$ + IPC-2221 ampacity Net Inspector
-- [x] RS-274X Gerber (`.gtl`/`.gbl`/`.gts`/`.gbs`/`.gto`/`.gtp`/`.gko`), Excellon NC Drill (`.drl`), Pick-and-Place (`.cpl.csv`) & 1-click Fabrication `.zip` Bundle
+- [x] RS-274X Gerber (`.gtl`/`.gbl`/`.gts`/`.gbs`/`.gto`/`.gtp`/`.gko`), Excellon NC Drill (`.drl` plated, `.npth.drl` unplated), Pick-and-Place (`.cpl.csv`) & 1-click Fabrication `.zip` Bundle
 - [x] Undo / Redo command history (`Cmd+Z` / `Cmd+Shift+Z`)
 - [x] Interactive manual 45° trace routing + mid-route via drop (`V`)
 - [x] Polygon GND Copper Pour + 4-spoke thermal reliefs (3D + RS-274X `G36/G37`)

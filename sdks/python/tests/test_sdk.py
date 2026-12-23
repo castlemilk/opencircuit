@@ -29,6 +29,10 @@ def test_python_circuit_builder_and_yaml():
 
 def test_python_client_mcp_and_rest_impedance():
     class FakeResp(io.BytesIO):
+        def __init__(self, data: bytes, headers: dict | None = None):
+            super().__init__(data)
+            self.headers = headers or {}
+
         def __enter__(self):
             return self
 
@@ -39,6 +43,20 @@ def test_python_client_mcp_and_rest_impedance():
         url = req.full_url
         if url.endswith("/api/v1/impedance"):
             return FakeResp(json.dumps({"topology": "microstrip", "z0_ohms": 51.0}).encode())
+        if url.endswith("/api/v1/export"):
+            return FakeResp(
+                b"%PDF-1.4\n%%EOF\n",
+                headers={
+                    "Content-Type": "application/pdf",
+                    "X-OpenCircuit-Sha256": "b" * 64,
+                    "X-OpenCircuit-Format": "pdf",
+                },
+            )
+        if url.endswith("/api/v1/diff"):
+            payload = json.loads(req.data.decode("utf-8"))
+            if payload.get("format") == "markdown":
+                return FakeResp(b"## OpenCircuit ECO Diff\n- Impact: ELECTRICAL_CHANGE\n")
+            return FakeResp(json.dumps({"impact_class": "ELECTRICAL_CHANGE"}).encode())
         rpc = json.loads(req.data.decode("utf-8"))
         if rpc["method"] == "tools/list":
             return FakeResp(
@@ -60,6 +78,21 @@ def test_python_client_mcp_and_rest_impedance():
         assert spec is not None
         built = client.build_and_verify("opencircuit: v1\nname: Test\n")
         assert built is not None
+
+        art = client.export_artifact(preset="mosfet_led_driver", format="pdf")
+        assert art.data.startswith(b"%PDF-1.4")
+        assert art.content_type == "application/pdf"
+        assert len(art.sha256) == 64
+
+        diff_json = client.diff_circuits(base_preset="mosfet_led_driver", head_preset="mixed_signal_pvt_dft")
+        assert diff_json["impact_class"] == "ELECTRICAL_CHANGE"
+
+        diff_md = client.diff_circuits(
+            base_preset="mosfet_led_driver",
+            head_preset="mixed_signal_pvt_dft",
+            format="markdown",
+        )
+        assert "ELECTRICAL_CHANGE" in diff_md
 
 
 def test_python_extended_spec_layers_sources_catalog_and_routing():

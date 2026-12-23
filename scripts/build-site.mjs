@@ -1,0 +1,104 @@
+#!/usr/bin/env node
+/**
+ * Puts the public site together in dist/site, as plain files that any static host can serve.
+ *
+ *   node scripts/build-site.mjs            build and check it
+ *   node scripts/build-site.mjs --serve    build it, then serve it at http://127.0.0.1:5180 the way Cloudflare does
+ *
+ * Build both browser engines first: task web:build. Setup, deploying and going back are in docs/deploy.md.
+ *
+ * The landing page is the front door, and the studio moves to /studio. Everything a page loads goes under one folder named after
+ * its contents, so browsers can keep it for good and a new version is never mixed with an old one.
+ */
+import { createHash } from "node:crypto";
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), ".."), WEB = path.join(ROOT, "web"), OUT = path.join(ROOT, "dist/site");
+const PAGES = { "landing.html": "index", "index.html": "studio", "studio.html": "studio-features", "components.html": "components", "spec.html": "spec", "docs.html": "docs", "mcp.html": "mcp" };
+const LOADED = ["app.js", "dso.js", "icons.js", "shadcn.js", "tooltips.js", "styles.css", "assets", "design", "site", "src"];
+const LEFT_OUT = [/^design\/(README\.md|screens\.html|live\.js|elements\.(js|css)|ahead\.js)$/, /\.d\.ts$/, /\.DS_Store$/, /\.map$/]; // the design system's own sheets and notes
+const REDIRECTS = { "/landing": "/", "/library": "/components", "/download": "/studio-features", "/product": "/studio-features" };
+const TYPES = { html: "text/html; charset=utf-8", css: "text/css; charset=utf-8", js: "text/javascript; charset=utf-8", json: "application/json; charset=utf-8", wasm: "application/wasm", svg: "image/svg+xml", png: "image/png", webp: "image/webp", woff2: "font/woff2", txt: "text/plain; charset=utf-8" };
+
+const walk = (dir, at = "") => fs.readdirSync(path.join(dir, at), { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? walk(dir, path.posix.join(at, e.name)) : [path.posix.join(at, e.name)]));
+const loaded = LOADED.flatMap((n) => (fs.statSync(path.join(WEB, n), { throwIfNoEntry: false })?.isDirectory() ? walk(WEB, n) : [n])).filter((f) => !LEFT_OUT.some((r) => r.test(f))).sort();
+for (const f of ["src/wasm/opencircuit_wasm_bg.wasm", "src/spec-wasm/opencircuit_spec_wasm_bg.wasm"]) if (!loaded.includes(f)) throw new Error(`web/${f} is missing. Build the browser engines first: task web:build`);
+
+/* The studio looks for an engine on this computer when it opens. On a public address that only makes the browser ask a stranger for
+   access to their network, so those calls stop here unless the address ends in ?local. */
+const APART = `const local = /^https?:\\/\\/(127\\.0\\.0\\.1|localhost)[:/]/, real = window.fetch;
+if (!new URLSearchParams(location.search).has("local")) {
+  const no = () => new TypeError("This copy of the studio keeps to your browser. Add ?local to its address to use the engine on your computer.");
+  window.fetch = (to, how) => (local.test(String(to?.url || to)) ? Promise.reject(no()) : real(to, how));
+  const Live = window.EventSource;
+  window.EventSource = class { constructor(to, how) { if (!local.test(String(to))) return new Live(to, how); this.readyState = 2; setTimeout(() => this.onerror?.(new Event("error"))); } close() {} addEventListener() {} removeEventListener() {} };
+}
+`;
+
+const hash = createHash("sha256").update(APART);
+for (const f of loaded) hash.update(f).update(fs.readFileSync(path.join(WEB, f)));
+const base = `/_/${hash.digest("hex").slice(0, 12)}/`;
+
+const page = (name) => (PAGES[name] === "index" ? "/" : `/${PAGES[name]}`);
+const point = (text) => text
+  .replace(/(["'`(])\.\/([a-z]+\.html)(?=["'`#?)])/g, (all, q, f) => (PAGES[f] ? q + page(f) : all))
+  .replace(/(["'`(\s])\.\/(site|design|assets|src)\//g, `$1${base}$2/`)
+  .replace(/((?:src|href)=")\.\/([a-z]+\.(?:js|css))"/g, `$1${base}$2"`);
+
+fs.rmSync(OUT, { recursive: true, force: true });
+const put = (to, bytes) => { fs.mkdirSync(path.dirname(path.join(OUT, to)), { recursive: true }); fs.writeFileSync(path.join(OUT, to), bytes); };
+for (const f of loaded) {
+  const bytes = fs.readFileSync(path.join(WEB, f));
+  put(base.slice(1) + f, f.endsWith(".js") && !f.startsWith("src/") && !f.includes("/vendor/") ? point(bytes.toString()) : bytes);
+}
+put(`${base.slice(1)}apart.js`, APART);
+for (const [from, to] of Object.entries(PAGES)) {
+  let html = point(fs.readFileSync(path.join(WEB, from), "utf8"));
+  if (to === "studio") html = html.replace("</title>", `</title>\n  <script src="${base}apart.js"></script>`);
+  put(`${to}.html`, html);
+}
+put("404.html", point(`<!DOCTYPE html>
+<html lang="en"><head><meta charset="UTF-8" /><meta name="viewport" content="width=device-width, initial-scale=1.0" /><meta name="robots" content="noindex" /><title>Page not found | OpenCircuit</title><link rel="icon" href="./assets/brand/opencircuit-mark.svg" type="image/svg+xml" /><link rel="stylesheet" href="./site/site.css" /></head>
+<body><main class="wrap" style="min-height:100svh;display:grid;align-content:center;gap:24px"><h1 class="big">No page here.</h1><p class="lead">The address may have changed. Everything starts from the front page.</p><p><a class="btn" href="./landing.html">Go to the front page</a></p></main></body></html>
+`));
+put("robots.txt", "User-agent: *\nAllow: /\n");
+put("_redirects", Object.entries(REDIRECTS).map(([a, b]) => `${a} ${b} 302\n`).join(""));
+put("_headers", `/*
+  Cross-Origin-Opener-Policy: same-origin
+  Cross-Origin-Embedder-Policy: require-corp
+  Cross-Origin-Resource-Policy: same-origin
+  X-Content-Type-Options: nosniff
+  Referrer-Policy: strict-origin-when-cross-origin
+  X-Frame-Options: SAMEORIGIN
+
+/_/*
+  Cache-Control: public, max-age=31536000, immutable
+`);
+
+/* Every address in the pages and scripts has to be there, and nothing in the pages may still point next door. */
+const files = new Set(walk(OUT)), wrong = [];
+const there = (url) => { const p = url.split(/[?#]/)[0]; return p === "/" || p in REDIRECTS || files.has(p.slice(1)) || files.has(`${p.slice(1)}.html`); };
+for (const f of files) {
+  if (!/\.(html|js|css)$/.test(f) || f.includes("/vendor/") || f.includes("/src/")) continue;
+  const text = fs.readFileSync(path.join(OUT, f), "utf8");
+  for (const [, u] of text.matchAll(/(?:src|href|srcset)="(\/[^"$]*)"/g)) if (!there(u)) wrong.push(`${f}: ${u}`);
+  for (const [, u] of text.matchAll(/(?:from|import)\s*\(?\s*"(\.{1,2}\/[^"$]+)"/g)) if (!files.has(path.posix.join(path.posix.dirname(f), u))) wrong.push(`${f}: ${u}`);
+  if (f.endsWith(".css")) for (const [, u] of text.matchAll(/url\("?(?!data:|#|https?:)([^")]+)"?\)/g)) if (!files.has(path.posix.join(path.posix.dirname(f), u.split(/[?#]/)[0]))) wrong.push(`${f}: ${u}`);
+  if (f.endsWith(".html") && /(?:src|href|srcset)="\.\//.test(text)) wrong.push(`${f}: still has an address that starts with ./`);
+}
+if (wrong.length) { console.error(`These addresses lead nowhere:\n  ${wrong.join("\n  ")}`); process.exit(1); }
+const bytes = [...files].reduce((n, f) => n + fs.statSync(path.join(OUT, f)).size, 0), big = [...files].filter((f) => fs.statSync(path.join(OUT, f)).size > 25 * 1024 * 1024);
+if (big.length) { console.error(`Cloudflare takes files up to 25 MB: ${big.join(", ")}`); process.exit(1); }
+console.log(`dist/site: ${files.size} files, ${(bytes / 1048576).toFixed(1)} MB, everything the pages load is under ${base}`);
+
+if (process.argv.includes("--serve")) {
+  const { createServer } = await import("node:http"), { gzipSync } = await import("node:zlib");
+  createServer((q, a) => {
+    const at = decodeURI(q.url.split("?")[0]), head = { "Cross-Origin-Opener-Policy": "same-origin", "Cross-Origin-Embedder-Policy": "require-corp", "Cross-Origin-Resource-Policy": "same-origin" };
+    if (REDIRECTS[at]) return a.writeHead(302, { Location: REDIRECTS[at] }).end();
+    const f = at === "/" ? "index.html" : [at.slice(1), `${at.slice(1)}.html`].find((x) => files.has(x)) || "404.html", ext = f.split(".").pop(), body = fs.readFileSync(path.join(OUT, f)), pack = /html|css|js|json|wasm|svg/.test(ext);
+    a.writeHead(f === "404.html" ? 404 : 200, { ...head, "Content-Type": TYPES[ext] || "application/octet-stream", ...(pack ? { "Content-Encoding": "gzip" } : {}), "Cache-Control": at.startsWith("/_/") ? "public, max-age=31536000, immutable" : "no-cache" }).end(pack ? gzipSync(body) : body);
+  }).listen(5180, "127.0.0.1", () => console.log("Serving it at http://127.0.0.1:5180"));
+}

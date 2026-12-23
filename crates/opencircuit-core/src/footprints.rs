@@ -399,6 +399,11 @@ fn table(comp: &Component) -> Option<&'static PartPins> {
     part_pins(&comp.part_number, comp.kind)
 }
 
+/// Every pad of a known part and all the names its data sheet gives it, whether the design uses the pad or not.
+pub fn data_sheet_pins(comp: &Component) -> Vec<(String, Vec<&'static str>)> {
+    table(comp).map(|part| part.pads().collect()).unwrap_or_default()
+}
+
 /// Pins the metadata puts somewhere of their own.
 fn overrides(comp: &Component) -> Vec<(&str, &str)> {
     comp.metadata.get(PINOUT_KEY).map(|text| stated_pinout(text)).unwrap_or_default()

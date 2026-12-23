@@ -33,6 +33,9 @@ execFileSync(process.execPath, [path.join(ROOT, "scripts/design-tokens.mjs"), "-
 
 // The spec bench on the landing and spec pages (web/site/lab)
 execFileSync(process.execPath, [path.join(ROOT, "scripts/spec-data.mjs"), "--check"], { stdio: ["ignore", "pipe", "inherit"] });
+// The parts wall and the routed board come from the engine, so they can only be compared where it has been built (task web:bench)
+if (fs.existsSync(path.join(WEB_DIR, "src/spec-wasm/opencircuit_spec_wasm_bg.wasm"))) execFileSync(process.execPath, [path.join(ROOT, "scripts/page-data.mjs"), "--check"], { stdio: ["ignore", "pipe", "inherit"] });
+for (const f of fs.readdirSync(path.join(WEB_DIR, "site")).filter((n) => n.endsWith(".js"))) execFileSync(process.execPath, ["--check", path.join(WEB_DIR, "site", f)], { stdio: "pipe" });
 for (const f of fs.readdirSync(path.join(WEB_DIR, "site/lab")).filter((n) => n.endsWith(".js"))) execFileSync(process.execPath, ["--check", path.join(WEB_DIR, "site/lab", f)], { stdio: "pipe" });
 {
   const { SPECS } = await import("../web/site/data/specs.js"), { check } = await import("../web/site/lab/schema.js"), { read, set, drop } = await import("../web/site/lab/file.js"), { STARTERS } = await import("../web/site/lab/starters.js");

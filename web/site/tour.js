@@ -12,12 +12,12 @@ export function tour(box) {
   box.innerHTML = `<div class="stops" role="tablist" aria-label="Jobs" aria-orientation="vertical">${STOPS.map(([k, n, s], i) => `<button type="button" role="tab" id="${id}-t${i}" aria-controls="${id}-p" aria-selected="false" tabindex="-1"><b>${n}</b><span><i>${s}</i></span></button>`).join("")}</div>
     <div role="tabpanel" id="${id}-p"><div class="app"><div class="film">${STOPS.map(([k, , , alt]) => `<img data-src="./site/shots/tour-${k}.webp" width="1600" height="1000" alt="${alt}" />`).join("")}</div></div><div class="finds"></div></div>`;
   const tabs = [...box.querySelectorAll("[role=tab]")], pics = [...box.querySelectorAll("img")], app = box.querySelector(".app"), film = box.querySelector(".film"), finds = box.querySelector(".finds"), panel = box.querySelector("[role=tabpanel]");
-  let now = -1, timer = 0, held = calm.matches, seen = false;
+  let now = -1, timer = 0, held = calm.matches, seen = false, close = false;
   const load = (i) => { const p = pics[i]; if (p?.dataset.src) { p.src = p.dataset.src; delete p.dataset.src; } };
   const far = () => { app.classList.remove("near"); for (const b of finds.children) b.setAttribute("aria-pressed", "false"); };
   const show = (i) => {
     if (i === now) return;
-    now = i; load(i); if (seen) load((i + 1) % STOPS.length);
+    now = i; if (close) load(i); if (seen) load((i + 1) % STOPS.length);
     tabs.forEach((t, n) => { t.setAttribute("aria-selected", n === i); t.tabIndex = n === i ? 0 : -1; t.classList.toggle("past", n < i); });
     pics.forEach((p, n) => { p.classList.toggle("on", n === i); p.toggleAttribute("aria-hidden", n !== i); });
     panel.setAttribute("aria-labelledby", tabs[i].id);
@@ -41,6 +41,7 @@ export function tour(box) {
   let over = false;
   box.addEventListener("pointerenter", () => (over = true)); box.addEventListener("pointerleave", () => (over = false)); box.addEventListener("focusin", hold);
   show(0);
+  new IntersectionObserver((es, o) => { if (!es.some((e) => e.isIntersecting)) return; o.disconnect(); close = true; load(now); }, { rootMargin: "900px 0px" }).observe(box);
   new IntersectionObserver((es) => { seen = es.at(-1).isIntersecting; clearInterval(timer); if (!seen) return; load((now + 1) % STOPS.length); if (!held) timer = setInterval(() => { if (!over && !document.hidden) show((now + 1) % STOPS.length); }, 5200); }, { threshold: 0.35 }).observe(box);
 }
 document.querySelectorAll(".tour .bench").forEach(tour);

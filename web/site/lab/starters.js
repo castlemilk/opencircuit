@@ -102,13 +102,14 @@ nets: {}
 ];
 
 /* Each part of the format: what it holds, in a sentence, and something real to put in it. `on` gives names from the board in hand. */
+const edge = ({ w, h }) => [[-w / 2 + 3, -h / 2 + 3], [w / 2 - 3, -h / 2 + 3], [w / 2 - 3, h / 2 - 3], [-w / 2 + 3, h / 2 - 3]];
 export const KEYS = {
   "The board": {
     name: ["What the board is called. The only key every file must have."],
     board: ["Its size, its layers, what colour it is and what kind of board it is."],
-    layers: ["What each sheet of copper is for, and which net a plane belongs to.", (on) => [{ name: "top", role: "signal" }, { name: "inner1", role: "ground_plane", net: on.ground }, { name: "inner2", role: "power_plane", net: on.supply }, { name: "bottom", role: "signal" }]],
+    layers: ["What each sheet of copper is for, and which net a plane belongs to.", (on) => [{ name: "top", role: "signal" }, { name: "inner1", role: "ground_plane", net: on.ground }, { name: "inner2", role: "power_plane", net: on.supply }, { name: "bottom", role: "signal" }], , , { zones: (on) => [["ground", on.ground, "inner1"], ["power", on.supply, "inner2"]].map(([id, net, layer]) => ({ id, net, layer, outline: edge(on), clearance_mm: 0.3 })) }],
     routing: ["How traces are drawn: their angles, their widths and the ones you've locked."],
-    zones: ["Areas of copper tied to one net, like a ground pour under a hot part.", (on) => [{ id: "pour", net: on.ground, layer: "bottom", outline: [[-on.w / 2 + 3, -on.h / 2 + 3], [on.w / 2 - 3, -on.h / 2 + 3], [on.w / 2 - 3, on.h / 2 - 3], [-on.w / 2 + 3, on.h / 2 - 3]], clearance_mm: 0.4 }]],
+    zones: ["Areas of copper tied to one net, like a ground pour under a hot part.", (on) => [{ id: "pour", net: on.ground, layer: "bottom", outline: edge(on), clearance_mm: 0.4 }]],
     constraints: ["The rules your board house works to. Pick one, or set your own."],
   },
   "The circuit": {

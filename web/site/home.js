@@ -7,19 +7,24 @@ const calm = matchMedia("(prefers-reduced-motion: reduce)");
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
 const clamp = (v, a = 0, b = 1) => Math.max(a, Math.min(b, v));
 const part = (name, f) => { try { const r = f(); r?.catch?.((e) => console.warn(name, e)); } catch (e) { console.warn(name, e); } };
-const scrolls = [];
+const phone = matchMedia("(max-width: 900px)").matches;
+/** Runs `f` once, when someone gets near the element. */
+const near = (sel, margin, f) => { const el = $(sel); if (!el) return; if (!("IntersectionObserver" in window)) return f(el); new IntersectionObserver((e, o) => { if (e.some((x) => x.isIntersecting)) { o.disconnect(); f(el); } }, { rootMargin: `${margin} 0px` }).observe(el); };
+/** Runs `f` on scroll, but only while its section is on screen or about to be. */
+const scrolls = new Set();
+const whileNear = (el, f) => { if (!("IntersectionObserver" in window)) return scrolls.add(f); new IntersectionObserver((e) => { if (e.at(-1).isIntersecting) { scrolls.add(f); f(); } else { scrolls.delete(f); f(); } }, { rootMargin: "25% 0px" }).observe(el); };
 const onScroll = () => scrolls.forEach((f) => f());
 let queued = false;
 addEventListener("scroll", () => { if (!queued) { queued = true; requestAnimationFrame(() => { queued = false; onScroll(); }); } }, { passive: true });
 addEventListener("resize", onScroll);
-const board = fetch(new URL("./data/show-board.json", import.meta.url)).then((r) => r.json());
+let asked; const board = () => (asked ??= fetch(new URL("./data/show-board.json", import.meta.url)).then((r) => r.json()));
 const RATES = [2, 3, 5, 7, 11, 13];
 
 /* ---------- hero: the lamps follow the board's own six clocks, at a tenth of their real speed ---------- */
 part("hero", async () => {
   const box = $(".shot"), rates = RATES.map((r) => r / 10), field = $(".lamps");
   field.insertAdjacentHTML("beforeend", RATES.map((r, i) => `<button type="button" aria-pressed="true" data-i="${i}" title="${r} Hz, shown at a tenth of its speed"><i></i>CH${i + 1}</button>`).join(""));
-  const lit = await relight(box, { base: new URL("./board/", import.meta.url).href, hz: rates, ends: [135.9, 119.7, 103.5, 105.1, 121.3, 137.4], calm });
+  const lit = await relight(box, { base: new URL(phone ? "./board/small/" : "./board/", import.meta.url).href, hz: rates, ends: [135.9, 119.7, 103.5, 105.1, 121.3, 137.4], calm });
   field.addEventListener("click", (e) => { const b = e.target.closest("button"); if (!b) return; const on = b.getAttribute("aria-pressed") !== "true"; b.setAttribute("aria-pressed", on); lit?.set(+b.dataset.i, on); });
   $("#hero").addEventListener("pointermove", (e) => { if (e.pointerType !== "touch") lit?.aim(e.clientX / innerWidth); });
 });
@@ -87,7 +92,8 @@ part("file", async () => {
   let step = -1;
   const set = (i) => { if (i === step) return; step = i; plan.dataset.step = i; say.textContent = SAY[i]; pres.forEach((p, k) => p.classList.toggle("on", k === i)); };
   set(4);
-  const d = await board;
+  await new Promise((ok) => near("#file", "1200px", ok));
+  const d = await board();
   const line = (p) => { let s = `M${p[0]} ${p[1]}`; for (let i = 2; i < p.length; i += 2) s += `L${p[i]} ${p[i + 1]}`; return s; };
   const chan = (n) => (/^CH\d/.test(n) ? `ch ${n.slice(0, 3).toLowerCase()}` : "");
   plan.innerHTML = `<rect class="edge" x="-72" y="-40" width="144" height="80" rx="2.2"/><rect class="plane" x="-71" y="-39" width="142" height="78" rx="1.6"/><rect class="plane p2" x="-71" y="-39" width="142" height="78" rx="1.6"/>`
@@ -97,12 +103,16 @@ part("file", async () => {
       const [w, h] = p.id[0] === "X" ? [5.3, 5.3] : SIZE[p.k] || [3, 2], short = p.id.replace(/^CH\d_/, "");
       return `<g class="part ${chan(p.id)}"><title>${p.id}, ${p.m}</title>${p.p.map((q) => `<rect class="pad" x="${-q[2] / 2}" y="${-q[3] / 2}" width="${q[2]}" height="${q[3]}" transform="translate(${q[0]} ${q[1]}) rotate(${q[4]})"/>`).join("")}<rect class="b" x="${-w / 2}" y="${-h / 2}" width="${w}" height="${h}" rx=".3" transform="translate(${p.x} ${p.y}) rotate(${p.r})"/>${w > 3 ? `<text x="${p.x}" y="${p.y + 0.5}">${short}</text>` : ""}</g>`;
     }).join("");
-  scrolls.push(() => { const line = innerWidth < 900 ? innerHeight * 0.74 : innerHeight * 0.52; let i = 0; pres.forEach((p, k) => { if (p.parentNode.getBoundingClientRect().top < line) i = k; }); set(i); });
+  whileNear($("#file"), () => { const line = innerWidth < 900 ? innerHeight * 0.74 : innerHeight * 0.52; let i = 0; pres.forEach((p, k) => { if (p.parentNode.getBoundingClientRect().top < line) i = k; }); set(i); });
   onScroll();
 });
 
+/* ---------- parts and routing, each fetched when someone gets near it ---------- */
+part("parts", () => near("#parts", "700px", (el) => import("./parts.js").then((m) => m.parts(el)).catch((e) => console.warn("parts", e))));
+part("route", () => near("#route", "700px", (el) => import("./route.js").then((m) => m.route(el)).catch((e) => console.warn("route", e))));
+
 /* ---------- the layers come apart as you scroll ---------- */
-const FRAMES = 48;
+const FRAMES = phone ? 24 : 48; // a phone gets every second picture, at a size that fits it
 part("apart", () => {
   if (calm.matches) return;
   const sec = $(".apart"), pin = $(".pinned"), cv = $("canvas", pin), ctx = cv.getContext("2d"), items = $$(".stack li"), pics = [];
@@ -114,9 +124,9 @@ part("apart", () => {
     if (!es.some((e) => e.isIntersecting)) return;
     io.disconnect();
     const order = [...Array(FRAMES).keys()].sort((a, b) => (a % 8 ? 1 : 0) - (b % 8 ? 1 : 0) || a - b); // every eighth picture first
-    for (const i of order) { const img = new Image(); pics[i] = { img, done: false }; img.onload = () => { pics[i].done = true; paint(); }; img.src = new URL(`./board/apart/${String(i).padStart(2, "0")}.webp`, import.meta.url).href; }
+    for (const i of order) { const img = new Image(); pics[i] = { img, done: false }; img.src = new URL(`./board/${phone ? "small/" : ""}apart/${String(phone ? i * 2 : i).padStart(2, "0")}.webp`, import.meta.url).href; img.decode().then(() => { pics[i].done = true; paint(); }, () => {}); } // unpacked ahead, so scrolling never waits for one
   }, { rootMargin: "1200px" }).observe(sec);
-  scrolls.push(() => {
+  whileNear(sec, () => {
     const r = sec.getBoundingClientRect(), t = clamp(-r.top / (r.height - innerHeight));
     aim = clamp(t / 0.62);
     const i = t < 0.3 ? -1 : Math.min(3, Math.floor((t - 0.3) / 0.17));
@@ -127,7 +137,8 @@ part("apart", () => {
 
 /* ---------- scope: one second of the board, from the solver ---------- */
 part("scope", async () => {
-  const d = await board, box = $("#scope"), cv = $("canvas", box), ctx = cv.getContext("2d"), seg = $(".seg", box), say = $("#scopesay"), css = getComputedStyle(document.documentElement);
+  await new Promise((ok) => near("#scope", "900px", ok));
+  const d = await board(), box = $("#scope"), cv = $("canvas", box), ctx = cv.getContext("2d"), seg = $(".seg", box), say = $("#scopesay"), css = getComputedStyle(document.documentElement);
   const colour = (n) => css.getPropertyValue(n).trim(), TR = [["Sense", (c) => `S${c}`, "copper"], ["Divided", (c) => `CH${c}__MID`, "brass"], ["Compared", (c) => `CH${c}__OUT`, "verdigris"], ["Lamp switch", (c) => `CH${c}__DRAIN`, "cobalt"]];
   let ch = 3, t = 0.42, hold = calm.matches, W = 0, H = 0, dpr = 1;
   seg.innerHTML = RATES.map((_, i) => `<button type="button" aria-pressed="${i + 1 === ch}">CH${i + 1}</button>`).join("");
@@ -203,7 +214,7 @@ part("agent", () => {
   $("#tools").innerHTML = TOOLS.map(([h, l]) => `<div><h3>${h}</h3><ul>${l.split(" ").map((t) => `<li data-t="${t}">${t}</li>`).join("")}</ul></div>`).join("");
   $("#toolcount").textContent = TOOLS.reduce((a, [, l]) => a + l.split(" ").length, 0);
   const calls = $$("#talk details");
-  scrolls.push(() => { let now = ""; for (const c of calls) { const r = c.getBoundingClientRect(); if (r.top < innerHeight * 0.62 && r.bottom > 80) now = c.dataset.tool; } $$("#tools li").forEach((li) => li.classList.toggle("on", li.dataset.t === now)); });
+  whileNear($("#talk"), () => { let now = ""; for (const c of calls) { const r = c.getBoundingClientRect(); if (r.top < innerHeight * 0.62 && r.bottom > 80) now = c.dataset.tool; } $$("#tools li").forEach((li) => li.classList.toggle("on", li.dataset.t === now)); });
 });
 
 /* ---------- export ---------- */
@@ -211,9 +222,10 @@ const SHEETS = [["gtp", "Solder paste"], ["gto", "Outlines"], ["gtl", "Top coppe
 const OUT = [["Fabrication pack", "Gerber, drill, placement", "114.5 KB"], ["STEP model", "AP214", "528.5 KB"], ["IPC-2581", "one XML file", "294.7 KB"], ["KiCad schematic", ".kicad_sch", "98.2 KB"], ["KiCad board", ".kicad_pcb", "109.1 KB"], ["SPICE netlist", ".cir", "2.5 KB"], ["SPICE block", ".SUBCKT", "2.7 KB"], ["Parts list", ".csv", "1.9 KB"], ["Interactive list", "one offline page", "45.7 KB"], ["Print pack", "PDF, 3 pages", "138.0 KB"], ["Schematic sheet", "SVG", "89.8 KB"], ["Assembly sheet", "SVG", "93.6 KB"], ["Design record", "canonical JSON", "49.1 KB"]];
 part("export", async () => {
   $("#fout").innerHTML = OUT.map(([n, f, s]) => `<li><b>${n}</b><span>${f} <span class="fig">${s}</span></span></li>`).join("");
-  const d = await board, box = $("#sheets");
+  await new Promise((ok) => near("#sheets", "900px", ok));
+  const d = await board(), box = $("#sheets");
   box.innerHTML = SHEETS.map(([k, n], i) => `<figure class="sheet" style="--i:${i - 2}"><svg viewBox="-73 -41 146 82" role="img" aria-label="${n}, plotted from the Gerber file"><rect x="-72" y="-40" width="144" height="80" fill="none" stroke="var(--ink)" stroke-width=".3"/>${Object.entries(d.gerber[k]).map(([w, p]) => (w === "fill" ? `<path d="${p}" fill="var(--ink)"/>` : `<path d="${p}" fill="none" stroke="var(--ink)" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round"/>`)).join("")}</svg><p>${n}<span class="fig">.${k}</span></p></figure>`).join("");
-  scrolls.push(() => { const r = box.getBoundingClientRect(); box.style.setProperty("--g", calm.matches ? 1 : clamp((innerHeight * 0.98 - r.top) / (innerHeight * 0.75)).toFixed(3)); });
+  whileNear(box, () => { const r = box.getBoundingClientRect(); box.style.setProperty("--g", calm.matches ? 1 : clamp((innerHeight * 0.98 - r.top) / (innerHeight * 0.75)).toFixed(3)); });
   onScroll();
 });
 

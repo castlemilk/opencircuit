@@ -1,0 +1,9 @@
+{
+  // The public site, as plain files with no code in front of them. See docs/deploy.md.
+  "name": "opencircuit-site",
+  "compatibility_date": "2026-12-01",
+  "workers_dev": false,
+  "preview_urls": false,
+  "assets": { "directory": "./dist/site", "html_handling": "drop-trailing-slash", "not_found_handling": "404-page" }
+  // Its address is deliberately not listed here: with nobody there to answer, Cloudflare's tool overwrites whatever a listed address already points at.
+}

@@ -594,7 +594,14 @@ mod browser {
                 "flex_fpc" => BoardStyle::FlexFpc,
                 _ => BoardStyle::Pcb,
             };
+            let wired = |s| matches!(s, BoardStyle::Breadboard | BoardStyle::Perfboard);
+            let reroute = style != self.circuit.board.style && (wired(style) || wired(self.circuit.board.style));
             self.circuit.board.style = style;
+            if reroute {
+                // Jumper wires may cross and tracks may not, so neither can stand in for the other.
+                autoroute_board(&mut self.circuit);
+                self.simulator.update_circuit(self.circuit.clone());
+            }
             self.mesh_dirty = true;
             self.get_circuit_json()
         }
@@ -774,6 +781,7 @@ mod browser {
                 .circuit
                 .component_mut(id)
                 .ok_or_else(|| JsValue::from_str(&format!("component '{id}' not found")))?;
+            let before = comp.clone();
 
             if let Some(l) = patch.label {
                 comp.label = l;
@@ -825,7 +833,11 @@ mod browser {
                 comp.params.thermal.rated_power_w = rp.max(0.01);
             }
 
-            autoroute_board(&mut self.circuit);
+            if comp.routes_like(&before) {
+                self.circuit.revision += 1;
+            } else {
+                autoroute_board(&mut self.circuit);
+            }
             self.simulator.update_circuit(self.circuit.clone());
             self.mesh_dirty = true;
             Ok(self.get_circuit_json())
@@ -1997,10 +2009,17 @@ mod browser {
             self.mesh_dirty = true;
         }
 
-        pub fn autoroute(&mut self) {
-            autoroute_board(&mut self.circuit);
+        /// Re-routes the board and returns a `RoutingReport`: links needed, and any left open with the reason.
+        pub fn autoroute(&mut self) -> String {
+            let report = autoroute_board(&mut self.circuit);
             self.simulator.update_circuit(self.circuit.clone());
             self.mesh_dirty = true;
+            serde_json::to_string(&report).unwrap_or_else(|_| "{}".into())
+        }
+
+        /// Pin-to-pin links the netlist asks for that no copper makes, whoever drew the copper.
+        pub fn open_connections_json(&self) -> String {
+            serde_json::to_string(&open_connections(&self.circuit)).unwrap_or_else(|_| "[]".into())
         }
 
         pub fn reset_simulation(&mut self) {

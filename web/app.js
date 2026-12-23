@@ -2736,7 +2736,7 @@ function populatePalette() {
       const id = state.engine.add_component(item.kind);
       refreshCircuitState(false);
       openComponentDso(id);
-      setWhisper(`Placed ${id}, ${item.name}`);
+      setWhisper(`Placed ${id}, ${item.name}. ${routedNote()}`);
     };
     grid.appendChild(btn);
   }
@@ -2817,7 +2817,7 @@ function applyBoardStyle(style) {
     perfboard: "Phenolic Perfboard (2.54mm copper pads)",
     flex_fpc: "Kapton Polyimide Flex FPC (ENIG ZIF)",
   };
-  setWhisper(`Now on ${names[style] || style}`);
+  setWhisper(`Now on ${names[style] || style}. ${routedNote()}`);
 }
 
 function updateActiveMaskSwatch() {
@@ -4177,7 +4177,7 @@ function bindEvents(canvas) {
     el("yaml-editor").value = state.engine.export_yaml();
     refreshEngineeringReports();
     renderSchematicSvg();
-    setWhisper(`Moved to the 2.54 mm grid and wired again`);
+    setWhisper(`Moved to the 2.54 mm grid. ${routedNote()}`);
   };
   el("btn-board-resize").onclick = () => {
     const w = parseFloat(el("board-w-in").value) || 96;
@@ -5258,7 +5258,7 @@ function bindEvents(canvas) {
       HPWL: ${m.wirelength_before_mm.toFixed(0)} → ${m.wirelength_after_mm.toFixed(0)}mm (${sign}${pct}%)<br/>
       Overlaps: ${m.overlaps_before} → ${m.overlaps_after} · Copper: ${m.total_trace_length_mm.toFixed(0)}mm · ${m.via_count} vias
     `;
-    setWhisper(`Placed again: wire length ${sign}${pct}%, ${m.overlaps_after} overlaps`);
+    setWhisper(`Placed again: wire length ${sign}${pct}%, ${m.overlaps_after} overlaps. ${routedNote()}`);
   };
 
   const runScramble = () => {
@@ -5282,7 +5282,7 @@ function bindEvents(canvas) {
     state.circuit = JSON.parse(state.engine.get_circuit_json());
     refreshEngineeringReports();
     renderSchematicSvg();
-    setWhisper(`Routed ${state.circuit.traces.length} traces`);
+    setWhisper(routedNote());
   };
 
   // High-Speed Routing Controls (Length Tuning Meanders, Differential Pairs, Push-and-Shove)
@@ -5754,7 +5754,7 @@ function bindEvents(canvas) {
         el("yaml-editor").value = state.engine.export_yaml();
         refreshEngineeringReports();
         renderSchematicSvg();
-        setWhisper(`Moved ${cid} to (${comp.position_mm.x.toFixed(1)}, ${comp.position_mm.y.toFixed(1)}) mm and routed it again`);
+        setWhisper(`Moved ${cid} to (${comp.position_mm.x.toFixed(1)}, ${comp.position_mm.y.toFixed(1)}) mm. ${routedNote()}`);
       } else {
         openComponentDso(cid);
       }
@@ -6082,7 +6082,7 @@ function bindEvents(canvas) {
         if (el("yaml-editor")) el("yaml-editor").value = state.engine.export_yaml();
         refreshEngineeringReports();
         renderSchematicSvg();
-        setWhisper(`Moved ${d.compId} to ${d.lastX.toFixed(1)}, ${d.lastY.toFixed(1)} mm and routed it again`);
+        setWhisper(`Moved ${d.compId} to ${d.lastX.toFixed(1)}, ${d.lastY.toFixed(1)} mm. ${routedNote()}`);
       }
       return;
     }
@@ -8512,7 +8512,7 @@ function renderSchematicSvg() {
             el("yaml-editor").value = state.engine.export_yaml();
             refreshEngineeringReports();
             renderSchematicSvg();
-            setWhisper(`Wired ${src.compId}.${src.pinName} ↔ ${cid}.${pname}`);
+            setWhisper(`Wired ${src.compId}.${src.pinName} ↔ ${cid}.${pname}. ${routedNote()}`);
           } else {
             renderSchematicSvg();
           }
@@ -8632,6 +8632,15 @@ function downloadText(filename, content, mime) {
 }
 
 let whisperTimer = null;
+/** What the router managed, for status lines: that all is routed, or the first connection it had to leave open. */
+function routedNote() {
+  const open = JSON.parse(state.engine?.open_connections_json?.() || "[]");
+  if (!open.length) return "Every connection is routed.";
+  const o = open[0];
+  const rest = open.length > 1 ? `, and ${open.length - 1} more` : "";
+  return `Not routed: ${o.net} from ${o.from} to ${o.to}${rest}.`;
+}
+
 function setWhisper(msg) {
   const node = el("toast-whisper");
   if (!msg) {

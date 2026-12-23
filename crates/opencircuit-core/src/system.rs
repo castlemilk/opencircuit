@@ -1637,12 +1637,14 @@ mod tests {
         let manifest = parse_system_manifest(sample_stacked_mezzanine_system_yaml()).unwrap();
         let rep = compile_and_verify_system(&manifest).unwrap();
         let md = export_system_signoff_markdown(&rep);
-        // The sample boards are auto-routed with nets that cross, so their copper is not fit to order.
+        assert!(md.contains("READY FOR SYSTEM RELEASE"));
+        assert!(md.contains("| Copper by Net | `COPPER` | PASS |"));
+        // Copper faults on any one board block the release.
+        let mut faulty = rep.clone();
+        faulty.boards[0].copper_faults = 1;
+        let md = export_system_signoff_markdown(&faulty);
         assert!(md.contains("BLOCKED") && !md.contains("READY FOR SYSTEM RELEASE"));
         assert!(md.contains("| Copper by Net | `COPPER` | FAIL |"));
-        let mut clean = rep.clone();
-        clean.boards.iter_mut().for_each(|b| b.copper_faults = 0);
-        assert!(export_system_signoff_markdown(&clean).contains("READY FOR SYSTEM RELEASE"));
         assert!(md.contains("SYS-501"));
         assert!(md.contains("SYS-502"));
         assert!(md.contains("SYS-503"));

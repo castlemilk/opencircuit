@@ -12,6 +12,7 @@
 //! All boolean geometry runs on the integer grid of the Gerber files (0.1 µm), so what is checked is what
 //! is written, and the same board always gives the same bytes.
 
+use crate::autorouter::is_jumper_wire;
 use crate::drc::{resolve_design_rules_for_circuit, DesignRules};
 use crate::model::*;
 use crate::pads::{board_holes, board_pads, mounting_holes, PadOwner};
@@ -241,7 +242,8 @@ pub(crate) fn copper_items(circuit: &Circuit) -> Vec<CopperItem> {
     };
     let mut items = Vec::new();
     for (i, t) in circuit.traces.iter().enumerate() {
-        if t.points_mm.len() < 2 {
+        // Jumper wires on prototyping boards are insulated: they join their two ends and touch nothing between.
+        if t.points_mm.len() < 2 || is_jumper_wire(circuit.board.style, t.layer) {
             continue;
         }
         let label = format!("trace {}", i + 1);
@@ -948,6 +950,15 @@ pub fn audit_resolved_copper(circuit: &Circuit, resolved: &ResolvedCopper) -> Co
                     })
                     .or_insert((layer, n.at, n.gap, need, 1));
             }
+        }
+    }
+
+    // Insulated jumper wires join the pads at their two ends, whatever they pass over.
+    for t in circuit.traces.iter().filter(|t| is_jumper_wire(circuit.board.style, t.layer)) {
+        let (Some(&a), Some(&b)) = (t.points_mm.first(), t.points_mm.last()) else { continue };
+        let pad = |p: Vec2| items.iter().position(|i| i.net == t.net_name && i.takes_thermal() && i.points[0].dist(p) < i.radius);
+        if let (Some(i), Some(j)) = (pad(a), pad(b)) {
+            joined.join(i, j);
         }
     }
 

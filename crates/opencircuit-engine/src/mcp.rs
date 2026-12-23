@@ -670,6 +670,15 @@ impl McpServer {
                             "content": content
                         }))
                     }
+                    "ibom_html" => {
+                        let content = core::export_interactive_bom_html(c);
+                        Ok(json!({
+                            "format": "ibom_html",
+                            "bytes": content.len(),
+                            "sha256": core::sha256_hex(content.as_bytes()),
+                            "content": content
+                        }))
+                    }
                     "ipc2581" => Ok(json!({
                         "format": "ipc2581",
                         "bytes": core::export_ipc2581_xml(c).len(),
@@ -1271,6 +1280,61 @@ impl McpServer {
                 }
                 Ok(val)
             }
+            "diff_circuits" => {
+                let resolve_rev = |yaml_key: &str, preset_key: &str, cid_key: &str, allow_active: bool| -> Result<core::Circuit, String> {
+                    if let Some(src) = args.get(yaml_key).and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty()) {
+                        let c = if src.starts_with("(kicad_sch") {
+                            core::import_kicad_sch(src)?
+                        } else if src.starts_with("(kicad_pcb") {
+                            core::import_kicad_pcb(src)?
+                        } else if src.contains("|RECORD=") {
+                            core::import_altium_ascii(src)?
+                        } else if src.to_ascii_uppercase().contains(".SUBCKT") {
+                            core::import_spice_subckt_to_circuit(src)?.circuit
+                        } else {
+                            core::compile_yaml(src).map(|(c, _)| c).map_err(|e| e.to_string())?
+                        };
+                        return Ok(c);
+                    }
+                    if let Some(pid) = args.get(preset_key).and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty()) {
+                        return core::load_preset(pid)
+                            .ok_or_else(|| format!("Unknown preset '{pid}'"));
+                    }
+                    if let Some(cid) = args.get(cid_key).and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty()) {
+                        if let Some(c) = self.circuits.get(cid) {
+                            return Ok(c.clone());
+                        }
+                        if let Some(c) = core::load_preset(cid) {
+                            return Ok(c);
+                        }
+                        return Err(format!("Circuit '{cid}' not found"));
+                    }
+                    if allow_active {
+                        let cid = self.resolve_circuit_id(args)?;
+                        if let Some(c) = self.circuits.get(&cid) {
+                            return Ok(c.clone());
+                        }
+                    }
+                    Err(format!("Provide {yaml_key}, {preset_key}, or {cid_key}"))
+                };
+
+                let base = resolve_rev("base_yaml", "base_preset", "base_circuit_id", false)?;
+                let head = resolve_rev("head_yaml", "head_preset", "head_circuit_id", true)?;
+                let include_md = args
+                    .get("include_markdown")
+                    .and_then(Value::as_bool)
+                    .unwrap_or(true);
+                let full = core::compute_full_eco_diff(&base, &head);
+                let mut val = serde_json::to_value(&full)
+                    .map_err(|e| format!("Serialize error: {e}"))?;
+                if include_md {
+                    let md = core::format_eco_diff_markdown(&full);
+                    if let Some(obj) = val.as_object_mut() {
+                        obj.insert("markdown".into(), json!(md));
+                    }
+                }
+                Ok(val)
+            }
             other => Err(format!("Unknown OpenCircuit MCP tool '{other}'")),
         }
     }
@@ -1587,7 +1651,7 @@ fn tool_definitions() -> Vec<Value> {
                 "type": "object",
                 "properties": {
                     "circuit_id": { "type": "string" },
-                    "format": { "type": "string", "enum": ["cam_manifest", "bom_csv", "spice", "spice_subckt", "assembly_svg", "schematic_svg", "printpack_pdf", "kicad_sch", "kicad_pcb", "ipc2581", "step", "canonical_v2"], "default": "cam_manifest" }
+                    "format": { "type": "string", "enum": ["cam_manifest", "bom_csv", "spice", "spice_subckt", "assembly_svg", "schematic_svg", "printpack_pdf", "ibom_html", "kicad_sch", "kicad_pcb", "ipc2581", "step", "canonical_v2"], "default": "cam_manifest" }
                 }
             }
         }),
@@ -1704,6 +1768,22 @@ fn tool_definitions() -> Vec<Value> {
                     "include_step": { "type": "boolean", "default": false, "description": "When true, include combined ISO-10303-21 STEP AP214 multi-board mechanical assembly (`system_step_ap214`) with all PCBs, components, connectors, and brass standoffs" },
                     "include_dossier": { "type": "boolean", "default": false, "description": "When true, include an executive Markdown 5-gate Hardware System Sign-Off Dossier (`system_signoff_md`) covering Board DRC + SYS-501..504, receipts, IR drop table, and System BOM" },
                     "include_release_bundle": { "type": "boolean", "default": false, "description": "When true, build the deterministic multi-board Release `.zip` archive (per-board CAM packs + STEP + dossier + BOM + wirelist + SHA256SUMS.txt) and return its audit manifest (`release_bundle`)" }
+                }
+            }
+        }),
+        json!({
+            "name": "diff_circuits",
+            "description": "Compute a Structural Hardware ECO Diff & Dual RFC-8785 Hash Impact Report (`IDENTICAL` | `LAYOUT_OR_METADATA_ONLY` | `ELECTRICAL_CHANGE`) between two circuit revisions (preset IDs, active workspace circuit IDs, or inline YAML/KiCad/SPICE), returning SI-formatted component/net/copper/BOM/DRC deltas and PR-ready Markdown.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "base_preset": { "type": "string", "description": "Baseline built-in preset ID (e.g. `mosfet_led_driver`)" },
+                    "base_yaml": { "type": "string", "description": "Baseline inline YAML, KiCad (.kicad_sch/.kicad_pcb), or SPICE .SUBCKT source" },
+                    "base_circuit_id": { "type": "string", "description": "Baseline active circuit ID in MCP session" },
+                    "head_preset": { "type": "string", "description": "Head/candidate built-in preset ID (defaults to active workspace circuit if omitted)" },
+                    "head_yaml": { "type": "string", "description": "Head/candidate inline YAML, KiCad, or SPICE source" },
+                    "head_circuit_id": { "type": "string", "description": "Head/candidate active circuit ID in MCP session" },
+                    "include_markdown": { "type": "boolean", "default": true, "description": "Include PR-ready Markdown diff table in `markdown` field" }
                 }
             }
         }),
@@ -1880,11 +1960,11 @@ mod tests {
             .unwrap();
         assert_eq!(init["result"]["serverInfo"]["name"], "opencircuit-mcp");
 
-        // 2. Tools list exposes all 25 engineering tools
+        // 2. Tools list exposes all 26 engineering tools
         let tools = srv
             .handle_jsonrpc(&json!({ "jsonrpc": "2.0", "id": 2, "method": "tools/list" }))
             .unwrap();
-        assert_eq!(tools["result"]["tools"].as_array().unwrap().len(), 25);
+        assert_eq!(tools["result"]["tools"].as_array().unwrap().len(), 26);
 
         // 3. Drop an EMI noise component & analyze circuit performance
         let add_emi = srv
@@ -2021,5 +2101,23 @@ mod tests {
         assert_eq!(built["result"]["structuredContent"]["drc_errors"], 0);
         assert_eq!(built["result"]["structuredContent"]["simulation"]["converged"], true);
         assert!(built["result"]["structuredContent"]["routing"]["traces_by_layer"]["inner2"].as_u64().unwrap_or(0) >= 1);
+
+        // 9. Test Tool #26 diff_circuits (Hardware ECO Diff & Dual RFC-8785 Impact Report)
+        let diff_resp = srv
+            .handle_jsonrpc(&json!({
+                "jsonrpc": "2.0", "id": 16, "method": "tools/call",
+                "params": {
+                    "name": "diff_circuits",
+                    "arguments": {
+                        "base_preset": "mosfet_led_driver",
+                        "head_preset": "mixed_signal_pvt_dft",
+                        "include_markdown": true
+                    }
+                }
+            }))
+            .unwrap();
+        assert_eq!(diff_resp["result"]["isError"], false);
+        assert_eq!(diff_resp["result"]["structuredContent"]["impact_class"], "ELECTRICAL_CHANGE");
+        assert!(diff_resp["result"]["structuredContent"]["markdown"].as_str().unwrap_or("").contains("OpenCircuit Hardware ECO Diff"));
     }
 }

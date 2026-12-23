@@ -694,7 +694,7 @@ pub fn build_circuit_scene(
     let core_mat = [0.04, 0.62, 0.0, 0.0];
     let gold_color = [0.92, 0.72, 0.24, 1.0];
     let gold_mat = [0.90, 0.28, 0.0, 2.0];
-    let copper_color = [0.85, 0.48, 0.24, 1.0];
+    let copper_color = [0.89, 0.40, 0.20, 1.0];
     let copper_mat = [0.88, 0.30, 0.0, 1.0];
     let silk_color = if circuit.board.solder_mask == SolderMaskColor::ArcticWhite {
         [0.14, 0.16, 0.20, 1.0]
@@ -1123,16 +1123,16 @@ pub fn build_circuit_scene(
         let trace_color = match board_style {
             BoardStyle::FlexFpc => match trace.layer {
                 CopperLayer::Top => gold_color,
-                CopperLayer::Inner1 => [0.40, 0.78, 0.68, 1.0],
-                CopperLayer::Inner2 => [0.92, 0.68, 0.28, 1.0],
-                CopperLayer::Bottom => [0.78, 0.52, 0.18, 1.0],
+                CopperLayer::Inner1 => [0.69, 0.55, 0.15, 1.0],
+                CopperLayer::Inner2 => [0.21, 0.58, 0.43, 1.0],
+                CopperLayer::Bottom => [0.21, 0.38, 0.87, 1.0],
             },
             BoardStyle::Perfboard => [0.80, 0.84, 0.88, 1.0], // Hand-soldered molten tin underside track
             _ => match trace.layer {
                 CopperLayer::Top => copper_color,
-                CopperLayer::Inner1 => [0.22, 0.78, 0.64, 1.0], // Inner1 GND plane copper
-                CopperLayer::Inner2 => [0.94, 0.64, 0.20, 1.0], // Inner2 Power plane copper
-                CopperLayer::Bottom => [0.35, 0.62, 0.85, 1.0], // Bottom signal copper
+                CopperLayer::Inner1 => [0.69, 0.55, 0.15, 1.0], // brass
+                CopperLayer::Inner2 => [0.21, 0.58, 0.43, 1.0], // verdigris
+                CopperLayer::Bottom => [0.21, 0.38, 0.87, 1.0], // cobalt
             },
         };
         let trace_mat = if board_style == BoardStyle::Perfboard {
@@ -2034,9 +2034,9 @@ pub fn build_circuit_scene(
             let zone_sel = if selected_nets.contains(zone.net.as_str()) { 0.65f32 } else { 0.0f32 };
             let z_col = match zone.layer {
                 CopperLayer::Top => [0.76, 0.43, 0.21, 0.88],
-                CopperLayer::Inner1 => [0.18, 0.66, 0.54, 0.86],
-                CopperLayer::Inner2 => [0.84, 0.56, 0.18, 0.86],
-                CopperLayer::Bottom => [0.28, 0.52, 0.74, 0.88],
+                CopperLayer::Inner1 => [0.60, 0.48, 0.13, 0.86],
+                CopperLayer::Inner2 => [0.18, 0.50, 0.37, 0.86],
+                CopperLayer::Bottom => [0.18, 0.33, 0.76, 0.88],
             };
             let z_em = if zone_sel > 0.2 {
                 [z_col[0] * 0.45, z_col[1] * 0.45, z_col[2] * 0.45]

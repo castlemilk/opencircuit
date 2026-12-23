@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"strings"
 
@@ -187,6 +188,124 @@ func (c *Client) CallMCPTool(ctx context.Context, toolName string, args map[stri
 // GetOpenCircuitSpec retrieves the machine-readable `opencircuit: v1` schema & canonical YAML via MCP.
 func (c *Client) GetOpenCircuitSpec(ctx context.Context) (map[string]any, error) {
 	return c.CallMCPTool(ctx, "get_opencircuit_spec", map[string]any{})
+}
+
+// ExportArtifactRequest configures POST /api/v1/export for any of the 13 production formats.
+type ExportArtifactRequest struct {
+	Preset   string `json:"preset,omitempty"`
+	Source   string `json:"source,omitempty"`
+	Format   string `json:"format,omitempty"`
+	Filename string `json:"filename,omitempty"`
+}
+
+// ExportArtifactResult holds the exported hardware artifact bytes and SHA-256 provenance metadata.
+type ExportArtifactResult struct {
+	Bytes       []byte
+	ContentType string
+	Sha256      string
+	Format      string
+}
+
+// DiffCircuitsRequest configures POST /api/v1/diff for structural hardware ECO diffing.
+type DiffCircuitsRequest struct {
+	BasePreset string `json:"base_preset,omitempty"`
+	HeadPreset string `json:"head_preset,omitempty"`
+	BaseSource string `json:"base_source,omitempty"`
+	HeadSource string `json:"head_source,omitempty"`
+	Format     string `json:"format,omitempty"`
+}
+
+// ExportArtifact exports any of the 13 production hardware formats via POST /api/v1/export.
+func (c *Client) ExportArtifact(ctx context.Context, input ExportArtifactRequest) (*ExportArtifactResult, error) {
+	if input.Format == "" {
+		input.Format = "pdf"
+	}
+	body, err := json.Marshal(input)
+	if err != nil {
+		return nil, err
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.BaseURL+"/api/v1/export", bytes.NewReader(body))
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("Content-Type", "application/json")
+	resp, err := c.HTTPClient.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+	raw, err := io.ReadAll(resp.Body)
+	if err != nil {
+		return nil, err
+	}
+	if resp.StatusCode >= 300 {
+		return nil, fmt.Errorf("POST /api/v1/export returned %d: %s", resp.StatusCode, strings.TrimSpace(string(raw)))
+	}
+	fmtHdr := resp.Header.Get("X-OpenCircuit-Format")
+	if fmtHdr == "" {
+		fmtHdr = input.Format
+	}
+	return &ExportArtifactResult{
+		Bytes:       raw,
+		ContentType: resp.Header.Get("Content-Type"),
+		Sha256:      resp.Header.Get("X-OpenCircuit-Sha256"),
+		Format:      fmtHdr,
+	}, nil
+}
+
+// DiffCircuits runs a Structural Hardware ECO Diff & Dual RFC-8785 Hash Impact Report (JSON) via POST /api/v1/diff.
+func (c *Client) DiffCircuits(ctx context.Context, input DiffCircuitsRequest) (map[string]any, error) {
+	input.Format = "json"
+	body, err := json.Marshal(input)
+	if err != nil {
+		return nil, err
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.BaseURL+"/api/v1/diff", bytes.NewReader(body))
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("Content-Type", "application/json")
+	resp, err := c.HTTPClient.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode >= 300 {
+		raw, _ := io.ReadAll(resp.Body)
+		return nil, fmt.Errorf("POST /api/v1/diff returned %d: %s", resp.StatusCode, strings.TrimSpace(string(raw)))
+	}
+	var out map[string]any
+	if err := json.NewDecoder(resp.Body).Decode(&out); err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+// DiffCircuitsMarkdown runs a Structural Hardware ECO Diff and returns a PR-ready Markdown report via POST /api/v1/diff.
+func (c *Client) DiffCircuitsMarkdown(ctx context.Context, input DiffCircuitsRequest) (string, error) {
+	input.Format = "markdown"
+	body, err := json.Marshal(input)
+	if err != nil {
+		return "", err
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.BaseURL+"/api/v1/diff", bytes.NewReader(body))
+	if err != nil {
+		return "", err
+	}
+	req.Header.Set("Content-Type", "application/json")
+	resp, err := c.HTTPClient.Do(req)
+	if err != nil {
+		return "", err
+	}
+	defer resp.Body.Close()
+	raw, err := io.ReadAll(resp.Body)
+	if err != nil {
+		return "", err
+	}
+	if resp.StatusCode >= 300 {
+		return "", fmt.Errorf("POST /api/v1/diff returned %d: %s", resp.StatusCode, strings.TrimSpace(string(raw)))
+	}
+	return string(raw), nil
 }
 
 // BuildAndVerify compiles, routes, simulates, runs DRC/ERC, and optionally auto-fixes a YAML circuit via MCP.

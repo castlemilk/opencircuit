@@ -1,84 +1,33 @@
 <!DOCTYPE html>
-<html lang="en" data-curve="out" data-heading-reveal="fade" data-hovers="colour" data-type="software">
+<html lang="en" data-curve="out" data-heading-reveal="none" data-hovers="colour" data-type="software">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>OpenCircuit Studio — Features, Downloads &amp; Platform Support</title>
   <meta name="description" content="Launch OpenCircuit Studio in WebGPU or run the native Rust desktop app on macOS Metal, Linux Vulkan, and Windows DX12 with live MNA physics, DSO probing, keepout DRC, and CAM export." />
   <link rel="icon" type="image/svg+xml" href="./assets/brand/opencircuit-mark.svg" />
-  <link rel="stylesheet" href="./site/font.css" />
   <link rel="stylesheet" href="./site/motion.css" />
-  <link rel="stylesheet" href="./site/mast.css" />
+  <link rel="stylesheet" href="./site/site.css" />
   <link rel="stylesheet" href="./site/studio.css" />
-  <script src="./site/mast.js" defer></script>
+  <link rel="stylesheet" href="./site/pages.css" />
+  <link rel="stylesheet" href="./site/tour.css" />
   <script type="module" src="./site/motion.js"></script>
   <script src="./site/studio.js" defer></script>
 </head>
 <body>
-  <!-- SHARED FLOATING PILL MASTHEAD -->
-  <header class="oc-mast">
-    <div class="oc-mast-inner">
-      <a class="oc-brand" href="./landing.html" aria-label="OpenCircuit home">
-        <img src="./assets/brand/opencircuit-mark.svg" width="24" height="24" alt="" aria-hidden="true" />
-        <span>OpenCircuit</span>
-      </a>
-
-      <nav class="oc-nav" aria-label="Primary navigation">
-        <details class="oc-mast-menu" open>
-          <summary class="oc-menu-trigger">Menu <i class="oc-mast-chevron" aria-hidden="true"></i></summary>
-          <div class="oc-mast-links">
-            <details class="oc-mast-group" name="oc-sections">
-              <summary class="oc-mast-link" aria-current="page">Studio <i class="oc-mast-chevron" aria-hidden="true"></i></summary>
-              <div class="oc-flyout">
-                <div class="oc-fly-panel">
-                  <div class="oc-fly-index">
-                    <a href="./studio.html" class="oc-fly-row" data-preview-img="./site/media/seam-studio-pbr.jpg" data-preview-caption="Studio features & downloads">
-                      <span class="oc-fly-thumb"><img src="./site/media/seam-studio-pbr.jpg" alt="" width="46" height="46" loading="lazy" /></span>
-                      <span><strong>Studio &amp; Downloads</strong><small>Native Rust desktop app, WebGPU browser CAD &amp; OS matrix.</small></span>
-                    </a>
-                    <a href="./landing.html#studio-anatomy" class="oc-fly-row" data-preview-img="./site/media/seam-xray-copper.jpg" data-preview-caption="Inspect 3D workspace anatomy">
-                      <span class="oc-fly-thumb"><img src="./site/media/seam-xray-copper.jpg" alt="" width="46" height="46" loading="lazy" /></span>
-                      <span><strong>3D Workspace Anatomy</strong><small>Project sidebar, live PBR viewport, DSO &amp; BOM inspector.</small></span>
-                    </a>
-                    <a href="./landing.html#optics" class="oc-fly-row" data-preview-img="./site/media/sub-breadboard.jpg" data-preview-caption="Switch optics & substrates">
-                      <span class="oc-fly-thumb"><img src="./site/media/sub-breadboard.jpg" alt="" width="46" height="46" loading="lazy" /></span>
-                      <span><strong>Optics &amp; Substrates</strong><small>5 real-time HDR shaders across PCB, breadboard, perf &amp; flex.</small></span>
-                    </a>
-                    <a href="./landing.html#precision" class="oc-fly-row" data-preview-img="./site/media/bench-macro-probe.jpg" data-preview-caption="Probe DSO & EMC noise">
-                      <span class="oc-fly-thumb"><img src="./site/media/bench-macro-probe.jpg" alt="" width="46" height="46" loading="lazy" /></span>
-                      <span><strong>DSO &amp; EMC Noise Lab</strong><small>Triggered oscilloscope, Hann FFT &amp; movable EMI probes.</small></span>
-                    </a>
-                    <a class="oc-fly-all" href="./landing.html">Full product overview <span aria-hidden="true">→</span></a>
-                  </div>
-                  <a class="oc-fly-feature" href="./studio.html">
-                    <span class="oc-fly-preview-box"><img src="./site/media/seam-studio-pbr.jpg" alt="" width="320" height="200" loading="lazy" /></span>
-                    <span class="oc-fly-caption"><span class="oc-fly-caption-text">Studio features &amp; downloads</span><span aria-hidden="true">↗</span></span>
-                  </a>
-                </div>
-              </div>
-            </details>
-
-            <a class="oc-mast-link" href="./components.html">Components</a>
-            <a class="oc-mast-link" href="./spec.html">Spec</a>
-            <a class="oc-mast-link" href="./docs.html">Docs</a>
-            <a class="oc-mast-link" href="./mcp.html">
-              <span class="oc-mast-icon" aria-hidden="true">
-                <svg width="11" height="11" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8">
-                  <circle cx="3.5" cy="4" r="2" />
-                  <circle cx="3.5" cy="12" r="2" />
-                  <circle cx="12.5" cy="8" r="2" />
-                  <path d="M5.5 4h2.5l2.5 4M5.5 12h2.5l2.5-4" />
-                </svg>
-              </span>
-              <span>Circuit MCP</span>
-            </a>
-          </div>
-        </details>
-      </nav>
-
-      <a class="oc-mast-launch" href="./index.html">Open Studio <span class="oc-launch-arrow" aria-hidden="true">↗</span></a>
-    </div>
-  </header>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
+  <symbol id="mark" viewBox="3 4 60 56"><path fill="currentColor" d="M58 24.5V21.2L42.8 6H21.2L6 21.2v21.6L21.2 58h21.6L58 42.8v-3.3h-8L39.5 50h-15L14 39.5v-15L24.5 14h15L50 24.5z"/><circle class="dot" fill="currentColor" cx="54" cy="32" r="5.6"/><path class="bar" fill="currentColor" d="M50 24h8v16h-8z"/></symbol>
+</defs></svg>
+  <header class="top" id="top">
+  <div class="wrap">
+    <a class="brand" href="./landing.html" aria-label="OpenCircuit home"><svg class="mark" viewBox="3 4 60 56" aria-hidden="true"><path fill="currentColor" d="M58 24.5V21.2L42.8 6H21.2L6 21.2v21.6L21.2 58h21.6L58 42.8v-3.3h-8L39.5 50h-15L14 39.5v-15L24.5 14h15L50 24.5z"/><circle class="dot" fill="currentColor" cx="54" cy="32" r="5.6"/><path class="bar" fill="currentColor" d="M50 24h8v16h-8z"/></svg><span>opencircuit</span></a>
+    <nav aria-label="Main">
+      <a href="./studio.html" aria-current="page">Studio</a><a href="./components.html">Parts</a><a href="./spec.html">Spec</a><a href="./mcp.html">Agents</a><a href="./docs.html">Docs</a><a href="https://github.com/castlemilk/opencircuit">GitHub</a>
+    </nav>
+    <a class="btn small" href="./index.html">Open the studio</a>
+    <button class="menu" type="button" aria-label="Menu" aria-expanded="false" aria-controls="top"><i></i></button>
+  </div>
+</header>
 
   <main>
     <!-- DARK OBSIDIAN HERO -->
@@ -86,27 +35,28 @@
       <div class="st-hero-inner">
         <div class="st-hero-copy">
           <a href="./landing.html#platform" class="st-back-link">← OpenCircuit platform</a>
-          <h1 id="st-hero-h" class="ts-title">One Rust CAD engine, browser or native</h1>
-          <p class="st-lead">
-            One Rust CAD and simulation engine compiled natively for macOS Metal, Linux Vulkan, and Windows DX12 — and directly to WebAssembly + WebGPU in your browser at 120 FPS.
-          </p>
+          <h1 id="st-hero-h" class="ts-title">The same studio, on your desk</h1>
+          <p class="st-lead">OpenCircuit runs in your browser, or as a native app on macOS, Windows and Linux. Both use the same engine and open the same files.</p>
           <div class="st-hero-actions">
-            <a href="./index.html" class="st-btn-light m-roll">Launch Browser Studio ↗</a>
-            <a href="#download" class="st-link-quiet">Download &amp; install native app ↓</a>
+            <a href="./index.html" class="st-btn-light m-roll">Open the studio</a>
+            <a href="#download" class="st-link-quiet">Get the desktop app</a>
           </div>
           <p class="st-detected" id="st-os-banner">Checking your platform…</p>
         </div>
 
         <figure class="st-hero-media">
-          <video id="st-hero-video" autoplay loop muted playsinline poster="./site/media/seam-studio-pbr.jpg" width="720" height="450">
-            <source src="./site/media/studio-live-flow.webm" type="video/webm" />
-            <source src="./site/media/studio-live-flow.mp4" type="video/mp4" />
-          </video>
+          <img src="./site/shots/desktop.webp" width="1600" height="1000" alt="The desktop app: a board in 3D in the middle, parts and nets on the left, the chosen part on the right and a live scope below" />
           <figcaption class="st-media-bar">
-            <span>Live wgpu viewport · 4-layer PWM driver with electron flow</span>
-            <button type="button" class="st-vid-toggle" data-video="st-hero-video">Pause clip</button>
+            <span>The desktop app: a PWM driver running, with current moving in its copper</span>
           </figcaption>
         </figure>
+      </div>
+    </section>
+
+    <section class="tour" aria-labelledby="tour-h">
+      <div class="wrap">
+        <h2 id="tour-h" style="margin-bottom: 36px">One bench, start to finish.</h2>
+        <div class="bench" id="bench"></div>
       </div>
     </section>
 
@@ -185,27 +135,27 @@
             <div class="st-ctrl-group">
               <p class="st-ctrl-label">Render optics (<code>S</code>)</p>
               <div class="st-pick-list" id="st-optic-picks" role="group" aria-label="Render optics">
-                <button type="button" class="st-pick active" data-img="./site/media/seam-studio-pbr.jpg" data-title="Studio PBR" data-note="Physically based matte solder mask, ENIG gold pads, specular metallic RF cans, and emissive HDR current pulses." aria-pressed="true">Studio PBR</button>
-                <button type="button" class="st-pick" data-img="./site/media/seam-xray-copper.jpg" data-title="Copper X-Ray" data-note="Translucent FR4 dielectric reveals inner power planes, buried vias, and keepout detour routing across all copper layers." aria-pressed="false">Copper X-Ray</button>
-                <button type="button" class="st-pick" data-img="./site/media/seam-thermal.jpg" data-title="Thermal IR" data-note="2D finite-element thermal field mapped directly onto board geometry from live component I²R power dissipation and RθJA." aria-pressed="false">Thermal IR</button>
-                <button type="button" class="st-pick" data-img="./site/media/seam-stipple.jpg" data-title="Technical Stipple" data-note="High-contrast hardware engraving pass built for datasheets, patent figures, and monochrome print documentation." aria-pressed="false">Technical Stipple</button>
-                <button type="button" class="st-pick" data-img="./site/media/seam-blueprint.jpg" data-title="Engineering Blueprint" data-note="Orthographic cyanotype drafting projection highlighting dimensions, silkscreen references, and pin grids." aria-pressed="false">Blueprint</button>
+                <button type="button" class="st-pick active" data-img="./site/board/views/studio.webp" data-title="Studio PBR" data-note="Physically based matte solder mask, ENIG gold pads, specular metallic RF cans, and emissive HDR current pulses." aria-pressed="true">Studio PBR</button>
+                <button type="button" class="st-pick" data-img="./site/board/views/xray.webp" data-title="Copper X-Ray" data-note="Translucent FR4 dielectric reveals inner power planes, buried vias, and keepout detour routing across all copper layers." aria-pressed="false">Copper X-Ray</button>
+                <button type="button" class="st-pick" data-img="./site/board/views/thermal.webp" data-title="Thermal IR" data-note="2D finite-element thermal field mapped directly onto board geometry from live component I²R power dissipation and RθJA." aria-pressed="false">Thermal IR</button>
+                <button type="button" class="st-pick" data-img="./site/board/views/stipple.webp" data-title="Technical Stipple" data-note="High-contrast hardware engraving pass built for datasheets, patent figures, and monochrome print documentation." aria-pressed="false">Technical Stipple</button>
+                <button type="button" class="st-pick" data-img="./site/board/views/blueprint.webp" data-title="Engineering Blueprint" data-note="Orthographic cyanotype drafting projection highlighting dimensions, silkscreen references, and pin grids." aria-pressed="false">Blueprint</button>
               </div>
             </div>
 
             <div class="st-ctrl-group">
               <p class="st-ctrl-label">Physical substrate (<code>B</code>)</p>
               <div class="st-pick-list" id="st-sub-picks" role="group" aria-label="Physical substrates">
-                <button type="button" class="st-pick" data-img="./site/media/sub-pcb.jpg" data-title="Multi-Layer FR4 PCB" data-note="1-to-6 layer rigid FR4 stackup with solder mask colors, GND copper pours, keepouts, and plated mounting holes." aria-pressed="false">FR4 PCB</button>
-                <button type="button" class="st-pick" data-img="./site/media/sub-breadboard.jpg" data-title="830-Tie Solderless Breadboard" data-note="Ivory ABS tie-strip matrix with color-coded power rails and 3D arched insulated jumper wires." aria-pressed="false">Breadboard</button>
-                <button type="button" class="st-pick" data-img="./site/media/sub-perfboard.jpg" data-title="Phenolic Perfboard" data-note="2.54mm through-hole protoboard with copper solder islands and point-to-point tinned jumpers." aria-pressed="false">Perfboard</button>
-                <button type="button" class="st-pick" data-img="./site/media/sub-flex.jpg" data-title="Polyimide Flex FPC" data-note="0.25mm amber Kapton flexible printed circuit substrate with curved copper trace relief." aria-pressed="false">Flex FPC</button>
+                <button type="button" class="st-pick" data-img="./site/board/views/studio.webp" data-title="Multi-Layer FR4 PCB" data-note="1-to-6 layer rigid FR4 stackup with solder mask colors, GND copper pours, keepouts, and plated mounting holes." aria-pressed="false">FR4 PCB</button>
+                <button type="button" class="st-pick" data-img="./site/board/views/breadboard.webp" data-title="830-Tie Solderless Breadboard" data-note="Ivory ABS tie-strip matrix with color-coded power rails and 3D arched insulated jumper wires." aria-pressed="false">Breadboard</button>
+                <button type="button" class="st-pick" data-img="./site/board/views/perfboard.webp" data-title="Phenolic Perfboard" data-note="2.54mm through-hole protoboard with copper solder islands and point-to-point tinned jumpers." aria-pressed="false">Perfboard</button>
+                <button type="button" class="st-pick" data-img="./site/board/views/flex.webp" data-title="Polyimide Flex FPC" data-note="0.25mm amber Kapton flexible printed circuit substrate with curved copper trace relief." aria-pressed="false">Flex FPC</button>
               </div>
             </div>
           </div>
 
           <figure class="st-viewer-stage">
-            <img id="st-stage-img" src="./site/media/seam-studio-pbr.jpg" alt="OpenCircuit Studio PBR hardware viewport" width="800" height="500" />
+            <img id="st-stage-img" src="./site/board/views/studio.webp" alt="OpenCircuit Studio PBR hardware viewport" width="800" height="500" />
             <figcaption>
               <strong id="st-stage-title">Studio PBR</strong>
               <span id="st-stage-note">Physically based matte solder mask, ENIG gold pads, specular metallic RF cans, and emissive HDR current pulses.</span>
@@ -236,13 +186,9 @@
               <a href="./spec.html#noise-probes" class="st-link-dark m-line">Spatial noise specification →</a>
             </div>
             <figure class="st-band-media">
-              <video id="st-dso-video" autoplay loop muted playsinline poster="./site/media/bench-macro-probe.jpg" width="640" height="400">
-                <source src="./site/media/dso-emc-bench.webm" type="video/webm" />
-                <source src="./site/media/dso-emc-bench.mp4" type="video/mp4" />
-              </video>
+              <img src="./site/shots/desktop-frequency.webp" width="1600" height="1000" loading="lazy" alt="The desktop app looking down on a board, with its frequency response below" />
               <figcaption class="st-media-bar">
-                <span>Live DSO capture + movable EMI probe near MOSFET gate</span>
-                <button type="button" class="st-vid-toggle" data-video="st-dso-video">Pause clip</button>
+                <span>The desktop app, with a sweep of gain and phase under the board</span>
               </figcaption>
             </figure>
           </article>
@@ -254,14 +200,14 @@
                 Define RF antenna keepouts, mechanical exclusions, and M2/M2.5/M3 mounting holes. OpenCircuit's octilinear detour router bends copper traces cleanly around <code>DRC-301</code> keepout boxes and verifies <code>DFM-302</code> annular ring clearances automatically.
               </p>
               <p>
-                Export production-ready RS-274X Gerbers, Excellon drill files, IPC-2581 rev B XML, STEP AP214 3D assemblies, KiCad <code>.kicad_pcb</code>, LCSC BOMs, and Pick-and-Place CSV directly from Studio or CLI.
+                Export RS-274X Gerbers, Excellon drill files, IPC-2581 rev B XML, STEP AP214 3D assemblies, KiCad <code>.kicad_pcb</code>, LCSC BOMs, and Pick-and-Place CSV directly from Studio or CLI.
               </p>
               <a href="./components.html" class="st-link-dark m-line">Explore 100 LCSC-mapped components →</a>
             </div>
             <figure class="st-band-media">
-              <img src="./site/media/keepout-detour-clean.jpg" alt="Octilinear PCB traces cleanly detouring around an RF keepout zone" width="640" height="400" loading="lazy" />
+              <img src="./site/shots/desktop-copper.webp" alt="The copper view: traces drawn alone, with the parts list below" width="1600" height="1000" loading="lazy" />
               <figcaption class="st-media-bar">
-                <span>DRC-301: 0 violations · Octilinear detour around RF keepout</span>
+                <span>Copper view: the parts fade and the traces stay</span>
               </figcaption>
             </figure>
           </article>
@@ -379,22 +325,21 @@
     </section>
   </main>
 
-  <footer class="st-foot">
-    <div class="st-foot-inner">
-      <a class="oc-brand" href="./landing.html">
-        <img src="./assets/brand/opencircuit-mark.svg" width="22" height="22" alt="" aria-hidden="true" />
-        <span>OpenCircuit</span>
-      </a>
-      <nav aria-label="Footer navigation">
-        <a href="./landing.html">Overview</a>
-        <a href="./studio.html">Studio &amp; Downloads</a>
-        <a href="./components.html">Components</a>
-        <a href="./spec.html">Spec</a>
-        <a href="./docs.html">Docs</a>
-        <a href="./mcp.html">Circuit MCP</a>
-        <a href="https://github.com/castlemilk/opencircuit" target="_blank" rel="noopener noreferrer">GitHub</a>
-      </nav>
+  <footer class="foot">
+  <div class="scene" aria-hidden="true"><canvas></canvas></div>
+  <div class="wrap">
+    <div><p class="big say">Close the circuit.</p><p>Free, open source and yours to change, under the MIT licence.</p><a class="btn" id="closer" href="./index.html">Open the studio</a></div>
+    <div class="cols">
+      <div><h3>Make</h3><ul><li><a href="./index.html">Browser studio</a></li><li><a href="./studio.html">Desktop app</a></li><li><a href="./components.html">Parts library</a></li></ul></div>
+      <div><h3>Connect</h3><ul><li><a href="./mcp.html">Agent tools</a></li><li><a href="./docs.html#sdks-gateway">Libraries</a></li><li><a href="./docs.html">REST and gRPC</a></li></ul></div>
+      <div><h3>Read</h3><ul><li><a href="./docs.html">Docs</a></li><li><a href="./spec.html">Spec</a></li><li><a href="https://github.com/castlemilk/opencircuit/blob/main/CHANGELOG.md">Changelog</a></li></ul></div>
+      <div><h3>Take part</h3><ul><li><a href="https://github.com/castlemilk/opencircuit">GitHub</a></li><li><a href="https://github.com/castlemilk/opencircuit/issues">Issues</a></li><li><a href="https://github.com/castlemilk/opencircuit/tree/main/docs/backlog">Backlog</a></li></ul></div>
     </div>
-  </footer>
+    <p class="fine"><span>MIT licence</span><span>v0.10.0-alpha.1</span><span>Set in Hubot Sans and Martian Mono</span></p>
+  </div>
+  <div class="room"></div>
+</footer>
+  <script type="module" src="./site/chrome.js"></script>
+<script type="module" src="./site/tour.js"></script>
 </body>
 </html>

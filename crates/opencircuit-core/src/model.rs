@@ -1665,9 +1665,20 @@ fn default_true() -> bool {
     true
 }
 
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RenderStage {
+    #[default]
+    Obsidian,
+    Gallery,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct RenderSettings {
     pub mode: RenderMode,
+    /// The room the board stands in: near black, or the white gallery used for print.
+    #[serde(default)]
+    pub stage: RenderStage,
     pub show_current_flow: bool,
     pub current_flow_intensity: f32,
     #[serde(default = "default_one_f32")]
@@ -1713,6 +1724,7 @@ impl Default for RenderSettings {
     fn default() -> Self {
         Self {
             mode: RenderMode::StudioPbr,
+            stage: RenderStage::default(),
             show_current_flow: true,
             current_flow_intensity: 1.0,
             flow_speed: 1.0,

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 )
 
@@ -85,6 +86,48 @@ func TestOpenAPIAndImpedanceAndHTTPMCP(t *testing.T) {
 		}
 		if diffRes["impact_class"] != "ELECTRICAL_CHANGE" {
 			t.Fatalf("expected ELECTRICAL_CHANGE impact_class, got %v", diffRes["impact_class"])
+		}
+
+		// 6. REST 13-format Artifact Export POST /api/v1/export (PDF, iBOM, KiCad sch, Canonical v2)
+		cases := []struct {
+			format     string
+			wantPrefix string
+			wantCT     string
+		}{
+			{format: "pdf", wantPrefix: "%PDF-1.4", wantCT: "application/pdf"},
+			{format: "ibom", wantPrefix: "<!DOCTYPE html>", wantCT: "text/html"},
+			{format: "kicad-sch", wantPrefix: "(kicad_sch", wantCT: "text/plain"},
+			{format: "canonical-v2", wantPrefix: "{", wantCT: "application/json"},
+		}
+		for _, tc := range cases {
+			body, _ := json.Marshal(map[string]string{"preset": "mosfet_led_driver", "format": tc.format})
+			recExp := httptest.NewRecorder()
+			mux.ServeHTTP(recExp, httptest.NewRequest(http.MethodPost, "/api/v1/export", bytes.NewReader(body)))
+			if recExp.Code != http.StatusOK {
+				t.Fatalf("expected 200 on POST /api/v1/export (%s), got %d: %s", tc.format, recExp.Code, recExp.Body.String())
+			}
+			if !strings.HasPrefix(recExp.Body.String(), tc.wantPrefix) {
+				t.Fatalf("format %s: expected body starting with %q", tc.format, tc.wantPrefix)
+			}
+			if !strings.Contains(recExp.Header().Get("Content-Type"), tc.wantCT) {
+				t.Fatalf("format %s: expected Content-Type containing %q, got %q", tc.format, tc.wantCT, recExp.Header().Get("Content-Type"))
+			}
+			sha := recExp.Header().Get("X-OpenCircuit-Sha256")
+			if len(sha) != 64 {
+				t.Fatalf("format %s: expected 64-hex X-OpenCircuit-Sha256 header, got %q", tc.format, sha)
+			}
+		}
+
+		// Invalid format and path traversal preset must be rejected with 400
+		recBadFmt := httptest.NewRecorder()
+		mux.ServeHTTP(recBadFmt, httptest.NewRequest(http.MethodPost, "/api/v1/export", bytes.NewReader([]byte(`{"preset":"mosfet_led_driver","format":"unknown_fmt"}`))))
+		if recBadFmt.Code != http.StatusBadRequest {
+			t.Fatalf("expected 400 on unknown export format, got %d", recBadFmt.Code)
+		}
+		recBadPreset := httptest.NewRecorder()
+		mux.ServeHTTP(recBadPreset, httptest.NewRequest(http.MethodPost, "/api/v1/export", bytes.NewReader([]byte(`{"preset":"../../etc/passwd","format":"pdf"}`))))
+		if recBadPreset.Code != http.StatusBadRequest {
+			t.Fatalf("expected 400 on path-traversal preset, got %d", recBadPreset.Code)
 		}
 	}
 }

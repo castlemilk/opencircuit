@@ -3,7 +3,9 @@ package api
 import (
 	"bufio"
 	"context"
+	"crypto/sha256"
 	"encoding/base64"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -261,6 +263,7 @@ func (g *GatewayAPI) RegisterRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("/api/v1/render", g.handleRender)
 	mux.HandleFunc("/api/v1/impedance", g.handleImpedance)
 	mux.HandleFunc("/api/v1/diff", g.handleDiff)
+	mux.HandleFunc("/api/v1/export", g.handleExport)
 	mux.HandleFunc("/api/v1/mcp/tools/", g.handleRESTToolCall)
 }
 
@@ -1012,6 +1015,7 @@ func buildOpenAPISpec() map[string]any {
 			"/api/v1/render":          map[string]any{"post": map[string]any{"summary": "Render stylized 3D hardware PNG snapshot"}},
 			"/api/v1/impedance":       map[string]any{"post": map[string]any{"summary": "IPC-2141 Microstrip/Stripline impedance & IPC-2221 ampacity calculator"}},
 			"/api/v1/diff":            map[string]any{"post": map[string]any{"summary": "Structural Hardware ECO Diff & Dual RFC-8785 hash impact report (JSON or PR Markdown)"}},
+			"/api/v1/export":          map[string]any{"post": map[string]any{"summary": "Export any of 13 production hardware artifacts (PDF print pack, iBOM HTML, Schematic/Assembly SVGs, KiCad 8/9, SPICE, STEP AP214, IPC-2581, BOM CSV, CAM ZIP, Canonical v2) with X-OpenCircuit-Sha256 provenance"}},
 			"/api/v1/mcp/tools/{tool}": map[string]any{"post": map[string]any{"summary": "Invoke any of the 25 OpenCircuit MCP EDA tools over plain REST JSON (auto-broadcasts live SSE sync to 3D Studio)"}},
 			"/collab/stream":          map[string]any{"get": map[string]any{"summary": "SSE stream for real-time collaborative design rooms"}},
 			"/collab/broadcast":       map[string]any{"post": map[string]any{"summary": "Broadcast YAML/selection update to collaborators"}},
@@ -1056,23 +1060,18 @@ func (g *GatewayAPI) handleDiff(w http.ResponseWriter, r *http.Request) {
 
 	resolveArg := func(preset, src, stem string) (string, error) {
 		if strings.TrimSpace(src) != "" {
-			ext := ".yaml"
-			tr := strings.TrimSpace(src)
-			if strings.HasPrefix(tr, "(kicad_sch") {
-				ext = ".kicad_sch"
-			} else if strings.HasPrefix(tr, "(kicad_pcb") {
-				ext = ".kicad_pcb"
-			} else if strings.Contains(strings.ToUpper(tr), ".SUBCKT") {
-				ext = ".cir"
-			}
+			ext := detectCircuitSourceExt(src)
 			p := filepath.Join(tmpDir, stem+ext)
 			if err := os.WriteFile(p, []byte(src), 0o600); err != nil {
 				return "", err
 			}
 			return p, nil
 		}
-		if strings.TrimSpace(preset) != "" {
-			return strings.TrimSpace(preset), nil
+		if p := strings.TrimSpace(preset); p != "" {
+			if !isSafePresetID(p) {
+				return "", fmt.Errorf("invalid %s_preset id", stem)
+			}
+			return p, nil
 		}
 		return "", fmt.Errorf("missing %s_preset or %s_source", stem, stem)
 	}
@@ -1112,6 +1111,155 @@ func (g *GatewayAPI) handleDiff(w http.ResponseWriter, r *http.Request) {
 	_, _ = w.Write(out)
 }
 
+func isSafePresetID(s string) bool {
+	if s == "" || len(s) > 96 {
+		return false
+	}
+	for _, r := range s {
+		if !((r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') || (r >= '0' && r <= '9') || r == '_' || r == '-') {
+			return false
+		}
+	}
+	return true
+}
+
+func detectCircuitSourceExt(src string) string {
+	tr := strings.TrimSpace(src)
+	if strings.HasPrefix(tr, "(kicad_sch") {
+		return ".kicad_sch"
+	}
+	if strings.HasPrefix(tr, "(kicad_pcb") {
+		return ".kicad_pcb"
+	}
+	if strings.Contains(strings.ToUpper(tr), ".SUBCKT") {
+		return ".cir"
+	}
+	return ".yaml"
+}
+
+type exportFormatSpec struct {
+	cliFormat   string
+	contentType string
+	ext         string
+}
+
+var exportFormatTable = map[string]exportFormatSpec{
+	"pdf":           {cliFormat: "pdf", contentType: "application/pdf", ext: "printpack.pdf"},
+	"printpack-pdf": {cliFormat: "pdf", contentType: "application/pdf", ext: "printpack.pdf"},
+	"printpack":     {cliFormat: "pdf", contentType: "application/pdf", ext: "printpack.pdf"},
+	"ibom":          {cliFormat: "ibom", contentType: "text/html; charset=utf-8", ext: "ibom.html"},
+	"ibom-html":     {cliFormat: "ibom", contentType: "text/html; charset=utf-8", ext: "ibom.html"},
+	"schematic-svg": {cliFormat: "schematic-svg", contentType: "image/svg+xml; charset=utf-8", ext: "schematic.svg"},
+	"sch-svg":       {cliFormat: "schematic-svg", contentType: "image/svg+xml; charset=utf-8", ext: "schematic.svg"},
+	"assembly-svg":  {cliFormat: "assembly-svg", contentType: "image/svg+xml; charset=utf-8", ext: "assembly.svg"},
+	"asm-svg":       {cliFormat: "assembly-svg", contentType: "image/svg+xml; charset=utf-8", ext: "assembly.svg"},
+	"kicad-sch":     {cliFormat: "kicad-sch", contentType: "text/plain; charset=utf-8", ext: "kicad_sch"},
+	"kicad_sch":     {cliFormat: "kicad-sch", contentType: "text/plain; charset=utf-8", ext: "kicad_sch"},
+	"kicad-pcb":     {cliFormat: "kicad-pcb", contentType: "text/plain; charset=utf-8", ext: "kicad_pcb"},
+	"kicad_pcb":     {cliFormat: "kicad-pcb", contentType: "text/plain; charset=utf-8", ext: "kicad_pcb"},
+	"spice":         {cliFormat: "spice", contentType: "text/plain; charset=utf-8", ext: "cir"},
+	"cir":           {cliFormat: "spice", contentType: "text/plain; charset=utf-8", ext: "cir"},
+	"spice-subckt":  {cliFormat: "spice-subckt", contentType: "text/plain; charset=utf-8", ext: "subckt.cir"},
+	"subckt":        {cliFormat: "spice-subckt", contentType: "text/plain; charset=utf-8", ext: "subckt.cir"},
+	"step":          {cliFormat: "step", contentType: "model/step; charset=utf-8", ext: "step"},
+	"ap214":         {cliFormat: "step", contentType: "model/step; charset=utf-8", ext: "step"},
+	"ipc2581":       {cliFormat: "ipc2581", contentType: "application/xml; charset=utf-8", ext: "ipc2581.xml"},
+	"xml":           {cliFormat: "ipc2581", contentType: "application/xml; charset=utf-8", ext: "ipc2581.xml"},
+	"bom":           {cliFormat: "bom", contentType: "text/csv; charset=utf-8", ext: "bom.csv"},
+	"bom-csv":       {cliFormat: "bom", contentType: "text/csv; charset=utf-8", ext: "bom.csv"},
+	"cam-zip":       {cliFormat: "cam-zip", contentType: "application/zip", ext: "fab_cam.zip"},
+	"gerber-zip":    {cliFormat: "cam-zip", contentType: "application/zip", ext: "fab_cam.zip"},
+	"fab-zip":       {cliFormat: "cam-zip", contentType: "application/zip", ext: "fab_cam.zip"},
+	"canonical-v2":  {cliFormat: "canonical-v2", contentType: "application/json; charset=utf-8", ext: "canonical.v2.json"},
+	"canonical":     {cliFormat: "canonical-v2", contentType: "application/json; charset=utf-8", ext: "canonical.v2.json"},
+}
+
+// POST /api/v1/export — Export any of the 13 production hardware artifacts with SHA-256 provenance header.
+// Accepts JSON `{ "preset"?: string, "source"?: string, "format": string, "filename"?: string }`.
+func (g *GatewayAPI) handleExport(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	var req struct {
+		Preset   string `json:"preset"`
+		Source   string `json:"source"`
+		Format   string `json:"format"`
+		Filename string `json:"filename"`
+	}
+	if err := json.NewDecoder(io.LimitReader(r.Body, 4<<20)).Decode(&req); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid json body: " + err.Error()})
+		return
+	}
+	fmtKey := strings.ToLower(strings.TrimSpace(req.Format))
+	if fmtKey == "" {
+		fmtKey = "pdf"
+	}
+	spec, ok := exportFormatTable[fmtKey]
+	if !ok {
+		writeJSON(w, http.StatusBadRequest, map[string]string{
+			"error": fmt.Sprintf("unsupported export format %q; expected one of: pdf, ibom, schematic-svg, assembly-svg, kicad-sch, kicad-pcb, spice, spice-subckt, step, ipc2581, bom, cam-zip, canonical-v2", req.Format),
+		})
+		return
+	}
+	bin := discoverEngineBinary()
+	if bin == "" {
+		writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "opencircuit-engine binary not found"})
+		return
+	}
+	tmpDir, err := os.MkdirTemp("", "oc-api-export-*")
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		return
+	}
+	defer os.RemoveAll(tmpDir)
+
+	var targetArg string
+	stem := "opencircuit"
+	if strings.TrimSpace(req.Source) != "" {
+		p := filepath.Join(tmpDir, "input"+detectCircuitSourceExt(req.Source))
+		if err := os.WriteFile(p, []byte(req.Source), 0o600); err != nil {
+			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+			return
+		}
+		targetArg = p
+	} else if p := strings.TrimSpace(req.Preset); p != "" {
+		if !isSafePresetID(p) {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid preset id"})
+			return
+		}
+		targetArg = p
+		stem = p
+	} else {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "missing preset or source"})
+		return
+	}
+	if fn := strings.TrimSpace(req.Filename); isSafePresetID(fn) {
+		stem = fn
+	}
+
+	outPath := filepath.Join(tmpDir, "artifact."+spec.ext)
+	cmdOut, err := exec.CommandContext(r.Context(), bin, "export", targetArg, "--format", spec.cliFormat, "-o", outPath).CombinedOutput()
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": strings.TrimSpace(string(cmdOut))})
+		return
+	}
+	artifactBytes, err := os.ReadFile(outPath)
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "failed reading exported artifact: " + err.Error()})
+		return
+	}
+	sum := sha256.Sum256(artifactBytes)
+	digest := hex.EncodeToString(sum[:])
+
+	w.Header().Set("Content-Type", spec.contentType)
+	w.Header().Set("Content-Disposition", fmt.Sprintf(`attachment; filename="%s.%s"`, stem, spec.ext))
+	w.Header().Set("X-OpenCircuit-Sha256", digest)
+	w.Header().Set("X-OpenCircuit-Format", spec.cliFormat)
+	w.WriteHeader(http.StatusOK)
+	_, _ = w.Write(artifactBytes)
+}
+
 func (g *GatewayAPI) handleDocs(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.WriteHeader(http.StatusOK)
@@ -1135,6 +1283,7 @@ code{padding:2px 5px} pre{padding:12px;overflow:auto}
 <div class="row"><span class="m">POST</span><code>/api/v1/simulate</code><span>Run MNA DC / Transient / AC simulation</span></div>
 <div class="row"><span class="m">POST</span><code>/api/v1/impedance</code><span>IPC-2141 Microstrip/Stripline Z0 &amp; Zdiff calculator</span></div>
 <div class="row"><span class="m">POST</span><code>/api/v1/diff</code><span>Structural Hardware ECO Diff &amp; dual RFC-8785 hash impact report (JSON / Markdown)</span></div>
+<div class="row"><span class="m">POST</span><code>/api/v1/export</code><span>Export 13 production hardware formats (PDF, iBOM, Schematic/Assembly SVGs, KiCad 8/9, SPICE, STEP, IPC-2581, BOM, CAM ZIP, Canonical v2) + SHA-256 provenance</span></div>
 <div class="row"><span class="m">POST</span><code>/opencircuit.v1.CircuitService/*</code><span>Native Connect-RPC / gRPC-Web Protobuf services</span></div>
 <h3>Native Stdio MCP Config (Claude Desktop / Cursor / Antigravity)</h3>
 <pre>{

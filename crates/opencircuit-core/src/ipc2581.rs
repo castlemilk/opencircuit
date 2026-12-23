@@ -5,6 +5,7 @@
 use crate::copper::{copper_items, resolve_pours, ItemKind};
 use crate::export::generate_bom;
 use crate::model::*;
+use crate::pads::{board_holes, HoleKind};
 use crate::stackup::build_default_stackup;
 use std::fmt::Write;
 
@@ -59,7 +60,14 @@ pub fn export_ipc2581_xml(circuit: &Circuit) -> String {
     for (name, _) in &layers {
         let _ = writeln!(out, r#"    <LayerRef name="{name}"/>"#);
     }
-    let _ = writeln!(out, r#"    <LayerRef name="DRILL_PLATED"/>"#);
+    let holes = board_holes(circuit);
+    let mut drill_layers = vec![("DRILL_PLATED", true)];
+    if holes.iter().any(|h| !h.plated) {
+        drill_layers.push(("DRILL_NONPLATED", false));
+    }
+    for (name, _) in &drill_layers {
+        let _ = writeln!(out, r#"    <LayerRef name="{name}"/>"#);
+    }
     let _ = writeln!(out, r#"    <BomRef name="MAIN_BOM"/>"#);
     let _ = writeln!(out, r#"  </Content>"#);
 
@@ -96,7 +104,9 @@ pub fn export_ipc2581_xml(circuit: &Circuit) -> String {
         };
         let _ = writeln!(out, r#"      <Layer name="{name}" layerFunction="SIGNAL" side="{side}" polarity="POSITIVE"/>"#);
     }
-    let _ = writeln!(out, r#"      <Layer name="DRILL_PLATED" layerFunction="DRILL" side="ALL" polarity="POSITIVE"/>"#);
+    for (name, _) in &drill_layers {
+        let _ = writeln!(out, r#"      <Layer name="{name}" layerFunction="DRILL" side="ALL" polarity="POSITIVE"/>"#);
+    }
 
     // Physical Stackup
     let _ = writeln!(
@@ -211,19 +221,31 @@ pub fn export_ipc2581_xml(circuit: &Circuit) -> String {
         let _ = writeln!(out, r#"        </LayerFeature>"#);
     }
 
-    // Drill Holes (Vias)
-    let _ = writeln!(out, r#"        <LayerFeature layerRef="DRILL_PLATED">"#);
-    for via in &circuit.vias {
-        let _ = writeln!(
-            out,
-            r#"          <Set net="{}"><Hole name="VIA" diameter="{:.3}" platingStatus="PLATED" x="{:.3}" y="{:.3}"/></Set>"#,
-            xml_esc(&via.net_name),
-            via.drill_diameter_mm,
-            via.position_mm.x,
-            -via.position_mm.y,
-        );
+    // Drill Holes: the same holes as the Excellon files, plated and unplated on layers of their own.
+    for (name, plated) in &drill_layers {
+        let _ = writeln!(out, r#"        <LayerFeature layerRef="{name}">"#);
+        for h in holes.iter().filter(|h| h.plated == *plated) {
+            let kind = match h.kind {
+                HoleKind::Via => "VIA",
+                HoleKind::Lead | HoleKind::ConnectorPin => "PIN",
+                HoleKind::Mounting => "MOUNTING",
+            };
+            let status = match (h.kind, h.plated) {
+                (HoleKind::Via, _) => "VIA",
+                (_, true) => "PLATED",
+                (_, false) => "NONPLATED",
+            };
+            let _ = writeln!(
+                out,
+                r#"          <Set net="{}"><Hole name="{kind}" diameter="{:.3}" platingStatus="{status}" x="{:.3}" y="{:.3}"/></Set>"#,
+                xml_esc(&h.net),
+                h.drill_mm,
+                h.position_mm.x,
+                -h.position_mm.y,
+            );
+        }
+        let _ = writeln!(out, r#"        </LayerFeature>"#);
     }
-    let _ = writeln!(out, r#"        </LayerFeature>"#);
 
     let _ = writeln!(out, r#"      </Step>"#);
     let _ = writeln!(out, r#"    </CadData>"#);

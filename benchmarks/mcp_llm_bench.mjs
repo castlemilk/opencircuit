@@ -600,7 +600,7 @@ assertions:
         sc.board.cutouts === 1 &&
         sc.board.zones === 2 &&
         sc.assertions.all_passed === true &&
-        files.length === 11;
+        files.length === 12;
       return {
         ok,
         drc_errors: sc.drc_errors,

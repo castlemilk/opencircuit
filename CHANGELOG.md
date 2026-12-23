@@ -19,6 +19,19 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 ### Added — Net-by-net copper check
 - `audit_copper` reports shorts, open nets, holes drilled through copper, unresolved copper and gaps below the rules. Design sign-off, the system dossier, the MCP `cam_manifest` and `preflight_cam_export_strict` use it, and a fab archive for an unsafe board carries `*.DO_NOT_FABRICATE.txt`.
 
+### Fixed — Every hole and pad reaches the fabrication files at its real size
+- **One list of pads and holes** (`opencircuit-core::pads`): Gerber copper, mask, paste, Excellon, IPC-2581, KiCad and the copper check all read it.
+- **Drills**: every via was drilled at 0.30 mm, every lead at 0.90 mm, and every mounting hole at the size of the first one. The drill file now has one tool for each diameter in the design. TO-220 leads get 1.10 mm and two-pin terminals 1.50 mm.
+- **Unplated holes** have their own file, `*.npth.drl`, which holds `plated: false` mounting holes and the four default corner holes. They used to be in the plated file.
+- **Connectors**: JST-XH, 2.54 mm headers and 5.08 mm screw terminals now get pads, mask openings and holes. Micro-Fit, USB-C, XT60, SMA and custom connectors depend on the exact part, so they get none and block sign-off. JST-XH pitch is 2.50 mm (was 2.54).
+- **Mask and rings**: testpoints and plated mounting holes get their mask openings, and plated mounting holes their copper ring. Pads over 5 mm are no longer cut down to 5 mm.
+- **KiCad**: rotated parts were turned the wrong way in both directions, pads and drills had one fixed size, and testpoints, corner holes and nets used only by a connector were missing. Mounting holes and testpoints now import as such, not as resistors.
+- **IPC-2581** lists every hole, plated and unplated, instead of vias alone.
+- The assembly drawing and PDF show connector rows along the axis the holes use.
+
+### Added — Drill check
+- `audit_copper` reads the drill files back and compares every hole with the design: place, diameter, plating, none missing and none extra. It also reports plated holes without a ring and holes that cut into each other. Any of these blocks fabrication (`hole_faults`).
+
 ---
 
 ## [0.10.0-alpha.1] — 2026-12-22 (Pre-Release)

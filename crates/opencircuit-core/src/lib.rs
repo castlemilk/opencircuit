@@ -18,6 +18,7 @@ pub mod kicad;
 pub mod layout;
 pub mod library;
 pub mod model;
+pub mod pads;
 pub mod pdf_export;
 pub mod perf;
 pub mod presets;
@@ -36,7 +37,7 @@ pub use copper::{
 };
 pub use cam::{
     build_fab_zip_bytes, build_zip_from_entries, export_board_obj, export_excellon_drill,
-    export_gerber_copper,
+    export_excellon_drill_unplated, export_gerber_copper,
     export_gerber_outline, export_gerber_paste, export_gerber_silkscreen,
     export_gerber_soldermask, export_harness_wirelist_csv, export_pick_and_place_csv,
     export_testpoints_csv,
@@ -89,6 +90,7 @@ pub use layout::{
 };
 pub use library::{default_footprint_for, default_pins_for, format_si, make_component, parse_si_value};
 pub use model::*;
+pub use pads::{board_holes, board_pads, check_drill_files, connector_without_pads, BoardHole, BoardPad, HoleKind, PadOwner};
 pub use pdf_export::export_print_pack_pdf;
 pub use perf::{
     build_stress_circuit, compare_benchmarks, compare_benchmarks_with_threshold,
@@ -234,7 +236,7 @@ nets:
         let mut c = load_preset("mosfet_led_driver").unwrap();
         c.board.gnd_copper_pour = true;
         let pkg = generate_cam_package(&c);
-        assert_eq!(pkg.files.len(), 11); // 4L board: .gtl, .g1l, .g2l, .gbl + mask/silk/paste/outline/drl/cpl
+        assert_eq!(pkg.files.len(), 12); // 4L board: .gtl, .g1l, .g2l, .gbl + mask/silk/paste/outline/drl/npth.drl/cpl
         assert!(pkg.files.iter().any(|f| f.filename.ends_with(".g1l")));
         assert!(pkg.files.iter().any(|f| f.filename.ends_with(".g2l")));
         let gtl = pkg.files.iter().find(|f| f.filename.ends_with(".gtl")).unwrap();

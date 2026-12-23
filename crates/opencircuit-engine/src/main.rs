@@ -54,9 +54,12 @@ enum Commands {
         target: String,
         #[arg(short, long, default_value = "render.png")]
         out: PathBuf,
-        /// studio | thermal | xray | blueprint
+        /// studio | thermal | xray | blueprint | stipple
         #[arg(long, default_value = "studio")]
         mode: String,
+        /// obsidian (near-black room) | gallery (white paper)
+        #[arg(long, default_value = "obsidian")]
+        stage: String,
         #[arg(long, default_value_t = 1280)]
         width: u32,
         #[arg(long, default_value_t = 720)]
@@ -737,6 +740,7 @@ async fn main() -> Result<()> {
             target,
             out,
             mode,
+            stage,
             width,
             height,
             sim_time_s,
@@ -760,12 +764,21 @@ async fn main() -> Result<()> {
 
             let settings = core::RenderSettings {
                 mode: render_mode,
+                stage: match stage.to_ascii_lowercase().as_str() {
+                    "gallery" | "light" => core::RenderStage::Gallery,
+                    _ => core::RenderStage::Obsidian,
+                },
                 show_thermal_overlay: thermal_overlay,
                 width_px: width,
                 height_px: height,
                 ..Default::default()
             };
-            let cam = OrbitCamera::preset_iso();
+            let cam = OrbitCamera::fit_board(
+                circuit.board.width_mm as f32,
+                circuit.board.height_mm as f32,
+                width as f32 / height.max(1) as f32,
+                circuit.board.thickness_mm as f32,
+            );
             let mut renderer = HeadlessRenderer::new(width, height)?;
             let png = renderer.render_png(&circuit, Some(&frame), &cam, &settings, sim_time_s as f32)?;
             if let Some(parent) = out.parent() {

@@ -48,6 +48,7 @@ mod browser {
     #[derive(Deserialize)]
     struct RenderPatch {
         mode: Option<RenderMode>,
+        stage: Option<RenderStage>,
         show_current_flow: Option<bool>,
         current_flow_intensity: Option<f32>,
         flow_speed: Option<f32>,
@@ -419,6 +420,9 @@ mod browser {
                 .map_err(|e| JsValue::from_str(&e.to_string()))?;
             if let Some(m) = patch.mode {
                 self.render_settings.mode = m;
+            }
+            if let Some(v) = patch.stage {
+                self.render_settings.stage = v;
             }
             if let Some(v) = patch.show_current_flow {
                 self.render_settings.show_current_flow = v;

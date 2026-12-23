@@ -74,11 +74,12 @@ OpenCircuit combines a SPICE-grade Modified Nodal Analysis (MNA) physics engine,
 | **Component DSO & Signal Sampler (`web/dso.js`)** | Click any 3D/2D component to smoothly glide the camera, illuminate a vermilion focus reticle + connected copper current paths, and open a triggered Digital Storage Oscilloscope (`CH1 V`, `CH2 mA`, optional `CH3 Reference Net`), interactive hover/drag sample scrubber (`t`, `V`, `mA`, `mW`, `Δt`, `f`, `ΔV`), **live Hann-windowed FFT harmonic spectrum & THD % analyzer**, and adaptive device characteristic graphs (MOSFET/BJT I–V load line, LED Shockley curve, CMOS Logic Analyzer, Op-Amp Bode, RLC Lissajous, Resistor thermal derating). |
 | **Stylized Multi-Pass `wgpu` Renderer (`opencircuit-render`)** | Shared native (Metal/Vulkan/DX12) and browser (WebGPU/WebGL2) HDR pipeline with 5 real-time shader modes: **Studio PBR**, **Monograph Stipple** (ordered 4×4 Bayer halftone + normal crease ink), **Thermal Vision** (FLIR Inferno + isotherms + Gaussian board heat diffusion), **X-Ray Copper**, and **Technical Blueprint**, plus animated directional current streamlines with real-time flow velocity & density controls and 3D Layer Stackup Explode. |
 | **PCB Layout, Keepout-Aware Routing & DFM (`opencircuit-core`)** | Full **Undo/Redo history (`Cmd+Z` / `Cmd+Shift+Z`)**, interactive 3D component drag-and-move (`0.5mm` snap grid), **first-class `KeepoutZone` (RF Antenna / Copper / Courtyard / Thermal) & plated/NPTH `MountingHole` primitives**, **Keepout-Aware Octilinear Detour Autorouter** (automatically detours traces and GND vias around `RfAntenna`/`CopperKeepout` exclusion zones to achieve 0 `DRC-301` violations), **interactive 45° manual routing + mid-route via drop (`V`)**, **coupled 90Ω/100Ω differential pairs**, **45° serpentine length-matching meander trombones**, **push-and-shove clearance detour**, **Polygon GND Copper Pour + 4-spoke thermal reliefs**, interactive 2D schematic pin-to-pin wiring, 4 placement optimizers, **configurable Design Rule Constraint Matrix** (`DRC-301` keepout intrusion, `DFM-302` mounting clearance, trace clearances, acid-trap `<85°`, mask slivers, annular rings, power net-class widths), Hammerstad $Z_0$, and IPC-2221 ampacity checks. |
-| **Manufacturing CAM, MCAD, ECO & Interop (`opencircuit-core`, `server/`)** | **ISO-10303-21 STEP AP214 (`.step`)** solid BREP mechanical CAD export, **3D Mechanical Enclosure Fit & ceiling collision checker**, **IPC-2581 Rev B unified XML**, 9-file Gerber/Drill/CPL + **1-click PKZIP Fab Bundle**, Wavefront `.obj` export, **KiCad 6/7/8 `.kicad_pcb` & Altium ASCII `.PcbDoc` importers**, **SPICE `.MODEL`/`.SUBCKT` silicon importer**, **hierarchical sub-circuit blocks**, **Hardware ECO Diff & baseline revert**, **distributor BOM volume economics**, and **real-time SSE collaborative rooms** on Connect-Go. |
-| **APIs & Multi-Language SDKs** | Canonical Protobuf schema (`proto/opencircuit/v1/`) linted with **Buf**, served via **Connect-Go** (`HTTP/1.1`, `HTTP/2`, `gRPC`, `gRPC-Web`, `Connect JSON`) proxying to the Rust `tonic` gRPC core engine, with idiomatic SDKs in **YAML**, **TypeScript**, **Go**, and **Python**. |
-| **Benchmarks, Instrumentation & Profiling (`opencircuit-core::perf`, `opencircuit-engine bench/profile`)** | Statistical release benchmark suite (`task bench`, `task bench:save`, `task bench:compare`) across MNA simulation (including a 52-component stress board), FEM/RF, 3D mesh generation, layout, DRC & CAM with automated regression diffing and bottleneck detection; **Perfetto / Chrome Trace JSON** export (`task profile`, compatible with `ui.perfetto.dev`); zero-alloc in-place MNA LU solver, persistent reusable GPU vertex/index buffers, fast in-place telemetry vertex patching (`6.4×` faster live updates, `120 FPS` at `<5%` 60Hz budget in WebGPU), and a live in-browser **Engine Profiler HUD (`P`)** with 120-frame stacked flamegraph & 1-click trace download. |
-| **Performance Lab, Scope Bench & Altium Precision UX (`opencircuit-sim::performance`, `web/`)** | Holistic **Circuit Performance & Experiment Lab** (`Perf` tab): Health/Efficiency/Thermal/EMC KPI scorecards, **Baseline A ↔ Live B** what-if snapshot diff & 1-click restore, clickable sorted **Power & Thermal Dissipation Waterfall**, logarithmic **AC Bode Gain & Phase** analyzer, actionable **Engineering Insights**, collapsible 4-channel synchronized **Multi-Channel Logic & Analog Scope Bench (`S`)**, **Shift+Click Multi-Select Altium Align & Distribute Bar**, **Right-Click Shadcn Context Menu**, movable first-class **Noise & EMC Emitter Components**, and **IPC-2141 Microstrip/Stripline Controlled Impedance Calculator**. |
-| **Native MCP Server, REST API & OpenAPI 3.1 (`opencircuit-engine mcp`, `server/`)** | First-class **Model Context Protocol (MCP 2025-03-26)** stdio server (`opencircuit-engine mcp` / `task mcp`) exposing **20 native Rust EDA tools** (including `add_keepout_zone`, `add_mounting_hole`, `auto_fix_drc`, `convert_datasheet`, `export_design_review`), workspace resources & audit prompts — plus Connect-Go Gateway endpoints: Streamable HTTP MCP (`POST /mcp`), REST JSON API (`/api/v1/*`), OpenAPI 3.1 schema (`/openapi.json`), bidirectional SSE live sync into the 3D WebGPU Studio, and an in-Studio **MCP & API Connect Modal** with live JSON-RPC tool testing. |
+| **Manufacturing CAM, Print Packs, MCAD & Bidirectional CAD Interop (`opencircuit-core`, `server/`)** | **Zero-Dependency 3-Page ISO-32000 PDF 1.4 Print Pack** (Sheet 1 Electrical Schematic + Sheet 2 PCB Assembly + Sheet 3 BOM & full 64-hex RFC-8785 Provenance), **ISO-7200 Schematic & Assembly `.SVG` print sheets**, **Bidirectional KiCad 8/9 `.kicad_sch` + `.kicad_pcb`** S-expression import/export, **Hierarchical SPICE `.SUBCKT` import/export & multi-board `.system.cir`**, **ISO-10303-21 STEP AP214 (`.step`)** single & multi-board mechanical assemblies, **IPC-2581 Rev B XML**, **Interactive RS-274X Gerber & Excellon Drill 2D Layer Viewer**, Altium ASCII `.PcbDoc` importer, Hardware ECO Diff, and real-time SSE collaborative rooms on Connect-Go. |
+| **Multi-Board System Assemblies & Hardware Verification (`opencircuit_system: v1`)** | Declarative multi-board assemblies with **3D Stacked Mezzanine View** (knurled M3 brass standoffs, AWG-scaled IEC-60757 3D Bezier cables, translucent CNC enclosure cage, interactive 3D picking & 1-click board drill-down), **5-Gate System Verification (`Board DRC`, `SYS-501` polarity/mating, `SYS-502` temperature-compensated ASTM B258 IR drop & ampacity, `SYS-503` 3D enclosure fit, `SYS-504` coupled MNA cavity thermal & airflow physics)**, unified System BOM + Wirelist CSV, 5-gate Markdown Sign-Off Dossier, and a **45-file deterministic Release `.ZIP`** audited by `SHA256SUMS.txt`. |
+| **APIs, CLI & Multi-Language SDKs** | Canonical Protobuf schema (`proto/opencircuit/v1/`) linted with **Buf**, served via **Connect-Go** (`HTTP/1.1`, `HTTP/2`, `gRPC`, `gRPC-Web`, `Connect JSON`) with embedded SQLite WAL persistence proxying to the Rust `tonic` gRPC core engine, unified CLI (`opencircuit-engine export` across 12 formats + `opencircuit-engine system verify|step|spice|dossier|release-zip`), and idiomatic SDKs (`CircuitBuilder` + `SystemBuilder`) in **YAML**, **TypeScript**, **Go**, and **Python**. |
+| **Benchmarks, Instrumentation & Native Cuttlefish CI (`opencircuit-core::perf`, `cuttlefish.yaml`)** | **30-benchmark statistical release suite** (`Loop-5`, `benchmarks/baseline.json` + `benchmarks/BENCHMARK_REPORT.md`) across MNA simulation (up to 102-part stress boards), PVT/Cpk, FEM/RF, 3D single/multi-board mesh gen, layout, DRC, PDF/SVG/KiCad/SPICE/CAM exports, and 45-file System Release `.ZIP` (`12.3 ms` P50) with **0 critical anomalies**; Perfetto Chrome Trace export; live in-browser Engine Profiler HUD (`P`); and a native **Cuttlefish CI** pipeline (`cuttlefish.yaml`) + self-hosted Cuttlefish GitHub Actions gates. |
+| **Performance Lab, Scope Bench & Altium Precision UX (`opencircuit-sim::performance`, `web/`)** | Holistic **Circuit Performance & Experiment Lab** (`Perf` tab) + **PVT Corner Table & 12-Bin Monte Carlo Cpk Histogram**, **Baseline A ↔ Live B** snapshot diff, **4-channel synchronized Scope Bench (`S`)**, interactive **2D Schematic symbol dragging, live rubber-band pin wiring & `R`/`Esc` ergonomics**, **Shift+Click Multi-Select Altium Align & Distribute Bar**, **Right-Click Shadcn Context Menu**, movable **Noise & EMC Emitter Components**, and **IPC-2141 Controlled Impedance Calculator**. |
+| **Native MCP Server, REST API & OpenAPI 3.1 (`opencircuit-engine mcp`, `server/`)** | First-class **Model Context Protocol (MCP 2025-03-26)** stdio server (`opencircuit-engine mcp` / `task mcp`) exposing **25 native Rust EDA tools** verified end-to-end by a **20-brief MCP Hardware Synthesis Benchmark** (`100% pass`, `5.8 ms/brief` avg) — plus Connect-Go Streamable HTTP MCP (`POST /mcp`), REST API (`/api/v1/*`), OpenAPI 3.1 (`/openapi.json`), and bidirectional SSE live sync into the 3D WebGPU Studio. |
 | **Product Landing Page & Engineering Docs (`web/landing.html`, `web/docs.html`)** | Editorial product overview at `/landing` (interactive 5-shader & 4-substrate preview, scroll-driven Studio PBR ↔ X-Ray Copper seam, live WebGPU WebM/MP4 clips, release benchmark table, and 5-language SDK/MCP workbench) and a searchable 3-column Engineering Documentation Portal at `/docs` covering quickstart, engine internals, YAML DSL, `ocspec/v1`, MNA/DSO/EMC, keepout DRC/CAM, SDKs, MCP, and browser memory profiling. |
 
 ---
@@ -141,7 +142,7 @@ Active local endpoints:
 ### Connect AI Agents via Model Context Protocol (MCP)
 
 ```bash
-# Run the native Rust MCP JSON-RPC 2.0 server over stdio (15 tools + resources + prompts):
+# Run the native Rust MCP JSON-RPC 2.0 server over stdio (25 tools + resources + prompts):
 task mcp
 ```
 
@@ -172,22 +173,38 @@ task up
 task test
 ```
 
+### Unified CLI Exports & Multi-Board System Verification
+
+```bash
+# Export any YAML circuit, KiCad file, SPICE .SUBCKT, or preset across 12 formats:
+opencircuit-engine export mixed_signal_pvt_dft --format pdf -o board.printpack.pdf
+opencircuit-engine export mixed_signal_pvt_dft --format kicad-sch -o board.kicad_sch
+opencircuit-engine export mixed_signal_pvt_dft --format kicad-pcb -o board.kicad_pcb
+
+# Verify a multi-board system (SYS-501..504, strict DRC) & emit a 45-file SHA256SUMS release bundle:
+opencircuit-engine system verify stacked --strict
+opencircuit-engine system spice stacked -o stacked.system.cir
+opencircuit-engine system release-zip stacked --require-pass -o stacked.release.zip
+```
+
 ### Run the Release Benchmark Checkpoint & Profiler
 
 ```bash
-# Run all 22 release benchmarks vs benchmarks/baseline.json, emit benchmarks/REPORT.md,
+# Run all 30 release benchmarks vs benchmarks/baseline.json, emit benchmarks/BENCHMARK_REPORT.md,
 # and fail automatically on >15% regressions or critical engine anomalies:
 task bench:gate
 
-# Profile a 102-component mixed-signal board & export a Perfetto/Chrome Trace JSON:
-task bench:profile:stress
+# Run all 6 release verification gates (frozen checksums, 89 Rust tests, TS/Py/Go -race, Web E2E, 20 MCP briefs):
+./scripts/release-check.sh
 ```
 
-Latest verified release checkpoint ([benchmarks/REPORT.md](benchmarks/REPORT.md)):
-- **Live Browser WebGPU Studio**: **`120 FPS · 0.14ms`** P50 (`0.8%` of 60Hz budget), **`0.02ms`** GPU 4 KB telemetry uniform upload (`100%` fast-patch hit, `0` per-frame vertex writes).
-- **102-Component Nonlinear MNA Scaling**: **`39.8µs`** P50 (`15,042 steps/sec`), **`0`** non-converged steps across PWM switching edges via sparse-aware LU + SPICE per-node voltage limiting.
-- **2D Thermal + PDN IR-Drop FEM**: **`156.8µs`** (`8.8×` speedup via 2-level Full Multigrid + Red-Black Checkerboard SOR).
-- **3D Shared-Vertex Indexed Mesh Builder**: **`48.6µs`** PCB / **`168µs`** 52-part stress board (~50% lower VRAM).
+Latest verified release checkpoint ([benchmarks/BENCHMARK_REPORT.md](benchmarks/BENCHMARK_REPORT.md) — **30 benchmarks, 0 critical anomalies**):
+- **Live Browser WebGPU Studio**: **`120 FPS`** with **`0.5 µs`** GPU 4 KB telemetry uniform upload (`0` per-frame vertex writes).
+- **3-Page ISO-32000 Print Pack PDF**: **`583.6 µs`** P50 (`1,244 ops/sec`, 27.5 KB zero-dep vector PDF).
+- **ISO-7200 Schematic + Assembly SVGs**: **`525.5 µs`** P50 (35.3 KB combined sheets).
+- **Bidirectional KiCad 8/9 `.kicad_sch` + `.kicad_pcb` Round-Trip**: **`631.0 µs`** P50.
+- **Hierarchical SPICE `.SUBCKT` + Multi-Board `.system.cir`**: **`28.7 µs`** P50 (`24,653 ops/sec`).
+- **45-File Multi-Board System Release `.ZIP` (CAM + PDF + SVGs + KiCad + SPICE + STEP + Dossier + `SHA256SUMS.txt`)**: **`12.28 ms`** P50.
 
 ### Render High-Resolution Headless Studio Stills
 
@@ -197,7 +214,7 @@ task render:gallery
 
 ---
 
-## Built-In Hardware Library (`01` — `10`)
+## Built-In Hardware Library (`01` — `11`)
 
 <p align="center">
   <img src="docs/images/circuit-index.png" alt="OpenCircuit 10-Topology Hardware Library Index" width="90%" />
@@ -213,6 +230,7 @@ task render:gallery
 8. **`08` 2nd-Order Cascaded RC Filter & Switch Lab** — Square-wave generator into cascaded RC low-pass network with interactive load switch.
 9. **`09` Dual-Switch MOSFET Latch & Load Selector** — Dual interactive power switches gating high/low loads on a matte PCB.
 10. **`10` Breadboard 3-Switch Logic Lab** — 830-tie ivory solderless breadboard with 3 tactile switches (`IN A`, `IN B`, `OVERRIDE`) driving `74HC86 XOR`, `74HC08 AND`, and `74HC32 OR` into 3 live indicator LEDs.
+11. **`11` Mixed-Signal Schmitt Sensor + PVT/DFT Suite** — Analog sensing front-end + Schmitt trigger mixed-signal bridge, declared PVT corners, 12-bin Monte Carlo Cpk analysis, AC Bode sweep, ENIG DFT testpoints (`TP1`/`TP2`), and JST-XH remote harness connector (`J1_SENS`).
 
 ---
 

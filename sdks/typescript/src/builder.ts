@@ -728,6 +728,7 @@ export interface SystemBoardNodeSpec {
   preset_id?: string;
   circuit_yaml?: string;
   quantity?: number;
+  power_w?: number;
 }
 
 export interface SystemWireLinkSpec {
@@ -758,7 +759,7 @@ export interface SystemInterconnectSpec {
 
 export interface SystemAssertionSpec {
   id: string;
-  kind: "max_wire_vdrop_mv" | "max_wire_ampacity_pct" | "max_harness_loss_mw" | "zero_interconnect_errors" | "enclosure_fit";
+  kind: "max_wire_vdrop_mv" | "max_wire_ampacity_pct" | "max_harness_loss_mw" | "zero_interconnect_errors" | "enclosure_fit" | "max_cavity_temp_c";
   target?: string;
   limit: number;
 }
@@ -771,6 +772,10 @@ export interface SystemEnclosureSpec {
   wall_thickness_mm?: number;
   min_clearance_mm?: number;
   origin_mm?: [number, number, number];
+  material?: "aluminum_cnc" | "steel_sheet" | "abs_plastic" | "polycarbonate";
+  airflow_cfm?: number;
+  max_cavity_temp_c?: number;
+  max_board_junction_c?: number;
 }
 
 /**

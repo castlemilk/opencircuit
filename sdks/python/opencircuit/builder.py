@@ -766,8 +766,12 @@ class SystemBuilder:
         wall_thickness_mm: float = 2.0,
         min_clearance_mm: float = 1.0,
         origin_mm: Tuple[float, float, float] = (0.0, 0.0, -2.0),
+        material: str = "aluminum_cnc",
+        airflow_cfm: float = 0.0,
+        max_cavity_temp_c: Optional[float] = None,
+        max_board_junction_c: Optional[float] = None,
     ) -> "SystemBuilder":
-        self._enclosure = {
+        enc: Dict[str, Any] = {
             "name": name,
             "inner_width_mm": inner_width_mm,
             "inner_depth_mm": inner_depth_mm,
@@ -775,7 +779,14 @@ class SystemBuilder:
             "wall_thickness_mm": wall_thickness_mm,
             "min_clearance_mm": min_clearance_mm,
             "origin_mm": list(origin_mm),
+            "material": material,
+            "airflow_cfm": airflow_cfm,
         }
+        if max_cavity_temp_c is not None:
+            enc["max_cavity_temp_c"] = max_cavity_temp_c
+        if max_board_junction_c is not None:
+            enc["max_board_junction_c"] = max_board_junction_c
+        self._enclosure = enc
         return self
 
     def add_board(

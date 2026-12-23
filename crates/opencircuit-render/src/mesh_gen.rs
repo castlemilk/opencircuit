@@ -3532,9 +3532,10 @@ pub fn build_system_assembly_scene(
         }
     }
 
-    // Optional Multi-Board 3D Mechanical Enclosure Wireframe Cage (`manifest.enclosure` — `SYS-503`)
+    // Optional Multi-Board 3D Mechanical Enclosure Wireframe Cage (`manifest.enclosure` — `SYS-503` / `SYS-504`)
     if let Some(enc) = &manifest.enclosure {
-        let ok = report.enclosure.as_ref().map(|e| e.passed).unwrap_or(true);
+        let fit_ok = report.enclosure.as_ref().map(|e| e.passed).unwrap_or(true);
+        let thermal_ok = report.thermal.as_ref().map(|t| t.passed).unwrap_or(true);
         let cx = enc.origin_mm[0] as f32;
         let cz = enc.origin_mm[1] as f32;
         let y0 = enc.origin_mm[2] as f32;
@@ -3542,12 +3543,13 @@ pub fn build_system_assembly_scene(
         let hw = enc.inner_width_mm as f32 * 0.5;
         let hd = enc.inner_depth_mm as f32 * 0.5;
         let rail_r = (enc.wall_thickness_mm as f32 * 0.22).clamp(0.32, 0.75);
-        let col = if ok {
-            [0.22, 0.74, 0.97, 0.85] // Cyan titanium wireframe when SYS-503 passes
+        let (col, em) = if !fit_ok {
+            ([0.98, 0.16, 0.16, 0.96], [1.35, 0.14, 0.14]) // Crimson alert on SYS-503 mechanical collision
+        } else if !thermal_ok {
+            ([0.98, 0.48, 0.10, 0.94], [1.25, 0.42, 0.06]) // Thermal orange alert on SYS-504 cavity overheat
         } else {
-            [0.98, 0.16, 0.16, 0.96] // Crimson alert wireframe on SYS-503 interference
+            ([0.22, 0.74, 0.97, 0.85], [0.06, 0.24, 0.36]) // Cyan titanium wireframe when SYS-503 & SYS-504 pass
         };
-        let em = if ok { [0.06, 0.24, 0.36] } else { [1.35, 0.14, 0.14] };
         let cage_mat = [0.65, 0.28, 0.0, 5.0];
 
         // 4 horizontal X rails (bottom & top, front & back)

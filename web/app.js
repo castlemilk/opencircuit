@@ -11010,8 +11010,16 @@ function wireProStudioFeatures() {
       const encSt = enc.passed
         ? `✓ FIT (min margin ${Number(enc.min_margin_mm).toFixed(1)}mm)`
         : `✕ COLLISION (${enc.collision_count} hit${enc.collision_count === 1 ? "" : "s"}, ${Number(enc.min_margin_mm).toFixed(1)}mm)`;
-      html += `<div class="sys-enclosure-badge" style="font-size:9.5px;margin-bottom:6px;padding:3px 6px;border-radius:3px;border:1px solid ${encCol}44;background:${encCol}11;color:${encCol}">` +
+      html += `<div class="sys-enclosure-badge" style="font-size:9.5px;margin-bottom:5px;padding:3px 6px;border-radius:3px;border:1px solid ${encCol}44;background:${encCol}11;color:${encCol}">` +
         `<strong>${escapeHtml(enc.name || "Enclosure")}</strong> (${enc.inner_mm.map((v) => Number(v).toFixed(0)).join("×")}mm): <strong>${encSt}</strong>` +
+        `</div>`;
+    }
+    if (rep.thermal) {
+      const th = rep.thermal;
+      const thCol = th.passed ? "#059669" : "#ea580c";
+      const thSt = th.passed ? "✓ OK" : "✕ OVERTEMP";
+      html += `<div class="sys-thermal-badge" style="font-size:9.5px;margin-bottom:6px;padding:3px 6px;border-radius:3px;border:1px solid ${thCol}44;background:${thCol}11;color:${thCol}">` +
+        `<strong>Thermal (${escapeHtml(th.enclosure_material)})</strong>: <strong>${thSt}</strong> · Cavity <strong>${Number(th.cavity_temp_c).toFixed(1)}°C</strong> (+${Number(th.cavity_rise_c).toFixed(1)}°C) · Tj <strong>${Number(th.peak_junction_c).toFixed(1)}°C</strong> · ${Number(th.total_power_w).toFixed(2)}W @ ${Number(th.airflow_cfm).toFixed(1)} CFM` +
         `</div>`;
     }
     if (rep.issues?.length) {

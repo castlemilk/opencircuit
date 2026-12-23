@@ -866,9 +866,10 @@ type SystemAssertionSpec struct {
 }
 
 type SystemEnclosureSpec struct {
-	Name                                         string
+	Name, Material                               string
 	InnerWidthMm, InnerDepthMm, InnerHeightMm    float64
-	WallThicknessMm, MinClearanceMm              float64
+	WallThicknessMm, MinClearanceMm, AirflowCfm  float64
+	MaxCavityTempC, MaxBoardJunctionC            float64
 	OriginMm                                     [3]float64
 }
 
@@ -927,8 +928,18 @@ func (s *SystemBuilder) ToYAML() string {
 	fmt.Fprintf(&sb, "opencircuit_system: v1\nid: %s\nname: %q\nambient_temp_c: %g\n", s.ID, s.Name, s.AmbientTempC)
 	if s.Enclosure != nil {
 		e := s.Enclosure
-		fmt.Fprintf(&sb, "enclosure:\n  name: %q\n  inner_width_mm: %g\n  inner_depth_mm: %g\n  inner_height_mm: %g\n  wall_thickness_mm: %g\n  min_clearance_mm: %g\n  origin_mm: [%g, %g, %g]\n",
-			e.Name, e.InnerWidthMm, e.InnerDepthMm, e.InnerHeightMm, e.WallThicknessMm, e.MinClearanceMm, e.OriginMm[0], e.OriginMm[1], e.OriginMm[2])
+		mat := e.Material
+		if mat == "" {
+			mat = "aluminum_cnc"
+		}
+		fmt.Fprintf(&sb, "enclosure:\n  name: %q\n  inner_width_mm: %g\n  inner_depth_mm: %g\n  inner_height_mm: %g\n  wall_thickness_mm: %g\n  min_clearance_mm: %g\n  origin_mm: [%g, %g, %g]\n  material: %s\n  airflow_cfm: %g\n",
+			e.Name, e.InnerWidthMm, e.InnerDepthMm, e.InnerHeightMm, e.WallThicknessMm, e.MinClearanceMm, e.OriginMm[0], e.OriginMm[1], e.OriginMm[2], mat, e.AirflowCfm)
+		if e.MaxCavityTempC > 0 {
+			fmt.Fprintf(&sb, "  max_cavity_temp_c: %g\n", e.MaxCavityTempC)
+		}
+		if e.MaxBoardJunctionC > 0 {
+			fmt.Fprintf(&sb, "  max_board_junction_c: %g\n", e.MaxBoardJunctionC)
+		}
 	}
 	sb.WriteString("boards:\n")
 	for _, b := range s.Boards {

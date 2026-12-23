@@ -22,7 +22,11 @@
         "inner_height_mm": { "type": "number", "minimum": 5 },
         "wall_thickness_mm": { "type": "number", "default": 2.0 },
         "min_clearance_mm": { "type": "number", "default": 1.0 },
-        "origin_mm": { "type": "array", "items": { "type": "number" }, "minItems": 3, "maxItems": 3 }
+        "origin_mm": { "type": "array", "items": { "type": "number" }, "minItems": 3, "maxItems": 3 },
+        "material": { "type": "string", "enum": ["aluminum_cnc", "steel_sheet", "abs_plastic", "polycarbonate"], "default": "aluminum_cnc" },
+        "airflow_cfm": { "type": "number", "minimum": 0, "default": 0 },
+        "max_cavity_temp_c": { "type": "number" },
+        "max_board_junction_c": { "type": "number" }
       }
     },
     "boards": {
@@ -48,7 +52,8 @@
           },
           "preset_id": { "type": "string" },
           "circuit_yaml": { "type": "string" },
-          "quantity": { "type": "integer", "minimum": 1, "default": 1 }
+          "quantity": { "type": "integer", "minimum": 1, "default": 1 },
+          "power_w": { "type": "number", "minimum": 0 }
         }
       }
     },
@@ -98,7 +103,7 @@
           "id": { "type": "string" },
           "kind": {
             "type": "string",
-            "enum": ["max_wire_vdrop_mv", "max_wire_ampacity_pct", "max_harness_loss_mw", "zero_interconnect_errors", "enclosure_fit"]
+            "enum": ["max_wire_vdrop_mv", "max_wire_ampacity_pct", "max_harness_loss_mw", "zero_interconnect_errors", "enclosure_fit", "max_cavity_temp_c"]
           },
           "target": { "type": "string" },
           "limit": { "type": "number" }

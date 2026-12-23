@@ -1129,7 +1129,26 @@ impl McpServer {
                     .and_then(|v| v.as_bool())
                     .unwrap_or(false);
                 let manifest = opencircuit_core::parse_system_manifest(yaml_src)?;
-                let report = opencircuit_core::compile_and_verify_system(&manifest)?;
+                let mut sim_thermal = std::collections::HashMap::new();
+                if let Ok(raw_boards) = opencircuit_core::compile_system_boards(&manifest) {
+                    let sim_cfg = opencircuit_core::SimulationConfig {
+                        include_thermal: true,
+                        ..Default::default()
+                    };
+                    for (node, circuit) in raw_boards {
+                        let amb = circuit.board.ambient_temp_c;
+                        let mut sim = sim::LiveSimulator::new(circuit, sim_cfg.clone());
+                        let fr = sim.solve_dc_operating_point();
+                        sim_thermal.insert(
+                            node.id,
+                            (fr.total_power_w, (fr.peak_temperature_c - amb).max(0.0)),
+                        );
+                    }
+                }
+                let report = opencircuit_core::compile_and_verify_system_with_powers(
+                    &manifest,
+                    Some(&sim_thermal),
+                )?;
                 let mut val = serde_json::to_value(report)
                     .map_err(|e| format!("Serialize error: {e}"))?;
                 if include_step {

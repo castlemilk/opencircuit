@@ -61,7 +61,39 @@ fn default_enc_origin() -> [f64; 3] {
     [0.0, 0.0, -2.0]
 }
 
-/// Optional mechanical housing envelope for multi-board 3D clearance checks (`enclosure:` — `SYS-503`).
+/// Housing shell material driving natural convective heat transfer coefficient (`W/m²·K`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum EnclosureMaterial {
+    #[default]
+    AluminumCnc,
+    SteelSheet,
+    AbsPlastic,
+    Polycarbonate,
+}
+
+impl EnclosureMaterial {
+    pub fn label(&self) -> &'static str {
+        match self {
+            Self::AluminumCnc => "Aluminum CNC",
+            Self::SteelSheet => "Sheet Steel",
+            Self::AbsPlastic => "ABS Plastic",
+            Self::Polycarbonate => "Polycarbonate",
+        }
+    }
+
+    /// Natural convection + radiation effective film coefficient (`W/m²·K`).
+    pub fn h_natural_w_m2k(&self) -> f64 {
+        match self {
+            Self::AluminumCnc => 12.0,
+            Self::SteelSheet => 10.0,
+            Self::AbsPlastic => 6.5,
+            Self::Polycarbonate => 6.0,
+        }
+    }
+}
+
+/// Optional mechanical housing envelope for multi-board 3D clearance (`SYS-503`) & thermal coupling (`SYS-504`).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct SystemEnclosureSpec {
     #[serde(default)]
@@ -76,6 +108,32 @@ pub struct SystemEnclosureSpec {
     /// Inner cavity center X/Y and floor elevation Z in mm (`[cx, cy, z_floor]`).
     #[serde(default = "default_enc_origin")]
     pub origin_mm: [f64; 3],
+    #[serde(default)]
+    pub material: EnclosureMaterial,
+    /// Forced ventilation airflow through enclosure in CFM (`0.0` = sealed natural convection).
+    #[serde(default)]
+    pub airflow_cfm: f64,
+    /// Optional maximum allowable steady-state enclosed air temperature (`°C` — `SYS-504`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_cavity_temp_c: Option<f64>,
+    /// Optional maximum allowable coupled board peak junction temperature (`°C` — `SYS-504`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_board_junction_c: Option<f64>,
+}
+
+/// Multi-board coupled enclosure thermal & airflow summary (`SYS-504`).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct SystemThermalSummary {
+    pub total_power_w: f64,
+    pub harness_power_w: f64,
+    pub ambient_temp_c: f64,
+    pub cavity_temp_c: f64,
+    pub cavity_rise_c: f64,
+    pub peak_junction_c: f64,
+    pub airflow_cfm: f64,
+    pub enclosure_material: String,
+    pub thermal_conductance_w_per_k: f64,
+    pub passed: bool,
 }
 
 /// Multi-board mechanical enclosure fit summary (`SYS-503`).
@@ -126,6 +184,9 @@ pub struct SystemBoardNode {
     pub circuit_yaml: Option<String>,
     #[serde(default = "default_board_qty")]
     pub quantity: u32,
+    /// Optional declared worst-case board thermal dissipation (W) for `SYS-504` enclosure heat balance.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub power_w: Option<f64>,
 }
 
 /// Single conductor linking a pin on `from_board.from_connector` to `to_board.to_connector`.
@@ -177,6 +238,7 @@ pub enum SystemAssertionKind {
     MaxHarnessLossMw,
     ZeroInterconnectErrors,
     EnclosureFit,
+    MaxCavityTempC,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -265,6 +327,8 @@ pub struct SystemVerificationReport {
     pub worst_ampacity_pct: f64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub enclosure: Option<SystemEnclosureSummary>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub thermal: Option<SystemThermalSummary>,
     pub boards: Vec<SystemBoardSummary>,
     pub wires: Vec<SystemWireOutcome>,
     pub issues: Vec<SystemIssue>,
@@ -329,10 +393,18 @@ pub fn compile_system_boards(manifest: &SystemManifest) -> Result<Vec<(SystemBoa
     Ok(out)
 }
 
-/// Compiles every constituent board in `manifest`, validates cross-board continuity (`SYS-501`)
-/// and temperature-compensated copper IR drop / ampacity (`SYS-502`), builds a unified BOM,
-/// and computes a deterministic RFC-8785 `system_sha256` receipt.
+/// Compiles every constituent board in `manifest`, validates cross-board continuity (`SYS-501`),
+/// copper IR drop / ampacity (`SYS-502`), 3D enclosure clearance (`SYS-503`), and coupled thermal rise (`SYS-504`).
 pub fn compile_and_verify_system(manifest: &SystemManifest) -> Result<SystemVerificationReport, String> {
+    compile_and_verify_system_with_powers(manifest, None)
+}
+
+/// Same as `compile_and_verify_system`, optionally accepting MNA-simulated `(total_power_w, peak_delta_t_c)`
+/// per board ID so `SYS-504` couples real electrical dissipation into the enclosed cavity temperature rise!
+pub fn compile_and_verify_system_with_powers(
+    manifest: &SystemManifest,
+    sim_board_thermal: Option<&HashMap<String, (f64, f64)>>,
+) -> Result<SystemVerificationReport, String> {
     let mut compiled: HashMap<String, Circuit> = HashMap::new();
     let mut board_summaries: Vec<SystemBoardSummary> = Vec::with_capacity(manifest.boards.len());
     let mut issues: Vec<SystemIssue> = Vec::new();
@@ -777,6 +849,99 @@ pub fn compile_and_verify_system(manifest: &SystemManifest) -> Result<SystemVeri
         }
     });
 
+    // 2c. Coupled Multi-Board Enclosure Thermal & Airflow Balance (`SYS-504`)
+    let thermal_summary = {
+        let mut boards_power_w = 0.0f64;
+        let mut max_board_dt_c = 0.0f64;
+        for b in &manifest.boards {
+            let qty = b.quantity.max(1) as f64;
+            let (pw, dt) = if let Some((sim_p, sim_dt)) =
+                sim_board_thermal.and_then(|m| m.get(&b.id)).copied()
+            {
+                (b.power_w.unwrap_or(sim_p.max(0.05)), sim_dt.max(0.0))
+            } else if let Some(declared_p) = b.power_w {
+                (declared_p.max(0.0), declared_p.max(0.0) * 6.5)
+            } else if let Some(c) = compiled.get(&b.id) {
+                // Conservative baseline power estimate from active parts when MNA is not supplied
+                let est_p = (c.components.len() as f64 * 0.08).clamp(0.15, 2.5);
+                (est_p, est_p * 6.0)
+            } else {
+                (0.2, 1.5)
+            };
+            boards_power_w += pw * qty;
+            max_board_dt_c = max_board_dt_c.max(dt);
+        }
+        let harness_power_w = total_harness_loss_mw * 1e-3;
+        let total_power_w = boards_power_w + harness_power_w;
+
+        manifest.enclosure.as_ref().map(|enc| {
+            let ow = (enc.inner_width_mm + 2.0 * enc.wall_thickness_mm).max(10.0);
+            let od = (enc.inner_depth_mm + 2.0 * enc.wall_thickness_mm).max(10.0);
+            let oh = (enc.inner_height_mm + 2.0 * enc.wall_thickness_mm).max(5.0);
+            let area_m2 = 2.0 * (ow * od + ow * oh + od * oh) * 1e-6;
+            let cfm = enc.airflow_cfm.max(0.0);
+            let h_eff = enc.material.h_natural_w_m2k() * (1.0 + 0.45 * cfm.sqrt());
+            // Air mass-flow enthalpy removal: m_dot * c_p ≈ 0.560 W/K per CFM at sea-level air
+            let g_total = (h_eff * area_m2 + 0.560 * cfm).max(0.05);
+            let cavity_rise_c = total_power_w / g_total;
+            let cavity_temp_c = manifest.ambient_temp_c + cavity_rise_c;
+            let peak_junction_c = cavity_temp_c + max_board_dt_c;
+
+            let mut thermal_ok = true;
+            if let Some(max_cav) = enc.max_cavity_temp_c {
+                if cavity_temp_c > max_cav + 1e-4 {
+                    thermal_ok = false;
+                    issues.push(SystemIssue {
+                        code: "SYS-504".into(),
+                        severity: "error".into(),
+                        scope: "enclosure.thermal".into(),
+                        message: format!(
+                            "Enclosed cavity temperature {:.1}°C (+{:.1}°C rise @ {:.2}W, {:.1} CFM) exceeds limit {:.1}°C",
+                            cavity_temp_c, cavity_rise_c, total_power_w, cfm, max_cav
+                        ),
+                    });
+                } else if cavity_temp_c > max_cav - 5.0 {
+                    issues.push(SystemIssue {
+                        code: "SYS-504".into(),
+                        severity: "warning".into(),
+                        scope: "enclosure.thermal".into(),
+                        message: format!(
+                            "Tight cavity thermal margin: {:.1}°C is within 5°C of limit {:.1}°C ({:.1} CFM)",
+                            cavity_temp_c, max_cav, cfm
+                        ),
+                    });
+                }
+            }
+            if let Some(max_tj) = enc.max_board_junction_c {
+                if peak_junction_c > max_tj + 1e-4 {
+                    thermal_ok = false;
+                    issues.push(SystemIssue {
+                        code: "SYS-504".into(),
+                        severity: "error".into(),
+                        scope: "enclosure.junction".into(),
+                        message: format!(
+                            "Coupled peak board junction {:.1}°C (cavity {:.1}°C + {:.1}°C self-heating) exceeds limit {:.1}°C",
+                            peak_junction_c, cavity_temp_c, max_board_dt_c, max_tj
+                        ),
+                    });
+                }
+            }
+
+            SystemThermalSummary {
+                total_power_w: (total_power_w * 1000.0).round() / 1000.0,
+                harness_power_w: (harness_power_w * 1000.0).round() / 1000.0,
+                ambient_temp_c: manifest.ambient_temp_c,
+                cavity_temp_c: (cavity_temp_c * 10.0).round() / 10.0,
+                cavity_rise_c: (cavity_rise_c * 10.0).round() / 10.0,
+                peak_junction_c: (peak_junction_c * 10.0).round() / 10.0,
+                airflow_cfm: cfm,
+                enclosure_material: enc.material.label().into(),
+                thermal_conductance_w_per_k: (g_total * 1000.0).round() / 1000.0,
+                passed: thermal_ok,
+            }
+        })
+    };
+
     let error_count = issues.iter().filter(|i| i.severity == "error").count();
     let warning_count = issues.iter().filter(|i| i.severity == "warning").count();
 
@@ -811,6 +976,13 @@ pub fn compile_and_verify_system(manifest: &SystemManifest) -> Result<SystemVeri
             SystemAssertionKind::EnclosureFit => {
                 let hits = enclosure_summary.as_ref().map(|e| e.collision_count).unwrap_or(0) as f64;
                 (hits, hits <= a.limit + 1e-6, format!("{hits:.0} collisions <= {:.0}", a.limit))
+            }
+            SystemAssertionKind::MaxCavityTempC => {
+                let tc = thermal_summary
+                    .as_ref()
+                    .map(|t| t.cavity_temp_c)
+                    .unwrap_or(manifest.ambient_temp_c);
+                (tc, tc <= a.limit + 1e-6, format!("{tc:.1}°C <= {:.1}°C", a.limit))
             }
         };
         assertion_outcomes.push(SystemAssertionOutcome {
@@ -911,6 +1083,7 @@ pub fn compile_and_verify_system(manifest: &SystemManifest) -> Result<SystemVeri
         worst_vdrop_mv: (worst_vdrop_mv * 100.0).round() / 100.0,
         worst_ampacity_pct: (worst_ampacity_pct * 10.0).round() / 10.0,
         enclosure: enclosure_summary,
+        thermal: thermal_summary,
         boards: board_summaries,
         wires: wire_outcomes,
         issues,
@@ -1000,6 +1173,10 @@ enclosure:
   wall_thickness_mm: 2.0
   min_clearance_mm: 1.5
   origin_mm: [0.0, 0.0, -2.5]
+  material: aluminum_cnc
+  airflow_cfm: 0.0
+  max_cavity_temp_c: 65.0
+  max_board_junction_c: 105.0
 boards:
   - id: carrier_main
     name: "Main Controller Carrier PCB"
@@ -1054,6 +1231,7 @@ system_assertions:
   - { id: ampacity_headroom_60pct, kind: max_wire_ampacity_pct, limit: 60.0 }
   - { id: interconnect_erc_clean, kind: zero_interconnect_errors, limit: 0 }
   - { id: enclosure_clearance_ok, kind: enclosure_fit, limit: 0 }
+  - { id: cavity_temp_under_65c, kind: max_cavity_temp_c, limit: 65.0 }
 "#
 }
 
@@ -1115,5 +1293,30 @@ mod tests {
         assert!(!enc_bad.passed);
         assert!(enc_bad.collision_count >= 1);
         assert!(rep_bad.issues.iter().any(|i| i.code == "SYS-503" && i.severity == "error"));
+    }
+
+    #[test]
+    fn system_verifier_computes_sys504_coupled_cavity_temp_and_airflow_cooling() {
+        let mut manifest = parse_system_manifest(sample_stacked_mezzanine_system_yaml()).unwrap();
+        // High power dissipation (12W) in sealed ABS plastic housing (0 CFM) -> overheats cavity!
+        manifest.boards[0].power_w = Some(8.0);
+        manifest.boards[1].power_w = Some(4.0);
+        manifest.enclosure.as_mut().unwrap().material = EnclosureMaterial::AbsPlastic;
+        manifest.enclosure.as_mut().unwrap().airflow_cfm = 0.0;
+        manifest.enclosure.as_mut().unwrap().max_cavity_temp_c = Some(70.0);
+
+        let sealed = compile_and_verify_system(&manifest).unwrap();
+        assert!(!sealed.passed);
+        let th_sealed = sealed.thermal.as_ref().expect("thermal summary");
+        assert!(!th_sealed.passed);
+        assert!(th_sealed.cavity_temp_c > 70.0, "expected sealed overheat, got {}", th_sealed.cavity_temp_c);
+        assert!(sealed.issues.iter().any(|i| i.code == "SYS-504" && i.severity == "error"));
+
+        // Add 2.5 CFM forced fan airflow -> drops cavity temperature well below 60C!
+        manifest.enclosure.as_mut().unwrap().airflow_cfm = 2.5;
+        let cooled = compile_and_verify_system(&manifest).unwrap();
+        let th_cooled = cooled.thermal.as_ref().unwrap();
+        assert!(th_cooled.passed, "expected 2.5 CFM fan to cool cavity, got {}C", th_cooled.cavity_temp_c);
+        assert!(th_cooled.cavity_temp_c < th_sealed.cavity_temp_c - 20.0);
     }
 }

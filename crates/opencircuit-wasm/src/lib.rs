@@ -3026,8 +3026,21 @@ mod browser {
             };
             let manifest = opencircuit_core::parse_system_manifest(src)
                 .map_err(|e| JsValue::from_str(&e))?;
-            let report = opencircuit_core::compile_and_verify_system(&manifest)
-                .map_err(|e| JsValue::from_str(&e))?;
+            let mut sim_thermal = std::collections::HashMap::new();
+            if let Ok(raw_boards) = opencircuit_core::compile_system_boards(&manifest) {
+                for (node, circuit) in raw_boards {
+                    let amb = circuit.board.ambient_temp_c;
+                    let mut sim = LiveSimulator::new(circuit, self.sim_config.clone());
+                    let fr = sim.solve_dc_operating_point();
+                    sim_thermal.insert(
+                        node.id,
+                        (fr.total_power_w, (fr.peak_temperature_c - amb).max(0.0)),
+                    );
+                }
+            }
+            let report =
+                opencircuit_core::compile_and_verify_system_with_powers(&manifest, Some(&sim_thermal))
+                    .map_err(|e| JsValue::from_str(&e))?;
             serde_json::to_string(&report).map_err(|e| JsValue::from_str(&e.to_string()))
         }
 
@@ -3093,15 +3106,42 @@ mod browser {
             refit_camera: bool,
         ) -> Result<opencircuit_core::SystemVerificationReport, String> {
             let manifest = opencircuit_core::parse_system_manifest(system_yaml)?;
-            let report = opencircuit_core::compile_and_verify_system(&manifest)?;
             let raw_boards = opencircuit_core::compile_system_boards(&manifest)?;
+
+            // Pass 1: MNA DC solve per board for exact electrical dissipation -> coupled SYS-504 cavity temp
+            let mut sim_thermal = std::collections::HashMap::new();
+            let mut first_frames = Vec::with_capacity(raw_boards.len());
+            for (node, circuit) in &raw_boards {
+                let amb = circuit.board.ambient_temp_c;
+                let mut sim = LiveSimulator::new(circuit.clone(), self.sim_config.clone());
+                let fr = sim.solve_dc_operating_point();
+                sim_thermal.insert(
+                    node.id.clone(),
+                    (fr.total_power_w, (fr.peak_temperature_c - amb).max(0.0)),
+                );
+                first_frames.push(fr);
+            }
+            let report = opencircuit_core::compile_and_verify_system_with_powers(
+                &manifest,
+                Some(&sim_thermal),
+            )?;
+            let coupled_ambient = report
+                .thermal
+                .as_ref()
+                .map(|t| t.cavity_temp_c)
+                .unwrap_or(manifest.ambient_temp_c);
 
             let mut min_p = glam::Vec3::splat(f32::INFINITY);
             let mut max_p = glam::Vec3::splat(f32::NEG_INFINITY);
             let mut boards_with_sim = Vec::with_capacity(raw_boards.len());
-            for (node, circuit) in raw_boards {
-                let mut sim = LiveSimulator::new(circuit.clone(), self.sim_config.clone());
-                let frame = sim.solve_dc_operating_point();
+            for ((node, mut circuit), first_fr) in raw_boards.into_iter().zip(first_frames) {
+                let frame = if (coupled_ambient - circuit.board.ambient_temp_c).abs() > 0.5 {
+                    circuit.board.ambient_temp_c = coupled_ambient;
+                    let mut sim = LiveSimulator::new(circuit.clone(), self.sim_config.clone());
+                    sim.solve_dc_operating_point()
+                } else {
+                    first_fr
+                };
                 let cx = node.position_3d_mm[0] as f32;
                 let cy = node.position_3d_mm[2] as f32;
                 let cz = node.position_3d_mm[1] as f32;

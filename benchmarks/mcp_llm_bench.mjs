@@ -898,20 +898,23 @@ analyses:
         stepStr.includes("carrier_main_PCB_SUBSTRATE") &&
         stepStr.includes("remote_sensor_PCB_SUBSTRATE") &&
         stepStr.includes("carrier_main_CONN_J_REMOTE_JstXh");
-      // 2. Verify adversarial polarity short + thin 30 AWG overload + tight enclosure ceiling triggers SYS-501, SYS-502 & SYS-503
+      // 2. Verify adversarial polarity short + thin 30 AWG overload + tight lid + sealed overheat triggers SYS-501/502/503/504
       const badYaml = `opencircuit_system: v1
 id: sys_bad_test
 name: "Adversarial System Fault Test"
-ambient_temp_c: 65.0
+ambient_temp_c: 55.0
 enclosure:
-  name: "Tight Lid Housing"
+  name: "Tight Sealed ABS Housing"
   inner_width_mm: 108.0
   inner_depth_mm: 78.0
   inner_height_mm: 24.0
   origin_mm: [0, 0, -2.0]
+  material: abs_plastic
+  airflow_cfm: 0.0
+  max_cavity_temp_c: 70.0
 boards:
-  - { id: b1, position_3d_mm: [0, 0, 0], preset_id: mixed_signal_pvt_dft }
-  - { id: b2, position_3d_mm: [0, 0, 26], preset_id: mixed_signal_pvt_dft }
+  - { id: b1, position_3d_mm: [0, 0, 0], power_w: 8.0, preset_id: mixed_signal_pvt_dft }
+  - { id: b2, position_3d_mm: [0, 0, 26], power_w: 4.0, preset_id: mixed_signal_pvt_dft }
 interconnects:
   - id: H_BAD
     from_board: b1
@@ -927,6 +930,7 @@ interconnects:
       const hasSys501 = (b.issues || []).some((i) => i.code === "SYS-501");
       const hasSys502 = (b.issues || []).some((i) => i.code === "SYS-502");
       const hasSys503 = (b.issues || []).some((i) => i.code === "SYS-503") && b.enclosure?.passed === false;
+      const hasSys504 = (b.issues || []).some((i) => i.code === "SYS-504") && b.thermal?.passed === false;
       const ok =
         !okRes.isError &&
         !badRes.isError &&
@@ -941,12 +945,13 @@ interconnects:
         b.passed === false &&
         hasSys501 &&
         hasSys502 &&
-        hasSys503;
+        hasSys503 &&
+        hasSys504;
       return {
         ok,
         drc_errors: s.error_count ?? 99,
         turns: 2,
-        detail: `${s.board_count} PCBs · ΔVmax=${s.worst_vdrop_mv}mV · ${(s.bom || []).length} BOM SKUs · STEP ${(stepStr.length / 1024).toFixed(0)}KB · SYS-501/502/503`,
+        detail: `${s.board_count} PCBs · ΔVmax=${s.worst_vdrop_mv}mV · ${(s.bom || []).length} SKUs · STEP ${(stepStr.length / 1024).toFixed(0)}KB · SYS-501..504`,
       };
     },
   },

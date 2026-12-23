@@ -60,14 +60,14 @@ echo "[4/6] Python SDK (opencircuit==${VER}) tests OK"
 node scripts/e2e-web-check.mjs
 echo "[5/6] Go SDK, Connect-Go SQLite Server (-race) & Web E2E checks OK"
 
-# 6. 19-Brief MCP Hardware Synthesis Benchmark (rebuild release engine if missing)
+# 6. 20-Brief MCP Hardware Synthesis Benchmark (rebuild release engine if missing)
 if [[ ! -x crates/target/release/opencircuit-engine ]]; then
   cargo build --manifest-path crates/Cargo.toml --release --bin opencircuit-engine
 fi
 node benchmarks/mcp_llm_bench.mjs
 ./crates/target/release/opencircuit-engine system verify stacked --strict >/dev/null
 ./crates/target/release/opencircuit-engine system verify dual --strict >/dev/null
-echo "[6/6] 19-Brief MCP synthesis benchmark & strict multi-board CLI gate OK"
+echo "[6/6] 20-Brief MCP synthesis benchmark & strict multi-board CLI gate OK"
 
 echo "────────────────────────────────────────────────────────────────────────"
 echo "✓ All OpenCircuit v${VER} release gates PASSED."

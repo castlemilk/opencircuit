@@ -5921,13 +5921,89 @@ function bindEvents(canvas) {
     },
     { passive: false },
   );
+  const clientToSchMm = (clientX, clientY) => {
+    const rect = schSvg.getBoundingClientRect();
+    const bw = (state.circuit?.board?.width_mm || 92) + 24;
+    const bh = (state.circuit?.board?.height_mm || 64) + 24;
+    const vw = bw / state.schCam.zoom;
+    const vh = bh / state.schCam.zoom;
+    const u = (clientX - rect.left) / Math.max(1, rect.width);
+    const v = (clientY - rect.top) / Math.max(1, rect.height);
+    return {
+      x: state.schCam.cx + (u - 0.5) * vw,
+      y: state.schCam.cy + (v - 0.5) * vh,
+    };
+  };
+
   schSvg.addEventListener("pointerdown", (e) => {
     if (e.target.closest("circle[data-pin-comp]")) return;
+    // Left-click drag directly on a 2D symbol moves the component live (synced with 3D PCB!)
+    const compG = e.button === 0 && !e.shiftKey ? e.target.closest("g[data-comp]") : null;
+    if (compG && state.circuit && state.engine?.move_component_live) {
+      const cid = compG.dataset.comp;
+      const comp = state.circuit.components.find((c) => c.id === cid);
+      if (comp) {
+        const pt = clientToSchMm(e.clientX, e.clientY);
+        state.schCompDrag = {
+          compId: cid,
+          startX: e.clientX,
+          startY: e.clientY,
+          offX: comp.position_mm.x - pt.x,
+          offY: comp.position_mm.y - pt.y,
+          lastX: comp.position_mm.x,
+          lastY: comp.position_mm.y,
+          moved: false,
+        };
+        e.preventDefault();
+        return;
+      }
+    }
     if (e.button === 0 || e.button === 1 || e.button === 2) {
       state.schDrag = { x: e.clientX, y: e.clientY, moved: false };
     }
   });
   window.addEventListener("pointermove", (e) => {
+    // 1. Live rubber-band orthogonal wire preview when wiring from a pin in 2D schematic
+    if (state.wiringPin && state.circuit && schSvg) {
+      const srcDot = schSvg.querySelector(
+        `circle[data-pin-comp="${CSS.escape(state.wiringPin.compId)}"][data-pin-name="${CSS.escape(state.wiringPin.pinName)}"]`,
+      );
+      if (srcDot) {
+        const x1 = parseFloat(srcDot.getAttribute("cx")) || 0;
+        const y1 = parseFloat(srcDot.getAttribute("cy")) || 0;
+        const pt = clientToSchMm(e.clientX, e.clientY);
+        const mx = (x1 + pt.x) * 0.5;
+        let preview = schSvg.querySelector("#sch-wire-rubberband");
+        if (!preview) {
+          preview = document.createElementNS("http://www.w3.org/2000/svg", "polyline");
+          preview.setAttribute("id", "sch-wire-rubberband");
+          preview.setAttribute("fill", "none");
+          preview.setAttribute("stroke", "#22d3ee");
+          preview.setAttribute("stroke-width", "0.7");
+          preview.setAttribute("stroke-dasharray", "1.6,1.2");
+          preview.setAttribute("pointer-events", "none");
+          schSvg.appendChild(preview);
+        }
+        preview.setAttribute("points", `${x1.toFixed(2)},${y1.toFixed(2)} ${mx.toFixed(2)},${y1.toFixed(2)} ${mx.toFixed(2)},${pt.y.toFixed(2)} ${pt.x.toFixed(2)},${pt.y.toFixed(2)}`);
+      }
+    }
+    // 2. Direct 2D schematic symbol drag (synced live with 3D PCB)
+    if (state.schCompDrag && state.circuit) {
+      const d = state.schCompDrag;
+      if (Math.abs(e.clientX - d.startX) + Math.abs(e.clientY - d.startY) > 4) d.moved = true;
+      if (!d.moved) return;
+      const pt = clientToSchMm(e.clientX, e.clientY);
+      const step = state.circuit.board?.style === "breadboard" ? 2.54 : 0.5;
+      const nx = Math.round((pt.x + d.offX) / step) * step;
+      const ny = Math.round((pt.y + d.offY) / step) * step;
+      if (nx !== d.lastX || ny !== d.lastY) {
+        d.lastX = nx;
+        d.lastY = ny;
+        state.circuit = JSON.parse(state.engine.move_component_live(d.compId, nx, ny, false));
+        renderSchematicSvg();
+      }
+      return;
+    }
     if (!state.schDrag || !state.circuit) return;
     const dx = e.clientX - state.schDrag.x;
     const dy = e.clientY - state.schDrag.y;
@@ -5945,6 +6021,20 @@ function bindEvents(canvas) {
     applySchematicViewBox();
   });
   window.addEventListener("pointerup", () => {
+    if (state.schCompDrag) {
+      const d = state.schCompDrag;
+      state.schCompDrag = null;
+      if (d.moved && state.engine?.move_component_live) {
+        state.schDidDrag = true;
+        setTimeout(() => { state.schDidDrag = false; }, 0);
+        state.circuit = JSON.parse(state.engine.move_component_live(d.compId, d.lastX, d.lastY, true));
+        if (el("yaml-editor")) el("yaml-editor").value = state.engine.export_yaml();
+        refreshEngineeringReports();
+        renderSchematicSvg();
+        setWhisper(`Moved ${d.compId} to (${d.lastX.toFixed(1)}, ${d.lastY.toFixed(1)} mm) & autorouted`);
+      }
+      return;
+    }
     if (state.schDrag?.moved) {
       state.schDidDrag = true;
       setTimeout(() => { state.schDidDrag = false; }, 0);
@@ -8371,6 +8461,8 @@ function renderSchematicSvg() {
     };
     if (el("btn-sch-color-voltage")) el("btn-sch-color-voltage").onclick = () => setSchMode("voltage");
     if (el("btn-sch-color-layer")) el("btn-sch-color-layer").onclick = () => setSchMode("layer");
+    if (el("btn-sch-quick-svg")) el("btn-sch-quick-svg").onclick = () => el("btn-export-schematic-svg")?.click();
+    if (el("btn-sch-quick-pdf")) el("btn-sch-quick-pdf").onclick = () => el("btn-export-printpack-pdf")?.click();
     if (el("btn-sch-fit")) {
       el("btn-sch-fit").onclick = () => {
         state.schCam = { cx: 0, cy: 0, zoom: 1.0 };

@@ -37,9 +37,9 @@ stages:
         run: cargo check --manifest-path crates/Cargo.toml --target wasm32-unknown-unknown -p opencircuit-wasm
       - name: Build release opencircuit-engine binary
         run: cargo build --manifest-path crates/Cargo.toml --release --bin opencircuit-engine
-      - name: Run 26-benchmark release checkpoint & regression gate
+      - name: Run 30-benchmark release checkpoint & regression gate
         run: ./crates/target/release/opencircuit-engine bench --label cuttlefish --fail-on-regression 100
-      - name: Run 19-brief MCP hardware synthesis benchmark
+      - name: Run 20-brief MCP hardware synthesis benchmark
         run: node benchmarks/mcp_llm_bench.mjs
 
   - name: multi-board-system-gate

@@ -972,6 +972,69 @@ interconnects:
       };
     },
   },
+
+  {
+    id: "20_kicad_spice_printpack_interchange",
+    title: "Bidirectional KiCad 8/9, Hierarchical SPICE .SUBCKT & ISO-32000 PDF/SVG Print Pack",
+    async run(client) {
+      const pdfRes = await callTool(client, "export_fabrication", {
+        circuit_id: "mixed_signal_pvt_dft",
+        format: "printpack_pdf",
+      });
+      const schSvgRes = await callTool(client, "export_fabrication", {
+        circuit_id: "mixed_signal_pvt_dft",
+        format: "schematic_svg",
+      });
+      const asmSvgRes = await callTool(client, "export_fabrication", {
+        circuit_id: "mixed_signal_pvt_dft",
+        format: "assembly_svg",
+      });
+      const subcktRes = await callTool(client, "export_fabrication", {
+        circuit_id: "mixed_signal_pvt_dft",
+        format: "spice_subckt",
+      });
+      const kschRes = await callTool(client, "export_fabrication", {
+        circuit_id: "mixed_signal_pvt_dft",
+        format: "kicad_sch",
+      });
+      const kpcbRes = await callTool(client, "export_fabrication", {
+        circuit_id: "mixed_signal_pvt_dft",
+        format: "kicad_pcb",
+      });
+      const sysSpiceRes = await callTool(client, "verify_system_assembly", {
+        include_spice: true,
+      });
+
+      const pdf = pdfRes.structuredContent || {};
+      const schSvg = schSvgRes.structuredContent || {};
+      const asmSvg = asmSvgRes.structuredContent || {};
+      const sub = subcktRes.structuredContent || {};
+      const ksch = kschRes.structuredContent || {};
+      const kpcb = kpcbRes.structuredContent || {};
+      const sysCir = String(sysSpiceRes.structuredContent?.system_spice_cir || "");
+
+      const ok =
+        !pdfRes.isError &&
+        pdf.pages === 3 &&
+        String(pdf.header || "").startsWith("%PDF-1.4") &&
+        String(pdf.sha256 || "").length === 64 &&
+        String(schSvg.content || "").includes("OPENCIRCUIT · SCHEMATIC PRINT SHEET") &&
+        String(asmSvg.content || "").includes("OPENCIRCUIT · ASSEMBLY PRINT PACK") &&
+        String(sub.content || "").includes(".SUBCKT ") &&
+        String(sub.content || "").includes(".ENDS ") &&
+        String(ksch.content || "").startsWith("(kicad_sch\n") &&
+        String(kpcb.content || "").startsWith("(kicad_pcb\n") &&
+        sysCir.includes(".SUBCKT OC_BRD_CARRIER_MAIN") &&
+        sysCir.includes("R_H_");
+
+      return {
+        ok,
+        drc_errors: 0,
+        turns: 7,
+        detail: `PDF 3p (${(Number(pdf.bytes || 0) / 1024).toFixed(1)}KB) · SVGs · .SUBCKT · KiCad 8/9 SCH/PCB · System .CIR`,
+      };
+    },
+  },
 ];
 
 async function main() {

@@ -39,6 +39,7 @@ pub(super) enum BoardFile {
     KicadBoard,
     SpiceBlock,
     PartsList,
+    InteractiveList,
 }
 
 pub(super) enum SystemFile {
@@ -55,21 +56,18 @@ impl OpenCircuitApp {
     }
 
     pub(super) fn top_bar(&mut self, ctx: &egui::Context) {
-        egui::TopBottomPanel::top("top_bar").exact_height(BAR).frame(bar(GROUND, EDGE_PAD)).show(ctx, |ui| {
+        egui::TopBottomPanel::top("top_bar").exact_height(52.0).frame(bar(VOID, 0)).show_separator_line(false).show(ctx, |ui| {
             ui.horizontal_centered(|ui| {
                 ui.spacing_mut().item_spacing.x = SPACE_1;
-                let (mark, r) = ui.allocate_exact_size(vec2(20.0, 20.0), egui::Sense::hover());
+                let (home, r) = ui.allocate_exact_size(vec2(60.0, 52.0), egui::Sense::hover());
                 let closed = ui.ctx().animate_bool_with_time(r.id, self.running || r.hovered(), 0.32);
-                theme::draw_mark(ui.painter(), mark, INK, closed);
-                ui.add_space(SPACE_2);
-                ui.label(RichText::new("OpenCircuit").font(theme::strong(TEXT_BODY)).color(INK));
-                ui.add_space(SPACE_4);
+                theme::draw_mark(ui.painter(), Rect::from_center_size(home.center() + vec2(2.0, 0.0), vec2(22.0, 22.0)), INK, closed);
 
                 let presets = list_presets();
-                let open = presets.iter().find(|p| p.id == self.active_preset).map_or(self.circuit.name.as_str(), |p| p.name).replace(" → ", " to ");
-                egui::ComboBox::from_id_salt("board_menu").selected_text(open).width(268.0).truncate().show_ui(ui, |ui| {
+                let open = presets.iter().find(|p| p.id == self.active_preset).map_or(self.circuit.name.as_str(), |p| p.name).replace('→', " to ").replace("  ", " ");
+                egui::ComboBox::from_id_salt("board_menu").selected_text(RichText::new(open).font(theme::strong(TEXT_UI)).color(INK)).width(268.0).truncate().show_ui(ui, |ui| {
                     for p in &presets {
-                        if ui.selectable_label(self.active_preset == p.id, p.name.replace(" → ", " to ")).clicked() {
+                        if ui.selectable_label(self.active_preset == p.id, p.name.replace('→', " to ").replace("  ", " ")).clicked() {
                             if let Some(c) = load_preset(p.id) {
                                 self.load_new_circuit(c, Some(p.id));
                             }
@@ -97,8 +95,9 @@ impl OpenCircuitApp {
 
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                     ui.spacing_mut().item_spacing.x = SPACE_2;
-                    if theme::button(ui, None, "Check board", Weight::Main).clicked() {
-                        self.bottom_tab = BottomTab::DrcErc;
+                    ui.add_space(SPACE_1);
+                    if theme::button(ui, Some(icons::PACKAGE), "Make", Weight::Main).on_hover_text("Parts list and the files a factory needs").clicked() {
+                        self.go(Place::Make);
                     }
                     if theme::button(ui, Some(icons::ROUTE), "Route", Weight::Plain).on_hover_text("Draw every connection again").clicked() {
                         autoroute_board(&mut self.circuit);
@@ -128,6 +127,69 @@ impl OpenCircuitApp {
         });
     }
 
+    /// Take the board, the tray and the side panels to where a job is done.
+    pub(super) fn go(&mut self, place: Place) {
+        self.place = place;
+        match place {
+            Place::Draw => {
+                self.viewport_tab = ViewportTab::Schematic2D;
+                self.left_tab = LeftTab::Library;
+                self.show_left = true;
+            }
+            Place::Board => {
+                self.viewport_tab = ViewportTab::Hardware3D;
+                self.left_tab = LeftTab::Parts;
+                self.fit_camera = true;
+            }
+            Place::Run => self.bottom_tab = BottomTab::Oscilloscope,
+            Place::Check => self.bottom_tab = BottomTab::DrcErc,
+            Place::Make => self.bottom_tab = BottomTab::BomExport,
+            Place::File => self.bottom_tab = BottomTab::YamlCode,
+            Place::Notes => self.bottom_tab = BottomTab::LabNotebook,
+        }
+    }
+
+    pub(super) fn rail(&mut self, ctx: &egui::Context) {
+        // Counting faults means running every check, so do it when the board has settled, not on every frame.
+        let now = ctx.input(|i| i.time);
+        if now - self.faults_at > 1.0 {
+            self.faults_at = now;
+            self.faults = run_drc_erc(&self.circuit, Some(self.simulator.last_frame())).error_count;
+        }
+        const HIGH: [(Place, theme::Glyph, &str); 5] = [
+            (Place::Draw, icons::SCHEMATIC, "Draw"),
+            (Place::Board, icons::BOARD, "Board"),
+            (Place::Run, icons::SCOPE, "Run"),
+            (Place::Check, icons::CHECK, "Check"),
+            (Place::Make, icons::PACKAGE, "Make"),
+        ];
+        const LOW: [(Place, theme::Glyph, &str); 2] = [(Place::File, icons::CODE, "File"), (Place::Notes, icons::COMMENT, "Notes")];
+        egui::SidePanel::left("rail").exact_width(60.0).resizable(false).show_separator_line(false).frame(bar(VOID, 0)).show(ctx, |ui| {
+            ui.spacing_mut().item_spacing.y = 0.0;
+            let at = HIGH.iter().chain(&LOW).position(|p| p.0 == self.place).unwrap_or(0);
+            let mut to = None;
+            for (i, (p, icon, words)) in HIGH.into_iter().enumerate() {
+                let bad = if p == Place::Check { self.faults } else { 0 };
+                if theme::place(ui, icon, words, i == at, i < at, bad).clicked() {
+                    to = Some(p);
+                }
+            }
+            let gap = ui.available_height() - 54.0 * LOW.len() as f32;
+            let (rect, _) = ui.allocate_exact_size(vec2(60.0, gap.max(0.0)), egui::Sense::hover());
+            let lit = at >= HIGH.len();
+            ui.painter().vline(rect.left() + 5.75, rect.y_range(), Stroke::new(1.5_f32, if lit { COPPER } else { EDGE.gamma_multiply(0.75) }));
+            for (i, (p, icon, words)) in LOW.into_iter().enumerate() {
+                let i = i + HIGH.len();
+                if theme::place(ui, icon, words, i == at, i < at, 0).clicked() {
+                    to = Some(p);
+                }
+            }
+            if let Some(p) = to {
+                self.go(p);
+            }
+        });
+    }
+
     fn place_parts(&mut self) {
         let frame = self.simulator.last_frame().clone();
         let m = optimize_placement(&mut self.circuit, PlacementStrategy::SignalFlow, Some(&frame));
@@ -141,7 +203,7 @@ impl OpenCircuitApp {
     }
 
     pub(super) fn status_bar(&mut self, ctx: &egui::Context) {
-        egui::TopBottomPanel::bottom("status_bar").exact_height(26.0).frame(bar(GROUND, EDGE_PAD)).show(ctx, |ui| {
+        egui::TopBottomPanel::bottom("status_bar").exact_height(26.0).frame(bar(VOID, EDGE_PAD)).show_separator_line(false).show(ctx, |ui| {
             ui.horizontal_centered(|ui| {
                 ui.label(RichText::new(&self.status_toast).font(theme::face(TEXT_SMALL)).color(INK_2));
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
@@ -156,33 +218,53 @@ impl OpenCircuitApp {
         });
     }
 
-    pub(super) fn left_rail(&mut self, ctx: &egui::Context) {
-        egui::SidePanel::left("left_rail").default_width(272.0).width_range(232.0..=380.0).frame(bar(PANEL, EDGE_PAD)).show(ctx, |ui| {
-            ui.add_space(SPACE_1);
-            theme::head(ui, "Add a part", None);
-            let kinds = ComponentKind::all_placeable();
-            let across = ((ui.available_width() + 1.0) / 31.0).floor().max(4.0) as usize;
-            let mut add = None;
-            for line in kinds.chunks(across) {
+    pub(super) fn left_dock(&mut self, ctx: &egui::Context) {
+        if !self.show_left {
+            return;
+        }
+        egui::SidePanel::left("left_dock").default_width(284.0).width_range(240.0..=400.0).show_separator_line(false).frame(bar(VOID, 2)).show(ctx, |ui| {
+            ui.spacing_mut().item_spacing.y = 4.0;
+            theme::plate(ui, 304.0, vec2(EDGE_PAD as f32, 2.0), |ui| self.layers(ui));
+            let rest = ui.available_height() - 2.0;
+            theme::plate(ui, rest, vec2(EDGE_PAD as f32, 0.0), |ui| {
                 ui.horizontal(|ui| {
-                    ui.spacing_mut().item_spacing.x = 3.0;
-                    for &kind in line {
-                        if theme::icon_button(ui, theme::icon_for(kind), &sentence(kind.display_name()), false).clicked() {
-                            add = Some(kind);
-                        }
-                    }
+                    ui.set_height(36.0);
+                    theme::words(ui, &mut self.left_tab, &[(LeftTab::Parts, "Parts", Some(self.circuit.components.len())), (LeftTab::Nets, "Nets", Some(self.circuit.nets.len())), (LeftTab::Library, "Add", None)]);
                 });
-            }
-            if let Some(kind) = add {
-                self.add_new_component(kind);
-            }
-            theme::rule(ui);
+                ui.add_space(SPACE_1);
+                match self.left_tab {
+                    LeftTab::Parts => self.parts_list(ui),
+                    LeftTab::Nets => self.nets_list(ui),
+                    LeftTab::Library => self.library(ui),
+                }
+            });
+        });
+    }
 
-            theme::head(ui, "Parts", Some(self.circuit.components.len()));
+    fn library(&mut self, ui: &mut Ui) {
+        let mut add = None;
+        egui::ScrollArea::vertical().id_salt("library_scroll").auto_shrink([false, false]).show(ui, |ui| {
+            ui.spacing_mut().item_spacing.y = 0.0;
+            theme::note(ui, "Click one to put it on the board.");
+            ui.add_space(SPACE_1);
+            for &kind in ComponentKind::all_placeable() {
+                let name = sentence(kind.display_name());
+                let r = theme::row(ui, false, &name, &[Cell { x: 0.12, right: false, text: &name, colour: INK_2, figures: false }]);
+                theme::draw_icon(ui.painter(), theme::icon_for(kind), Rect::from_center_size(pos2(r.rect.left() + 9.0, r.rect.center().y), vec2(16.0, 16.0)), if r.hovered() { INK } else { INK_3 });
+                if r.clicked() {
+                    add = Some(kind);
+                }
+            }
+        });
+        if let Some(kind) = add {
+            self.add_new_component(kind);
+        }
+    }
+
+    fn parts_list(&mut self, ui: &mut Ui) {
             let frame = self.simulator.last_frame().clone();
-            let share = ui.available_height() * 0.56;
             let mut pick = None;
-            egui::ScrollArea::vertical().id_salt("parts_scroll").max_height(share).auto_shrink([false, true]).show(ui, |ui| {
+            egui::ScrollArea::vertical().id_salt("parts_scroll").auto_shrink([false, false]).show(ui, |ui| {
                 ui.spacing_mut().item_spacing.y = 0.0;
                 for c in &self.circuit.components {
                     let on = self.selected_component.as_deref() == Some(c.id.as_str());
@@ -211,10 +293,11 @@ impl OpenCircuitApp {
                 self.selected_component = pick;
                 self.mesh_dirty = true;
             }
-            theme::rule(ui);
+    }
 
+    fn nets_list(&mut self, ui: &mut Ui) {
+            let frame = self.simulator.last_frame().clone();
             let nets: Vec<String> = self.circuit.nets.iter().filter(|n| !n.is_ground).map(|n| n.name.clone()).collect();
-            theme::head(ui, "Nets", Some(nets.len()));
             egui::ScrollArea::vertical().id_salt("nets_scroll").auto_shrink([false, false]).show(ui, |ui| {
                 ui.spacing_mut().item_spacing.y = 0.0;
                 for net in &nets {
@@ -237,7 +320,7 @@ impl OpenCircuitApp {
                     let sw = Rect::from_center_size(spot.center(), vec2(10.0, 10.0));
                     match colour {
                         Some(c) => drop(ui.painter().rect_filled(sw, 0.0, c)),
-                        None => drop(ui.painter().rect_stroke(sw, 0.0, Stroke::new(1.0_f32, if lit { ON_INK } else if probe.hovered() { INK } else { EDGE }), egui::StrokeKind::Inside)),
+                        None => drop(ui.painter().rect_stroke(sw, 0.0, Stroke::new(1.0_f32, if probe.hovered() { INK } else { EDGE }), egui::StrokeKind::Inside)),
                     }
                     if probe.clicked() {
                         if !self.probed_nets.remove(net) {
@@ -249,16 +332,23 @@ impl OpenCircuitApp {
                     }
                 }
             });
-        });
     }
 
     pub(super) fn inspector(&mut self, ctx: &egui::Context) {
-        egui::SidePanel::right("inspector").default_width(300.0).width_range(268.0..=400.0).frame(bar(PANEL, 0)).show(ctx, |ui| {
-            egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
-                egui::Frame::NONE.inner_margin(Margin::symmetric(EDGE_PAD, 4)).show(ui, |ui| {
-                    self.part_editor(ui);
-                    theme::rule(ui);
-                    self.board_look(ui);
+        if !self.show_right {
+            return;
+        }
+        egui::SidePanel::right("inspector").default_width(320.0).width_range(284.0..=420.0).show_separator_line(false).frame(egui::Frame::NONE.fill(VOID).inner_margin(Margin { left: 2, right: 6, top: 0, bottom: 0 })).show(ctx, |ui| {
+            let h = ui.available_height() - 2.0;
+            theme::plate(ui, h, vec2(EDGE_PAD as f32, 0.0), |ui| {
+                ui.horizontal(|ui| {
+                    ui.set_height(36.0);
+                    theme::words(ui, &mut self.right_tab, &[(RightTab::Part, "Part", None), (RightTab::Look, "Look", None), (RightTab::Share, "Share", None)]);
+                });
+                egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| match self.right_tab {
+                    RightTab::Part => self.part_editor(ui),
+                    RightTab::Look => self.board_look(ui),
+                    RightTab::Share => self.share(ui),
                 });
             });
         });
@@ -268,22 +358,28 @@ impl OpenCircuitApp {
         let mut edited = false;
         let mut remove = None;
         let Some(id) = self.selected_component.clone() else {
-            theme::head(ui, "No part selected", None);
-            theme::note(ui, "Click a part on the board, or pick one from the list.");
+            ui.add_space(SPACE_5);
+            ui.vertical_centered(|ui| {
+                let (rect, _) = ui.allocate_exact_size(vec2(28.0, 28.0), egui::Sense::hover());
+                theme::draw_icon(ui.painter(), icons::SELECT, rect, INK_2);
+                ui.label(RichText::new("Nothing picked").font(theme::strong(TEXT_BODY)).color(INK));
+                theme::note(ui, "Click a part on the board, or in the list.");
+            });
             return;
         };
         let state = self.simulator.last_frame().component_states.get(&id).cloned();
         if let Some(c) = self.circuit.component_mut(&id) {
-            ui.add_space(SPACE_2);
-            ui.horizontal(|ui| {
-                ui.label(RichText::new(&c.id).font(theme::strong(20.0)).color(INK));
-                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    let (rect, _) = ui.allocate_exact_size(vec2(24.0, 24.0), egui::Sense::hover());
-                    theme::draw_icon(ui.painter(), theme::icon_for(c.kind), rect, INK_2);
-                });
-            });
+            ui.add_space(SPACE_3);
             let of = c.metadata.get("module_instance").map(|m| format!(", in {m}")).unwrap_or_default();
-            ui.label(RichText::new(format!("{}, {}{of}", sentence(c.kind.display_name()), c.part_number)).font(theme::face(TEXT_SMALL)).color(INK_2));
+            let (card, _) = ui.allocate_exact_size(vec2(ui.available_width(), 56.0), egui::Sense::hover());
+            let hole = Rect::from_min_size(card.min, vec2(56.0, 56.0));
+            theme::well(ui.painter(), hole);
+            theme::draw_icon(ui.painter(), theme::icon_for(c.kind), Rect::from_center_size(hole.center(), vec2(30.0, 30.0)), INK);
+            let p = ui.painter().with_clip_rect(card);
+            p.text(pos2(hole.right() + 14.0, card.top() + 5.0), Align2::LEFT_TOP, &c.id, theme::strong(22.0), INK);
+            p.text(pos2(hole.right() + 14.0, card.bottom() - 6.0), Align2::LEFT_BOTTOM, format!("{}, {}{of}", sentence(c.kind.display_name()), c.part_number), theme::face(TEXT_SMALL), INK_3);
+            ui.add_space(SPACE_1);
+            theme::rule(ui);
 
             if let Some(s) = state {
                 ui.add_space(SPACE_2);
@@ -307,6 +403,10 @@ impl OpenCircuitApp {
                         }
                     });
                 }
+                theme::rule(ui);
+                ui.add_space(SPACE_1);
+                theme::meter(ui, "Heat", &format!("{:.0} of {:.0} °C", s.temperature_c, c.params.thermal.max_temp_c), ((s.temperature_c - 25.0) / (c.params.thermal.max_temp_c - 25.0).max(1.0)) as f32);
+                theme::rule(ui);
                 if s.thermal_warning {
                     ui.label(RichText::new("Close to its temperature limit").font(theme::face(TEXT_SMALL)).color(CAUTION));
                 }
@@ -367,7 +467,7 @@ impl OpenCircuitApp {
                 moved
             });
 
-            ui.add_space(SPACE_1);
+            theme::rule(ui);
             theme::head(ui, "Pins", Some(c.pins.len()));
             for pin in &mut c.pins {
                 edited |= theme::field(ui, &pin.name, |ui| theme::text_field(ui, &mut pin.net_name, 0.0).changed());
@@ -390,8 +490,7 @@ impl OpenCircuitApp {
         }
     }
 
-    fn board_look(&mut self, ui: &mut Ui) {
-        theme::head(ui, "Copper", None);
+    fn layers(&mut self, ui: &mut Ui) {
         let b = &self.circuit.board;
         let count = |l: CopperLayer| self.circuit.traces.iter().filter(|t| t.layer == l).count();
         let plane = |l: CopperLayer, spare: &str| b.layer_stackup.iter().find(|x| x.name == l).and_then(|x| x.net.clone()).unwrap_or_else(|| spare.to_string());
@@ -401,19 +500,50 @@ impl OpenCircuitApp {
             (format!("Inner 2, {}", plane(CopperLayer::Inner2, "PWR")), count(CopperLayer::Inner2), VERDIGRIS),
             ("Bottom copper".to_string(), count(CopperLayer::Bottom), COBALT),
         ];
+        theme::head(ui, "Layers", Some(4));
         let s = &mut self.render_settings;
         let mut changed = false;
+        let shown = [s.show_top_copper, s.show_inner1_copper, s.show_inner2_copper, s.show_bottom_copper];
+        let (near, hit) = theme::layer_stack(ui, shown, self.layer_up);
+        if let Some(i) = near {
+            self.layer_up = i;
+        }
         ui.scope(|ui| {
             ui.spacing_mut().item_spacing.y = 0.0;
             let on = [&mut s.show_top_copper, &mut s.show_inner1_copper, &mut s.show_inner2_copper, &mut s.show_bottom_copper];
-            for (flag, (words, n, metal)) in on.into_iter().zip(&rows) {
+            for (i, (flag, (words, n, metal))) in on.into_iter().zip(&rows).enumerate() {
+                if hit == Some(i) {
+                    *flag = !*flag;
+                    changed = true;
+                }
                 changed |= theme::switch(ui, flag, words, &n.to_string(), Some(*metal));
             }
             changed |= theme::fader(ui, &mut s.layer_explode, 0.0..=1.0, "Pull apart");
         });
+        self.mesh_dirty |= changed;
+    }
 
-        theme::rule(ui);
-        theme::head(ui, "Look", None);
+    fn board_look(&mut self, ui: &mut Ui) {
+        let s = &mut self.render_settings;
+        let mut changed = false;
+        ui.add_space(SPACE_3);
+        // The same choice as above the board, here too because a narrow window has no room for it there.
+        theme::field(ui, "Drawn as", |ui| {
+            let modes = [
+                (RenderMode::StudioPbr, "Studio"),
+                (RenderMode::XrayCopper, "Copper"),
+                (RenderMode::ThermalVision, "Heat"),
+                (RenderMode::TechnicalBlueprint, "Drawing"),
+                (RenderMode::MonographStipple, "Stipple"),
+            ];
+            let open = modes.iter().find(|m| m.0 == s.mode).map_or("Studio", |m| m.1);
+            egui::ComboBox::from_id_salt("render_mode").selected_text(open).width(ui.available_width()).show_ui(ui, |ui| {
+                for (mode, words) in modes {
+                    ui.selectable_value(&mut s.mode, mode, words);
+                }
+            });
+        });
+        ui.add_space(SPACE_1);
         ui.scope(|ui| {
             ui.spacing_mut().item_spacing.y = 0.0;
             changed |= theme::switch(ui, &mut s.show_components, "Parts", "", None);
@@ -430,7 +560,8 @@ impl OpenCircuitApp {
                 s.stage = if gallery { RenderStage::Gallery } else { RenderStage::Obsidian };
             }
         });
-        ui.add_space(SPACE_2);
+        theme::rule(ui);
+        theme::head(ui, "Solder mask", None);
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = SPACE_1;
             for &mask in SolderMaskColor::all() {
@@ -447,9 +578,10 @@ impl OpenCircuitApp {
             }
         });
         self.mesh_dirty |= changed;
+    }
 
-        theme::rule(ui);
-        theme::head(ui, "Server", None);
+    fn share(&mut self, ui: &mut Ui) {
+        ui.add_space(SPACE_2);
         theme::note(ui, "Shares this board and its lab notes with the web studio.");
         theme::text_field(ui, &mut self.server_url, 0.0);
         if theme::button(ui, Some(icons::EXPORT), "Send this board", Weight::Plain).clicked() {
@@ -459,9 +591,13 @@ impl OpenCircuitApp {
     }
 
     pub(super) fn view_bar(&mut self, ctx: &egui::Context) {
-        egui::TopBottomPanel::top("view_bar").exact_height(44.0).frame(bar(VOID, 10)).show_separator_line(false).show(ctx, |ui| {
+        egui::TopBottomPanel::top("view_bar").exact_height(38.0).frame(bar(VOID, 2)).show_separator_line(false).show(ctx, |ui| {
             ui.horizontal_centered(|ui| {
-                self.fit_camera |= theme::segments(
+                let narrow = ui.available_width() < 660.0;
+                if theme::icon_button(ui, icons::LEFT_SIDE, if self.show_left { "Hide the left panels" } else { "Show the left panels" }, false).clicked() {
+                    self.show_left = !self.show_left;
+                }
+                self.fit_camera |= theme::folders(
                     ui,
                     &mut self.viewport_tab,
                     &[
@@ -469,37 +605,43 @@ impl OpenCircuitApp {
                         (ViewportTab::Schematic2D, icons::SCHEMATIC, "Schematic"),
                         (ViewportTab::Split, icons::SPLIT, "Both"),
                     ],
-                    ui.available_width() < 620.0,
+                    narrow,
                 );
-                if self.viewport_tab == ViewportTab::Schematic2D {
-                    return;
-                }
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                     ui.spacing_mut().item_spacing.x = 2.0;
-                    if theme::icon_button(ui, icons::SPOT, "Low angle", false).clicked() {
-                        self.look_from(OrbitCamera::preset_low_hero());
+                    if theme::icon_button(ui, icons::RIGHT_SIDE, if self.show_right { "Hide the right panel" } else { "Show the right panel" }, false).clicked() {
+                        self.show_right = !self.show_right;
                     }
-                    if theme::icon_button(ui, icons::GRID, "From above", false).clicked() {
-                        self.look_from(OrbitCamera::preset_top());
+                    if self.viewport_tab == ViewportTab::Schematic2D {
+                        return;
+                    }
+                    if ui.available_width() > 130.0 {
+                        if theme::icon_button(ui, icons::SPOT, "Low angle", false).clicked() {
+                            self.look_from(OrbitCamera::preset_low_hero());
+                        }
+                        if theme::icon_button(ui, icons::GRID, "From above", false).clicked() {
+                            self.look_from(OrbitCamera::preset_top());
+                        }
                     }
                     if theme::icon_button(ui, icons::FIT, "Fit the board", false).clicked() {
                         self.fit_camera = true;
                     }
+                    if ui.available_width() < 270.0 {
+                        return;
+                    }
                     ui.add_space(SPACE_2);
-                    ui.allocate_ui_with_layout(vec2(ui.available_width(), CONTROL), Layout::right_to_left(Align::Center), |ui| {
-                        theme::segments(
-                            ui,
-                            &mut self.render_settings.mode,
-                            &[
-                                (RenderMode::StudioPbr, icons::SUN, "Studio"),
-                                (RenderMode::XrayCopper, icons::LAYERS, "Copper"),
-                                (RenderMode::ThermalVision, icons::HEAT, "Heat"),
-                                (RenderMode::TechnicalBlueprint, icons::DRAWING, "Drawing"),
-                                (RenderMode::MonographStipple, icons::STIPPLE, "Stipple"),
-                            ],
-                            true,
-                        );
-                    });
+                    theme::segments(
+                        ui,
+                        &mut self.render_settings.mode,
+                        &[
+                            (RenderMode::StudioPbr, icons::SUN, "Studio"),
+                            (RenderMode::XrayCopper, icons::LAYERS, "Copper"),
+                            (RenderMode::ThermalVision, icons::HEAT, "Heat"),
+                            (RenderMode::TechnicalBlueprint, icons::DRAWING, "Drawing"),
+                            (RenderMode::MonographStipple, icons::STIPPLE, "Stipple"),
+                        ],
+                        true,
+                    );
                 });
             });
         });
@@ -513,10 +655,15 @@ impl OpenCircuitApp {
     }
 
     pub(super) fn dock(&mut self, ctx: &egui::Context) {
-        egui::TopBottomPanel::bottom("dock").resizable(true).default_height(232.0).height_range(150.0..=560.0).frame(bar(PANEL, 0)).show(ctx, |ui| {
+        egui::TopBottomPanel::bottom("dock").resizable(true).default_height(232.0).height_range(150.0..=560.0).show_separator_line(false).frame(egui::Frame::NONE.fill(VOID).inner_margin(Margin { left: 2, right: 2, top: 4, bottom: 2 })).show(ctx, |ui| {
+            let all = ui.available_rect_before_wrap();
+            theme::draw_plate(ui.painter(), all);
+            ui.set_clip_rect(all.shrink(1.0).intersect(ui.clip_rect()));
             ui.set_min_height(ui.available_height());
             egui::Frame::NONE.inner_margin(Margin::symmetric(4, 0)).show(ui, |ui| {
                 ui.horizontal(|ui| {
+                    let was = self.bottom_tab;
+                    let tight = ui.available_width() < if was == BottomTab::LabNotebook { 940.0 } else { 780.0 };
                     theme::tabs(
                         ui,
                         &mut self.bottom_tab,
@@ -528,8 +675,18 @@ impl OpenCircuitApp {
                             (BottomTab::YamlCode, icons::CODE, "Board file"),
                             (BottomTab::LabNotebook, icons::FILE, "Lab notes"),
                         ],
-                        ui.available_width() < 820.0,
+                        tight,
                     );
+                    if was != self.bottom_tab {
+                        // The rail says where you are, so it follows a tab picked here.
+                        self.place = match self.bottom_tab {
+                            BottomTab::Oscilloscope | BottomTab::BodeAnalyzer => Place::Run,
+                            BottomTab::DrcErc => Place::Check,
+                            BottomTab::BomExport => Place::Make,
+                            BottomTab::YamlCode => Place::File,
+                            BottomTab::LabNotebook => Place::Notes,
+                        };
+                    }
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                         ui.add_space(SPACE_1);
                         self.dock_acts(ui);
@@ -654,6 +811,7 @@ impl OpenCircuitApp {
             BoardFile::KicadBoard => (format!("{id}.kicad_pcb"), core::export_kicad_pcb(c).into_bytes()),
             BoardFile::SpiceBlock => (format!("{id}.subckt.cir"), core::export_spice_subckt(c).into_bytes()),
             BoardFile::PartsList => (format!("{id}_bom.csv"), core::export_bom_csv(c).into_bytes()),
+            BoardFile::InteractiveList => (format!("{id}.ibom.html"), core::export_interactive_bom_html(c).into_bytes()),
         };
         self.write_file(&name, &bytes);
     }
@@ -773,6 +931,7 @@ impl OpenCircuitApp {
             ui.spacing_mut().item_spacing = vec2(SPACE_1, SPACE_1);
             for (words, file) in [
                 ("Parts list, CSV", BoardFile::PartsList),
+                ("Interactive list, HTML", BoardFile::InteractiveList),
                 ("KiCad board", BoardFile::KicadBoard),
                 ("KiCad schematic", BoardFile::KicadSchematic),
                 ("Print pack, PDF", BoardFile::PrintPack),
@@ -857,7 +1016,7 @@ impl OpenCircuitApp {
         let p = ui.painter_at(rect);
         let dark = self.render_settings.stage != RenderStage::Gallery;
         let (a, b) = if dark { (INK, INK_3) } else { (ON_INK, EDGE) };
-        let r = p.text(rect.left_bottom() + vec2(14.0, -30.0), Align2::LEFT_BOTTOM, &self.circuit.name, theme::strong(TEXT_BODY), a);
+        let r = p.text(rect.left_bottom() + vec2(14.0, -30.0), Align2::LEFT_BOTTOM, self.circuit.name.replace('→', " to ").replace("  ", " "), theme::strong(TEXT_BODY), a);
         let way = if self.running { "Drag to turn, right drag to slide, scroll to zoom" } else { "Paused" };
         p.text(pos2(r.left(), rect.bottom() - 12.0), Align2::LEFT_BOTTOM, way, theme::face(TEXT_SMALL), b);
     }

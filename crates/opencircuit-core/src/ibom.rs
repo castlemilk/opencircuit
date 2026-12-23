@@ -109,6 +109,13 @@ fn html_escape(s: &str) -> String {
 /// for bench hand-soldering, prototype kitting, and optical assembly inspection.
 pub fn export_interactive_bom_html(circuit: &Circuit) -> String {
     let snap = build_canonical_snapshot(circuit);
+    export_interactive_bom_html_with_snapshot(circuit, &snap)
+}
+
+pub(crate) fn export_interactive_bom_html_with_snapshot(
+    circuit: &Circuit,
+    snap: &crate::canonical::CanonicalDesignSnapshot,
+) -> String {
     let bom = generate_bom(circuit);
 
     let parts: Vec<IbomPart> = circuit

@@ -1325,32 +1325,32 @@ pub fn build_system_release_zip_bytes(
             format!("boards/{bslug}/{bslug}.canonical.v2.json"),
             canon_json.into_bytes(),
         );
-        let asm_svg = crate::drawing::export_assembly_drawing_svg(circuit);
+        let asm_svg = crate::drawing::export_assembly_drawing_svg_with_snapshot(circuit, &snap);
         files_map.insert(
             format!("boards/{bslug}/{bslug}.assembly.svg"),
             asm_svg.into_bytes(),
         );
-        let sch_svg = crate::drawing::export_schematic_drawing_svg(circuit);
+        let sch_svg = crate::drawing::export_schematic_drawing_svg_with_snapshot(circuit, &snap);
         files_map.insert(
             format!("boards/{bslug}/{bslug}.schematic.svg"),
             sch_svg.into_bytes(),
         );
-        let pdf_bytes = crate::pdf_export::export_print_pack_pdf(circuit);
+        let pdf_bytes = crate::pdf_export::export_print_pack_pdf_with_snapshot(circuit, &snap);
         files_map.insert(
             format!("boards/{bslug}/{bslug}.printpack.pdf"),
             pdf_bytes,
         );
-        let ksch = crate::kicad::export_kicad_sch(circuit);
+        let ksch = crate::kicad::export_kicad_sch_with_snapshot(circuit, &snap);
         files_map.insert(
             format!("boards/{bslug}/{bslug}.kicad_sch"),
             ksch.into_bytes(),
         );
-        let kpcb = crate::kicad::export_kicad_pcb(circuit);
+        let kpcb = crate::kicad::export_kicad_pcb_with_snapshot(circuit, &snap);
         files_map.insert(
             format!("boards/{bslug}/{bslug}.kicad_pcb"),
             kpcb.into_bytes(),
         );
-        let ibom_html = crate::ibom::export_interactive_bom_html(circuit);
+        let ibom_html = crate::ibom::export_interactive_bom_html_with_snapshot(circuit, &snap);
         files_map.insert(
             format!("boards/{bslug}/{bslug}.ibom.html"),
             ibom_html.into_bytes(),

@@ -320,12 +320,12 @@ pub fn export_gerber_soldermask(circuit: &Circuit, layer: CopperLayer) -> String
 }
 
 /// Generates RS-274X Top SMT Solder Paste Stencil layer (.gtp — surface-mount component pads only), each opening
-/// the size of its pad: the assembler reduces it to suit the stencil.
+/// the size of its pad: the assembler reduces it to suit the stencil. The large pad under a chip gets several.
 pub fn export_gerber_paste(circuit: &Circuit) -> String {
     let openings: Vec<(String, Vec2)> = board_pads(circuit)
         .iter()
-        .filter(|p| p.paste)
-        .map(|p| (pad_aperture(p, 0.0), p.position_mm))
+        .flat_map(|p| p.stencil())
+        .map(|p| (pad_aperture(&p, 0.0), p.position_mm))
         .collect();
     flash_layer(circuit, "Top Solder Paste (GTP)", &openings)
 }

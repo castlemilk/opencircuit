@@ -11,6 +11,8 @@
 //! perfboard's soldered bottom tracks are bare copper, and they go through the same router.
 
 mod grid;
+mod lead_out;
+pub(crate) use lead_out::LONGEST_MM as LONGEST_LEAD_OUT_MM;
 
 use crate::drc::resolve_design_rules_for_circuit;
 use crate::model::*;
@@ -258,6 +260,9 @@ struct Pad {
     joined_inside: Option<String>,
     /// `None` = every layer.
     layer: Option<CopperLayer>,
+    ways_out: Vec<Vec2>,
+    /// The large pad under a chip, which vias may go through to the ground plane.
+    takes_vias: bool,
 }
 
 fn board_pads(circuit: &Circuit) -> Vec<Pad> {
@@ -281,12 +286,31 @@ fn board_pads(circuit: &Circuit) -> Vec<Pad> {
                     _ => Shape::Disc { c: p.position_mm, r: copper.radius },
                 }
             },
+            takes_vias: p.paste_windows != (1, 1),
+            ways_out: ways_out(circuit, &p),
             joined_inside: p.joined_inside,
             net: p.net,
             label: p.label,
             pos: p.position_mm,
         })
         .collect()
+}
+
+/// From the centre of a part's pad to the middle of the sides a lead-out may leave by: the ends of a long pad,
+/// or any side of a square one, the one facing away from the part first.
+fn ways_out(circuit: &Circuit, p: &pads::BoardPad) -> Vec<Vec2> {
+    let owner = circuit.components.iter().find(|c| p.label.strip_prefix(c.id.as_str()).is_some_and(|rest| rest.starts_with(['.', ' '])));
+    let Some(part) = owner.filter(|_| p.owner == PadOwner::Component && p.drill_mm.is_none()) else { return Vec::new() };
+    let (w, h) = (p.size_mm.x * 0.5, p.size_mm.y * 0.5);
+    let mut ways: Vec<Vec2> = [(w, 0.0), (0.0, h)]
+        .into_iter()
+        .filter(|(x, y)| x + y > 0.8 * w.max(h))
+        .flat_map(|(x, y)| [Vec2::new(x, y), Vec2::new(-x, -y)])
+        .map(|v| v.rotate_deg(p.rotation_deg))
+        .collect();
+    let away = |v: &Vec2| v.x * (p.position_mm.x - part.position_mm.x) + v.y * (p.position_mm.y - part.position_mm.y);
+    ways.sort_by(|a, b| away(b).total_cmp(&away(a)));
+    ways
 }
 
 /// Nets with something to join, in name order. `circuit.nets` leaves out nets that only connectors use.
@@ -336,6 +360,7 @@ fn route_copper(circuit: &mut Circuit, layers: &[CopperLayer], wanted: impl Fn(&
                     pos: pad.pos,
                     radius: pad.radius,
                     layers: pad.layer.map_or(all_layers, layer_bit),
+                    ways_out: pad.ways_out.clone(),
                 })
                 .filter(|t| t.layers != 0)
                 .collect();
@@ -347,6 +372,7 @@ fn route_copper(circuit: &mut Circuit, layers: &[CopperLayer], wanted: impl Fn(&
                         pos: v.position_mm,
                         radius: v.outer_diameter_mm * 0.5,
                         layers: all_layers,
+                        ways_out: Vec::new(),
                     });
                 }
             }
@@ -377,7 +403,7 @@ fn route_copper(circuit: &mut Circuit, layers: &[CopperLayer], wanted: impl Fn(&
             layers: pad.layer.map_or(all_layers, layer_bit),
             net: index.get(&pad.net).copied(),
             clearance: gap_of(&pad.net),
-            no_via: true,
+            no_via: !pad.takes_vias,
         });
     }
     for t in &circuit.traces {
@@ -460,13 +486,14 @@ fn route_copper(circuit: &mut Circuit, layers: &[CopperLayer], wanted: impl Fn(&
                 styles: if tight == preferred { vec![preferred] } else { vec![preferred, tight] },
                 may_neck: !p.width_declared,
                 min_width: floor,
+                least_width: rules.min_trace_width_mm.max(0.1),
                 layer_mult: layer_costs(circuit, p, layers),
                 stitch: p.stitch,
             }
         })
         .collect();
 
-    let problem = Problem {
+    let mut problem = Problem {
         half_w: board.width_mm * 0.5,
         half_h: board.height_mm * 0.5,
         outline: if board.outline.len() >= 3 { board.outline.iter().map(|&[x, y]| Vec2::new(x, y)).collect() } else { Vec::new() },
@@ -485,7 +512,7 @@ fn route_copper(circuit: &mut Circuit, layers: &[CopperLayer], wanted: impl Fn(&
         manhattan: circuit.routing.strategy == RouteStrategy::Manhattan,
         budget: 6_000_000,
     };
-    let solution = grid::solve(&problem);
+    let solution = grid::solve(&mut problem);
 
     for t in solution.tracks {
         circuit.traces.push(TraceSegment {

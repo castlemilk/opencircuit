@@ -12,12 +12,13 @@
 //! The search is integer-only, ordered, and bounded by a node budget rather than a clock, so the same
 //! board always routes the same way on every machine.
 
+use super::lead_out::lead_out;
 use crate::model::Vec2;
 use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 
 pub(super) const MAX_LAYERS: usize = 4;
 /// Slack under which two measurements count as equal (0.1 µm).
-const TOL: f64 = 1e-4;
+pub(super) const TOL: f64 = 1e-4;
 /// Minimum wall between two drilled holes.
 const HOLE_TO_HOLE_MM: f64 = 0.25;
 
@@ -79,6 +80,8 @@ pub(super) struct Terminal {
     /// Largest circle that fits in the pad: how wide a track can be and still land inside it.
     pub radius: f64,
     pub layers: u8,
+    /// From the centre to the middle of the sides a lead-out may leave by, the best one first.
+    pub ways_out: Vec<Vec2>,
 }
 
 /// Track width, gap and via size used for one attempt at a connection.
@@ -98,6 +101,8 @@ pub(super) struct NetTask {
     /// Whether a track may be narrowed to the pad it lands on (false for a declared net width).
     pub may_neck: bool,
     pub min_width: f64,
+    /// Narrowest track the board's rules allow at all, for the lead-out of a closely spaced pad.
+    pub least_width: f64,
     pub layer_mult: [u32; MAX_LAYERS],
     /// Place one via beside every pad.
     pub stitch: bool,
@@ -207,7 +212,7 @@ pub(crate) fn point_in_polygon(p: Vec2, poly: &[Vec2]) -> bool {
 
 impl Problem {
     /// Distance from `p` to the nearest milled edge; negative outside the board.
-    fn edge_distance(&self, p: Vec2) -> f64 {
+    pub(super) fn edge_distance(&self, p: Vec2) -> f64 {
         let mut d = if self.outline.len() >= 3 {
             let n = self.outline.len();
             let near = (0..n)
@@ -239,12 +244,12 @@ impl Problem {
 // ---------------------------------------------------------------------------------------------
 
 #[derive(Clone, Copy)]
-struct Grid {
+pub(super) struct Grid {
     nx: usize,
     ny: usize,
     x0: f64,
     y0: f64,
-    h: f64,
+    pub(super) h: f64,
 }
 
 impl Grid {
@@ -274,6 +279,24 @@ impl Grid {
             self.y0 + (cell / self.nx) as f64 * self.h,
         )
     }
+    /// The nodes round `p` that a track may leave a pad of this radius from.
+    pub(super) fn around(&self, p: Vec2, radius: f64) -> Vec<(usize, Vec2)> {
+        let (fx, fy) = ((p.x - self.x0) / self.h, (p.y - self.y0) / self.h);
+        let mut out = Vec::new();
+        for iy in [fy.floor(), fy.floor() + 1.0] {
+            for ix in [fx.floor(), fx.floor() + 1.0] {
+                if ix < 0.0 || iy < 0.0 || ix >= self.nx as f64 || iy >= self.ny as f64 {
+                    continue;
+                }
+                let cell = iy as usize * self.nx + ix as usize;
+                let off = self.pos(cell).dist(p);
+                if off <= self.h * 0.75 || off <= radius {
+                    out.push((cell, self.pos(cell)));
+                }
+            }
+        }
+        out
+    }
     /// Index range of grid lines within `[lo, hi]` along one axis.
     fn span(&self, lo: f64, hi: f64, origin: f64, n: usize) -> std::ops::Range<usize> {
         let a = ((lo - origin) / self.h).ceil().max(0.0) as usize;
@@ -284,7 +307,7 @@ impl Grid {
         a.min(n)..(b as usize + 1).min(n)
     }
     /// Inflation that keeps the *middle* of a diagonal step legal when both of its ends are.
-    fn guard(&self, r: f64) -> f64 {
+    pub(super) fn guard(&self, r: f64) -> f64 {
         (r * r + self.h * self.h * 0.5).sqrt()
     }
     /// Calls `f` for every cell whose centre is closer than `reach` to `shape`.
@@ -496,8 +519,10 @@ const VIA_FROM: u8 = 16;
 const START: u8 = 255;
 const DIRS: [(i32, i32); 8] = [(1, 0), (1, 1), (0, 1), (-1, 1), (-1, 0), (-1, -1), (0, -1), (1, -1)];
 
-pub(super) fn solve(pb: &Problem) -> Solution {
+pub(super) fn solve(pb: &mut Problem) -> Solution {
     let grid = Grid::new(pb.half_w, pb.half_h);
+    let leads = lead_out(pb, &grid);
+    let pb = &*pb;
     let cells = grid.cells();
     let nodes = cells * pb.layer_count;
     let mut r = Router {
@@ -522,7 +547,9 @@ pub(super) fn solve(pb: &Problem) -> Solution {
         spent: 0,
     };
     r.run();
-    r.finish()
+    let mut solution = r.finish();
+    solution.tracks.extend(leads);
+    solution
 }
 
 fn spanning_links(t: &[Terminal]) -> Vec<(usize, usize)> {
@@ -837,24 +864,10 @@ impl<'a> Router<'a> {
     /// Grid nodes at which other copper of the same net joins this terminal.
     fn terminal_nodes(&self, t: &Terminal) -> Vec<(u32, u32)> {
         let g = &self.grid;
-        let fx = (t.pos.x - g.x0) / g.h;
-        let fy = (t.pos.y - g.y0) / g.h;
         let mut out = Vec::new();
-        for iy in [fy.floor(), fy.floor() + 1.0] {
-            for ix in [fx.floor(), fx.floor() + 1.0] {
-                if ix < 0.0 || iy < 0.0 || ix >= g.nx as f64 || iy >= g.ny as f64 {
-                    continue;
-                }
-                let cell = iy as usize * g.nx + ix as usize;
-                let off = g.pos(cell).dist(t.pos);
-                if off > g.h * 0.75 && off > t.radius {
-                    continue;
-                }
-                for l in 0..self.pb.layer_count {
-                    if t.layers >> l & 1 == 1 {
-                        out.push(((l * self.cells + cell) as u32, (off / g.h * 60.0) as u32));
-                    }
-                }
+        for (cell, at) in g.around(t.pos, t.radius) {
+            for l in (0..self.pb.layer_count).filter(|l| t.layers >> l & 1 == 1) {
+                out.push(((l * self.cells + cell) as u32, (at.dist(t.pos) / g.h * 60.0) as u32));
             }
         }
         if let Some(best) = out.iter().map(|o| o.1).min() {
@@ -1405,7 +1418,7 @@ fn last_hop(node: Vec2, pad: Vec2, manhattan: bool) -> Vec<Vec2> {
 }
 
 /// Bare gap between the line `a`-`b` and the edge of `shape`.
-fn track_gap(shape: &Shape, a: Vec2, b: Vec2) -> f64 {
+pub(super) fn track_gap(shape: &Shape, a: Vec2, b: Vec2) -> f64 {
     match *shape {
         Shape::Disc { c, r } => point_segment_dist(c, a, b) - r,
         Shape::Track { a: c, b: d, r } => segment_segment_dist(a, b, c, d) - r,

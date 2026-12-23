@@ -46,6 +46,8 @@ pub struct BoardPad {
     pub joined_inside: Option<String>,
     /// Whether the stencil opens over it.
     pub paste: bool,
+    /// Columns and rows of openings in it.
+    pub paste_windows: (u8, u8),
 }
 
 /// Solid copper: every point within `radius` of a filled core, which is a point, a line or a rectangle.
@@ -69,6 +71,7 @@ impl BoardPad {
             layers: Vec::new(),
             joined_inside: None,
             paste: false,
+            paste_windows: (1, 1),
         }
     }
 
@@ -79,6 +82,32 @@ impl BoardPad {
     /// Shorter side.
     pub fn narrow_mm(&self) -> f64 {
         self.size_mm.x.min(self.size_mm.y)
+    }
+
+    /// The stencil openings over the pad. Several smaller ones let out the gas under a chip and keep it from floating:
+    /// they cover 65 % of the pad, as KiCad's footprints have it.
+    pub fn stencil(&self) -> Vec<BoardPad> {
+        let (columns, rows) = (self.paste_windows.0.max(1), self.paste_windows.1.max(1));
+        if !self.paste {
+            return Vec::new();
+        }
+        if (columns, rows) == (1, 1) {
+            return vec![self.clone()];
+        }
+        let step = Vec2::new(self.size_mm.x / columns as f64, self.size_mm.y / rows as f64);
+        let round = |v: f64| (v * 0.65f64.sqrt() * 100.0).round() / 100.0;
+        let size_mm = Vec2::new(round(step.x), round(step.y));
+        let centre = |i: u8, count: u8, step: f64| (i as f64 - (count as f64 - 1.0) * 0.5) * step;
+        (0..columns)
+            .flat_map(|i| (0..rows).map(move |j| (i, j)))
+            .map(|(i, j)| BoardPad {
+                position_mm: Vec2::new(centre(i, columns, step.x), centre(j, rows, step.y)).rotate_deg(self.rotation_deg).add(self.position_mm),
+                size_mm,
+                corner_mm: (size_mm.x.min(size_mm.y) * 0.25).min(0.25),
+                paste_windows: (1, 1),
+                ..self.clone()
+            })
+            .collect()
     }
 
     pub(crate) fn copper(&self) -> Rounded {
@@ -273,7 +302,12 @@ pub fn component_pads(comp: &Component) -> Vec<BoardPad> {
             let (label, net, joined_inside) = match pin {
                 Some((name, first)) => {
                     let net = comp.pins.iter().find(|p| p.name == *name).map_or(String::new(), |p| p.net_name.clone());
-                    let label = format!("{}.{name}", comp.id);
+                    // A pin with pads of several numbers names the pad too.
+                    let leads = pattern.pins.iter().find(|(n, _)| n == name).is_some_and(|(_, l)| l == first);
+                    let mut label = format!("{}.{name}", comp.id);
+                    if !leads {
+                        label = format!("{label} (pad {})", land.number);
+                    }
                     if *first == i {
                         (label, net, None)
                     } else {
@@ -294,6 +328,7 @@ pub fn component_pads(comp: &Component) -> Vec<BoardPad> {
                 layers: layers(land.drill_mm),
                 joined_inside,
                 paste: land.drill_mm.is_none() && !pattern.bare,
+                paste_windows: land.paste_windows,
             }
         })
         .collect()

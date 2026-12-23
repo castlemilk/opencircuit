@@ -12,6 +12,7 @@ pub mod eco;
 pub mod enclosure;
 pub mod export;
 pub mod footprints;
+mod parts;
 pub mod hierarchy;
 pub mod ibom;
 pub mod ipc2581;
@@ -80,7 +81,7 @@ pub use export::{
     export_spice_netlist, export_spice_subckt, export_system_spice_netlist, generate_bom, BomLine,
     BomSummary,
 };
-pub use footprints::{fit_pins, land_pattern, package_name, pad_fault, placement_angle_deg, Land, LandPattern};
+pub use footprints::{chip_outline, fit_pins, land_pattern, package_name, pad_fault, placement_angle_deg, ChipOutline, Land, LandPattern};
 pub use hierarchy::{
     instantiate_subcircuit_block, list_subcircuit_blocks, InstantiateBlockReport,
     SubCircuitBlockMeta,

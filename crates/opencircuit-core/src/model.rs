@@ -1433,12 +1433,9 @@ impl Circuit {
             for conn in &net.connections {
                 if let Some((comp_id, pin_name)) = conn.split_once('.') {
                     if let Some(comp) = self.component_mut(comp_id) {
-                        if let Some(pin) = comp
-                            .pins
-                            .iter_mut()
-                            .find(|p| p.name.eq_ignore_ascii_case(pin_name))
-                        {
-                            pin.net_name = net.name.clone();
+                        let have = comp.pins.iter().position(|p| p.name.eq_ignore_ascii_case(pin_name));
+                        if let Some(i) = have.or_else(|| crate::footprints::pin_for_name(comp, pin_name)) {
+                            comp.pins[i].net_name = net.name.clone();
                         }
                     }
                 }

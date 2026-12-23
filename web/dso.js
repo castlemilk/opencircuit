@@ -4,51 +4,32 @@
  * Hann-Windowed FFT Spectrum Analyzer & Adaptive Device Characteristic Curves.
  */
 
-const PALETTE_DARK = Object.freeze({
-  dark: true,
-  bg: "#0a0f18",
-  bgGlow: "rgba(30, 58, 138, 0.14)",
-  grid: "rgba(148, 163, 184, 0.11)",
-  gridMajor: "rgba(148, 163, 184, 0.24)",
-  ink: "#f1f5f9",
-  inkMuted: "#94a3b8",
-  ch1: "#fb7185",
-  ch1Glow: "rgba(251, 113, 133, 0.22)",
-  ch1FillTop: "rgba(251, 113, 133, 0.18)",
-  ch1FillBot: "rgba(251, 113, 133, 0.0)",
-  ch2: "#38bdf8",
-  ch2Glow: "rgba(56, 189, 248, 0.20)",
-  ch3: "#34d399",
-  trig: "#fbbf24",
-  trigSoft: "rgba(251, 191, 36, 0.45)",
-  cursorBg: "rgba(248, 250, 252, 0.08)",
-  barFill: "rgba(56, 189, 248, 0.30)",
-  barPeak: "#fb7185",
-  envelope: "rgba(226, 232, 240, 0.85)",
-});
+import { FIGURES, tone } from "./design/tokens.js";
 
-const PALETTE_LIGHT = Object.freeze({
-  dark: false,
-  bg: "#fbfbf9",
-  bgGlow: "rgba(0, 0, 0, 0.0)",
-  grid: "#ecece7",
-  gridMajor: "#d4d4cc",
-  ink: "#18181b",
-  inkMuted: "#71717a",
-  ch1: "#dc3826",
-  ch1Glow: "rgba(220, 56, 38, 0.16)",
-  ch1FillTop: "rgba(220, 56, 38, 0.14)",
-  ch1FillBot: "rgba(220, 56, 38, 0.0)",
-  ch2: "#1d4ed8",
-  ch2Glow: "rgba(29, 78, 216, 0.14)",
-  ch3: "#15803d",
-  trig: "#d97706",
-  trigSoft: "rgba(217, 119, 6, 0.45)",
-  cursorBg: "rgba(24, 24, 27, 0.06)",
-  barFill: "rgba(29, 78, 216, 0.24)",
-  barPeak: "#dc3826",
-  envelope: "#18181b",
+const palette = (dark) => Object.freeze({
+  dark,
+  bg: tone("void", 1, dark),
+  bgGlow: tone("light", dark ? 0.14 : 0, dark),
+  grid: tone("light", 0.11, dark),
+  gridMajor: tone("light", 0.24, dark),
+  ink: tone("ink", 1, dark),
+  inkMuted: tone("ink-3", 1, dark),
+  ch1: tone("copper", 1, dark),
+  ch1Glow: tone("copper", 0.22, dark),
+  ch1FillTop: tone("copper", 0.18, dark),
+  ch1FillBot: tone("copper", 0, dark),
+  ch2: tone("brass", 1, dark),
+  ch2Glow: tone("brass", 0.2, dark),
+  ch3: tone("verdigris", 1, dark),
+  trig: tone("caution", 1, dark),
+  trigSoft: tone("caution", 0.45, dark),
+  cursorBg: tone("light", 0.08, dark),
+  barFill: tone("brass", 0.3, dark),
+  barPeak: tone("copper", 1, dark),
+  envelope: tone("ink", 0.85, dark),
 });
+const PALETTE_DARK = palette(true);
+const PALETTE_LIGHT = palette(false);
 
 function scopePalette(dark = true) {
   return dark ? PALETTE_DARK : PALETTE_LIGHT;
@@ -122,7 +103,7 @@ function paintScopeBackdrop(ctx, w, h, pal) {
     if (!cached || cached.w !== w || cached.h !== h) {
       const rad = ctx.createRadialGradient(w * 0.5, h * 0.42, 10, w * 0.5, h * 0.5, Math.max(w, h) * 0.72);
       rad.addColorStop(0, pal.bgGlow);
-      rad.addColorStop(1, "rgba(0,0,0,0)");
+      rad.addColorStop(1, tone("shade", 0));
       cached = { w, h, rad };
       backdropGradCache.set(canvas, cached);
     }
@@ -462,9 +443,9 @@ export function drawComponentDso(canvas, allSamples, opts) {
 
     // Compact right-inside trigger voltage badge
     const tLabel = `T ${trigRes.trigLevelV.toFixed(2)}V`;
-    ctx.font = `600 ${8.5 * dpr}px ui-monospace, monospace`;
+    ctx.font = `600 condensed ${8.5 * dpr}px ${FIGURES}`;
     const tw = ctx.measureText(tLabel).width + 8 * dpr;
-    ctx.fillStyle = pal.dark ? "rgba(15, 23, 42, 0.88)" : "rgba(255, 255, 255, 0.92)";
+    ctx.fillStyle = pal.tone("ground", 0.88, dark);
     ctx.strokeStyle = pal.trigSoft;
     ctx.lineWidth = 1;
     const bx = padL + pw - tw - 4 * dpr;
@@ -557,7 +538,7 @@ export function drawComponentDso(canvas, allSamples, opts) {
   ctx.restore();
 
   // Y-Axis Labels (Left: Volts CH1, Right: mA CH2)
-  ctx.font = `600 ${9 * dpr}px ui-monospace, monospace`;
+  ctx.font = `600 condensed ${9 * dpr}px ${FIGURES}`;
   ctx.fillStyle = pal.ch1;
   ctx.fillText(`${vMax.toFixed(1)}V`, 4 * dpr, padT + 8 * dpr);
   ctx.fillText(`${vMin.toFixed(1)}V`, 4 * dpr, padT + ph);
@@ -654,7 +635,7 @@ export function drawCharacteristicGraph(canvas, comp, samples, acSweep, frame, d
     ctx.lineTo(padL, padT + ph);
     ctx.lineTo(padL + pw, padT + ph);
     ctx.stroke();
-    ctx.font = `600 ${9 * dpr}px ui-monospace, monospace`;
+    ctx.font = `600 condensed ${9 * dpr}px ${FIGURES}`;
     ctx.fillStyle = pal.inkMuted;
     ctx.fillText(yLabel, 4 * dpr, padT + 8 * dpr);
     ctx.fillText(xLabel, padL + pw - 52 * dpr, h - 5 * dpr);
@@ -761,7 +742,7 @@ export function drawCharacteristicGraph(canvas, comp, samples, acSweep, frame, d
     const lanes = Math.max(1, pins.length);
     const laneH = (h - 24 * dpr) / lanes;
 
-    ctx.font = `600 ${9.5 * dpr}px ui-monospace, monospace`;
+    ctx.font = `600 condensed ${9.5 * dpr}px ${FIGURES}`;
     pins.forEach((pin, idx) => {
       const yBase = 12 * dpr + idx * laneH;
       const yHi = yBase + laneH * 0.24;
@@ -1022,7 +1003,7 @@ export function drawFftSpectrum(canvas, allSamples, darkScope = true) {
   ctx.fillStyle = pal.barPeak;
   ctx.beginPath(); ctx.arc(pxPeak, pyPeak, 3.4 * dpr, 0, Math.PI * 2); ctx.fill();
 
-  ctx.font = `600 ${9 * dpr}px ui-monospace, monospace`;
+  ctx.font = `600 condensed ${9 * dpr}px ${FIGURES}`;
   ctx.fillStyle = pal.inkMuted;
   ctx.fillText(`+14dB`, 3 * dpr, padT + 8 * dpr);
   ctx.fillText(`-66dB`, 3 * dpr, padT + ph);
@@ -1053,7 +1034,7 @@ export function drawBodePlot(canvas, bode, darkScope = true) {
 
   const pts = bode?.points || [];
   if (pts.length < 2) {
-    ctx.font = `600 ${10 * dpr}px ui-monospace, monospace`;
+    ctx.font = `600 condensed ${10 * dpr}px ${FIGURES}`;
     ctx.fillStyle = pal.inkMuted;
     ctx.fillText("No AC transfer points available", 14 * dpr, h * 0.5);
     return;
@@ -1082,7 +1063,7 @@ export function drawBodePlot(canvas, bode, darkScope = true) {
   }
   const startDec = Math.ceil(logMin);
   const endDec = Math.floor(logMax);
-  ctx.font = `600 ${8.5 * dpr}px ui-monospace, monospace`;
+  ctx.font = `600 condensed ${8.5 * dpr}px ${FIGURES}`;
   ctx.fillStyle = pal.inkMuted;
   for (let d = startDec; d <= endDec; d++) {
     const f = Math.pow(10, d);
@@ -1145,7 +1126,7 @@ export function drawBodePlot(canvas, bode, darkScope = true) {
   ctx.fillText(`-180°`, padL + pw + 3 * dpr, padT + ph);
 }
 
-export const BENCH_CHANNEL_COLORS = ["#f97316", "#38bdf8", "#a855f7", "#10b981"];
+export const BENCH_CHANNEL_COLORS = [tone("copper"), tone("brass"), tone("verdigris"), tone("cobalt")];
 
 /**
  * Draws the collapsible Multi-Channel Logic & Analog Scope Bench (1..4 synchronized live circuit nets).
@@ -1153,12 +1134,12 @@ export const BENCH_CHANNEL_COLORS = ["#f97316", "#38bdf8", "#a855f7", "#10b981"]
 export function drawMultiNetScopeBench(canvas, channels, netHistory) {
   if (!canvas) return;
   const { ctx, w, h, dpr } = prepCanvas(canvas);
-  ctx.fillStyle = "#080d16";
+  ctx.fillStyle = tone("void");
   ctx.fillRect(0, 0, w, h);
 
   if (!channels || channels.length === 0) {
-    ctx.font = `600 ${11 * dpr}px ui-monospace, monospace`;
-    ctx.fillStyle = "#64748b";
+    ctx.font = `600 condensed ${11 * dpr}px ${FIGURES}`;
+    ctx.fillStyle = tone("ink-3");
     ctx.fillText("Select 1–4 circuit nets above to watch synchronized real-time waveforms", 16 * dpr, h * 0.52);
     return;
   }
@@ -1170,7 +1151,7 @@ export function drawMultiNetScopeBench(canvas, channels, netHistory) {
   const laneH = h / n;
 
   // Vertical time grid
-  ctx.strokeStyle = "rgba(148, 163, 184, 0.11)";
+  ctx.strokeStyle = tone("light", 0.11);
   ctx.lineWidth = 1;
   for (let i = 0; i <= 10; i++) {
     const gx = Math.round(padL + (pw * i) / 10) + 0.5;
@@ -1181,7 +1162,7 @@ export function drawMultiNetScopeBench(canvas, channels, netHistory) {
     const y0 = idx * laneH;
     const col = BENCH_CHANNEL_COLORS[idx % BENCH_CHANNEL_COLORS.length];
     if (idx > 0) {
-      ctx.strokeStyle = "rgba(148, 163, 184, 0.18)";
+      ctx.strokeStyle = tone("light", 0.18);
       ctx.beginPath();
       ctx.moveTo(0, Math.round(y0) + 0.5);
       ctx.lineTo(w, Math.round(y0) + 0.5);
@@ -1204,10 +1185,10 @@ export function drawMultiNetScopeBench(canvas, channels, netHistory) {
 
     // Left channel tag
     ctx.fillStyle = col;
-    ctx.font = `700 ${9.5 * dpr}px ui-monospace, monospace`;
+    ctx.font = `700 condensed ${9.5 * dpr}px ${FIGURES}`;
     ctx.fillText(`CH${idx + 1}`, 8 * dpr, y0 + laneH * 0.44);
-    ctx.fillStyle = "#e2e8f0";
-    ctx.font = `600 ${9.5 * dpr}px ui-monospace, monospace`;
+    ctx.fillStyle = tone("ink-2");
+    ctx.font = `600 condensed ${9.5 * dpr}px ${FIGURES}`;
     ctx.fillText(netName.slice(0, 9), 8 * dpr, y0 + laneH * 0.78);
 
     if (vals.length >= 2) {
@@ -1230,11 +1211,11 @@ export function drawMultiNetScopeBench(canvas, channels, netHistory) {
         if (v > rawMax) rawMax = v;
       }
       const vpp = rawMax - rawMin;
-      ctx.fillStyle = "#f8fafc";
-      ctx.font = `700 ${9.5 * dpr}px ui-monospace, monospace`;
+      ctx.fillStyle = tone("ink");
+      ctx.font = `700 condensed ${9.5 * dpr}px ${FIGURES}`;
       ctx.fillText(`${lastV >= 0 ? "+" : ""}${lastV.toFixed(2)}V`, padL + pw + 8 * dpr, y0 + laneH * 0.44);
-      ctx.fillStyle = "#94a3b8";
-      ctx.font = `500 ${8.5 * dpr}px ui-monospace, monospace`;
+      ctx.fillStyle = tone("ink-3");
+      ctx.font = `500 condensed ${8.5 * dpr}px ${FIGURES}`;
       ctx.fillText(`pp ${vpp.toFixed(2)}V`, padL + pw + 8 * dpr, y0 + laneH * 0.78);
     }
   });

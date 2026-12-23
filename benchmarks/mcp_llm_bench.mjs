@@ -1003,6 +1003,10 @@ interconnects:
         circuit_id: "mixed_signal_pvt_dft",
         format: "kicad_pcb",
       });
+      const ibomRes = await callTool(client, "export_fabrication", {
+        circuit_id: "mixed_signal_pvt_dft",
+        format: "ibom_html",
+      });
       const sysSpiceRes = await callTool(client, "verify_system_assembly", {
         include_spice: true,
       });
@@ -1013,7 +1017,15 @@ interconnects:
       const sub = subcktRes.structuredContent || {};
       const ksch = kschRes.structuredContent || {};
       const kpcb = kpcbRes.structuredContent || {};
+      const ibom = ibomRes.structuredContent || {};
       const sysCir = String(sysSpiceRes.structuredContent?.system_spice_cir || "");
+
+      const diffRes = await callTool(client, "diff_circuits", {
+        base_preset: "mosfet_led_driver",
+        head_preset: "mixed_signal_pvt_dft",
+        include_markdown: true,
+      });
+      const diffSc = diffRes.structuredContent || {};
 
       const ok =
         !pdfRes.isError &&
@@ -1026,14 +1038,19 @@ interconnects:
         String(sub.content || "").includes(".ENDS ") &&
         String(ksch.content || "").startsWith("(kicad_sch\n") &&
         String(kpcb.content || "").startsWith("(kicad_pcb\n") &&
+        String(ibom.content || "").startsWith("<!DOCTYPE html>") &&
+        String(ibom.content || "").includes("OpenCircuit Interactive BOM") &&
         sysCir.includes(".SUBCKT OC_BRD_CARRIER_MAIN") &&
-        sysCir.includes("R_H_");
+        sysCir.includes("R_H_") &&
+        !diffRes.isError &&
+        diffSc.impact_class === "ELECTRICAL_CHANGE" &&
+        String(diffSc.markdown || "").includes("## OpenCircuit Hardware ECO Diff");
 
       return {
         ok,
         drc_errors: 0,
-        turns: 7,
-        detail: `PDF 3p (${(Number(pdf.bytes || 0) / 1024).toFixed(1)}KB) · SVGs · .SUBCKT · KiCad 8/9 SCH/PCB · System .CIR`,
+        turns: 9,
+        detail: `PDF 3p (${(Number(pdf.bytes || 0) / 1024).toFixed(1)}KB) · iBOM (${(Number(ibom.bytes || 0) / 1024).toFixed(1)}KB) · SVGs · .SUBCKT · KiCad 8/9 · System .CIR · ECO Diff`,
       };
     },
   },

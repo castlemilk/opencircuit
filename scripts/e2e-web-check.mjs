@@ -2,6 +2,7 @@
 /**
  * OpenCircuit Web Studio & Static Server E2E Hardening Check
  * - Syntax-checks all browser JS modules (app.js, dso.js, icons.js, shadcn.js, tooltips.js, serve.mjs)
+ * - Checks that no page or app sets a colour, a font or the mark for itself (scripts/design-tokens.mjs --check)
  * - Verifies zero missing DOM IDs referenced by web/app.js against web/index.html
  * - Verifies all local assets linked from web/*.html exist on disk
  * - Exercises web/serve.mjs `handleRequest` in-process (zero network/port flakiness):
@@ -25,6 +26,9 @@ const jsFiles = ["app.js", "dso.js", "icons.js", "shadcn.js", "tooltips.js", "se
 for (const f of jsFiles) {
   execFileSync(process.execPath, ["--check", path.join(WEB_DIR, f)], { stdio: "pipe" });
 }
+
+// The look comes from web/design/tokens.json and nowhere else (web/design/README.md)
+execFileSync(process.execPath, [path.join(ROOT, "scripts/design-tokens.mjs"), "--check"], { stdio: ["ignore", "pipe", "inherit"] });
 
 // 2. DOM ID integrity check (web/app.js vs web/index.html)
 const appJs = fs.readFileSync(path.join(WEB_DIR, "app.js"), "utf8");

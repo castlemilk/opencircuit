@@ -112,9 +112,35 @@ tasks:
       - cargo run --manifest-path crates/Cargo.toml --release --bin opencircuit-engine -- system verify {{.CLI_ARGS | default "stacked"}}
 
   system:release:
-    desc: Emit a deterministic multi-board System Release .ZIP bundle (CAM + STEP + Dossier + SHA256SUMS.txt)
+    desc: Emit a deterministic 47-file multi-board System Release .ZIP bundle (CAM + PDF + iBOM + SVGs + KiCad + SPICE + STEP + Dossier + SHA256SUMS.txt)
     cmds:
       - cargo run --manifest-path crates/Cargo.toml --release --bin opencircuit-engine -- system release-zip --require-pass {{.CLI_ARGS | default "stacked"}}
+
+  system:spice:
+    desc: Export hierarchical multi-board System SPICE .cir netlist (.SUBCKT per board + ASTM B258 harness resistors)
+    cmds:
+      - cargo run --manifest-path crates/Cargo.toml --release --bin opencircuit-engine -- system spice {{.CLI_ARGS | default "stacked"}}
+
+  export:pdf:
+    desc: Export deterministic 3-page ISO-32000 PDF Print Pack (Schematic + Assembly + BOM/Provenance)
+    cmds:
+      - cargo run --manifest-path crates/Cargo.toml --release --bin opencircuit-engine -- export {{.CLI_ARGS | default "mixed_signal_pvt_dft"}} --format pdf
+
+  export:ibom:
+    desc: Export standalone offline Interactive HTML BOM (.ibom.html) for bench soldering & inspection
+    cmds:
+      - cargo run --manifest-path crates/Cargo.toml --release --bin opencircuit-engine -- export {{.CLI_ARGS | default "mixed_signal_pvt_dft"}} --format ibom
+
+  export:kicad:
+    desc: Export bidirectional KiCad 8/9 .kicad_sch and .kicad_pcb files for a preset or YAML circuit
+    cmds:
+      - cargo run --manifest-path crates/Cargo.toml --release --bin opencircuit-engine -- export {{.CLI_ARGS | default "mixed_signal_pvt_dft"}} --format kicad-sch
+      - cargo run --manifest-path crates/Cargo.toml --release --bin opencircuit-engine -- export {{.CLI_ARGS | default "mixed_signal_pvt_dft"}} --format kicad-pcb
+
+  diff:
+    desc: Structural Hardware ECO Diff & Dual RFC-8785 Hash Impact Report between two designs (usage: task diff -- base.yaml head.yaml --markdown)
+    cmds:
+      - cargo run --manifest-path crates/Cargo.toml --release --bin opencircuit-engine -- diff {{.CLI_ARGS}}
 
   demo:
     desc: Stand up engine + gateway, run live Go/TS/Python/YAML SDK demos, and render all 4 3D hardware modes

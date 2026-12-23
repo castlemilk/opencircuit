@@ -54,9 +54,12 @@ enum Commands {
         target: String,
         #[arg(short, long, default_value = "render.png")]
         out: PathBuf,
-        /// studio | thermal | xray | blueprint
+        /// studio | thermal | xray | blueprint | stipple
         #[arg(long, default_value = "studio")]
         mode: String,
+        /// obsidian (near-black room) | gallery (white paper)
+        #[arg(long, default_value = "obsidian")]
+        stage: String,
         #[arg(long, default_value_t = 1280)]
         width: u32,
         #[arg(long, default_value_t = 720)]
@@ -113,16 +116,35 @@ enum Commands {
         #[command(subcommand)]
         action: SystemCommands,
     },
-    /// Export any single-board circuit/preset to PDF print pack, SVG drawings, KiCad 8/9, SPICE, STEP, IPC-2581, BOM, CAM ZIP, or Canonical v2 JSON.
+    /// Export any single-board circuit/preset to PDF print pack, iBOM HTML, SVG drawings, KiCad 8/9, SPICE, STEP, IPC-2581, BOM, CAM ZIP, or Canonical v2 JSON.
     Export {
-        /// Path to a `.yaml` circuit file or preset id (e.g. `mixed_signal_pvt_dft`, `mosfet_led_driver`).
+        /// Path to a `.yaml`/`.kicad_pcb`/`.kicad_sch`/`.cir` circuit file or preset id (e.g. `mixed_signal_pvt_dft`, `mosfet_led_driver`).
         target: String,
-        /// Format: `pdf` | `schematic-svg` | `assembly-svg` | `kicad-sch` | `kicad-pcb` | `spice` | `spice-subckt` | `step` | `ipc2581` | `bom` | `cam-zip` | `canonical-v2`.
+        /// Format: `pdf` | `ibom` | `schematic-svg` | `assembly-svg` | `kicad-sch` | `kicad-pcb` | `spice` | `spice-subckt` | `step` | `ipc2581` | `bom` | `cam-zip` | `canonical-v2`.
         #[arg(short, long, default_value = "pdf")]
         format: String,
         /// Output file path (defaults to `<circuit_id>.<ext>`).
         #[arg(short, long)]
         out: Option<PathBuf>,
+    },
+    /// Structural Hardware ECO Diff & Dual RFC-8785 Hash Impact Report between two revisions (YAML, KiCad, SPICE, or preset).
+    Diff {
+        /// Baseline circuit file or preset id.
+        base: String,
+        /// Head/candidate circuit file or preset id.
+        head: String,
+        /// Output GitHub/Cuttlefish PR-ready Markdown table.
+        #[arg(long)]
+        markdown: bool,
+        /// Output structured JSON report.
+        #[arg(long)]
+        json: bool,
+        /// Optional output file path (omit for stdout).
+        #[arg(short, long)]
+        out: Option<PathBuf>,
+        /// Exit non-zero if `head` introduces more DRC/ERC errors than `base`.
+        #[arg(long)]
+        fail_on_drc_regression: bool,
     },
 }
 
@@ -718,6 +740,7 @@ async fn main() -> Result<()> {
             target,
             out,
             mode,
+            stage,
             width,
             height,
             sim_time_s,
@@ -741,12 +764,21 @@ async fn main() -> Result<()> {
 
             let settings = core::RenderSettings {
                 mode: render_mode,
+                stage: match stage.to_ascii_lowercase().as_str() {
+                    "gallery" | "light" => core::RenderStage::Gallery,
+                    _ => core::RenderStage::Obsidian,
+                },
                 show_thermal_overlay: thermal_overlay,
                 width_px: width,
                 height_px: height,
                 ..Default::default()
             };
-            let cam = OrbitCamera::preset_iso();
+            let cam = OrbitCamera::fit_board(
+                circuit.board.width_mm as f32,
+                circuit.board.height_mm as f32,
+                width as f32 / height.max(1) as f32,
+                circuit.board.thickness_mm as f32,
+            );
             let mut renderer = HeadlessRenderer::new(width, height)?;
             let png = renderer.render_png(&circuit, Some(&frame), &cam, &settings, sim_time_s as f32)?;
             if let Some(parent) = out.parent() {
@@ -907,6 +939,16 @@ async fn main() -> Result<()> {
         } => {
             run_export_cli(&target, &format, out)?;
         }
+        Commands::Diff {
+            base,
+            head,
+            markdown,
+            json,
+            out,
+            fail_on_drc_regression,
+        } => {
+            run_diff_cli(&base, &head, markdown, json, out, fail_on_drc_regression)?;
+        }
     }
 
     Ok(())
@@ -919,6 +961,10 @@ fn run_export_cli(target: &str, format: &str, out: Option<PathBuf>) -> Result<()
         "pdf" | "printpack-pdf" | "printpack" => {
             ("printpack.pdf", core::export_print_pack_pdf(&circuit))
         }
+        "ibom" | "ibom-html" => (
+            "ibom.html",
+            core::export_interactive_bom_html(&circuit).into_bytes(),
+        ),
         "schematic-svg" | "sch-svg" => (
             "schematic.svg",
             core::export_schematic_drawing_svg(&circuit).into_bytes(),
@@ -959,7 +1005,7 @@ fn run_export_cli(target: &str, format: &str, out: Option<PathBuf>) -> Result<()
             ("canonical.v2.json", core::to_canonical_json(&val).into_bytes())
         }
         other => anyhow::bail!(
-            "Unknown export format '{other}'. Expected one of: pdf, schematic-svg, assembly-svg, kicad-sch, kicad-pcb, spice, spice-subckt, step, ipc2581, bom, cam-zip, canonical-v2"
+            "Unknown export format '{other}'. Expected one of: pdf, ibom, schematic-svg, assembly-svg, kicad-sch, kicad-pcb, spice, spice-subckt, step, ipc2581, bom, cam-zip, canonical-v2"
         ),
     };
     if matches!(default_ext, "fab_cam.zip" | "kicad_pcb" | "ipc2581.xml") {
@@ -981,6 +1027,58 @@ fn run_export_cli(target: &str, format: &str, out: Option<PathBuf>) -> Result<()
         &digest[..12],
         path.display()
     );
+    Ok(())
+}
+
+fn run_diff_cli(
+    base_spec: &str,
+    head_spec: &str,
+    markdown: bool,
+    json: bool,
+    out: Option<PathBuf>,
+    fail_on_drc_regression: bool,
+) -> Result<()> {
+    let base = load_target_circuit(base_spec)?;
+    let head = load_target_circuit(head_spec)?;
+
+    let full = core::compute_full_eco_diff(&base, &head);
+    let rendered = if json {
+        serde_json::to_string_pretty(&full)?
+    } else if markdown {
+        core::format_eco_diff_markdown(&full)
+    } else {
+        use std::fmt::Write;
+        let mut s = String::with_capacity(1024);
+        let _ = writeln!(s, "◈ OpenCircuit Hardware ECO Diff ({} → {})", full.base.id, full.head.id);
+        let _ = writeln!(s, "  Impact: {} | source_sha256: {} | sim_semantic_sha256: {}",
+            full.impact_class,
+            if full.source_changed { "CHANGED" } else { "SAME" },
+            if full.sim_semantic_changed { "CHANGED" } else { "INVARIANT ✓" });
+        let _ = writeln!(s, "  Parts: +{} -{} ~{} | Nets: {} | ΔCopper: {:+.1} mm | ΔVias: {:+} | ΔBOM: ${:+.2} | DRC: {} → {} ({:+})",
+            full.eco.components_added, full.eco.components_removed, full.eco.components_modified, full.eco.nets_changed,
+            full.eco.copper_delta_mm, full.eco.via_delta, full.eco.bom_cost_delta_usd,
+            full.base.drc_errors, full.head.drc_errors, full.drc_error_delta);
+        for ch in &full.eco.changes {
+            let _ = writeln!(s, "  [{} · {}] {}: {}", ch.kind.to_uppercase(), ch.domain, ch.target, ch.detail);
+        }
+        s
+    };
+
+    if let Some(path) = out {
+        std::fs::write(&path, &rendered)?;
+        eprintln!("✓ Wrote Hardware ECO Diff ({}, {} changes) -> {}", full.impact_class, full.eco.total_changes, path.display());
+    } else {
+        print!("{rendered}");
+    }
+
+    if fail_on_drc_regression && full.drc_error_delta > 0 {
+        anyhow::bail!(
+            "DRC regression detected: errors increased from {} to {} (+{})",
+            full.base.drc_errors,
+            full.head.drc_errors,
+            full.drc_error_delta
+        );
+    }
     Ok(())
 }
 
@@ -1448,6 +1546,37 @@ bridges:
         let kpcb_out = dir.join("board.kicad_pcb");
         run_export_cli("mixed_signal_pvt_dft", "kicad-pcb", Some(kpcb_out.clone())).unwrap();
         assert!(std::fs::read_to_string(&kpcb_out).unwrap().starts_with("(kicad_pcb\n"));
+
+        let ibom_out = dir.join("board.ibom.html");
+        run_export_cli("mixed_signal_pvt_dft", "ibom", Some(ibom_out.clone())).unwrap();
+        assert!(std::fs::read_to_string(&ibom_out).unwrap().starts_with("<!DOCTYPE html>"));
+
+        // Verify structural Hardware ECO `diff` CLI (Markdown & JSON)
+        let diff_md = dir.join("eco.md");
+        run_diff_cli(
+            "mosfet_led_driver",
+            "mixed_signal_pvt_dft",
+            true,
+            false,
+            Some(diff_md.clone()),
+            false,
+        )
+        .unwrap();
+        let diff_txt = std::fs::read_to_string(&diff_md).unwrap();
+        assert!(diff_txt.contains("OpenCircuit Hardware ECO Diff"));
+        assert!(diff_txt.contains("ELECTRICAL_CHANGE"));
+
+        let diff_same = dir.join("eco_same.json");
+        run_diff_cli(
+            "mixed_signal_pvt_dft",
+            "mixed_signal_pvt_dft",
+            false,
+            true,
+            Some(diff_same.clone()),
+            true,
+        )
+        .unwrap();
+        assert!(std::fs::read_to_string(&diff_same).unwrap().contains("\"IDENTICAL\""));
 
         let _ = std::fs::remove_dir_all(&dir);
     }

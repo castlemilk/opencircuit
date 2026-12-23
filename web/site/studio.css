@@ -1,21 +1,5 @@
 /* OpenCircuit Studio Features & Downloads Page (/studio-features) */
-:root {
-  --paper: #f2f1ec;
-  --bg: #f2f1ec;
-  --surface: #faf9f6;
-  --surface-2: #e9e7e0;
-  --ink: #161614;
-  --ink-2: #4a4842;
-  --ink-3: #525049;
-  --line: rgba(22, 22, 20, 0.12);
-  --copper: #a85224;
-  --obsidian: #131417;
-  --obsidian-2: #1c1e24;
-  --obsidian-ink: #f3f2ee;
-  --obsidian-muted: #b0b3be;
-  --sans: "Instrument Sans", -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
-  --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-}
+
 
 *, *::before, *::after {
   box-sizing: border-box;
@@ -23,15 +7,15 @@
 
 body {
   margin: 0;
-  background: var(--paper);
+  background: var(--void);
   color: var(--ink);
-  font-family: var(--sans);
+  font-family: var(--face);
   line-height: 1.54;
   -webkit-font-smoothing: antialiased;
 }
 
 .ts-title {
-  font-family: var(--sans);
+  font-family: var(--face);
   font-weight: 540;
   letter-spacing: -0.025em;
 }
@@ -43,8 +27,8 @@ body {
 
 /* Obsidian Hero */
 .st-hero {
-  background: var(--obsidian);
-  color: var(--obsidian-ink);
+  background: var(--panel);
+  color: var(--ink);
   margin-top: -72px;
   padding: clamp(6.4rem, 10vw, 8.2rem) clamp(1.25rem, 4vw, 4rem) clamp(3.25rem, 6vw, 4.75rem);
 }
@@ -61,17 +45,17 @@ body {
 .st-back-link {
   display: inline-block;
   margin-bottom: 1rem;
-  color: var(--obsidian-muted);
+  color: var(--ink-3);
   text-decoration: none;
   font-size: 0.9rem;
-  border-bottom: 1px solid rgba(243, 242, 238, 0.28);
+  border-bottom: 1px solid var(--wash-4);
   padding-bottom: 2px;
   transition: color 150ms ease, border-color 150ms ease;
 }
 
 .st-back-link:hover {
-  color: var(--obsidian-ink);
-  border-color: var(--obsidian-ink);
+  color: var(--ink);
+  border-color: var(--ink);
 }
 
 .st-hero h1 {
@@ -83,7 +67,7 @@ body {
 .st-lead {
   margin: 0 0 1.6rem;
   font-size: clamp(1rem, 1.18vw, 1.14rem);
-  color: var(--obsidian-muted);
+  color: var(--ink-3);
   max-inline-size: 48ch;
 }
 
@@ -100,8 +84,8 @@ body {
   justify-content: center;
   min-height: 46px;
   padding: 0.65rem 1.35rem;
-  background: var(--obsidian-ink);
-  color: var(--obsidian);
+  background: var(--ink);
+  color: var(--panel);
   text-decoration: none;
   font-weight: 580;
   font-size: 0.95rem;
@@ -109,35 +93,35 @@ body {
 }
 
 .st-btn-light:hover {
-  background: #c76e3b;
-  color: #ffffff;
+  background: var(--copper);
+  color: var(--on-ink);
 }
 
 .st-link-quiet {
-  color: var(--obsidian-ink);
+  color: var(--ink);
   text-decoration: none;
   font-size: 0.95rem;
   font-weight: 500;
-  border-bottom: 1px solid rgba(243, 242, 238, 0.35);
+  border-bottom: 1px solid var(--wash-5);
   padding-bottom: 2px;
   transition: color 150ms ease, border-color 150ms ease;
 }
 
 .st-link-quiet:hover {
-  color: #e49463;
-  border-color: #e49463;
+  color: var(--ink);
+  border-color: var(--ink);
 }
 
 .st-detected {
   margin: 1.1rem 0 0;
   font-size: 0.86rem;
-  color: #d69c77;
+  color: var(--ink-2);
 }
 
 .st-hero-media {
   margin: 0;
-  border: 1px solid rgba(243, 242, 238, 0.14);
-  background: var(--obsidian-2);
+  border: 1px solid var(--wash-3);
+  background: var(--raised);
   overflow: hidden;
 }
 
@@ -155,18 +139,18 @@ body {
   justify-content: space-between;
   gap: 0.75rem;
   padding: 0.6rem 0.9rem;
-  border-top: 1px solid rgba(243, 242, 238, 0.12);
-  background: var(--obsidian-2);
-  color: var(--obsidian-muted);
+  border-top: 1px solid var(--wash-3);
+  background: var(--raised);
+  color: var(--ink-3);
   font-size: 0.8rem;
 }
 
 .st-vid-toggle {
   padding: 0.25rem 0.6rem;
-  border: 1px solid rgba(243, 242, 238, 0.28);
+  border: 1px solid var(--wash-4);
   background: transparent;
-  color: var(--obsidian-ink);
-  font-family: var(--sans);
+  color: var(--ink);
+  font-family: var(--face);
   font-size: 0.78rem;
   cursor: pointer;
   flex-shrink: 0;
@@ -174,8 +158,8 @@ body {
 }
 
 .st-vid-toggle:hover {
-  border-color: #c76e3b;
-  color: #e49463;
+  border-color: var(--copper);
+  color: var(--ink);
 }
 
 /* Sections */
@@ -185,7 +169,7 @@ body {
 }
 
 .st-section-tinted {
-  background: var(--surface);
+  background: var(--panel);
   border-top: 1px solid var(--line);
   border-bottom: 1px solid var(--line);
 }
@@ -216,9 +200,9 @@ body {
 .st-mini-card code,
 .st-table code,
 .st-ctrl-label code {
-  font-family: var(--mono);
+  font-family: var(--figures);
   font-size: 0.86em;
-  background: var(--surface-2);
+  background: var(--raised);
   color: var(--ink);
   padding: 0.1rem 0.32rem;
 }
@@ -232,8 +216,8 @@ body {
 }
 
 .st-dl-card {
-  border: 1px solid rgba(22, 22, 20, 0.15);
-  background: var(--surface);
+  border: 1px solid var(--wash-3);
+  background: var(--panel);
   padding: 1.5rem;
   display: flex;
   flex-direction: column;
@@ -243,7 +227,7 @@ body {
 }
 
 .st-dl-featured {
-  border-color: rgba(168, 82, 36, 0.45);
+  border-color: color-mix(in srgb, var(--copper) 45%, transparent);
   box-shadow: inset 0 3px 0 var(--copper);
 }
 
@@ -307,10 +291,10 @@ body {
 
 .st-os-btn {
   padding: 0.42rem 0.9rem;
-  border: 1px solid rgba(22, 22, 20, 0.2);
-  background: var(--paper);
+  border: 1px solid var(--wash-4);
+  background: var(--void);
   color: var(--ink-2);
-  font-family: var(--sans);
+  font-family: var(--face);
   font-size: 0.86rem;
   font-weight: 540;
   cursor: pointer;
@@ -325,13 +309,13 @@ body {
 .st-os-btn.active {
   background: var(--ink);
   border-color: var(--ink);
-  color: var(--surface);
+  color: var(--on-ink);
 }
 
 .st-cmd-box {
-  background: var(--obsidian);
-  color: var(--obsidian-ink);
-  border: 1px solid rgba(22, 22, 20, 0.2);
+  background: var(--panel);
+  color: var(--ink);
+  border: 1px solid var(--wash-4);
   overflow: hidden;
 }
 
@@ -342,18 +326,18 @@ body {
   align-items: center;
   gap: 0.5rem;
   padding: 0.55rem 0.85rem;
-  background: var(--obsidian-2);
-  border-bottom: 1px solid rgba(243, 242, 238, 0.12);
+  background: var(--raised);
+  border-bottom: 1px solid var(--wash-3);
   font-size: 0.78rem;
-  color: var(--obsidian-muted);
+  color: var(--ink-3);
 }
 
 .st-copy-btn {
   padding: 0.28rem 0.65rem;
-  border: 1px solid rgba(243, 242, 238, 0.28);
+  border: 1px solid var(--wash-4);
   background: transparent;
-  color: var(--obsidian-ink);
-  font-family: var(--sans);
+  color: var(--ink);
+  font-family: var(--face);
   font-size: 0.78rem;
   cursor: pointer;
   transition: background-color 150ms ease, border-color 150ms ease;
@@ -368,10 +352,10 @@ body {
   margin: 0;
   padding: 0.9rem;
   overflow-x: auto;
-  font-family: var(--mono);
+  font-family: var(--figures);
   font-size: 0.78rem;
   line-height: 1.54;
-  color: #e9e7e0;
+  color: var(--raised);
 }
 
 .st-dl-actions {
@@ -388,7 +372,7 @@ body {
   min-height: 42px;
   padding: 0.55rem 1.2rem;
   background: var(--ink);
-  color: var(--surface);
+  color: var(--on-ink);
   text-decoration: none;
   font-size: 0.92rem;
   font-weight: 560;
@@ -404,7 +388,7 @@ body {
   text-decoration: none;
   font-size: 0.9rem;
   font-weight: 540;
-  border-bottom: 1px solid rgba(22, 22, 20, 0.35);
+  border-bottom: 1px solid var(--wash-5);
   padding-bottom: 2px;
   transition: color 150ms ease, border-color 150ms ease;
 }
@@ -442,10 +426,10 @@ body {
 
 .st-pick {
   padding: 0.45rem 0.8rem;
-  border: 1px solid rgba(22, 22, 20, 0.18);
-  background: var(--paper);
+  border: 1px solid var(--wash-4);
+  background: var(--void);
   color: var(--ink-2);
-  font-family: var(--sans);
+  font-family: var(--face);
   font-size: 0.86rem;
   font-weight: 520;
   cursor: pointer;
@@ -460,13 +444,13 @@ body {
 .st-pick.active {
   background: var(--ink);
   border-color: var(--ink);
-  color: var(--surface);
+  color: var(--on-ink);
 }
 
 .st-viewer-stage {
   margin: 0;
-  border: 1px solid rgba(22, 22, 20, 0.16);
-  background: var(--obsidian);
+  border: 1px solid var(--wash-3);
+  background: var(--panel);
   overflow: hidden;
 }
 
@@ -480,8 +464,8 @@ body {
 
 .st-viewer-stage figcaption {
   padding: 0.9rem 1.1rem;
-  background: var(--obsidian-2);
-  color: var(--obsidian-ink);
+  background: var(--raised);
+  color: var(--ink);
   display: grid;
   gap: 0.25rem;
 }
@@ -492,7 +476,7 @@ body {
 
 .st-viewer-stage figcaption span {
   font-size: 0.86rem;
-  color: var(--obsidian-muted);
+  color: var(--ink-3);
 }
 
 /* Feature Bands */
@@ -526,8 +510,8 @@ body {
 
 .st-band-media {
   margin: 0;
-  border: 1px solid rgba(22, 22, 20, 0.16);
-  background: var(--obsidian);
+  border: 1px solid var(--wash-3);
+  background: var(--panel);
   overflow: hidden;
 }
 
@@ -550,7 +534,7 @@ body {
 
 .st-mini-card {
   padding: 1.15rem;
-  background: var(--surface);
+  background: var(--panel);
   border: 1px solid var(--line);
 }
 
@@ -569,7 +553,7 @@ body {
 .st-table-wrap {
   overflow-x: auto;
   border: 1px solid var(--line);
-  background: var(--paper);
+  background: var(--void);
 }
 
 .st-table {
@@ -587,7 +571,7 @@ body {
 }
 
 .st-table th {
-  background: var(--surface);
+  background: var(--panel);
   font-weight: 600;
   color: var(--ink);
   white-space: nowrap;
@@ -607,7 +591,7 @@ body {
 
 .st-keys-grid > div {
   padding: 1rem;
-  background: var(--surface);
+  background: var(--panel);
   border: 1px solid var(--line);
 }
 
@@ -625,9 +609,9 @@ body {
 kbd {
   display: inline-block;
   padding: 0.12rem 0.42rem;
-  border: 1px solid rgba(22, 22, 20, 0.24);
-  background: var(--paper);
-  font-family: var(--mono);
+  border: 1px solid var(--wash-4);
+  background: var(--void);
+  font-family: var(--figures);
   font-size: 0.82rem;
   color: var(--ink);
 }
@@ -635,7 +619,7 @@ kbd {
 /* Footer */
 .st-foot {
   border-top: 1px solid var(--line);
-  background: var(--surface);
+  background: var(--panel);
   padding: 2rem clamp(1.25rem, 4vw, 4rem);
 }
 

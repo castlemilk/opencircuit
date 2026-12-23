@@ -48,6 +48,7 @@ mod browser {
     #[derive(Deserialize)]
     struct RenderPatch {
         mode: Option<RenderMode>,
+        stage: Option<RenderStage>,
         show_current_flow: Option<bool>,
         current_flow_intensity: Option<f32>,
         flow_speed: Option<f32>,
@@ -419,6 +420,9 @@ mod browser {
                 .map_err(|e| JsValue::from_str(&e.to_string()))?;
             if let Some(m) = patch.mode {
                 self.render_settings.mode = m;
+            }
+            if let Some(v) = patch.stage {
+                self.render_settings.stage = v;
             }
             if let Some(v) = patch.show_current_flow {
                 self.render_settings.show_current_flow = v;
@@ -1060,6 +1064,65 @@ mod browser {
         pub fn get_eco_diff_json(&self) -> String {
             let diff = compute_circuit_eco_diff(&self.baseline_circuit, &self.circuit);
             serde_json::to_string(&diff).unwrap_or_else(|_| "{}".into())
+        }
+
+        /// Returns full Hardware ECO Diff with dual RFC-8785 hashes (`source_sha256`, `sim_semantic_sha256`),
+        /// impact classification, DRC delta, and PR-ready Markdown report vs the stored baseline.
+        pub fn get_full_eco_diff_json(&self) -> String {
+            let full = compute_full_eco_diff(&self.baseline_circuit, &self.circuit);
+            let md = format_eco_diff_markdown(&full);
+            let mut val = serde_json::to_value(&full).unwrap_or_else(|_| serde_json::json!({}));
+            if let Some(obj) = val.as_object_mut() {
+                obj.insert("markdown".into(), serde_json::json!(md));
+            }
+            val.to_string()
+        }
+
+        /// Compares the active board against any baseline target:
+        /// `target_kind`: `"baseline"` | `"preset"` | `"source"` (YAML, KiCad `.kicad_sch`/`.kicad_pcb`, or SPICE `.SUBCKT`).
+        pub fn diff_current_against_json(
+            &self,
+            target_kind: &str,
+            target_value: &str,
+        ) -> Result<String, JsValue> {
+            let base = match target_kind.trim().to_ascii_lowercase().as_str() {
+                "" | "baseline" => self.baseline_circuit.clone(),
+                "preset" => load_preset(target_value.trim())
+                    .ok_or_else(|| JsValue::from_str(&format!("Unknown preset '{target_value}'")))?,
+                "source" => {
+                    let src = target_value.trim();
+                    if src.is_empty() {
+                        return Err(JsValue::from_str("Comparison source is empty"));
+                    }
+                    if src.starts_with("(kicad_sch") {
+                        import_kicad_sch(src).map_err(|e| JsValue::from_str(&e))?
+                    } else if src.starts_with("(kicad_pcb") {
+                        import_kicad_pcb(src).map_err(|e| JsValue::from_str(&e))?
+                    } else if src.contains("|RECORD=") {
+                        import_altium_ascii(src).map_err(|e| JsValue::from_str(&e))?
+                    } else if src.to_ascii_uppercase().contains(".SUBCKT") {
+                        import_spice_subckt_to_circuit(src)
+                            .map(|p| p.circuit)
+                            .map_err(|e| JsValue::from_str(&e))?
+                    } else {
+                        compile_yaml(src)
+                            .map(|(c, _)| c)
+                            .map_err(|e| JsValue::from_str(&e.to_string()))?
+                    }
+                }
+                other => {
+                    return Err(JsValue::from_str(&format!(
+                        "Unsupported diff target kind '{other}' (expected baseline, preset, or source)"
+                    )))
+                }
+            };
+            let full = compute_full_eco_diff(&base, &self.circuit);
+            let md = format_eco_diff_markdown(&full);
+            let mut val = serde_json::to_value(&full).unwrap_or_else(|_| serde_json::json!({}));
+            if let Some(obj) = val.as_object_mut() {
+                obj.insert("markdown".into(), serde_json::json!(md));
+            }
+            Ok(val.to_string())
         }
 
         /// Imports an Altium Designer ASCII `.PcbDoc`/`.SchDoc` pipe-delimited file.
@@ -3279,6 +3342,11 @@ mod browser {
         /// Exports a deterministic 3-page ISO-32000 PDF 1.4 vector Print Pack (Schematic + Assembly + BOM/Provenance).
         pub fn export_print_pack_pdf_bytes(&self) -> Vec<u8> {
             opencircuit_core::export_print_pack_pdf(&self.circuit)
+        }
+
+        /// Exports a standalone offline Interactive HTML BOM (`.ibom.html`) for bench soldering & inspection.
+        pub fn export_interactive_bom_html(&self) -> String {
+            opencircuit_core::export_interactive_bom_html(&self.circuit)
         }
 
         /// Exports a deterministic KiCad 8/9 `.kicad_sch` S-expression schematic.

@@ -34,6 +34,29 @@ test("OpenCircuitClient invokes Streamable HTTP MCP & REST impedance endpoints",
     if (u.endsWith("/api/v1/impedance")) {
       return new Response(JSON.stringify({ topology: "microstrip", z0_ohms: 51.0, z_diff_ohms: 83.3 }), { status: 200 });
     }
+    if (u.endsWith("/api/v1/export")) {
+      return new Response("%PDF-1.4\n%%EOF\n", {
+        status: 200,
+        headers: {
+          "Content-Type": "application/pdf",
+          "X-OpenCircuit-Sha256": "a".repeat(64),
+          "X-OpenCircuit-Format": "pdf",
+        },
+      });
+    }
+    if (u.endsWith("/api/v1/diff")) {
+      const payload = JSON.parse(String(init?.body || "{}"));
+      if (payload.format === "markdown") {
+        return new Response("## OpenCircuit ECO Diff\n- Impact: ELECTRICAL_CHANGE\n", {
+          status: 200,
+          headers: { "Content-Type": "text/markdown; charset=utf-8" },
+        });
+      }
+      return new Response(JSON.stringify({ impact_class: "ELECTRICAL_CHANGE", components_added: 2 }), {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+      });
+    }
     if (u.endsWith("/mcp")) {
       const rpc = JSON.parse(String(init?.body || "{}"));
       if (rpc.method === "tools/list") {
@@ -62,6 +85,23 @@ test("OpenCircuitClient invokes Streamable HTTP MCP & REST impedance endpoints",
     assert.ok(spec);
     const built = await client.buildAndVerify("opencircuit: v1\nname: Test\n");
     assert.ok(built);
+
+    const artifact = await client.exportArtifact({ preset: "mosfet_led_driver", format: "pdf" });
+    assert.equal(artifact.contentType, "application/pdf");
+    assert.equal(artifact.sha256.length, 64);
+    assert.match(new TextDecoder().decode(artifact.bytes), /^%PDF-1\.4/);
+
+    const diffJson = await client.diffCircuits({ base_preset: "mosfet_led_driver", head_preset: "mixed_signal_pvt_dft" });
+    assert.equal(typeof diffJson, "object");
+    assert.equal(diffJson.impact_class, "ELECTRICAL_CHANGE");
+
+    const diffMd = await client.diffCircuits({
+      base_preset: "mosfet_led_driver",
+      head_preset: "mixed_signal_pvt_dft",
+      format: "markdown",
+    });
+    assert.equal(typeof diffMd, "string");
+    assert.match(diffMd, /ELECTRICAL_CHANGE/);
   } finally {
     globalThis.fetch = origFetch;
   }

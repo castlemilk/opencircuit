@@ -1075,10 +1075,17 @@ fn render_pdf_bom_and_provenance_page(
 /// - Page 3: Executive Distributor BOM & RFC-8785 Provenance Sheet
 pub fn export_print_pack_pdf(circuit: &Circuit) -> Vec<u8> {
     let snap = build_canonical_snapshot(circuit);
+    export_print_pack_pdf_with_snapshot(circuit, &snap)
+}
+
+pub(crate) fn export_print_pack_pdf_with_snapshot(
+    circuit: &Circuit,
+    snap: &crate::canonical::CanonicalDesignSnapshot,
+) -> Vec<u8> {
     let streams = [
-        render_pdf_schematic_page(circuit, &snap),
-        render_pdf_assembly_page(circuit, &snap),
-        render_pdf_bom_and_provenance_page(circuit, &snap),
+        render_pdf_schematic_page(circuit, snap),
+        render_pdf_assembly_page(circuit, snap),
+        render_pdf_bom_and_provenance_page(circuit, snap),
     ];
 
     // Object numbering:

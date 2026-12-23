@@ -41,14 +41,29 @@ func TestClientMCPAndImpedance(t *testing.T) {
 	client.HTTPClient = &http.Client{
 		Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
 			body := `{}`
+			hdr := http.Header{"Content-Type": []string{"application/json"}}
 			if r.URL.Path == "/api/v1/impedance" {
 				body = `{"topology":"microstrip","z0_ohms":51.0}`
+			} else if r.URL.Path == "/api/v1/export" {
+				body = "%PDF-1.4\n%%EOF\n"
+				hdr = http.Header{}
+				hdr.Set("Content-Type", "application/pdf")
+				hdr.Set("X-OpenCircuit-Sha256", strings.Repeat("c", 64))
+				hdr.Set("X-OpenCircuit-Format", "pdf")
+			} else if r.URL.Path == "/api/v1/diff" {
+				rawReq, _ := io.ReadAll(r.Body)
+				if strings.Contains(string(rawReq), `"markdown"`) {
+					body = "## OpenCircuit ECO Diff\n- Impact: ELECTRICAL_CHANGE\n"
+					hdr = http.Header{"Content-Type": []string{"text/markdown; charset=utf-8"}}
+				} else {
+					body = `{"impact_class":"ELECTRICAL_CHANGE"}`
+				}
 			} else if r.URL.Path == "/mcp" {
 				body = `{"jsonrpc":"2.0","id":1,"result":{"isError":false,"structuredContent":{"z0_ohms":50.4}}}`
 			}
 			return &http.Response{
 				StatusCode: http.StatusOK,
-				Header:     http.Header{"Content-Type": []string{"application/json"}},
+				Header:     hdr,
 				Body:       io.NopCloser(strings.NewReader(body)),
 			}, nil
 		}),
@@ -74,6 +89,30 @@ func TestClientMCPAndImpedance(t *testing.T) {
 	}
 	if _, err := client.BuildAndVerify(context.Background(), "opencircuit: v1\nname: Test\n", true, true); err != nil {
 		t.Fatalf("BuildAndVerify failed: %v", err)
+	}
+
+	art, err := client.ExportArtifact(context.Background(), ExportArtifactRequest{Preset: "mosfet_led_driver", Format: "pdf"})
+	if err != nil {
+		t.Fatalf("ExportArtifact failed: %v", err)
+	}
+	if !strings.HasPrefix(string(art.Bytes), "%PDF-1.4") || len(art.Sha256) != 64 || art.ContentType != "application/pdf" {
+		t.Fatalf("unexpected ExportArtifact result: ct=%q sha=%q len=%d", art.ContentType, art.Sha256, len(art.Bytes))
+	}
+
+	diffRes, err := client.DiffCircuits(context.Background(), DiffCircuitsRequest{BasePreset: "mosfet_led_driver", HeadPreset: "mixed_signal_pvt_dft"})
+	if err != nil {
+		t.Fatalf("DiffCircuits failed: %v", err)
+	}
+	if diffRes["impact_class"] != "ELECTRICAL_CHANGE" {
+		t.Fatalf("unexpected DiffCircuits impact_class: %v", diffRes)
+	}
+
+	diffMd, err := client.DiffCircuitsMarkdown(context.Background(), DiffCircuitsRequest{BasePreset: "mosfet_led_driver", HeadPreset: "mixed_signal_pvt_dft"})
+	if err != nil {
+		t.Fatalf("DiffCircuitsMarkdown failed: %v", err)
+	}
+	if !strings.Contains(diffMd, "ELECTRICAL_CHANGE") {
+		t.Fatalf("unexpected DiffCircuitsMarkdown output: %q", diffMd)
 	}
 }
 

@@ -22,7 +22,16 @@ export {
   type SystemAssertionSpec,
   type SystemEnclosureSpec,
 } from "./builder.js";
-export { OpenCircuitClient, type ImpedanceInput, type ImpedanceResult } from "./client.js";
+export {
+  OpenCircuitClient,
+  type ImpedanceInput,
+  type ImpedanceResult,
+  type ExportFormat,
+  type ExportArtifactRequest,
+  type ExportArtifactResult,
+  type DiffCircuitsRequest,
+  type DiffCircuitsResult,
+} from "./client.js";
 export * from "./gen/opencircuit/v1/circuit_pb.js";
 export * from "./gen/opencircuit/v1/render_pb.js";
 export * from "./gen/opencircuit/v1/service_pb.js";

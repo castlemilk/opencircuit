@@ -1,4 +1,5 @@
 import { icon, ICONS } from "./design/icons.js";
+import { FIGURES, MASK, tone } from "./design/tokens.js";
 import {
   BENCH_CHANNEL_COLORS,
   computeDsoStats,
@@ -42,16 +43,11 @@ const PALETTE = [
   { kind: "logic_xor", name: "XOR Gate", sub: "CMOS", cat: "Logic" },
 ];
 
-const MASKS = [
-  { id: "matte_obsidian", name: "Matte Obsidian", css: "#1b2029" },
-  { id: "emerald", name: "Classic Emerald", css: "#0f5c37" },
-  { id: "cobalt", name: "Royal Cobalt", css: "#15367e" },
-  { id: "crimson", name: "Studio Crimson", css: "#851822" },
-  { id: "arctic_white", name: "Arctic White", css: "#e5e8ec" },
-  { id: "amber_polyimide", name: "Kapton Amber", css: "#9f5b12" },
-];
+const MASKS = Object.entries({
+  matte_obsidian: "Matte Obsidian", emerald: "Classic Emerald", cobalt: "Royal Cobalt",
+  crimson: "Studio Crimson", arctic_white: "Arctic White", amber_polyimide: "Kapton Amber",
+}).map(([id, name]) => ({ id, name, css: MASK[id] }));
 
-const MASK_CSS = Object.fromEntries(MASKS.map((m) => [m.id, m.css]));
 // The stage is black in every view. Settings can switch it to the white gallery.
 // The engine's messages name its own functions. Say what to do here instead.
 const plainRule = (m) => String(m ?? "")
@@ -2123,7 +2119,7 @@ function renderProjectWorkspaceUi() {
     const row = document.createElement("div");
     row.className = `proj-circuit-item ${isAct ? "active" : ""}`;
     row.dataset.cirId = cir.id;
-    const dotCol = MASK_CSS[cir.mask] || "#1b2029";
+    const dotCol = MASK[cir.mask] || MASK.matte_obsidian;
     row.innerHTML = `
       <div class="proj-circuit-main">
         <span class="proj-circuit-dot" style="background:${dotCol}"></span>
@@ -2223,7 +2219,7 @@ function renderBootstrapTemplateList() {
         <div class="proj-tpl-title">${escAttr(p.name)}</div>
         <div class="proj-tpl-meta mono">${escAttr(p.category)} · ${p.component_count} parts · ${p.width_mm}×${p.height_mm}mm</div>
       </div>
-      <span class="proj-circuit-dot" style="background:${MASK_CSS[p.solder_mask] || "#1b2029"}"></span>
+      <span class="proj-circuit-dot" style="background:${MASK[p.solder_mask] || MASK.matte_obsidian}"></span>
     `;
     btn.onclick = () => {
       state.newCircuitTemplateId = p.id;
@@ -2306,7 +2302,7 @@ function drawHoverMiniDso(vSeries, iSeries, isDark, isRunning, singleChannel) {
   ctx.clearRect(0, 0, w, h);
 
   // Subtle precision Swiss graticule (4 cols × 2 rows)
-  ctx.strokeStyle = isDark ? "rgba(255,255,255,0.07)" : "rgba(24,24,27,0.07)";
+  ctx.strokeStyle = tone("light", 0.07, isDark);
   ctx.lineWidth = 1;
   ctx.beginPath();
   for (let gx = 1; gx < 4; gx++) {
@@ -2403,9 +2399,9 @@ function drawHoverMiniDso(vSeries, iSeries, isDark, isRunning, singleChannel) {
   if (!singleChannel && iSeries && iSeries.length >= 2) {
     plotTrace(
       iSeries,
-      isDark ? "#d9c46a" : "#756000",
-      isDark ? "rgba(217, 196, 106, 0.22)" : "rgba(117, 96, 0, 0.16)",
-      "rgba(117, 96, 0, 0.0)",
+      tone("brass", 1, isDark),
+      tone("brass", 0.22, isDark),
+      tone("brass", 0),
       2.1,
       false,
     );
@@ -2413,9 +2409,9 @@ function drawHoverMiniDso(vSeries, iSeries, isDark, isRunning, singleChannel) {
   // Channel 1, voltage, in copper
   plotTrace(
     vSeries,
-    isDark ? "#f29b6b" : "#a5461a",
-    isDark ? "rgba(242, 155, 107, 0.22)" : "rgba(165, 70, 26, 0.14)",
-    "rgba(165, 70, 26, 0.0)",
+    tone("copper", 1, isDark),
+    tone("copper", 0.22, isDark),
+    tone("copper", 0),
     2.6,
     true,
   );
@@ -3408,7 +3404,7 @@ function renderRouteOverlay() {
 
       // Dashed ΔX / ΔY right-angle guides
       if (pCorner && distMm > 1.2) {
-        html += `<polyline points="${pA[0].toFixed(1)},${pA[1].toFixed(1)} ${pCorner[0].toFixed(1)},${pCorner[1].toFixed(1)} ${pB[0].toFixed(1)},${pB[1].toFixed(1)}" fill="none" stroke="rgba(165, 70, 26, 0.35)" stroke-width="1.1" stroke-dasharray="3,3"/>`;
+        html += `<polyline points="${pA[0].toFixed(1)},${pA[1].toFixed(1)} ${pCorner[0].toFixed(1)},${pCorner[1].toFixed(1)} ${pB[0].toFixed(1)},${pB[1].toFixed(1)}" fill="none" stroke="color-mix(in srgb, var(--copper) 35%, transparent)" stroke-width="1.1" stroke-dasharray="3,3"/>`;
       }
 
       // Primary caliper vector + orthogonal end ticks
@@ -3435,8 +3431,8 @@ function renderRouteOverlay() {
       const pillW = Math.min(rect.width - 24, Math.max(120, label.length * 6.5 + 18));
       const px = Math.max(12, Math.min(rect.width - pillW - 12, midX - pillW * 0.5));
       html += `<g>
-        <rect x="${px.toFixed(1)}" y="${(midY - 12).toFixed(1)}" width="${pillW.toFixed(1)}" height="22" rx="0" fill="rgba(11, 11, 12, 0.92)" stroke="rgba(255,255,255,0.16)" stroke-width="1"/>
-        <text x="${(px + pillW * 0.5).toFixed(1)}" y="${(midY + 2.5).toFixed(1)}" text-anchor="middle" fill="#ffffff" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10.5" font-weight="600">${label}</text>
+        <rect x="${px.toFixed(1)}" y="${(midY - 12).toFixed(1)}" width="${pillW.toFixed(1)}" height="22" rx="0" fill="color-mix(in srgb, var(--ground) 92%, transparent)" stroke="var(--wash-3)" stroke-width="1"/>
+        <text x="${(px + pillW * 0.5).toFixed(1)}" y="${(midY + 2.5).toFixed(1)}" text-anchor="middle" fill="var(--light)" font-family="var(--figures)" font-stretch="75%" font-size="10.5" font-weight="600">${label}</text>
       </g>`;
     }
   }
@@ -6400,7 +6396,7 @@ function renderPerfHud() {
   const ctx = c.getContext("2d");
   const w = c.width, h = c.height;
   const isDark = document.body.dataset.canvasTone === "dark";
-  ctx.fillStyle = isDark ? "#060607" : "#ffffff";
+  ctx.fillStyle = tone("void", 1, isDark);
   ctx.fillRect(0, 0, w, h);
 
   const hist = snap.history || [];
@@ -6411,7 +6407,7 @@ function renderPerfHud() {
   const mapH = (ms) => Math.min(ph, (ms / scaleMax) * ph);
 
   // Subtle horizontal reference grid
-  ctx.strokeStyle = isDark ? "rgba(255,255,255,0.08)" : "#ecece7";
+  ctx.strokeStyle = tone("light", 0.08, isDark);
   ctx.lineWidth = 1;
   for (const refMs of [1.0, 4.0, 16.67]) {
     if (refMs <= scaleMax) {
@@ -6437,23 +6433,23 @@ function renderPerfHud() {
     const hGpu = mapH(f.gpu_us / 1000);
     let y = h - padB;
     if (hSim > 0.3) {
-      ctx.fillStyle = "#f29b6b";
+      ctx.fillStyle = tone("copper");
       ctx.fillRect(x, y - hSim, bw, hSim);
       y -= hSim;
     }
     if (hMesh > 0.3) {
-      ctx.fillStyle = f.full_rebuilt ? "#d9c46a" : "#7fc9b0";
+      ctx.fillStyle = f.full_rebuilt ? tone("brass") : tone("verdigris");
       ctx.fillRect(x, y - hMesh, bw, hMesh);
       y -= hMesh;
     }
     if (hGpu > 0.3) {
-      ctx.fillStyle = "#7fa6f0";
+      ctx.fillStyle = tone("cobalt");
       ctx.fillRect(x, y - hGpu, bw, hGpu);
     }
   }
 
-  ctx.font = `${8.5 * dpr}px ui-monospace, monospace`;
-  ctx.fillStyle = isDark ? "#8b8b92" : "#66666c";
+  ctx.font = `condensed ${8.5 * dpr}px ${FIGURES}`;
+  ctx.fillStyle = tone("ink-3", 1, isDark);
   ctx.textAlign = "right";
   ctx.fillText(`scale ${scaleMax.toFixed(1)}ms`, w - 5 * dpr, 11 * dpr);
 }
@@ -6491,23 +6487,23 @@ function drawProbeLeader() {
     const ring = document.createElementNS(NS, "circle");
     ring.setAttribute("r", "10");
     ring.setAttribute("fill", "none");
-    ring.setAttribute("stroke", "#ffffff");
+    ring.setAttribute("stroke", tone("light"));
     ring.setAttribute("stroke-width", "1.2");
     ring.setAttribute("opacity", "0.45");
 
     const dot0 = document.createElementNS(NS, "circle");
     dot0.setAttribute("r", "3.5");
-    dot0.setAttribute("fill", "#ffffff");
+    dot0.setAttribute("fill", tone("light"));
 
     const line = document.createElementNS(NS, "polyline");
     line.setAttribute("fill", "none");
-    line.setAttribute("stroke", "#ffffff");
+    line.setAttribute("stroke", tone("light"));
     line.setAttribute("stroke-width", "1.25");
     line.setAttribute("stroke-dasharray", "3,2");
 
     const dot1 = document.createElementNS(NS, "circle");
     dot1.setAttribute("r", "3");
-    dot1.setAttribute("fill", "#ffffff");
+    dot1.setAttribute("fill", tone("light"));
 
     svg.innerHTML = "";
     svg.append(ring, dot0, line, dot1);
@@ -7698,7 +7694,7 @@ function drawTdrCanvas() {
   const ctx = canvas.getContext("2d");
   const w = canvas.width, h = canvas.height;
   const dark = state.prefs.darkCharts;
-  ctx.fillStyle = dark ? "#060607" : "#ffffff";
+  ctx.fillStyle = tone("void", 1, dark);
   ctx.fillRect(0, 0, w, h);
 
   const padL = 36 * dpr, padR = 12 * dpr, padT = 14 * dpr, padB = 20 * dpr;
@@ -7708,7 +7704,7 @@ function drawTdrCanvas() {
   const mapX = (i) => padL + (i / (tdr.points.length - 1)) * pw;
   const mapZ = (z) => padT + ((zMax - z) / Math.max(1, zMax - zMin)) * ph;
 
-  ctx.strokeStyle = dark ? "rgba(245, 245, 242, 0.13)" : "#e8e8e3";
+  ctx.strokeStyle = tone("light", 0.13, dark);
   ctx.lineWidth = 1;
   for (let i = 0; i <= 4; i++) {
     const y = Math.round(padT + (ph * i) / 4) + 0.5;
@@ -7718,15 +7714,15 @@ function drawTdrCanvas() {
   if (50 >= zMin && 50 <= zMax) {
     ctx.save();
     ctx.setLineDash([4 * dpr, 3 * dpr]);
-    ctx.strokeStyle = dark ? "rgba(240, 192, 90, 0.45)" : "rgba(26,26,26,0.35)";
+    ctx.strokeStyle = tone("caution", 0.45, dark);
     const y50 = mapZ(50);
     ctx.beginPath(); ctx.moveTo(padL, y50); ctx.lineTo(padL + pw, y50); ctx.stroke();
     ctx.restore();
   }
 
   const grad = ctx.createLinearGradient(0, padT, 0, padT + ph);
-  grad.addColorStop(0, dark ? "rgba(242, 155, 107, 0.22)" : "rgba(165, 70, 26, 0.14)");
-  grad.addColorStop(1, "rgba(165, 70, 26, 0)");
+  grad.addColorStop(0, tone("copper", 0.22, dark));
+  grad.addColorStop(1, tone("copper", 0));
   ctx.beginPath();
   tdr.points.forEach((p, i) => {
     const x = mapX(i), y = mapZ(p.impedance_ohms);
@@ -7738,7 +7734,7 @@ function drawTdrCanvas() {
   ctx.fillStyle = grad;
   ctx.fill();
 
-  ctx.strokeStyle = dark ? "#f29b6b" : "#a5461a";
+  ctx.strokeStyle = tone("copper", 1, dark);
   ctx.lineWidth = 2.0 * dpr;
   ctx.beginPath();
   tdr.points.forEach((p, i) => {
@@ -7747,8 +7743,8 @@ function drawTdrCanvas() {
   });
   ctx.stroke();
 
-  ctx.font = `600 ${9 * dpr}px ui-monospace, monospace`;
-  ctx.fillStyle = dark ? "#8b8b92" : "#66666c";
+  ctx.font = `600 condensed ${9 * dpr}px ${FIGURES}`;
+  ctx.fillStyle = tone("ink-3", 1, dark);
   ctx.fillText(`${zMax}Ω`, 4 * dpr, padT + 7 * dpr);
   ctx.fillText(`${zMin}Ω`, 4 * dpr, padT + ph);
   ctx.fillText("0mm", padL, h - 5 * dpr);
@@ -7770,21 +7766,21 @@ function drawEyeCanvas() {
   const ctx = canvas.getContext("2d");
   const w = canvas.width, h = canvas.height;
   const dark = state.prefs.darkCharts;
-  ctx.fillStyle = dark ? "#060607" : "#ffffff";
+  ctx.fillStyle = tone("void", 1, dark);
   ctx.fillRect(0, 0, w, h);
 
   const padL = 36 * dpr, padR = 12 * dpr, padT = 14 * dpr, padB = 20 * dpr;
   const pw = w - padL - padR, ph = h - padT - padB;
   const mapY = (v) => padT + ((1.15 - v) / 1.3) * ph;
 
-  ctx.strokeStyle = dark ? "rgba(245, 245, 242, 0.13)" : "#e8e8e3";
+  ctx.strokeStyle = tone("light", 0.13, dark);
   ctx.lineWidth = 1;
   for (let i = 0; i <= 4; i++) {
     const y = Math.round(padT + (ph * i) / 4) + 0.5;
     ctx.beginPath(); ctx.moveTo(padL, y); ctx.lineTo(padL + pw, y); ctx.stroke();
   }
 
-  ctx.strokeStyle = dark ? "rgba(217, 196, 106, 0.36)" : "rgba(117, 96, 0, 0.34)";
+  ctx.strokeStyle = tone("brass", 0.36, dark);
   ctx.lineWidth = 1.25 * dpr;
   for (const tr of eye.traces_v) {
     ctx.beginPath();
@@ -7801,9 +7797,9 @@ function drawEyeCanvas() {
   const rx = pw * 0.14;
   const ry = ph * 0.16;
   ctx.fillStyle = eye.mask_passed
-    ? (dark ? "rgba(127, 201, 176, 0.16)" : "rgba(29, 109, 86, 0.12)")
-    : (dark ? "rgba(242, 155, 107, 0.20)" : "rgba(165, 70, 26, 0.16)");
-  ctx.strokeStyle = eye.mask_passed ? (dark ? "#7fc9b0" : "#1d6d56") : (dark ? "#f29b6b" : "#a5461a");
+    ? (tone("verdigris", 0.16, dark))
+    : (tone("copper", 0.2, dark));
+  ctx.strokeStyle = eye.mask_passed ? (tone("verdigris", 1, dark)) : (tone("copper", 1, dark));
   ctx.lineWidth = 1.5 * dpr;
   ctx.beginPath();
   ctx.moveTo(mx - rx, my);
@@ -7816,8 +7812,8 @@ function drawEyeCanvas() {
   ctx.fill();
   ctx.stroke();
 
-  ctx.font = `600 ${9 * dpr}px ui-monospace, monospace`;
-  ctx.fillStyle = dark ? "#8b8b92" : "#66666c";
+  ctx.font = `600 condensed ${9 * dpr}px ${FIGURES}`;
+  ctx.fillStyle = tone("ink-3", 1, dark);
   ctx.fillText("1.0V", 4 * dpr, mapY(1.0) + 3 * dpr);
   ctx.fillText("0.0V", 4 * dpr, mapY(0.0) + 3 * dpr);
   ctx.fillText("0 UI", padL, h - 5 * dpr);
@@ -7876,7 +7872,7 @@ function drawFemFieldCanvas() {
   const ctx = canvas.getContext("2d");
   const w = canvas.width, h = canvas.height;
 
-  ctx.fillStyle = "#060607";
+  ctx.fillStyle = tone("void");
   ctx.fillRect(0, 0, w, h);
 
   const isPdn = state.femMode === "pdn";
@@ -7900,7 +7896,7 @@ function drawFemFieldCanvas() {
   }
 
   // Board outline & component footprint overlays
-  ctx.strokeStyle = "#f5f5f2";
+  ctx.strokeStyle = tone("ink");
   ctx.lineWidth = 1 * dpr;
   ctx.strokeRect(pad, pad, gw, gh);
 
@@ -7909,7 +7905,7 @@ function drawFemFieldCanvas() {
     const uy = (comp.position_mm.y + fem.board_height_mm * 0.5) / fem.board_height_mm;
     const cx = pad + ux * gw;
     const cy = pad + uy * gh;
-    ctx.fillStyle = "rgba(245,245,242,0.75)";
+    ctx.fillStyle = tone("light", 0.75);
     ctx.fillRect(cx - 2.2 * dpr, cy - 2.2 * dpr, 4.4 * dpr, 4.4 * dpr);
   }
 
@@ -7917,7 +7913,7 @@ function drawFemFieldCanvas() {
   if (!isPdn) {
     const hx = pad + ((fem.hotspot_mm[0] + fem.board_width_mm * 0.5) / fem.board_width_mm) * gw;
     const hy = pad + ((fem.hotspot_mm[1] + fem.board_height_mm * 0.5) / fem.board_height_mm) * gh;
-    ctx.strokeStyle = "#ffffff";
+    ctx.strokeStyle = tone("light");
     ctx.lineWidth = 1.5 * dpr;
     ctx.beginPath();
     ctx.arc(hx, hy, 5.5 * dpr, 0, Math.PI * 2);
@@ -7941,13 +7937,13 @@ function drawSParamCanvas() {
   const ctx = canvas.getContext("2d");
   const w = canvas.width, h = canvas.height;
   const dark = state.prefs.darkCharts;
-  ctx.fillStyle = dark ? "#060607" : "#ffffff";
+  ctx.fillStyle = tone("void", 1, dark);
   ctx.fillRect(0, 0, w, h);
 
   const padL = 36 * dpr, padR = 12 * dpr, padT = 14 * dpr, padB = 20 * dpr;
   const pw = w - padL - padR, ph = h - padT - padB;
 
-  ctx.strokeStyle = dark ? "rgba(245, 245, 242, 0.13)" : "#e8e8e3";
+  ctx.strokeStyle = tone("light", 0.13, dark);
   ctx.lineWidth = 1;
   for (let i = 0; i <= 4; i++) {
     const y = Math.round(padT + (ph * i) / 4) + 0.5;
@@ -7956,7 +7952,7 @@ function drawSParamCanvas() {
   const mapX = (idx) => padL + (idx / (sp.points.length - 1)) * pw;
   const mapY = (db) => padT + ((0 - Math.max(-40, Math.min(0, db))) / 40) * ph;
 
-  ctx.strokeStyle = dark ? "#f29b6b" : "#a5461a";
+  ctx.strokeStyle = tone("copper", 1, dark);
   ctx.lineWidth = 1.75 * dpr;
   ctx.beginPath();
   sp.points.forEach((p, i) => {
@@ -7965,7 +7961,7 @@ function drawSParamCanvas() {
   });
   ctx.stroke();
 
-  ctx.strokeStyle = dark ? "#d9c46a" : "#756000";
+  ctx.strokeStyle = tone("brass", 1, dark);
   ctx.lineWidth = 1.95 * dpr;
   ctx.beginPath();
   sp.points.forEach((p, i) => {
@@ -7974,17 +7970,17 @@ function drawSParamCanvas() {
   });
   ctx.stroke();
 
-  ctx.font = `600 ${9 * dpr}px ui-monospace, monospace`;
-  ctx.fillStyle = dark ? "#8b8b92" : "#66666c";
+  ctx.font = `600 condensed ${9 * dpr}px ${FIGURES}`;
+  ctx.fillStyle = tone("ink-3", 1, dark);
   ctx.fillText("0dB", 4 * dpr, padT + 7 * dpr);
   ctx.fillText("-40dB", 2 * dpr, padT + ph);
   ctx.fillText("1MHz", padL, h - 5 * dpr);
   ctx.fillText("1GHz", padL + pw * 0.68, h - 5 * dpr);
   ctx.fillText("5GHz", padL + pw - 26 * dpr, h - 5 * dpr);
 
-  ctx.fillStyle = dark ? "#d9c46a" : "#756000";
+  ctx.fillStyle = tone("brass", 1, dark);
   ctx.fillText("S21", padL + 6 * dpr, padT + 10 * dpr);
-  ctx.fillStyle = dark ? "#f29b6b" : "#a5461a";
+  ctx.fillStyle = tone("copper", 1, dark);
   ctx.fillText("S11", padL + 30 * dpr, padT + 10 * dpr);
 
   el("sparam-stats-line").textContent =
@@ -8028,7 +8024,7 @@ function drawParametricSweep() {
   canvas.height = h;
   const ctx = canvas.getContext("2d");
   const dark = state.prefs.darkCharts;
-  ctx.fillStyle = dark ? "#060607" : "#ffffff";
+  ctx.fillStyle = tone("void", 1, dark);
   ctx.fillRect(0, 0, w, h);
 
   const padL = 42 * dpr, padR = 14 * dpr, padT = 18 * dpr, padB = 20 * dpr;
@@ -8038,13 +8034,13 @@ function drawParametricSweep() {
   const iMax = Math.max(1, ...res.points.map((p) => p.component_current_ma)) * 1.12;
   const tMax = Math.max(40, ...res.points.map((p) => p.peak_temperature_c)) * 1.12;
 
-  ctx.strokeStyle = dark ? "rgba(245, 245, 242, 0.13)" : "#e8e8e3";
+  ctx.strokeStyle = tone("light", 0.13, dark);
   for (let i = 0; i <= 4; i++) {
     const y = Math.round(padT + (ph * i) / 4) + 0.5;
     ctx.beginPath(); ctx.moveTo(padL, y); ctx.lineTo(w - padR, y); ctx.stroke();
   }
 
-  ctx.strokeStyle = dark ? "#d9c46a" : "#756000";
+  ctx.strokeStyle = tone("brass", 1, dark);
   ctx.lineWidth = 2.1 * dpr;
   ctx.beginPath();
   res.points.forEach((p, idx) => {
@@ -8054,7 +8050,7 @@ function drawParametricSweep() {
   });
   ctx.stroke();
 
-  ctx.strokeStyle = dark ? "#f29b6b" : "#a5461a";
+  ctx.strokeStyle = tone("copper", 1, dark);
   ctx.lineWidth = 1.75 * dpr;
   ctx.beginPath();
   res.points.forEach((p, idx) => {
@@ -8064,10 +8060,10 @@ function drawParametricSweep() {
   });
   ctx.stroke();
 
-  ctx.font = `600 ${9.5 * dpr}px ui-monospace, monospace`;
-  ctx.fillStyle = dark ? "#d9c46a" : "#756000"; ctx.fillText(`I(${res.component_id}) max ${iMax.toFixed(0)}mA`, padL, 12 * dpr);
-  ctx.fillStyle = dark ? "#f29b6b" : "#a5461a"; ctx.fillText(`Temp max ${tMax.toFixed(0)}°C`, padL + 135 * dpr, 12 * dpr);
-  ctx.fillStyle = dark ? "#8b8b92" : "#66666c";
+  ctx.font = `600 condensed ${9.5 * dpr}px ${FIGURES}`;
+  ctx.fillStyle = tone("brass", 1, dark); ctx.fillText(`I(${res.component_id}) max ${iMax.toFixed(0)}mA`, padL, 12 * dpr);
+  ctx.fillStyle = tone("copper", 1, dark); ctx.fillText(`Temp max ${tMax.toFixed(0)}°C`, padL + 135 * dpr, 12 * dpr);
+  ctx.fillStyle = tone("ink-3", 1, dark);
   ctx.fillText(`${xMin.toFixed(0)}${res.unit}`, padL, h - 5 * dpr);
   ctx.fillText(`${xMax.toFixed(0)}${res.unit}`, w - padR - 40 * dpr, h - 5 * dpr);
 }
@@ -8141,7 +8137,7 @@ function renderSchematicSvg() {
       }
     }
   } else if (bStyle === "perfboard") {
-    out += `<rect x="${-bw / 2}" y="${-bh / 2}" width="${bw}" height="${bh}" rx="1.5" fill="#1c1610" stroke="#5b4630" stroke-width="0.6" />`;
+    out += `<rect x="${-bw / 2}" y="${-bh / 2}" width="${bw}" height="${bh}" rx="1.5" fill="var(--part)" stroke="var(--part-edge)" stroke-width="0.6" />`;
     const cols = Math.min(32, Math.floor((bw - 8) / 2.54));
     const rows = Math.min(20, Math.floor((bh - 8) / 2.54));
     const x0 = -((cols - 1) * 2.54) / 2;
@@ -8152,8 +8148,8 @@ function renderSchematicSvg() {
       }
     }
   } else if (bStyle === "flex_fpc") {
-    out += `<rect x="${-bw / 2 - 9}" y="${-bh * 0.24}" width="10" height="${bh * 0.48}" rx="1" fill="#2a2010" stroke="#7a5a24" stroke-width="0.5" />`;
-    out += `<rect x="${-bw / 2}" y="${-bh / 2}" width="${bw}" height="${bh}" rx="1.5" fill="#1d170c" stroke="#7a5a24" stroke-width="0.55" />`;
+    out += `<rect x="${-bw / 2 - 9}" y="${-bh * 0.24}" width="10" height="${bh * 0.48}" rx="1" fill="var(--part)" stroke="var(--part-edge)" stroke-width="0.5" />`;
+    out += `<rect x="${-bw / 2}" y="${-bh / 2}" width="${bw}" height="${bh}" rx="1.5" fill="var(--part)" stroke="var(--part-edge)" stroke-width="0.55" />`;
     for (let i = 0; i < 10; i++) {
       const fy = -bh * 0.2 + (i / 9) * (bh * 0.4);
       out += `<line x1="${-bw / 2 - 8.2}" y1="${fy.toFixed(2)}" x2="${-bw / 2 - 1.2}" y2="${fy.toFixed(2)}" stroke="var(--brass)" stroke-width="0.75"/>`;
@@ -8255,6 +8251,7 @@ function renderSchematicSvg() {
     }
     out += `<text x="${cx.toFixed(2)}" y="${(cy - hBox * 0.5 - 1.2).toFixed(2)}" text-anchor="middle" font-size="1.95" font-family="var(--figures)" font-weight="700" fill="var(--copper)">${escapeHtml(cn.id)} (${np}P)</text></g>`;
   }
+  // not-look: the wires' own insulation colours, by their IEC 60757 codes. They are facts about the cable.
   const iecHex = { RD: "#dc2626", BK: "#1e293b", BU: "#2563eb", YE: "#eab308", GN: "#16a34a", WH: "#cbd5e1", OG: "#ea580c", VT: "#7c3aed" };
   for (const h of state.circuit.harnesses || []) {
     const wires = h.wires || [];
@@ -8270,7 +8267,7 @@ function renderSchematicSvg() {
       const mx = (x1 + x2) * 0.5;
       const my = Math.min(y1, y2) - 8.0 - wi * 1.6;
       if (!labelMid) labelMid = { x: mx, y: my - 1.8 };
-      const stroke = iecHex[String(w.color || "BK").toUpperCase()] || "#475569";
+      const stroke = iecHex[String(w.color || "BK").toUpperCase()] || tone("edge");
       out += `<path class="sch-harness" d="M ${x1.toFixed(2)} ${y1.toFixed(2)} Q ${mx.toFixed(2)} ${my.toFixed(2)} ${x2.toFixed(2)} ${y2.toFixed(2)}" fill="none" stroke="${stroke}" stroke-width="0.65" stroke-dasharray="${h.shielded ? "2.4,0.8" : "none"}" opacity="0.88"><title>${escapeHtml(h.id)}.${escapeHtml(w.id)}: ${escapeHtml(w.from_connector)}.${w.from_pin} -> ${escapeHtml(w.to_connector)}.${w.to_pin} (${escapeHtml(w.net)}, ${w.awg} AWG)</title></path>`;
     });
     if (labelMid) {
@@ -8302,7 +8299,7 @@ function renderSchematicSvg() {
     const labelTxt = `${g.inst} · ${g.mod}`;
     const pillW = Math.max(14, labelTxt.length * 1.45 + 3.2);
     out += `<g class="sch-mod-block">
-      <rect x="${x.toFixed(2)}" y="${y.toFixed(2)}" width="${w.toFixed(2)}" height="${h.toFixed(2)}" rx="1.6" fill="rgb(255 255 255/0.02)" stroke="var(--edge)" stroke-width="0.45" stroke-dasharray="2.0,1.2"/>
+      <rect x="${x.toFixed(2)}" y="${y.toFixed(2)}" width="${w.toFixed(2)}" height="${h.toFixed(2)}" rx="1.6" fill="var(--wash-1)" stroke="var(--edge)" stroke-width="0.45" stroke-dasharray="2.0,1.2"/>
       <rect x="${(x + 1.2).toFixed(2)}" y="${(y - 2.3).toFixed(2)}" width="${pillW.toFixed(2)}" height="3.2" rx="0.9" fill="var(--raised)" stroke="var(--edge)" stroke-width="0.32"/>
       <text x="${(x + 2.4).toFixed(2)}" y="${(y - 0.1).toFixed(2)}" font-size="1.9" font-family="var(--figures)" font-weight="700" fill="var(--ink-2)">${escapeHtml(labelTxt)}</text>
     </g>`;
@@ -8369,7 +8366,7 @@ function renderSchematicSvg() {
       ${sp.enabled ? `<circle cx="${sx.toFixed(2)}" cy="${sy.toFixed(2)}" r="${(sr * 0.45).toFixed(2)}" fill="none" stroke="${col}" stroke-width="0.35" stroke-dasharray="1.0,0.8" opacity="0.8"/>` : ""}
       ${selRing}
       <circle cx="${sx.toFixed(2)}" cy="${sy.toFixed(2)}" r="1.45" fill="${col}" stroke="var(--ground)" stroke-width="0.3"/>
-      <text x="${(sx + 2.0).toFixed(2)}" y="${(sy - 1.5).toFixed(2)}" fill="${col}" font-size="2.5" font-family="monospace" font-weight="700">${sp.id} · ${sp.enabled ? `${sp.amplitude_v.toFixed(1)}V` : "OFF"}</text>
+      <text x="${(sx + 2.0).toFixed(2)}" y="${(sy - 1.5).toFixed(2)}" fill="${col}" font-size="2.5" font-family="var(--figures)" font-stretch="75%" font-weight="700">${sp.id} · ${sp.enabled ? `${sp.amplitude_v.toFixed(1)}V` : "OFF"}</text>
     </g>`;
   }
 
@@ -8401,7 +8398,7 @@ function renderSchematicSvg() {
       const swCol = closed ? "var(--live)" : "var(--ink-3)";
       sym = `<line x1="${cx - 3.2}" y1="${cy}" x2="${cx - 1.5}" y2="${cy}" stroke="${stroke}" stroke-width="${sw}"/><line x1="${cx + 1.5}" y1="${cy}" x2="${cx + 3.2}" y2="${cy}" stroke="${stroke}" stroke-width="${sw}"/><circle cx="${cx - 1.5}" cy="${cy}" r="0.55" fill="var(--ground)" stroke="${swCol}" stroke-width="${sw}"/><circle cx="${cx + 1.5}" cy="${cy}" r="0.55" fill="var(--ground)" stroke="${swCol}" stroke-width="${sw}"/><line x1="${cx - 1.2}" y1="${cy}" x2="${cx + 1.4}" y2="${closed ? cy : cy - 2.2}" stroke="${swCol}" stroke-width="${sw * 1.6}" stroke-linecap="round"/>`;
     } else if (c.kind === "voltage_source" || c.kind === "clock") {
-      sym = `<circle cx="${cx}" cy="${cy}" r="3.0" fill="var(--ground)" stroke="${stroke}" stroke-width="${sw}"/><text x="${cx}" y="${cy + 0.8}" text-anchor="middle" fill="${stroke}" font-size="1.9" font-family="monospace">${c.kind === "clock" ? "CLK" : "+/-"}</text>`;
+      sym = `<circle cx="${cx}" cy="${cy}" r="3.0" fill="var(--ground)" stroke="${stroke}" stroke-width="${sw}"/><text x="${cx}" y="${cy + 0.8}" text-anchor="middle" fill="${stroke}" font-size="1.9" font-family="var(--figures)" font-stretch="75%">${c.kind === "clock" ? "CLK" : "+/-"}</text>`;
     } else if (c.kind === "mosfet_n" || c.kind === "mosfet_p") {
       // Standard IEEE MOSFET symbol: circle enclosure, insulated gate bar, segmented channel, drain/source leads
       sym = `<circle cx="${cx}" cy="${cy}" r="3.2" fill="var(--ground)" stroke="${stroke}" stroke-width="${sw * 0.8}"/>` +
@@ -8424,9 +8421,9 @@ function renderSchematicSvg() {
       const lbl = String(c.kind).replace("logic_", "").toUpperCase();
       sym = `<path d="M ${cx - 2.8} ${cy - 2.2} L ${cx + 0.4} ${cy - 2.2} A 2.2 2.2 0 0 1 ${cx + 0.4} ${cy + 2.2} L ${cx - 2.8} ${cy + 2.2} Z" fill="var(--ground)" stroke="${stroke}" stroke-width="${sw}"/>` +
         (isInv ? `<circle cx="${cx + 3.1}" cy="${cy}" r="0.6" fill="var(--ground)" stroke="${stroke}" stroke-width="${sw}"/>` : "") +
-        `<text x="${cx - 0.5}" y="${cy + 0.6}" text-anchor="middle" fill="${stroke}" font-size="1.45" font-family="monospace">${lbl}</text>`;
+        `<text x="${cx - 0.5}" y="${cy + 0.6}" text-anchor="middle" fill="${stroke}" font-size="1.45" font-family="var(--figures)" font-stretch="75%">${lbl}</text>`;
     } else {
-      sym = `<rect x="${cx - 3.4}" y="${cy - 2.4}" width="6.8" height="4.8" rx="0.6" fill="var(--ground)" stroke="${stroke}" stroke-width="${sw}"/><text x="${cx}" y="${cy + 0.8}" text-anchor="middle" fill="${stroke}" font-size="1.8" font-family="monospace">${c.id}</text>`;
+      sym = `<rect x="${cx - 3.4}" y="${cy - 2.4}" width="6.8" height="4.8" rx="0.6" fill="var(--ground)" stroke="${stroke}" stroke-width="${sw}"/><text x="${cx}" y="${cy + 0.8}" text-anchor="middle" fill="${stroke}" font-size="1.8" font-family="var(--figures)" font-stretch="75%">${c.id}</text>`;
     }
 
     const isDnp = String(c.metadata?.dnp || "").toLowerCase() === "true";
@@ -8446,7 +8443,7 @@ function renderSchematicSvg() {
         return `<circle class="sch-pin" data-pin-comp="${c.id}" data-pin-name="${p.name}" cx="${px.toFixed(2)}" cy="${py.toFixed(2)}" r="${isWiringSrc ? 1.25 : 0.85}" fill="${isWiringSrc ? "var(--live)" : "var(--ground)"}" stroke="${isWiringSrc ? "var(--live)" : "var(--ink-2)"}" stroke-width="0.38" style="cursor:crosshair"><title>Wire ${c.id}.${p.name} (${p.net_name || "unconnected"})</title></circle>`;
       })
       .join("");
-    out += `<g data-comp="${c.id}" style="cursor:pointer" opacity="${isDnp ? "0.38" : "1"}">${selRing}${sym}${dnpOverlay}<text x="${cx}" y="${cy - 4.0}" text-anchor="middle" fill="${isSel ? "var(--live)" : "var(--ink-2)"}" font-size="2.05" font-family="monospace">${c.id}${isDnp ? " [DNP]" : ""}</text><text class="sch-cur-lbl" data-cur-id="${c.id}" x="${cx}" y="${cy + 5.2}" text-anchor="middle" fill="${isDnp ? "var(--fault)" : "var(--ink-3)"}" font-size="1.7" font-family="monospace">${currTxt}</text></g>${pinDots}`;
+    out += `<g data-comp="${c.id}" style="cursor:pointer" opacity="${isDnp ? "0.38" : "1"}">${selRing}${sym}${dnpOverlay}<text x="${cx}" y="${cy - 4.0}" text-anchor="middle" fill="${isSel ? "var(--live)" : "var(--ink-2)"}" font-size="2.05" font-family="var(--figures)" font-stretch="75%">${c.id}${isDnp ? " [DNP]" : ""}</text><text class="sch-cur-lbl" data-cur-id="${c.id}" x="${cx}" y="${cy + 5.2}" text-anchor="middle" fill="${isDnp ? "var(--fault)" : "var(--ink-3)"}" font-size="1.7" font-family="var(--figures)" font-stretch="75%">${currTxt}</text></g>${pinDots}`;
   }
 
   svg.innerHTML = out;
@@ -9594,7 +9591,7 @@ function buildCmdKCatalog() {
     items.push({
       group: "Circuit Library (01—10)",
       tag: p.category,
-      iconDot: MASK_CSS[p.solder_mask] || "#1b2029",
+      iconDot: MASK[p.solder_mask] || MASK.matte_obsidian,
       title: `${num} · ${p.name}`,
       sub: `${p.category} · ${p.component_count} parts · ${p.width_mm}×${p.height_mm}mm`,
       desc: p.description,
@@ -10002,7 +9999,7 @@ function drawParametricPackageSvg(spec) {
     return `<div class="muted-xs mono" style="padding:48px 12px;text-align:center;color:var(--ink-3)">Enter or auto-process a valid component spec to preview its 3D parametric geometry.</div>`;
   }
   const [dx, dz, dy] = spec.package.dimensions_mm || [8, 8, 1.6];
-  const bodyHex = spec.package.body_color_hex || "#1e2430";
+  const bodyHex = spec.package.body_color_hex || tone("part");
   const hasShield = Boolean(spec.package.has_rf_shield || spec.package.body_style === "ic_module_rf");
   const style = spec.package.body_style || "ic_package";
   const pinN = Math.max(2, Math.min(24, (spec.pins || []).length));
@@ -10021,7 +10018,7 @@ function drawParametricPackageSvg(spec) {
     const r = Math.min(w, h) * 0.48;
     const fillCol = style === "led_dome" && spec.simulation?.emission_color ? spec.simulation.emission_color : bodyHex;
     topGeom = `<circle cx="${cx}" cy="${cy}" r="${r.toFixed(1)}" fill="${escAttr(fillCol)}" stroke="var(--ink-3)" stroke-width="1.4"/>
-      <circle cx="${cx}" cy="${cy}" r="${(r * 0.42).toFixed(1)}" fill="rgba(255,255,255,0.22)"/>`;
+      <circle cx="${cx}" cy="${cy}" r="${(r * 0.42).toFixed(1)}" fill="var(--wash-4)"/>`;
   } else {
     topGeom = `<rect x="${x0.toFixed(1)}" y="${y0.toFixed(1)}" width="${w.toFixed(1)}" height="${h.toFixed(1)}" rx="3" fill="${escAttr(bodyHex)}" stroke="var(--ink-3)" stroke-width="1.3"/>`;
     if (hasShield) {
@@ -10031,12 +10028,12 @@ function drawParametricPackageSvg(spec) {
       const shW = w * 0.84;
       topGeom += `
         <rect x="${shX.toFixed(1)}" y="${shY.toFixed(1)}" width="${shW.toFixed(1)}" height="${shH.toFixed(1)}" rx="2" fill="var(--tin)" stroke="var(--ink)" stroke-width="1"/>
-        <text x="${cx}" y="${(shY + shH * 0.54).toFixed(1)}" text-anchor="middle" fill="#0b0b0c" font-size="8" font-family="monospace" font-weight="700">${escAttr((spec.mpn || "RF").slice(0, 14))}</text>
+        <text x="${cx}" y="${(shY + shH * 0.54).toFixed(1)}" text-anchor="middle" fill="var(--on-ink)" font-size="8" font-family="var(--figures)" font-stretch="75%" font-weight="700">${escAttr((spec.mpn || "RF").slice(0, 14))}</text>
         <path d="M ${(x0 + w * 0.14).toFixed(1)} ${(y0 + h * 0.22).toFixed(1)} V ${(y0 + h * 0.09).toFixed(1)} H ${(x0 + w * 0.38).toFixed(1)} V ${(y0 + h * 0.22).toFixed(1)} H ${(x0 + w * 0.62).toFixed(1)} V ${(y0 + h * 0.09).toFixed(1)} H ${(x0 + w * 0.86).toFixed(1)} V ${(y0 + h * 0.22).toFixed(1)}" fill="none" stroke="var(--brass)" stroke-width="2.1" stroke-linecap="square"/>
       `;
     } else {
       topGeom += `<circle cx="${(x0 + 8).toFixed(1)}" cy="${(y0 + 8).toFixed(1)}" r="2.6" fill="var(--tin)"/>
-        <text x="${cx}" y="${cy + 3}" text-anchor="middle" fill="var(--ink)" font-size="8" font-family="monospace" font-weight="600">${escAttr((spec.mpn || "").slice(0, 12))}</text>`;
+        <text x="${cx}" y="${cy + 3}" text-anchor="middle" fill="var(--ink)" font-size="8" font-family="var(--figures)" font-stretch="75%" font-weight="600">${escAttr((spec.mpn || "").slice(0, 12))}</text>`;
     }
     const perSide = Math.max(1, Math.min(8, Math.ceil(pinN / 2)));
     for (let i = 0; i < perSide; i++) {
@@ -10055,21 +10052,21 @@ function drawParametricPackageSvg(spec) {
   return `<svg class="forge-blueprint-svg" viewBox="0 0 390 162" aria-label="Parametric Package Blueprint">
     <defs>
       <pattern id="bpgrid" width="14" height="14" patternUnits="userSpaceOnUse">
-        <path d="M 14 0 L 0 0 0 14" fill="none" stroke="rgba(245, 245, 242, 0.12)" stroke-width="0.7"/>
+        <path d="M 14 0 L 0 0 0 14" fill="none" stroke="var(--wash-3)" stroke-width="0.7"/>
       </pattern>
     </defs>
     <rect width="390" height="162" fill="url(#bpgrid)"/>
-    <line x1="226" y1="12" x2="226" y2="150" stroke="rgba(245, 245, 242, 0.22)" stroke-dasharray="3 3"/>
-    <text x="12" y="18" fill="var(--ink-3)" font-size="8.5" font-family="monospace">TOP PLAN · ${escAttr(style.toUpperCase())}</text>
-    <text x="238" y="18" fill="var(--ink-3)" font-size="8.5" font-family="monospace">SIDE ELEVATION</text>
+    <line x1="226" y1="12" x2="226" y2="150" stroke="var(--wash-4)" stroke-dasharray="3 3"/>
+    <text x="12" y="18" fill="var(--ink-3)" font-size="8.5" font-family="var(--figures)" font-stretch="75%">TOP PLAN · ${escAttr(style.toUpperCase())}</text>
+    <text x="238" y="18" fill="var(--ink-3)" font-size="8.5" font-family="var(--figures)" font-stretch="75%">SIDE ELEVATION</text>
     ${topGeom}
-    <text x="${cx}" y="${(y0 + h + 16).toFixed(1)}" text-anchor="middle" fill="var(--ink)" font-size="8.5" font-family="monospace">X ${dx.toFixed(1)} mm</text>
-    <text x="${(x0 - 12).toFixed(1)}" y="${cy}" text-anchor="middle" fill="var(--ink)" font-size="8.5" font-family="monospace" transform="rotate(-90 ${(x0 - 12).toFixed(1)} ${cy})">Z ${dz.toFixed(1)} mm</text>
+    <text x="${cx}" y="${(y0 + h + 16).toFixed(1)}" text-anchor="middle" fill="var(--ink)" font-size="8.5" font-family="var(--figures)" font-stretch="75%">X ${dx.toFixed(1)} mm</text>
+    <text x="${(x0 - 12).toFixed(1)}" y="${cy}" text-anchor="middle" fill="var(--ink)" font-size="8.5" font-family="var(--figures)" font-stretch="75%" transform="rotate(-90 ${(x0 - 12).toFixed(1)} ${cy})">Z ${dz.toFixed(1)} mm</text>
     <line x1="242" y1="106" x2="378" y2="106" stroke="var(--edge)" stroke-width="1.2"/>
     <rect x="${sx.toFixed(1)}" y="${sy.toFixed(1)}" width="${sW.toFixed(1)}" height="${sH.toFixed(1)}" rx="2" fill="${hasShield ? "var(--tin)" : escAttr(bodyHex)}" stroke="var(--ink-3)" stroke-width="1.2"/>
     ${hasShield ? `<rect x="${(sx - 4).toFixed(1)}" y="100" width="${(sW + 8).toFixed(1)}" height="5.5" rx="1" fill="${escAttr(bodyHex)}" stroke="var(--ink-3)" stroke-width="0.8"/>` : ""}
-    <text x="310" y="126" text-anchor="middle" fill="var(--brass)" font-size="8.5" font-family="monospace">H ${dy.toFixed(1)} mm · ${pinN} pins</text>
-    <text x="310" y="142" text-anchor="middle" fill="var(--ink-3)" font-size="8" font-family="monospace">${hasShield ? "RF SHIELD + PCB ANT" : escAttr(spec.package.name || "")}</text>
+    <text x="310" y="126" text-anchor="middle" fill="var(--brass)" font-size="8.5" font-family="var(--figures)" font-stretch="75%">H ${dy.toFixed(1)} mm · ${pinN} pins</text>
+    <text x="310" y="142" text-anchor="middle" fill="var(--ink-3)" font-size="8" font-family="var(--figures)" font-stretch="75%">${hasShield ? "RF SHIELD + PCB ANT" : escAttr(spec.package.name || "")}</text>
   </svg>`;
 }
 
@@ -10367,15 +10364,15 @@ function renderCatalogDetail(part) {
       </div>
       <svg class="ds-tol-svg" viewBox="0 0 220 72" aria-label="Gaussian Process Tolerance Curve">
         <line x1="12" y1="56" x2="208" y2="56" stroke="var(--edge)" stroke-width="1"/>
-        <path d="M 16 56 C 46 56, 62 50, 78 32 C 92 16, 102 8, 110 8 C 118 8, 128 16, 142 32 C 158 50, 174 56, 204 56 Z" fill="rgba(217, 196, 106, 0.16)"/>
-        <path d="M 64 56 C 74 44, 88 22, 110 8 C 132 22, 146 44, 156 56 Z" fill="rgba(240, 192, 90, 0.22)"/>
+        <path d="M 16 56 C 46 56, 62 50, 78 32 C 92 16, 102 8, 110 8 C 118 8, 128 16, 142 32 C 158 50, 174 56, 204 56 Z" fill="color-mix(in srgb, var(--brass) 16%, transparent)"/>
+        <path d="M 64 56 C 74 44, 88 22, 110 8 C 132 22, 146 44, 156 56 Z" fill="color-mix(in srgb, var(--caution) 22%, transparent)"/>
         <path d="M 16 56 C 46 56, 62 50, 78 32 C 92 16, 102 8, 110 8 C 118 8, 128 16, 142 32 C 158 50, 174 56, 204 56" fill="none" stroke="var(--ink)" stroke-width="1.8"/>
         <line x1="110" y1="6" x2="110" y2="56" stroke="var(--ink)" stroke-width="1" stroke-dasharray="2 2"/>
         <line x1="64" y1="24" x2="64" y2="56" stroke="var(--brass)" stroke-width="1" stroke-dasharray="2 2"/>
         <line x1="156" y1="24" x2="156" y2="56" stroke="var(--brass)" stroke-width="1" stroke-dasharray="2 2"/>
-        <text x="16" y="68" fill="var(--ink-3)" font-size="8.5" font-family="monospace">-${tol}%</text>
-        <text x="97" y="68" fill="var(--ink)" font-size="8.5" font-family="monospace">NOM</text>
-        <text x="180" y="68" fill="var(--ink-3)" font-size="8.5" font-family="monospace">+${tol}%</text>
+        <text x="16" y="68" fill="var(--ink-3)" font-size="8.5" font-family="var(--figures)" font-stretch="75%">-${tol}%</text>
+        <text x="97" y="68" fill="var(--ink)" font-size="8.5" font-family="var(--figures)" font-stretch="75%">NOM</text>
+        <text x="180" y="68" fill="var(--ink-3)" font-size="8.5" font-family="var(--figures)" font-stretch="75%">+${tol}%</text>
       </svg>
     </div>
 
@@ -11288,10 +11285,10 @@ function wireProStudioFeatures() {
     }
     if (rep.wires?.length) {
       html += `<table class="sys-ir-table" style="width:100%;border-collapse:collapse;font-size:11px;margin-bottom:6px">` +
-        `<thead><tr style="border-bottom:1px solid rgba(245, 245, 242, 0.35);text-align:left;opacity:.75">` +
+        `<thead><tr style="border-bottom:1px solid var(--wash-5);text-align:left;opacity:.75">` +
         `<th style="padding:2px 3px">Wire</th><th style="padding:2px 3px">AWG</th><th style="padding:2px 3px">R(T)</th><th style="padding:2px 3px">I</th><th style="padding:2px 3px">ΔV</th><th style="padding:2px 3px">Amp%</th><th style="padding:2px 3px">St</th></tr></thead><tbody>`;
       for (const w of rep.wires) {
-        html += `<tr class="sys-wire-row" data-ic-id="${escapeHtml(w.interconnect_id)}" data-wire-id="${escapeHtml(w.wire_id)}" style="cursor:pointer;border-bottom:1px solid rgba(245, 245, 242, 0.16)" title="Click to inspect ${escapeHtml(w.from_endpoint)} -> ${escapeHtml(w.to_endpoint)} (${escapeHtml(w.net)})">` +
+        html += `<tr class="sys-wire-row" data-ic-id="${escapeHtml(w.interconnect_id)}" data-wire-id="${escapeHtml(w.wire_id)}" style="cursor:pointer;border-bottom:1px solid var(--wash-3)" title="Click to inspect ${escapeHtml(w.from_endpoint)} -> ${escapeHtml(w.to_endpoint)} (${escapeHtml(w.net)})">` +
           `<td style="padding:2px 3px;font-weight:600">${escapeHtml(w.wire_id)}</td>` +
           `<td style="padding:2px 3px">${w.awg}</td>` +
           `<td style="padding:2px 3px">${Number(w.resistance_mohm).toFixed(1)}mΩ</td>` +
@@ -11302,7 +11299,7 @@ function wireProStudioFeatures() {
       }
       html += `</tbody></table>`;
     }
-    html += `<div id="v2-system-pick-card" class="hidden" style="font-size:11px;padding:5px 7px;margin-bottom:6px;border-radius:4px;border:1px solid rgba(217, 196, 106, 0.45);background:rgba(217, 196, 106, 0.08)"></div>`;
+    html += `<div id="v2-system-pick-card" class="hidden" style="font-size:11px;padding:5px 7px;margin-bottom:6px;border-radius:4px;border:1px solid color-mix(in srgb, var(--brass) 45%, transparent);background:color-mix(in srgb, var(--brass) 8%, transparent)"></div>`;
     if (rep.boards?.length) {
       html += `<div style="font-size:11px;opacity:.9;display:flex;gap:4px;flex-wrap:wrap;align-items:center"><span>Open PCB:</span>` +
         rep.boards
@@ -11337,7 +11334,7 @@ function wireProStudioFeatures() {
       card.classList.remove("hidden");
       box.querySelectorAll(".sys-wire-row").forEach((r) => {
         const match = picked.kind === "wire" && r.dataset.wireId === picked.wire_id && r.dataset.icId === picked.interconnect_id;
-        r.style.background = match ? "rgba(217, 196, 106, 0.16)" : "";
+        r.style.background = match ? "color-mix(in srgb, var(--brass) 16%, transparent)" : "";
       });
       if (picked.kind === "wire") {
         const w = (rep.wires || []).find((x) => x.wire_id === picked.wire_id && x.interconnect_id === picked.interconnect_id);
@@ -11514,8 +11511,8 @@ function wireProStudioFeatures() {
         const cpkCol = cpkVal == null ? "var(--ink-3)" : cpkVal >= 1.67 ? "var(--ink)" : cpkVal >= 1.33 ? "var(--caution)" : "var(--fault)";
         const yld = Number(mc.yield_pct ?? 100).toFixed(1);
         html += `<span style="display:inline-flex;gap:4px">` +
-          `<span style="padding:1px 5px;border-radius:3px;background:rgba(16,185,129,.12);color:var(--ink);font-weight:600">Yield ${yld}%</span>` +
-          (cpkVal != null ? `<span style="padding:1px 5px;border-radius:3px;background:rgba(11, 11, 12, .08);color:${cpkCol};font-weight:600">Cpk ${cpkVal.toFixed(2)}</span>` : "") +
+          `<span style="padding:1px 5px;border-radius:3px;background:color-mix(in srgb, var(--verdigris) 12%, transparent);color:var(--ink);font-weight:600">Yield ${yld}%</span>` +
+          (cpkVal != null ? `<span style="padding:1px 5px;border-radius:3px;background:var(--wash-1);color:${cpkCol};font-weight:600">Cpk ${cpkVal.toFixed(2)}</span>` : "") +
           `</span>`;
       }
       html += `</div>`;
@@ -11539,7 +11536,7 @@ function wireProStudioFeatures() {
         const xSpan = Math.max(1e-4, dMax - dMin);
         const xOf = (v) => padL + ((v - dMin) / xSpan) * plotW;
 
-        let svg = `<svg class="mc-cpk-histogram" viewBox="0 0 ${W} ${H}" style="width:100%;height:auto;display:block;background:rgba(11, 11, 12, 0.03);border:1px solid rgba(245, 245, 242, 0.25);border-radius:4px;margin-bottom:6px">`;
+        let svg = `<svg class="mc-cpk-histogram" viewBox="0 0 ${W} ${H}" style="width:100%;height:auto;display:block;background:var(--wash-1);border:1px solid var(--wash-4);border-radius:4px;margin-bottom:6px">`;
         // Histogram bars
         for (const b of bins) {
           const x0 = xOf(b.lo);
@@ -11588,7 +11585,7 @@ function wireProStudioFeatures() {
         const nomCorner = rep.corners.find((c) => /nom/i.test(c.name)) || rep.corners[Math.floor(rep.corners.length / 2)];
         const nomV = targetNet ? Number(nomCorner?.node_voltages_v?.[targetNet] ?? 0) : null;
         html += `<table class="pvt-corner-table" style="width:100%;border-collapse:collapse;font-size:11px;margin-bottom:6px">` +
-          `<thead><tr style="border-bottom:1px solid rgba(245, 245, 242, 0.35);text-align:left;opacity:.75">` +
+          `<thead><tr style="border-bottom:1px solid var(--wash-5);text-align:left;opacity:.75">` +
           `<th style="padding:2px 3px">Corner</th><th style="padding:2px 3px">°C</th><th style="padding:2px 3px">Vdd</th>` +
           (targetNet ? `<th style="padding:2px 3px">${escapeHtml(targetNet.slice(0, 9))}</th>` : "") +
           `<th style="padding:2px 3px">Peak</th><th style="padding:2px 3px">St</th></tr></thead><tbody>`;
@@ -11596,7 +11593,7 @@ function wireProStudioFeatures() {
           const tv = targetNet ? Number(c.node_voltages_v?.[targetNet] ?? 0) : null;
           const dv = tv != null && nomV != null ? tv - nomV : null;
           const dvTxt = dv != null && Math.abs(dv) > 1e-4 ? ` (${dv >= 0 ? "+" : ""}${(dv * 1000).toFixed(0)}mV)` : "";
-          html += `<tr class="pvt-corner-row" data-corner-idx="${idx}" style="cursor:pointer;border-bottom:1px solid rgba(245, 245, 242, 0.16)">` +
+          html += `<tr class="pvt-corner-row" data-corner-idx="${idx}" style="cursor:pointer;border-bottom:1px solid var(--wash-3)">` +
             `<td style="padding:2px 3px;font-weight:600">${escapeHtml(c.name)}</td>` +
             `<td style="padding:2px 3px">${Number(c.ambient_temp_c).toFixed(0)}°</td>` +
             `<td style="padding:2px 3px">${(Number(c.supply_scale) * 100).toFixed(0)}%</td>` +
@@ -11604,7 +11601,7 @@ function wireProStudioFeatures() {
             `<td style="padding:2px 3px">${Number(c.peak_temperature_c).toFixed(1)}°</td>` +
             `<td style="padding:2px 3px;color:${c.passed ? "var(--ink)" : "var(--fault)"};font-weight:600">${c.passed ? "✓" : "✕"}</td></tr>`;
         });
-        html += `</tbody></table><div id="pvt-corner-detail" class="hidden" style="font-size:11px;padding:4px 6px;margin-bottom:5px;border-radius:3px;background:rgba(11, 11, 12, 0.04);opacity:.9"></div>`;
+        html += `</tbody></table><div id="pvt-corner-detail" class="hidden" style="font-size:11px;padding:4px 6px;margin-bottom:5px;border-radius:3px;background:var(--wash-1);opacity:.9"></div>`;
       }
 
       // AC Bode + Parametric strip
@@ -11961,7 +11958,7 @@ function renderGerberViewerSvg() {
       <line x1="${a.x.toFixed(3)}" y1="${a.y.toFixed(3)}" x2="${b.x.toFixed(3)}" y2="${b.y.toFixed(3)}" stroke="var(--live)" stroke-width="0.35"/>
       <circle cx="${a.x.toFixed(3)}" cy="${a.y.toFixed(3)}" r="0.65" fill="var(--live)"/>
       <circle cx="${b.x.toFixed(3)}" cy="${b.y.toFixed(3)}" r="0.65" fill="var(--live)"/>
-      <text x="${(mx + 1.2).toFixed(2)}" y="${(my - 1.2).toFixed(2)}" fill="var(--live)" stroke="var(--void)" stroke-width="0.8" paint-order="stroke" font-size="2.6" font-family="Martian Mono, ui-monospace, monospace">${dist.toFixed(2)} mm</text>
+      <text x="${(mx + 1.2).toFixed(2)}" y="${(my - 1.2).toFixed(2)}" fill="var(--live)" stroke="var(--void)" stroke-width="0.8" paint-order="stroke" font-size="2.6" font-family="var(--figures)" font-stretch="75%">${dist.toFixed(2)} mm</text>
     </g>`;
     const ml = el("gerber-measure-lbl");
     if (ml) {

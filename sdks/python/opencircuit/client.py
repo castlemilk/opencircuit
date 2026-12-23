@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 import json
 import struct
 import urllib.request
@@ -12,6 +13,16 @@ from google.protobuf.message import Message
 from opencircuit.v1 import circuit_pb2, render_pb2, service_pb2, simulation_pb2
 
 T = TypeVar("T", bound=Message)
+
+
+@dataclass
+class ExportArtifactResult:
+    """Result returned by POST /api/v1/export with SHA-256 provenance."""
+
+    data: bytes
+    content_type: str
+    sha256: str
+    format: str
 
 
 class OpenCircuitClient:
@@ -207,6 +218,67 @@ class OpenCircuitClient:
                 "epsilon_r": epsilon_r,
             },
         )
+
+    def export_artifact(
+        self,
+        *,
+        format: str = "pdf",
+        preset: str = "",
+        source: str = "",
+        filename: str = "",
+    ) -> ExportArtifactResult:
+        """Export any of 13 production hardware formats via POST /api/v1/export."""
+        payload: Dict[str, Any] = {"format": format}
+        if preset:
+            payload["preset"] = preset
+        if source:
+            payload["source"] = source
+        if filename:
+            payload["filename"] = filename
+        req = urllib.request.Request(
+            f"{self.base_url}/api/v1/export",
+            data=json.dumps(payload).encode("utf-8"),
+            method="POST",
+            headers={"Content-Type": "application/json"},
+        )
+        with urllib.request.urlopen(req, timeout=self.timeout_s) as resp:
+            raw = resp.read()
+            headers = getattr(resp, "headers", None)
+            ct = headers.get("Content-Type", "application/octet-stream") if headers else "application/octet-stream"
+            sha = headers.get("X-OpenCircuit-Sha256", "") if headers else ""
+            fmt = headers.get("X-OpenCircuit-Format", format) if headers else format
+            return ExportArtifactResult(data=raw, content_type=ct, sha256=sha, format=fmt)
+
+    def diff_circuits(
+        self,
+        *,
+        base_preset: str = "",
+        head_preset: str = "",
+        base_source: str = "",
+        head_source: str = "",
+        format: str = "json",
+    ) -> Any:
+        """Run a Structural Hardware ECO Diff & Dual RFC-8785 Hash Impact Report via POST /api/v1/diff."""
+        payload: Dict[str, Any] = {"format": format}
+        if base_preset:
+            payload["base_preset"] = base_preset
+        if head_preset:
+            payload["head_preset"] = head_preset
+        if base_source:
+            payload["base_source"] = base_source
+        if head_source:
+            payload["head_source"] = head_source
+        req = urllib.request.Request(
+            f"{self.base_url}/api/v1/diff",
+            data=json.dumps(payload).encode("utf-8"),
+            method="POST",
+            headers={"Content-Type": "application/json"},
+        )
+        with urllib.request.urlopen(req, timeout=self.timeout_s) as resp:
+            raw = resp.read().decode("utf-8")
+        if format.lower() in ("markdown", "md"):
+            return raw
+        return json.loads(raw)
 
     def list_mcp_tools(self) -> List[Dict[str, Any]]:
         """List tools exposed over Streamable HTTP MCP (POST /mcp)."""

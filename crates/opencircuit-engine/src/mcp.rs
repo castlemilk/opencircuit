@@ -709,8 +709,11 @@ impl McpServer {
                                 })
                             })
                             .collect();
+                        let copper = core::audit_copper(c);
                         Ok(json!({
                             "format": "cam_manifest",
+                            "safe_to_fabricate": !copper.blocks_fabrication(),
+                            "copper_check": copper,
                             "circuit_id": cid,
                             "file_count": files.len(),
                             "files": files

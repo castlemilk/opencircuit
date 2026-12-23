@@ -904,7 +904,9 @@ analyses:
         stepStr.includes("carrier_main_CONN_J_REMOTE_JstXh");
       const dossierStr = String(s.system_signoff_md || "");
       const hasDossier =
-        dossierStr.includes("READY FOR SYSTEM RELEASE") &&
+        // The showcase boards short when their exported copper is checked by net, so the dossier must not call them ready.
+        dossierStr.includes("Release Verdict") &&
+        !dossierStr.includes("READY FOR SYSTEM RELEASE") &&
         dossierStr.includes("SYS-501") &&
         dossierStr.includes("SYS-504") &&
         dossierStr.includes(String(s.system_sha256 || ""));

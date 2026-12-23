@@ -4744,7 +4744,13 @@ function bindEvents(canvas) {
     a.download = `${state.circuit.id}_fab_gerbers.zip`;
     a.click();
     URL.revokeObjectURL(a.href);
-    setWhisper(`Exported ${state.circuit.id}_fab_gerbers.zip (9 CAM files)`);
+    const copper = JSON.parse(state.engine.audit_copper_json?.() || "{}");
+    const faults = (copper.shorts || 0) + (copper.open_nets || 0) + (copper.unresolved || 0);
+    setWhisper(
+      faults
+        ? `Do not order ${state.circuit.id}_fab_gerbers.zip yet: the copper check found ${faults} fault${faults > 1 ? "s" : ""}, listed in the archive`
+        : `Exported ${state.circuit.id}_fab_gerbers.zip`,
+    );
   };
   el("btn-export-ipc2581").onclick = () => {
     downloadText(`${state.circuit.id}_ipc2581.xml`, state.engine.export_ipc2581_xml(), "application/xml");
@@ -11875,6 +11881,8 @@ function parseRs274xToSvgParts(content, color, opacity = 0.82) {
   let curY = 0;
   let inRegion = false;
   let regionPts = [];
+  let clear = false; // %LPC*%: the next regions are openings in the copper already drawn
+  let solid = null; // index in `parts` of the last dark region, which those openings belong to
   let flashes = 0;
   let draws = 0;
 
@@ -11894,6 +11902,7 @@ function parseRs274xToSvgParts(content, color, opacity = 0.82) {
       apertures.set(parseInt(apR[1], 10), { shape: "R", d: Math.max(w, h), w, h });
       continue;
     }
+    if (line.startsWith("%LP")) clear = line.startsWith("%LPC");
     if (line.startsWith("%")) continue;
     if (line.startsWith("G36")) {
       inRegion = true;
@@ -11902,7 +11911,13 @@ function parseRs274xToSvgParts(content, color, opacity = 0.82) {
     }
     if (line.startsWith("G37")) {
       if (regionPts.length >= 3) {
-        parts.push(`<polygon points="${regionPts.map((p) => `${p[0].toFixed(3)},${p[1].toFixed(3)}`).join(" ")}" fill="${color}" fill-opacity="${(opacity * 0.45).toFixed(2)}" stroke="${color}" stroke-width="0.12"/>`);
+        const ring = `M${regionPts.map((p) => `${p[0].toFixed(3)} ${p[1].toFixed(3)}`).join("L")}Z`;
+        if (clear && solid !== null) {
+          parts[solid] = parts[solid].replace('"/>', `${ring}"/>`);
+        } else if (!clear) {
+          solid = parts.length;
+          parts.push(`<path fill="${color}" fill-opacity="${(opacity * 0.45).toFixed(2)}" fill-rule="evenodd" d="${ring}"/>`);
+        }
       }
       inRegion = false;
       regionPts = [];

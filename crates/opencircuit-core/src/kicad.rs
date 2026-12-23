@@ -374,11 +374,7 @@ pub fn import_kicad_pcb(src: &str) -> Result<Circuit, String> {
         let (Some(x1), Some(y1)) = (en.arg_f64(1), en.arg_f64(2)) else { continue };
         let width = seg.child("width").and_then(|w| w.arg_f64(1)).unwrap_or(0.45);
         let layer_s = seg.child("layer").and_then(|l| l.arg_str(1)).unwrap_or("F.Cu");
-        let layer = if layer_s.starts_with("B.") {
-            CopperLayer::Bottom
-        } else {
-            CopperLayer::Top
-        };
+        let layer = copper_layer_from_kicad(layer_s).unwrap_or(CopperLayer::Top);
         let net_id = seg.child("net").and_then(|n| n.arg_f64(1)).unwrap_or(0.0) as i64;
         let net_name = net_by_id.get(&net_id).cloned().unwrap_or_else(|| format!("N{net_id}"));
         circuit.traces.push(TraceSegment {
@@ -405,9 +401,69 @@ pub fn import_kicad_pcb(src: &str) -> Result<Circuit, String> {
         });
     }
 
-    // Check for ground copper pour zones
-    if root.children("zone").next().is_some() {
-        circuit.board.gnd_copper_pour = true;
+    // 6. Copper zones, each on its own net and layer. Rule areas (keepouts) carry no copper.
+    for (zi, zone) in root.children("zone").enumerate() {
+        if zone.child("keepout").is_some() {
+            continue;
+        }
+        let net = zone
+            .child("net_name")
+            .and_then(|n| n.arg_str(1))
+            .map(str::to_string)
+            .filter(|n| !n.is_empty())
+            .or_else(|| {
+                let id = zone.child("net").and_then(|n| n.arg_f64(1))? as i64;
+                net_by_id.get(&id).cloned()
+            })
+            .unwrap_or_default();
+        let outline: Vec<[f64; 2]> = zone
+            .child("polygon")
+            .and_then(|p| p.child("pts"))
+            .into_iter()
+            .flat_map(|pts| pts.children("xy"))
+            .filter_map(|xy| Some([xy.arg_f64(1)? - cx, xy.arg_f64(2)? - cy]))
+            .collect();
+        let layers: Vec<CopperLayer> = zone
+            .child("layer")
+            .or_else(|| zone.child("layers"))
+            .and_then(|l| l.as_list())
+            .into_iter()
+            .flatten()
+            .skip(1)
+            .filter_map(|l| l.as_atom())
+            .flat_map(|name| match name {
+                "F&B.Cu" => vec![CopperLayer::Top, CopperLayer::Bottom],
+                "*.Cu" => vec![CopperLayer::Top, CopperLayer::Inner1, CopperLayer::Inner2, CopperLayer::Bottom],
+                n => copper_layer_from_kicad(n).into_iter().collect(),
+            })
+            .collect();
+        let span = |i: usize| {
+            let (lo, hi) = outline
+                .iter()
+                .fold((f64::INFINITY, f64::NEG_INFINITY), |(lo, hi), p| (lo.min(p[i]), hi.max(p[i])));
+            hi - lo
+        };
+        let covers_board =
+            outline.len() < 3 || span(0) * span(1) >= 0.8 * circuit.board.width_mm * circuit.board.height_mm;
+        for layer in layers {
+            if layer == CopperLayer::Bottom && net.eq_ignore_ascii_case("GND") && covers_board {
+                circuit.board.gnd_copper_pour = true;
+                continue;
+            }
+            let pads = zone.child("connect_pads");
+            circuit.board.zones.push(CopperZone {
+                id: format!("KZ{}_{}", zi + 1, kicad_layer_name(layer).trim_end_matches(".Cu")),
+                net: net.clone(),
+                layer,
+                outline: outline.clone(),
+                clearance_mm: pads
+                    .and_then(|c| c.child("clearance"))
+                    .and_then(|c| c.arg_f64(1))
+                    .unwrap_or(0.25),
+                thermal_spokes: pads.and_then(|c| c.arg_str(1)) != Some("yes"),
+                priority: zone.child("priority").and_then(|p| p.arg_f64(1)).unwrap_or(0.0) as u32,
+            });
+        }
     }
 
     // If the KiCad board had footprints & nets but no segments yet, autoroute cleanly
@@ -540,6 +596,16 @@ fn kicad_symbol_lib_id(kind: ComponentKind) -> &'static str {
         ComponentKind::LogicXor => "74xx:74HC86",
         ComponentKind::Ground => "power:GND",
         ComponentKind::Probe => "Connector:TestPoint",
+    }
+}
+
+fn copper_layer_from_kicad(name: &str) -> Option<CopperLayer> {
+    match name {
+        "F.Cu" => Some(CopperLayer::Top),
+        "In1.Cu" => Some(CopperLayer::Inner1),
+        "In2.Cu" => Some(CopperLayer::Inner2),
+        "B.Cu" => Some(CopperLayer::Bottom),
+        _ => None,
     }
 }
 
@@ -831,27 +897,50 @@ pub fn export_kicad_pcb(circuit: &Circuit) -> String {
         let y1 = ky(ko.center_mm.y + ko.height_mm * 0.5);
         let _ = writeln!(
             out,
-            "  (zone (net 0) (net_name \"\") (layers \"F.Cu\" \"B.Cu\") (uuid \"{}\") (keepout (tracks not_allowed) (vias not_allowed) (pads allowed) (copperpour not_allowed) (footprints allowed)) (polygon (pts (xy {x0:.2} {y0:.2}) (xy {x1:.2} {y0:.2}) (xy {x1:.2} {y1:.2}) (xy {x0:.2} {y1:.2}))))",
+            "  (zone (net 0) (net_name \"\") (layers \"*.Cu\") (uuid \"{}\") (keepout (tracks not_allowed) (vias not_allowed) (pads allowed) (copperpour not_allowed) (footprints allowed)) (polygon (pts (xy {x0:.2} {y0:.2}) (xy {x1:.2} {y0:.2}) (xy {x1:.2} {y1:.2}) (xy {x0:.2} {y1:.2}))))",
             deterministic_uuid(&format!("{}:ko:{}", circuit.id, ko.id))
         );
     }
 
-    // GND Copper Pour
-    if circuit.board.gnd_copper_pour {
-        let gnd_nid = net_ids.get("GND").copied().unwrap_or(0);
+    // Copper zones. KiCad fills them itself, so the rules that decide the gaps and spokes travel with each one.
+    let rules = crate::drc::resolve_design_rules_for_circuit(circuit);
+    let mut zone = |id: &str, net: &str, layer: CopperLayer, pts: &[Vec2], clearance: f64, spokes: bool, priority: u32| {
+        let clearance = clearance.max(rules.min_clearance_mm).max(crate::copper::net_clearance(circuit, net));
+        let pts: Vec<String> = pts.iter().map(|p| format!("(xy {:.3} {:.3})", kx(p.x), ky(p.y))).collect();
         let _ = writeln!(
             out,
-            "  (zone (net {gnd_nid}) (net_name \"GND\") (layer \"B.Cu\") (uuid \"{}\") (polygon (pts (xy {:.2} {:.2}) (xy {:.2} {:.2}) (xy {:.2} {:.2}) (xy {:.2} {:.2}))))",
-            deterministic_uuid(&format!("{}:gnd_pour", circuit.id)),
-            kx(-hw + 0.5),
-            ky(-hh + 0.5),
-            kx(hw - 0.5),
-            ky(-hh + 0.5),
-            kx(hw - 0.5),
-            ky(hh - 0.5),
-            kx(-hw + 0.5),
-            ky(hh - 0.5)
+            "  (zone (net {}) (net_name \"{}\") (layer \"{}\") (uuid \"{}\") (name \"{}\") (hatch edge 0.5) (priority {priority}) (connect_pads{} (clearance {clearance:.3})) (min_thickness {:.2}) (fill yes (thermal_gap {clearance:.3}) (thermal_bridge_width {:.2})) (polygon (pts {})))",
+            net_ids.get(net).copied().unwrap_or(0),
+            kicad_escape(net),
+            kicad_layer_name(layer),
+            deterministic_uuid(&format!("{}:zone:{id}", circuit.id)),
+            kicad_escape(id),
+            if spokes { "" } else { " yes" },
+            crate::copper::MIN_POUR_WIDTH_MM,
+            crate::copper::THERMAL_SPOKE_WIDTH_MM,
+            pts.join(" ")
         );
+    };
+    if circuit.board.gnd_copper_pour {
+        if let Some(gnd) = crate::copper::ground_net(circuit) {
+            let edge = rules.min_edge_clearance_mm;
+            let outline = if circuit.board.outline.len() >= 3 {
+                crate::copper::board_outline(&circuit.board)
+            } else {
+                [(-1.0, -1.0), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)]
+                    .iter()
+                    .map(|&(sx, sy)| Vec2::new(sx * (hw - edge), sy * (hh - edge)))
+                    .collect()
+            };
+            let id = crate::copper::GND_POUR_ZONE_ID;
+            zone(id, &gnd, CopperLayer::Bottom, &outline, crate::copper::GND_POUR_CLEARANCE_MM, true, 0);
+        }
+    }
+    for z in circuit.board.zones.iter().filter(|z| z.outline.len() >= 3) {
+        let pts: Vec<Vec2> = z.outline.iter().map(|p| Vec2::new(p[0], p[1])).collect();
+        // The board-wide ground pour always yields, so declared zones start one step above it.
+        let priority = z.priority + u32::from(circuit.board.gnd_copper_pour);
+        zone(&z.id, &z.net, z.layer, &pts, z.clearance_mm, z.thermal_spokes, priority);
     }
 
     out.push_str(")\n");

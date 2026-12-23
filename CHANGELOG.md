@@ -8,6 +8,19 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ---
 
+## [Unreleased]
+
+### Fixed — Copper pours no longer short other nets
+- **Pours are resolved before export** (`opencircuit-core::copper`): `zones[]` and `gnd_copper_pour` used to be written as one solid region over the pads, vias, traces and holes of every other net. They now keep the board's clearance from other nets, drilled holes, cutouts, keepouts and the board edge, join their own pads with thermal spokes, follow zone priority, and leave out scraps that reach nothing.
+- **Clearance** is the largest of the zone's `clearance_mm`, `constraints.min_clearance_mm` and either net's `net_rules.clearance_mm`. The edge gap is `constraints.min_edge_clearance_mm`.
+- **IPC-2581**: inner-layer traces were written onto the top copper. Every copper layer now has its own feature set, with planes, pads and vias.
+- **KiCad**: `zones[]` were dropped on export, and any imported zone became a ground pour on the bottom layer. Zones now keep their net, layer, clearance, spokes and priority both ways, and inner-layer tracks import onto their own layer.
+
+### Added — Net-by-net copper check
+- `audit_copper` reports shorts, open nets, holes drilled through copper, unresolved copper and gaps below the rules. Design sign-off, the system dossier, the MCP `cam_manifest` and `preflight_cam_export_strict` use it, and a fab archive for an unsafe board carries `*.DO_NOT_FABRICATE.txt`.
+
+---
+
 ## [0.10.0-alpha.1] — 2026-12-22 (Pre-Release)
 
 First structured pre-release establishing the **versioned specification registry (`specs/`)**, shipping all **7 Spec Evolution Pillars** across the Rust core engine, MNA physics solver, 3D `wgpu` renderer, WASM Browser Studio, Native Desktop CAD, 22-tool MCP server, and polyglot YAML / TypeScript / Python / Go SDKs.

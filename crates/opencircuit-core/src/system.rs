@@ -267,6 +267,9 @@ pub struct SystemBoardSummary {
     pub component_count: usize,
     pub connector_count: usize,
     pub drc_errors: usize,
+    /// Shorts, open nets and unresolved copper found by the net-by-net copper audit.
+    #[serde(default)]
+    pub copper_faults: usize,
     pub source_sha256: String,
     pub sim_semantic_sha256: String,
 }
@@ -484,6 +487,10 @@ pub fn verify_compiled_system(
             component_count: circuit.components.len(),
             connector_count: circuit.connectors.len(),
             drc_errors: drc.error_count,
+            copper_faults: {
+                let audit = crate::copper::audit_copper(circuit);
+                audit.shorts + audit.open_nets + audit.unresolved
+            },
             source_sha256: snap.source_sha256,
             sim_semantic_sha256: snap.sim_semantic_sha256,
         });
@@ -1091,7 +1098,7 @@ pub fn verify_compiled_system(
 }
 
 /// Renders an auditable multi-board Hardware System Sign-Off Dossier in Markdown (`system_signoff.md`)
-/// covering all 5 system verification gates (`Board DRC`, `SYS-501`..`SYS-504`), canonical dual-hash
+/// covering every system verification gate (`Board DRC`, `COPPER`, `SYS-501`..`SYS-504`), canonical dual-hash
 /// board receipts, cross-board IR drop table, system assertions, and consolidated System BOM.
 pub fn export_system_signoff_markdown(rep: &SystemVerificationReport) -> String {
     let mut md = String::with_capacity(4096);
@@ -1101,7 +1108,9 @@ pub fn export_system_signoff_markdown(rep: &SystemVerificationReport) -> String 
     let sys503_errs = rep.issues.iter().filter(|i| i.code == "SYS-503" && i.severity == "error").count();
     let sys504_errs = rep.issues.iter().filter(|i| i.code == "SYS-504" && i.severity == "error").count();
 
-    let verdict = if rep.passed && board_drc_total == 0 {
+    let copper_total: usize = rep.boards.iter().map(|b| b.copper_faults).sum();
+
+    let verdict = if rep.passed && board_drc_total == 0 && copper_total == 0 {
         "READY FOR SYSTEM RELEASE"
     } else {
         "BLOCKED — REQUIRES ENGINEERING ACTION"
@@ -1111,12 +1120,12 @@ pub fn export_system_signoff_markdown(rep: &SystemVerificationReport) -> String 
     let _ = writeln!(md);
     let _ = writeln!(md, "- **System**: `{}` — {}", rep.system_id, rep.name);
     let _ = writeln!(md, "- **Schema**: `{}`", rep.schema);
-    let _ = writeln!(md, "- **Release Verdict**: **{}** ({} system errors, {} warnings, {} board DRC errors)", verdict, rep.error_count, rep.warning_count, board_drc_total);
+    let _ = writeln!(md, "- **Release Verdict**: **{}** ({} system errors, {} warnings, {} board DRC errors, {} copper faults)", verdict, rep.error_count, rep.warning_count, board_drc_total, copper_total);
     let _ = writeln!(md, "- **Ambient Environment**: `{:.1} °C` · **Boards**: `{}` · **Interconnects**: `{}` (`{}` wires)", rep.ambient_temp_c, rep.board_count, rep.interconnect_count, rep.total_wires);
     let _ = writeln!(md, "- **Deterministic `system_sha256`**: `{}`", rep.system_sha256);
     let _ = writeln!(md);
 
-    let _ = writeln!(md, "## 1. Five-Gate System Verification Scorecard");
+    let _ = writeln!(md, "## 1. System Verification Scorecard");
     let _ = writeln!(md);
     let _ = writeln!(md, "| Gate | Rule | Status | Key Telemetry |");
     let _ = writeln!(md, "|---|---|---|---|");
@@ -1125,6 +1134,13 @@ pub fn export_system_signoff_markdown(rep: &SystemVerificationReport) -> String 
         "| Board DRC/ERC | `DRC/ERC` | {} | {} total errors across {} PCBs |",
         if board_drc_total == 0 { "PASS" } else { "FAIL" },
         board_drc_total,
+        rep.board_count
+    );
+    let _ = writeln!(
+        md,
+        "| Copper by Net | `COPPER` | {} | {} shorts, open nets or unresolved copper items across {} PCBs |",
+        if copper_total == 0 { "PASS" } else { "FAIL" },
+        copper_total,
         rep.board_count
     );
     let _ = writeln!(
@@ -1314,7 +1330,7 @@ pub fn build_system_release_zip_bytes(
 
     for (node, circuit) in &boards {
         let bslug = node.id.replace(' ', "_");
-        let cam = crate::cam::generate_cam_package(circuit);
+        let cam = crate::cam::generate_cam_package_for_release(circuit);
         for f in cam.files {
             files_map.insert(format!("boards/{bslug}/cam/{}", f.filename), f.content.into_bytes());
         }
@@ -1616,7 +1632,12 @@ mod tests {
         let manifest = parse_system_manifest(sample_stacked_mezzanine_system_yaml()).unwrap();
         let rep = compile_and_verify_system(&manifest).unwrap();
         let md = export_system_signoff_markdown(&rep);
-        assert!(md.contains("READY FOR SYSTEM RELEASE"));
+        // The sample boards are auto-routed with nets that cross, so their copper is not fit to order.
+        assert!(md.contains("BLOCKED") && !md.contains("READY FOR SYSTEM RELEASE"));
+        assert!(md.contains("| Copper by Net | `COPPER` | FAIL |"));
+        let mut clean = rep.clone();
+        clean.boards.iter_mut().for_each(|b| b.copper_faults = 0);
+        assert!(export_system_signoff_markdown(&clean).contains("READY FOR SYSTEM RELEASE"));
         assert!(md.contains("SYS-501"));
         assert!(md.contains("SYS-502"));
         assert!(md.contains("SYS-503"));

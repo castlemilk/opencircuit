@@ -1,6 +1,7 @@
 pub mod altium;
 pub mod autorouter;
 pub mod cam;
+pub mod copper;
 pub mod canonical;
 pub mod catalog;
 pub mod component_spec;
@@ -30,6 +31,9 @@ pub mod yaml_ir;
 
 pub use altium::{import_altium_ascii, sample_altium_ascii};
 pub use autorouter::autoroute_board;
+pub use copper::{
+    audit_copper, resolve_pours, CopperAudit, CopperFinding, CopperFindingKind, PourPolygon, ResolvedCopper, ResolvedPour,
+};
 pub use cam::{
     build_fab_zip_bytes, build_zip_from_entries, export_board_obj, export_excellon_drill,
     export_gerber_copper,

@@ -8,11 +8,14 @@
   <meta name="description" content="OpenCircuit is an open source tool to define, edit, simulate and export circuit boards from one text file, in the browser, on the desktop, in code or through an agent." />
   <meta name="theme-color" content="#060607" />
   <link rel="icon" href="./assets/brand/opencircuit-mark.svg" type="image/svg+xml" />
-  <link rel="stylesheet" href="./site/site.css" />
+  <link rel="preload" href="./design/fonts/hubot-sans.woff2" as="font" type="font/woff2" crossorigin />
+  <link rel="modulepreload" href="./site/home.js" /><link rel="modulepreload" href="./site/relight.js" /><link rel="modulepreload" href="./site/gl.js" />
+  <link rel="modulepreload" href="./site/chrome.js" /><link rel="modulepreload" href="./site/ring.js" />
+  <link rel="stylesheet" href="./design/tokens.css" />
+  <link rel="stylesheet" href="./design/fonts.css" />
+  <link rel="stylesheet" href="./site/base.css" />
   <link rel="stylesheet" href="./site/home.css" />
   <link rel="stylesheet" href="./site/tour.css" />
-  <link rel="stylesheet" href="./design/kit.css" />
-  <link rel="stylesheet" href="./site/lab/lab.css" />
 </head>
 <body>
 <a class="skip" href="#main">Skip to the page</a>
@@ -33,7 +36,7 @@
 
 <main id="main">
   <section class="hero" id="hero">
-    <div class="shot"><img src="./site/board/hero.webp" width="1920" height="1080" fetchpriority="high" alt="A matte black circuit board in low light. Six traces squeeze together, fan out through rows of small parts and end at six glowing lamps." /><canvas aria-hidden="true"></canvas></div>
+    <div class="shot"><picture><source media="(max-width: 900px)" srcset="./site/board/small/hero.webp" /><img src="./site/board/hero.webp" width="1920" height="1080" fetchpriority="high" alt="A matte black circuit board in low light. Six traces squeeze together, fan out through rows of small parts and end at six glowing lamps." /></picture><canvas aria-hidden="true"></canvas></div>
     <div class="wrap">
       <h1>Circuits,<br />written down.</h1>
       <p class="lead">OpenCircuit is an open source tool for circuit boards. One text file holds the whole design. Edit it, simulate it, check it and send it out to be made, in your browser, on your desktop, from code or through an agent.</p>
@@ -63,9 +66,32 @@
     </div>
   </section>
 
+  <section class="parts" id="parts">
+    <div class="wrap">
+      <div class="head"><h2>Real chips, down to the pad.</h2><p class="lead">Name a part and it arrives with the pads and pin names of its data sheet, so <code>U1.IO18</code> is the pin you think it is. <b data-known>96</b> of the <b data-all>100</b> parts in the library have them. The rest can't be ordered until they do.</p></div>
+      <div class="case-room">
+        <div class="one-part"><svg role="img" aria-label="The part you chose, with its pin names"></svg><div class="tell"></div></div>
+        <div class="wall"></div>
+      </div>
+    </div>
+  </section>
+
+  <section class="route" id="route">
+    <div class="wrap">
+      <div class="head"><h2>Routed for you. Checked before you order.</h2><p class="lead">The router joins the pins around real pads, holes and other nets. Then every piece of copper is followed, net by net, and a board with a short or a missing wire doesn't get its fabrication files.</p></div>
+      <div class="bed">
+        <svg role="img" aria-label="An air sensor board, being routed"></svg>
+        <div class="side">
+          <div class="verdict" aria-live="polite"></div>
+          <div class="tries2"><div><h3>Route it</h3><button type="button" class="btn small quiet" data-scene="air" aria-pressed="false">As it is</button><button type="button" class="btn small quiet" data-scene="moved" aria-pressed="false">Move every part</button></div><div><h3>Get it wrong</h3><button type="button" class="btn small quiet" data-scene="open" aria-pressed="false">Stop a wire short</button><button type="button" class="btn small quiet" data-scene="short" aria-pressed="false">Cross two nets</button><button type="button" class="btn small quiet" data-scene="blank" aria-pressed="false">Use a part nobody has measured</button></div></div>
+        </div>
+      </div>
+    </div>
+  </section>
+
   <section class="apart" id="layers">
     <div class="pinned">
-      <canvas width="1200" height="900" aria-hidden="true"></canvas><img src="./site/board/apart/still.webp" width="1200" height="900" loading="lazy" alt="The same board pulled apart: parts on top, then the black surface, then four sheets of metal in copper, brass, verdigris and cobalt." />
+      <canvas width="1200" height="900" aria-hidden="true"></canvas><picture><source media="(max-width: 900px)" srcset="./site/board/small/apart/still.webp" /><img src="./site/board/apart/still.webp" width="1200" height="900" loading="lazy" alt="The same board pulled apart: parts on top, then the black surface, then four sheets of metal in copper, brass, verdigris and cobalt." /></picture>
       <div class="wrap">
         <h2>Take it apart.</h2>
         <ol class="stack">
@@ -80,7 +106,7 @@
   </section>
 
   <section class="run" id="simulate">
-    <img class="ground" src="./site/board/macro.webp" width="1920" height="1080" loading="lazy" alt="" />
+    <picture><source media="(max-width: 900px)" srcset="./site/board/small/macro.webp" /><img class="ground" src="./site/board/macro.webp" width="1920" height="1080" loading="lazy" alt="" /></picture>
     <div class="wrap">
       <div class="head"><h2>Run it before you build it.</h2><p class="lead">The solver works on the board you are drawing, so moving a part or changing a value shows up in the voltages straight away. This is one second of the board above, as the solver returned it.</p></div>
       <div class="scope" id="scope">

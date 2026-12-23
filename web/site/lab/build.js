@@ -109,7 +109,7 @@ export function builder(side, api) {
     else if (d.do === "back") api.select("");
     else if (d.do === "remove") remove(S.sel);
     else if (d.do === "drop") api.drop([S.key]);
-    else if (d.do === "example") { const k = S.key, [, make, first, big] = Object.values(KEYS).find((g) => g[k])[k]; once(() => { if (first && !api.f.has([first])) api.set([first], Object.values(KEYS).find((g) => g[first])[first][1](on())); const o = on(big); api.set([k], make(o)); }); api.key(k); }
+    else if (d.do === "example") { const k = S.key, [, make, first, big, also] = Object.values(KEYS).find((g) => g[k])[k]; once(() => { if (first && !api.f.has([first])) api.set([first], Object.values(KEYS).find((g) => g[first])[first][1](on())); const o = on(big); api.set([k], make(o)); for (const [x, f] of Object.entries(also || {})) if (!api.f.has([x])) api.set([x], f(o)); }); api.key(k); }
     else if (ready[d.do]) { let id = ""; once(() => { id = ready[d.do](); }); api.select(""); S.key = "components"; }
     else keep = false;
     if (keep) { const again = d.set ? `[data-set="${d.set}"][data-v="${d.v}"]` : d.key ? `[data-key="${d.key}"]` : ""; if (again) side.querySelector(again)?.focus({ preventScroll: true }); }

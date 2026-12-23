@@ -1,6 +1,6 @@
 // The hero picture, lit live. The board was ray traced once per light, so the page can mix the lights:
 // three studio lights that follow the pointer, and the six lamps, each switched by the wave on its own trace.
-// flow.png holds, for every trace pixel, how far along its net it is (red), which channel (green) and coverage (blue).
+// flow.webp holds, for every trace pixel, how far along its net it is (red), which channel (green) and coverage (blue).
 import { gl1, whileSeen } from "./gl.js";
 
 const VS = `attribute vec2 a;varying vec2 v;void main(){v=a*.5+.5;gl_Position=vec4(a,0.,1.);}`;
@@ -27,7 +27,7 @@ export async function relight(box, { base, hz, ends, calm }) {
   const canvas = box.querySelector("canvas"), kit = gl1(canvas);
   if (!kit) return null;
   const { gl } = kit, P = kit.program(VS, FS, [["a", 2]]);
-  const pics = await Promise.all(["back.webp", "side.webp", "front.webp", "lamps-a.webp", "lamps-b.webp", "flow.png"].map((n) => load(base + n)));
+  const pics = await Promise.all(["back.webp", "side.webp", "front.webp", "lamps-a.webp", "lamps-b.webp", "flow.webp"].map((n) => load(base + n)));
   const state = { on: new Float32Array(6).fill(1), want: [1, 1, 1, 1, 1, 1], lamp: new Float32Array(6), key: [0, 0, 0], aim: 0.35, t: 1.2, up: 0, W: 0, H: 0, q: 1 };
   gl.useProgram(P.p);
   ["tBack", "tSide", "tFront", "tA", "tB", "tFlow"].forEach((n, i) => gl.uniform1i(P.u[n], kit.texture(pics[i], i)));

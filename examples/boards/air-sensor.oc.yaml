@@ -1,0 +1,38 @@
+opencircuit: v1
+id: air_sensor
+name: Air sensor
+board: { width_mm: 72, height_mm: 48, layers: 4 }
+layers:
+  - { name: top, role: signal }
+  - { name: inner1, role: ground_plane, net: GND }
+  - { name: inner2, role: power_plane, net: V33 }
+  - { name: bottom, role: signal }
+sources:
+  V1: { kind: dc, voltage: 5V, position: [-29, 8] }
+components:
+  C1: { part_id: cl21a106k, position: [-22, -1], rotation: 90 }
+  U2: { part_id: ap2112k_3v3, position: [-15, 2] }
+  C2: { part_id: cl21a106k, position: [-8, -1], rotation: 90 }
+  U1: { part_id: esp32_c3_mini_1, position: [6, -9] }
+  U3: { part_id: bme280, position: [27, -13] }
+  R1: { part_id: rc0603_4k7, position: [20, -4], rotation: 90 }
+  R2: { part_id: rc0603_4k7, position: [24, -4], rotation: 90 }
+  C3: { part_id: cl10b104kb8, position: [31, -5], rotation: 90 }
+  R3: { part_id: rc0603_10k, position: [-10, -16], rotation: 90 }
+  C4: { part_id: cl10b104kb8, position: [-15, -16], rotation: 90 }
+  S1: { part_id: b3f_1000, position: [6, 14] }
+  R4: { part_id: rc0603_220r, position: [20, 12] }
+  D1: { part_id: led_wht_smd, position: [28, 12], rotation: 180 }
+nets:
+  V5: [V1.+, C1.+, U2.VIN, U2.EN]
+  V33: [U2.VOUT, C2.+, U1.3V3, U3.VDD, U3.VDDIO, U3.CSB, R1.1, R2.1, C3.+, R3.1]
+  GND: [V1.-, C1.-, U2.GND, C2.-, U1.GND, U3.GND, U3.SDO, C3.-, C4.-, S1.2, D1.K]
+  SDA: [U1.IO4, U3.SDI, R1.2]
+  SCL: [U1.IO5, U3.SCK, R2.2]
+  RESET: [U1.EN, R3.2, C4.+]
+  BUTTON: [U1.IO9, S1.1]
+  LAMP: [U1.IO7, R4.1]
+  GLOW: [R4.2, D1.A]
+zones:
+  - { id: GND_PLANE, net: GND, layer: inner1, outline: [[-35, -23], [35, -23], [35, 23], [-35, 23]], clearance_mm: 0.3 }
+  - { id: V33_PLANE, net: V33, layer: inner2, outline: [[-35, -23], [35, -23], [35, 23], [-35, 23]], clearance_mm: 0.3 }

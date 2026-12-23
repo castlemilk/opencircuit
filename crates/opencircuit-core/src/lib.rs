@@ -81,7 +81,7 @@ pub use export::{
     export_spice_netlist, export_spice_subckt, export_system_spice_netlist, generate_bom, BomLine,
     BomSummary,
 };
-pub use footprints::{chip_outline, fit_pins, land_pattern, package_name, pad_fault, placement_angle_deg, ChipOutline, Land, LandPattern};
+pub use footprints::{chip_outline, data_sheet_pins, fit_pins, land_pattern, package_name, pad_fault, placement_angle_deg, ChipOutline, Land, LandPattern};
 pub use hierarchy::{
     instantiate_subcircuit_block, list_subcircuit_blocks, InstantiateBlockReport,
     SubCircuitBlockMeta,

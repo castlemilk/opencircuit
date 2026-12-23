@@ -7,6 +7,7 @@ import { read, set, drop } from "./file.js";
 import { draw, drawPart, frame, court } from "./board.js";
 import { STARTERS, KINDS } from "./starters.js";
 import { builder } from "./build.js";
+import { words as fault } from "../routed.js";
 
 const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
 const calm = matchMedia("(prefers-reduced-motion: reduce)"), round = (v, s = 0.5) => Math.round(v / s) * s, many = (n, w) => `${n} ${w}${n === 1 ? "" : "s"}`;
@@ -97,7 +98,7 @@ export async function bench(box, { from = "lamp" } = {}) {
     f = read(S.text);
     const items = [], add = (stage, level, message, line, code = "", who = "") => items.push({ stage, level, message, line, code, who }), strays = [], doc = f.value;
     const faults = f.fault || !doc || typeof doc !== "object" ? [] : check(SPECS.opencircuit.schema, doc, { strays });
-    const R = E.board(S.text, 1.2);
+    const R = E.board(S.text, 1.2, dragging ? 24 : 160);
     if (f.fault) { const raw = R.ok ? f.fault.message : R.error.message, open = raw.match(/expected ',' or '([\]}])'.*while parsing a flow \w+ at line (\d+)/); open ? add("format", "bad", `This line opens a ${open[1] === "]" ? "[" : "{"} and never closes it.`, +open[2]) : add("format", "bad", tidy(raw), R.error?.line || f.fault.line); }
     for (const x of faults) add("format", "bad", x.message, f.line(x.path));
     for (const x of strays) { const top = x.path.length === 1 && NEXT[x.key]; add("format", "near", top ? `${x.key} isn't in the published format yet. The engine reads it, so it may change.` : `The format has no key called ${x.path.join(".")}.${x.meant ? ` Did you mean ${x.meant}?` : ""} The engine skips it.`, f.line(x.path)); }
@@ -112,15 +113,16 @@ export async function bench(box, { from = "lamp" } = {}) {
       }
       for (const n of R.notes) if (!/^(Expanded|Normalized|Not routed)/.test(n)) { const m = n.match(/^Net '([^']+)'/); add("build", "near", tidy(n).replace(/'/g, ""), m ? f.line(["nets", m[1]]) : 1); }
       for (const v of R.rules.violations) if (v.severity !== "info") items.push({ stage: "rules", level: v.severity === "error" ? "bad" : "near", message: PLAIN[v.code]?.(v.message) || tidy(v.message), line: place(v.component_id, v.net_name), code: v.code, who: v.component_id || "", raw: v.message });
+      for (const x of R.order.faults) { const id = (x.detail.match(/([A-Za-z]\w*)\.\S+?\.?$/) || x.detail.match(/^(\w+) \(/) || [])[1] || ""; items.push({ stage: "order", level: "bad", message: fault(x), line: place(id && R.circuit.components.some((c) => c.id === id) ? id : "", f.has(["nets", x.nets[0]]) ? x.nets[0] : ""), code: "", who: id, raw: x.detail }); }
       R.assertions.outcomes.forEach((o, i) => { const t = doc.assertions?.[i] || {}; items.push({ stage: "tests", level: o.passed ? "ok" : "bad", message: found(t, o), line: f.line(["assertions", i]), code: o.id, who: o.passed ? "" : t.component || "", raw: o.detail }); });
     }
     let rec = "", recFaults = [];
-    if (R.ok) { const r = E.record(S.text); rec = r.ok ? JSON.stringify(JSON.parse(r.record), null, 2) : ""; if (rec) recFaults = check(SPECS["design-ir"].schema, JSON.parse(rec)); for (const x of recFaults) add("record", "bad", x.message, 1); }
+    if (R.ok) { rec = R.record ? JSON.stringify(JSON.parse(R.record), null, 2) : ""; if (rec) recFaults = check(SPECS["design-ir"].schema, JSON.parse(rec)); for (const x of recFaults) add("record", "bad", x.message, 1); }
     out = { ...out, R, ok: R.ok, good: R.ok ? R : out?.good, items, recordText: rec, bad };
     if (S.tab === "record") out.items = items.filter((i) => i.stage === "record");
     const n = (s, l) => items.filter((i) => i.stage === s && i.level === l).length, st = (s, say, reached = true) => ({ s, level: !reached ? "wait" : n(s, "bad") ? "bad" : n(s, "near") ? "near" : "ok", say: !reached ? "Not reached" : n(s, "bad") ? many(n(s, "bad"), "fault") : n(s, "near") ? many(n(s, "near"), "warning") : say });
     const c = R.circuit;
-    out.stages = [["Format", "format", st("format", "Matches the schema")], ["Build", "build", !R.ok && !n("build", "bad") ? { level: "wait", say: "Waits on the format" } : st("build", c ? `${many(c.components.length, "part")}, ${many(c.nets.length, "net")}` : "")], ["Rules", "rules", st("rules", "Nothing broken", R.ok)], ["Tests", "tests", st("tests", R.ok && !R.assertions.total ? "None written" : R.ok ? `${R.assertions.passed} of ${R.assertions.total} pass` : "", R.ok)], ["Record", "record", st("record", R.ok ? R.hash.source.slice(0, 8) : "", R.ok && !!rec)]];
+    out.stages = [["Format", "format", st("format", "Matches the schema")], ["Build", "build", !R.ok && !n("build", "bad") ? { level: "wait", say: "Waits on the format" } : st("build", c ? `${many(c.components.length, "part")}, ${many(c.nets.length, "net")}` : "")], ["Rules", "rules", st("rules", "Nothing broken", R.ok)], ["Tests", "tests", st("tests", R.ok && !R.assertions.total ? "None written" : R.ok ? `${R.assertions.passed} of ${R.assertions.total} pass` : "", R.ok)], ["Record", "record", st("record", R.ok ? R.hash.source.slice(0, 8) : "", R.ok && !!rec)], ["Order", "order", st("order", "Safe to make", R.ok)]];
   };
   const judgePart = () => {
     const F = read(S.part), items = [], strays = [], faults = F.fault ? [] : check(SPECS.ocspec.schema, F.value, { strays }), R = E.part(S.part);
@@ -155,7 +157,7 @@ export async function bench(box, { from = "lamp" } = {}) {
     const g = out.good; if (!g) return;
     if (!dragging) svg.setAttribute("viewBox", frame(g.circuit.board).join(" "));
     const hit = (l) => new Set(out.items.filter((i) => i.level === l && i.who).map((i) => i.who));
-    svg.innerHTML = draw(g.circuit, g.run, { sel: S.sel, from: S.from, faults: hit("bad"), near: hit("near") });
+    svg.innerHTML = draw(g.circuit, g.run, { pads: g.pads, sel: S.sel, from: S.from, faults: hit("bad"), near: hit("near") });
     lab.classList.toggle("stale", !out.ok); hint();
   };
   const val = (v, u) => { const a = Math.abs(v), [m, p] = a >= 1 || a === 0 ? [1, ""] : a >= 1e-3 ? [1e3, "m"] : [1e6, "µ"]; return `${+(v * m).toPrecision(3)} ${p}${u}`; };
@@ -235,7 +237,10 @@ export async function bench(box, { from = "lamp" } = {}) {
       if (!dragging) return; const b = out.good.circuit.board, lim = (v, m) => Math.max(-m, Math.min(m, v)); let t = S.text;
       if (dragging.corner) { t = set(t, ["board", "width_mm"], Math.max(16, Math.min(160, round(x * 2, 2)))); t = set(t, ["board", "height_mm"], Math.max(12, Math.min(120, round(y * 2, 2)))); }
       else t = set(t, [...own(dragging.id), "position"], [round(lim(x + dragging.dx, b.width_mm / 2)), round(lim(y + dragging.dy, b.height_mm / 2))]);
-      if (t !== S.text) { S.text = t; S.broke = ""; run(true); }
+      if (t === S.text) return; S.text = t; S.broke = "";
+      // A big board takes too long to route again on every move. Its part follows the pointer, and the rest catches up when it's let go.
+      if (took < 90 || dragging.corner) return run(true);
+      const c = out.good.circuit.components.find((p) => p.id === dragging.id), to = read(t).value, q = (to.components?.[c.id] || to.sources?.[c.id]).position; for (const e of svg.querySelectorAll(`[data-part="${CSS.escape(c.id)}"], [data-of="${CSS.escape(c.id)}"]`)) e.style.translate = `${q[0] - c.position_mm.x}px ${q[1] - c.position_mm.y}px`;
     });
   });
   const release = () => { if (!dragging) return; const d = dragging; dragging = null; if (S.text !== d.start) { S.back.push(["board", d.start]); S.ahead = []; } run(); };
@@ -279,6 +284,8 @@ export async function bench(box, { from = "lamp" } = {}) {
     const s = STARTERS.find((x) => x[0] === pick.value); const t = s[2];
     S.start = s[0]; if (S.tab !== "board") S.tab = "board"; S.sel = ""; S.stage = ""; S.key = "board"; sheet.scrollTop = 0; change(t); });
 
+  // The wall of parts further down the page can open one here.
+  box.addEventListener("part", (e) => { S.tab = "part"; S.stage = ""; S.sel = ""; S.key = "ratings"; sheet.scrollTop = 0; S.part = ""; api.load(e.detail); });
   let seen = true; new IntersectionObserver(([e]) => { seen = e.isIntersecting; if (seen && !held) held = requestAnimationFrame(live); }).observe(lab);
   paint(); tabs(); lab.classList.add("waking");
   try { E = await engine(); } catch (e) { console.warn("The engine didn't load", e); failed = "The engine didn't load, so nothing here is checked. You can still read the format and copy the file."; }

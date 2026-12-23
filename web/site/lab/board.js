@@ -3,7 +3,16 @@ const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<
 const at = (p) => (Array.isArray(p) ? p : [p.x, p.y]), line = (ps, shut) => ps.map((p, i) => { const [x, y] = at(p); return `${i ? "L" : "M"}${n(x)} ${n(y)}`; }).join("") + (shut ? "Z" : "");
 const rgb = (c) => (c ? `rgb(${[c.r, c.g, c.b].map((v) => Math.round(Math.sqrt(Math.max(0, v)) * 255)).join(" ")})` : "var(--light)"); // not-look: the light a real lamp gives off, from the file
 
-function body(c) {
+/** The pads the engine laid down, by part and then by pin. Pads no pin uses keep their number. */
+const sorted = (list) => { const all = new Map(); for (const q of list || []) { const [, id, , pin] = q[0].match(/^([^. ]+)(\.| )?(.*)$/); all.has(id) || all.set(id, new Map()); all.get(id).set(pin, q); } return all; };
+/** A chip's body sits just inside its outer pads. */
+function chip(P, c) {
+  const a = (-(c.rotation_deg || 0) * Math.PI) / 180, [cx, cy] = at(c.position_mm), L = [...P.values()].map((q) => { const x = q[2] - cx, y = q[3] - cy, t = ((q[7] - (c.rotation_deg || 0)) * Math.PI) / 180, k = Math.abs(Math.cos(t)) > 0.7; return [Math.abs(x * Math.cos(a) - y * Math.sin(a)), Math.abs(x * Math.sin(a) + y * Math.cos(a)), (k ? q[4] : q[5]) / 2, (k ? q[5] : q[4]) / 2]; });
+  const X = Math.max(...L.map((q) => q[0] + q[2])), Y = Math.max(...L.map((q) => q[1] + q[3])), side = L.filter((q) => q[0] + q[2] > X - 0.05), end = L.filter((q) => q[1] + q[3] > Y - 0.05), wide = side.some((q) => q[2] > q[3] * 1.15), tall = end.some((q) => q[3] > q[2] * 1.15);
+  return [wide ? Math.min(...side.map((q) => q[0] - q[2])) + 0.3 : X + 0.2, tall ? Math.min(...end.map((q) => q[1] - q[3])) + 0.3 : Y + 0.2, X, Y];
+}
+
+function body(c, P) {
   const p = c.pins.map((q) => at(q.local_position_mm)), f = c.footprint || "", X = p.map((q) => q[0]), Y = p.map((q) => q[1]);
   const w = Math.max(...X, 0) - Math.min(...X, 0), h = Math.max(...Y, 0) - Math.min(...Y, 0), box = (a, b, cut = 0) => `<path class="b" d="M${-a / 2 + cut} ${-b / 2}H${a / 2}V${b / 2}H${-a / 2}V${-b / 2 + cut}Z"/>`;
   if (c.kind === "led") { const r = f === "led_smd" ? 1.5 : 2.5; return [`<circle class="b" r="${r + 0.5}"/><circle class="lens" r="${r}" fill="${rgb(c.params?.emission_color)}"/>`, r + 0.6, r + 0.6, true]; }
@@ -12,10 +21,11 @@ function body(c) {
   if (f === "inductor_shielded") return [`${box(w + 1.4, w + 1.4, 1.4)}<circle class="mark" r="${w / 2 - 0.6}"/>`, w / 2 + 0.7, w / 2 + 0.7];
   if (p.length === 2 && h < 1) return [`${box(Math.max(1.2, w - 1.1), f.includes("1206") ? 2.3 : 1.5)}`, w / 2 + 0.9, 1.4];
   if (p.length === 2 && w < 1) return [box(2.3, h - 1.1), 1.4, h / 2 + 0.9];
+  if (P?.size > 2 && f !== "to220") { const [bx, by, X, Y] = chip(P, c); return [box(2 * bx, 2 * by, Math.min(0.9, bx / 3)), X, Y]; }
   const a = f === "to220" ? 9 : Math.max(3, w - 1.2), b = f === "to220" ? 5.8 : Math.max(3, h - 1.2);
   return [box(a, b, Math.min(1, a / 5)), Math.max(a, w + 1.4) / 2, Math.max(b, h + 1.4) / 2, f === "to220"];
 }
-export const size = (c) => { const [, x, y] = body(c); return Math.abs(Math.sin(((c.rotation_deg || 0) * Math.PI) / 180)) > 0.7 ? [y, x] : [x, y]; };
+export const size = (c, P) => { const [, x, y] = body(c, P); return Math.abs(Math.sin(((c.rotation_deg || 0) * Math.PI) / 180)) > 0.7 ? [y, x] : [x, y]; };
 
 // Half the room each package needs around it, as the rule check counts it (component_courtyard_half in the engine).
 const COURT = { smd0603: [2.4, 1.8], smd0805: [3, 2.2], smd1206: [3.8, 2.6], axial_tht: [6.6, 3], electrolytic_radial: [4.6, 4.6], led5mm: [3.8, 3.8], led_smd: [2.8, 2.4], sot23: [3.2, 2.8], to220: [6.2, 4.4], soic8: [5.2, 4.6], dip8: [6.2, 4.8], qfp32: [7.2, 7.2], terminal2_p: [4.8, 6.2], terminal2p: [4.8, 6.2], inductor_shielded: [5.6, 5.6] };
@@ -23,15 +33,17 @@ export const court = (c) => { const [w, h] = COURT[c.footprint] || [5.2, 4.6], r
 
 export function frame(b, room = 5) { return [-b.width_mm / 2 - room, -b.height_mm / 2 - room, b.width_mm + 2 * room, b.height_mm + 2 * room + 3.4]; }
 
-export function draw(circuit, run, { sel = "", from = "", faults = new Set(), near = new Set() } = {}) {
+export function draw(circuit, run, { pads: laid = [], sel = "", from = "", faults = new Set(), near = new Set() } = {}) {
   const b = circuit.board, W = b.width_mm, H = b.height_mm, last = run?.last || {}, flows = Object.fromEntries((last.trace_flows || []).map((t) => [t.net_name, Math.abs(t.current_a)]));
   const edge = b.outline?.length > 2 ? line(b.outline, true) : `M${-W / 2 + 1} ${-H / 2}H${W / 2 - 1}L${W / 2} ${-H / 2 + 1}V${H / 2 - 1}L${W / 2 - 1} ${H / 2}H${-W / 2 + 1}L${-W / 2} ${H / 2 - 1}V${-H / 2 + 1}Z`;
   const grid = b.style === "breadboard" || b.style === "perfboard", tone = b.style === "pcb" ? `var(--mask-${String(b.solder_mask || "matte_obsidian").replaceAll("_", "-")})` : b.style === "flex_fpc" ? "var(--mask-amber-polyimide)" : b.style === "breadboard" ? "var(--mask-arctic-white)" : "var(--mask-amber-polyimide)";
-  const crowd = circuit.components.length > 30, order = { bottom: 0, inner2: 1, inner1: 2, top: 3 }, pads = [], parts = [], names = [];
+  const crowd = circuit.components.length > 30, order = { bottom: 0, inner2: 1, inner1: 2, top: 3 }, real = sorted(laid), pads = [], parts = [], names = [];
   for (const c of circuit.components) {
-    const [shape, hx, hy, over] = body(c), [x, y] = at(c.position_mm), st = last.component_states?.[c.id] || {}, a = ((c.rotation_deg || 0) * Math.PI) / 180, cos = Math.cos(a), sin = Math.sin(a);
-    const [sx, sy] = size(c), lamp = c.kind === "led";
-    const pin = c.pins.map((p, i) => { const [px, py] = at(p.local_position_mm), qx = n(x + px * cos - py * sin), qy = n(y + px * sin + py * cos), id = `${c.id}.${p.name}`, small = c.pins.length > 2 && !/to220|terminal/.test(c.footprint); return `<g class="pad${p.net_name ? "" : " open"}${from === id ? " from" : ""}" data-pad="${esc(id)}" data-net="${esc(p.net_name)}" transform="translate(${qx} ${qy})"><title>${esc(id)}${p.net_name ? `, on ${esc(p.net_name)}` : ", not joined to anything"}</title><circle class="hit" r="1.7"/>${/terminal|to220|radial|led5mm|axial|dip/.test(c.footprint) ? `<circle class="cu" r="1.15"/><circle class="hole" r=".5"/>` : `<rect class="cu" x="${small ? -0.7 : -0.8}" y="${small ? -0.55 : -1.05}" width="${small ? 1.4 : 1.6}" height="${small ? 1.1 : 2.1}" transform="rotate(${n(c.rotation_deg || 0)})"/>`}</g>`; }).join("");
+    const P = real.get(c.id), [shape, hx, hy, over] = body(c, P), [x, y] = at(c.position_mm), st = last.component_states?.[c.id] || {}, a = ((c.rotation_deg || 0) * Math.PI) / 180, cos = Math.cos(a), sin = Math.sin(a);
+    const [sx, sy] = size(c, P), many = c.pins.length > 8, lamp = c.kind === "led";
+    const shaped = (q) => { const [, , , , w, h, r, turn, drill] = q; return `<rect class="cu" x="${n(-w / 2)}" y="${n(-h / 2)}" width="${n(w)}" height="${n(h)}" rx="${n(Math.min(r, w / 2, h / 2))}" transform="rotate(${n(turn)})"/>${drill ? `<circle class="hole" r="${n(drill / 2)}"/>` : ""}`; }, used = new Set(c.pins.map((p) => p.name));
+    const spare = P ? [...P].filter(([k]) => !used.has(k)).map(([, q]) => `<g class="pad spare" data-of="${esc(c.id)}" transform="translate(${n(q[2])} ${n(q[3])})"><title>${esc(q[0])}${q[1] ? `, on ${esc(q[1])}` : ""}</title>${shaped(q)}</g>`).join("") : "";
+    const pin = spare + c.pins.map((p, i) => { const [px, py] = at(p.local_position_mm), own = P?.get(p.name), qx = own ? n(own[2]) : n(x + px * cos - py * sin), qy = own ? n(own[3]) : n(y + px * sin + py * cos), id = `${c.id}.${p.name}`, small = c.pins.length > 2 && !/to220|terminal/.test(c.footprint); return `<g class="pad${p.net_name ? "" : " open"}${from === id ? " from" : ""}" data-of="${esc(c.id)}" data-pad="${esc(id)}" data-net="${esc(p.net_name)}" transform="translate(${qx} ${qy})"><title>${esc(id)}${p.net_name ? `, on ${esc(p.net_name)}` : ", not joined to anything"}</title><circle class="hit" r="${many ? 0.5 : small ? 0.8 : 1.7}"/>${own ? shaped(own) : /terminal|to220|radial|led5mm|axial|dip/.test(c.footprint) ? `<circle class="cu" r="1.15"/><circle class="hole" r=".5"/>` : `<rect class="cu" x="${small ? -0.7 : -0.8}" y="${small ? -0.55 : -1.05}" width="${small ? 1.4 : 1.6}" height="${small ? 1.1 : 2.1}" transform="rotate(${n(c.rotation_deg || 0)})"/>`}</g>`; }).join("");
     const cls = `part${lamp ? " lamp" : ""}${sel === c.id ? " on" : ""}${faults.has(c.id) ? " bad" : near.has(c.id) ? " near" : ""}`;
     const g = `<g class="${cls}" data-part="${esc(c.id)}" tabindex="0" role="button" aria-label="${esc(`${c.id}, ${c.label || c.kind}`)}" ${lamp ? `style="--lamp:${rgb(c.params?.emission_color)};--lum:${n(Math.min(1, (st.luminance || 0) * 1.5))}"` : ""}>${lamp ? `<circle class="glow" fill="url(#lab-glow-${esc(c.id)})" cx="${n(x)}" cy="${n(y)}" r="15"/>` : ""}<g transform="translate(${n(x)} ${n(y)}) rotate(${n(c.rotation_deg || 0)})">${shape}</g><rect class="grab" x="${n(x - sx)}" y="${n(y - sy)}" width="${n(2 * sx)}" height="${n(2 * sy)}"/></g>`;
     (over ? parts : pads).push(over ? pin + g : g + pin); if (!crowd || lamp || sel === c.id || faults.has(c.id) || !c.id.includes("_")) names.push(`<text x="${n(x)}" y="${n(y + (sy < 2.6 ? -sy - 0.9 : sy + 2.3))}">${esc(c.id)}</text>`);

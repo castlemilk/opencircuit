@@ -38,14 +38,15 @@ fn failure(err: &YamlCompileError) -> Value {
     out
 }
 
-/// Reads an `opencircuit: v1` file, routes it, checks every rule, runs it for `seconds` and tests its own assertions.
-/// Rules and assertions are judged on the last moment of the run, as the studio does.
+/// Reads an `opencircuit: v1` file, routes it, checks every rule, runs it for `seconds` in `steps`, and tests its own assertions.
+/// Rules and assertions are judged on the last moment of the run, as the studio does. `record` is the same as
+/// `design_record` gives, without building the board twice.
 #[wasm_bindgen]
-pub fn check_board(source: &str, seconds: f64) -> String {
-    check_board_value(source, seconds).to_string()
+pub fn check_board(source: &str, seconds: f64, steps: u32) -> String {
+    check_board_value(source, seconds, steps).to_string()
 }
 
-pub fn check_board_value(source: &str, seconds: f64) -> Value {
+pub fn check_board_value(source: &str, seconds: f64, steps: u32) -> Value {
     let (circuit, notes) = match core::compile_yaml(source) {
         Ok(done) => done,
         Err(err) => return json!({ "ok": false, "error": failure(&err) }),
@@ -57,7 +58,7 @@ pub fn check_board_value(source: &str, seconds: f64) -> Value {
     };
     let config = SimulationConfig {
         mode: AnalysisMode::Transient,
-        time_step_s: duration_s / 160.0,
+        time_step_s: duration_s / f64::from(steps.clamp(1, 1000)),
         duration_s,
         ..SimulationConfig::default()
     };
@@ -66,8 +67,18 @@ pub fn check_board_value(source: &str, seconds: f64) -> Value {
     let rules = core::run_drc_erc(&circuit, last);
     let promises = core::evaluate_circuit_assertions(&circuit, last, &rules);
     let snapshot = core::build_canonical_snapshot(&circuit);
+    let copper = core::audit_copper(&circuit);
 
     let round = |v: f64| (v * 1e4).round() / 1e4;
+    let pads: Vec<Value> = core::board_pads(&circuit)
+        .iter()
+        .map(|p| {
+            json!([
+                p.label, p.net, round(p.position_mm.x), round(p.position_mm.y), round(p.size_mm.x),
+                round(p.size_mm.y), round(p.corner_mm), round(p.rotation_deg), p.drill_mm.map(round).unwrap_or(0.0)
+            ])
+        })
+        .collect();
     let mut nodes: BTreeMap<&str, Vec<f64>> = BTreeMap::new();
     let mut lamps: BTreeMap<&str, Vec<f64>> = BTreeMap::new();
     for frame in &run.frames {
@@ -88,8 +99,15 @@ pub fn check_board_value(source: &str, seconds: f64) -> Value {
         "circuit": circuit,
         "notes": notes,
         "rules": rules,
+        "pads": pads,
+        "order": {
+            "ok": !copper.blocks_fabrication(),
+            "say": copper.summary(),
+            "faults": copper.findings.iter().take(40).collect::<Vec<_>>(),
+        },
         "assertions": promises,
         "hash": { "source": snapshot.source_sha256, "circuit": snapshot.sim_semantic_sha256 },
+        "record": core::to_canonical_json(&serde_json::to_value(&snapshot).unwrap_or(Value::Null)),
         "run": {
             "seconds": duration_s,
             "converged": run.frames.iter().filter(|f| f.converged).count(),
@@ -148,6 +166,47 @@ pub fn part_source(part_id: &str) -> Option<String> {
     core::ComponentSpec::from_catalog_part(&part).to_yaml().ok()
 }
 
+/// The pads of a library part, as its data sheet has them: package, pads with their pin names, and the body where it is wider.
+/// `null` when the library doesn't know its pads.
+#[wasm_bindgen]
+pub fn part_pads(part_id: &str) -> String {
+    pads_value(part_id).to_string()
+}
+
+pub fn pads_value(part_id: &str) -> Value {
+    let Some(part) = core::find_catalog_part(part_id) else {
+        return Value::Null;
+    };
+    let file = format!("opencircuit: v1\nname: one\ncomponents:\n  U1: {{ part_id: {part_id} }}\n");
+    let Ok((circuit, _)) = core::compile_yaml(&file) else {
+        return Value::Null;
+    };
+    let Some(chip) = circuit.components.first() else {
+        return Value::Null;
+    };
+    let Ok(land) = core::land_pattern(chip) else {
+        return Value::Null;
+    };
+    let sheet: BTreeMap<_, _> = core::data_sheet_pins(chip).into_iter().collect();
+    let mut names = vec![Vec::new(); land.lands.len()];
+    for (name, i) in &land.pins {
+        names[*i].push(name.clone());
+    }
+    let round = |v: f64| (v * 1e4).round() / 1e4;
+    let pads: Vec<Value> = land
+        .lands
+        .iter()
+        .zip(names)
+        .map(|(l, n)| {
+            json!([
+                l.number, sheet.get(&l.number).map_or_else(|| n.join("/"), |all| all.join("/")), round(l.at_mm.x), round(l.at_mm.y), round(l.size_mm.x), round(l.size_mm.y),
+                round(l.corner_mm), round(l.drill_mm.unwrap_or(0.0))
+            ])
+        })
+        .collect();
+    json!({ "part_id": part_id, "mpn": part.mpn, "name": part.name, "maker": part.manufacturer, "package": land.package, "body": land.body_mm, "pads": pads })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -156,7 +215,7 @@ mod tests {
 
     #[test]
     fn a_good_file_lights_its_lamp() {
-        let out = check_board_value(LAMP, 0.1);
+        let out = check_board_value(LAMP, 0.1, 160);
         assert_eq!(out["ok"], true, "{out}");
         assert_eq!(out["assertions"]["all_passed"], true);
         assert_eq!(
@@ -168,10 +227,30 @@ mod tests {
 
     #[test]
     fn a_bad_file_says_where() {
-        let out = check_board_value(&LAMP.replace("type: led", "type: lamp"), 0.1);
+        let out = check_board_value(&LAMP.replace("type: led", "type: lamp"), 0.1, 160);
         assert_eq!(out["ok"], false);
         assert_eq!(out["error"]["kind"], "syntax");
         assert_eq!(out["error"]["line"], 6);
+    }
+
+    #[test]
+    fn a_good_file_can_be_ordered_and_shows_its_pads() {
+        let out = check_board_value(LAMP, 0.1, 160);
+        assert_eq!(out["order"]["ok"], true, "{}", out["order"]);
+        assert_eq!(out["pads"].as_array().unwrap().len(), 6);
+        let missed = "routing:\n  explicit_traces:\n    - { net: LAMP, layer: top, width_mm: 0.3, points: [[0, 10], [3, 10]] }\n";
+        let cut = check_board_value(&format!("{LAMP}{missed}"), 0.1, 160);
+        assert_eq!(cut["order"]["ok"], false, "{}", cut["order"]);
+    }
+
+    #[test]
+    fn a_chip_has_the_pads_of_its_data_sheet() {
+        let out = pads_value("mcp6002");
+        assert_eq!(out["package"], "SOIC-8");
+        assert_eq!(out["pads"].as_array().unwrap().len(), 8);
+        let radio = pads_value("esp32_s3_wroom_1").to_string();
+        assert!(radio.contains("IO18") && radio.contains("IO48"), "{radio}");
+        assert!(pads_value("not_a_part").is_null());
     }
 
     #[test]

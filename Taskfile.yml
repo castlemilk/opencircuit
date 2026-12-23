@@ -102,9 +102,19 @@ tasks:
       - task: rust:desktop
 
   mcp:
-    desc: Launch the OpenCircuit native Rust MCP JSON-RPC 2.0 server over stdio (22 EDA tools + 5 resources + 4 prompts)
+    desc: Launch the OpenCircuit native Rust MCP JSON-RPC 2.0 server over stdio (25 EDA tools + 5 resources + 4 prompts)
     cmds:
       - cargo run --manifest-path crates/Cargo.toml -p opencircuit-engine -- mcp
+
+  system:verify:
+    desc: Verify a multi-board opencircuit_system:v1 manifest (SYS-501..504 + coupled MNA thermal)
+    cmds:
+      - cargo run --manifest-path crates/Cargo.toml --release --bin opencircuit-engine -- system verify {{.CLI_ARGS | default "stacked"}}
+
+  system:release:
+    desc: Emit a deterministic multi-board System Release .ZIP bundle (CAM + STEP + Dossier + SHA256SUMS.txt)
+    cmds:
+      - cargo run --manifest-path crates/Cargo.toml --release --bin opencircuit-engine -- system release-zip --require-pass {{.CLI_ARGS | default "stacked"}}
 
   demo:
     desc: Stand up engine + gateway, run live Go/TS/Python/YAML SDK demos, and render all 4 3D hardware modes

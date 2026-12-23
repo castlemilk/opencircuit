@@ -108,6 +108,64 @@ enum Commands {
         #[arg(long)]
         json: bool,
     },
+    /// Multi-Board System Assemblies (`opencircuit_system: v1`): CI verification (`SYS-501..504`), AP214 STEP, 5-gate dossier & deterministic `.release.zip`.
+    System {
+        #[command(subcommand)]
+        action: SystemCommands,
+    },
+}
+
+#[derive(Subcommand)]
+enum SystemCommands {
+    /// Compile & verify a multi-board system manifest against SYS-501..504 + MNA coupled thermal physics.
+    Verify {
+        /// Path to `.yaml`/`.json` system manifest, or built-in sample (`stacked` | `dual`).
+        #[arg(default_value = "stacked")]
+        manifest: String,
+        /// Output full structured JSON report instead of human-readable scorecard.
+        #[arg(long)]
+        json: bool,
+        /// Also fail if any constituent board has PCB DRC errors.
+        #[arg(long)]
+        strict: bool,
+    },
+    /// Export the combined multi-board ISO-10303-21 STEP AP214 mechanical assembly (`.step`).
+    Step {
+        /// Path to `.yaml`/`.json` system manifest, or built-in sample (`stacked` | `dual`).
+        #[arg(default_value = "stacked")]
+        manifest: String,
+        /// Output `.step` file path (use `-` for stdout; defaults to `<system_id>.assembly.step`).
+        #[arg(short, long)]
+        out: Option<PathBuf>,
+    },
+    /// Generate the 5-gate Multi-Board Hardware Sign-Off Dossier (`.md`).
+    Dossier {
+        /// Path to `.yaml`/`.json` system manifest, or built-in sample (`stacked` | `dual`).
+        #[arg(default_value = "stacked")]
+        manifest: String,
+        /// Output `.md` file path (omit for stdout).
+        #[arg(short, long)]
+        out: Option<PathBuf>,
+    },
+    /// Build a deterministic multi-board Release `.zip` archive (per-board CAM Gerbers + STEP + Dossier + BOM + Wirelist + SHA256SUMS.txt).
+    ReleaseZip {
+        /// Path to `.yaml`/`.json` system manifest, or built-in sample (`stacked` | `dual`).
+        #[arg(default_value = "stacked")]
+        manifest: String,
+        /// Output `.zip` file path (defaults to `<system_id>.release.zip`).
+        #[arg(short, long)]
+        out: Option<PathBuf>,
+        /// Abort with non-zero exit code if any SYS-501..504 gate fails.
+        #[arg(long)]
+        require_pass: bool,
+    },
+    /// Emit a ready-to-edit `opencircuit_system: v1` starter manifest (`stacked` or `dual`).
+    Sample {
+        #[arg(long, default_value = "stacked")]
+        layout: String,
+        #[arg(short, long)]
+        out: Option<PathBuf>,
+    },
 }
 
 #[derive(Subcommand)]
@@ -803,8 +861,212 @@ async fn main() -> Result<()> {
                 println!("{output}");
             }
         }
+        Commands::System { action } => {
+            run_system_cli(action)?;
+        }
     }
 
+    Ok(())
+}
+
+fn load_system_manifest_source(spec: &str) -> Result<(String, core::SystemManifest)> {
+    let raw = match spec.trim() {
+        "" | "stacked" | "mezzanine" => core::sample_stacked_mezzanine_system_yaml().to_string(),
+        "dual" | "side-by-side" | "side" => core::sample_dual_board_system_yaml().to_string(),
+        path => std::fs::read_to_string(path)
+            .map_err(|e| anyhow::anyhow!("Failed to read system manifest '{path}': {e}"))?,
+    };
+    let manifest = core::parse_system_manifest(&raw).map_err(|e| anyhow::anyhow!(e))?;
+    Ok((raw, manifest))
+}
+
+fn compute_system_mna_thermal(
+    manifest: &core::SystemManifest,
+) -> std::collections::HashMap<String, (f64, f64)> {
+    let mut sim_thermal = std::collections::HashMap::new();
+    if let Ok(raw_boards) = core::compile_system_boards(manifest) {
+        let sim_cfg = core::SimulationConfig {
+            include_thermal: true,
+            ..Default::default()
+        };
+        for (node, circuit) in raw_boards {
+            let amb = circuit.board.ambient_temp_c;
+            let mut sim = LiveSimulator::new(circuit, sim_cfg.clone());
+            let fr = sim.solve_dc_operating_point();
+            sim_thermal.insert(
+                node.id,
+                (fr.total_power_w, (fr.peak_temperature_c - amb).max(0.0)),
+            );
+        }
+    }
+    sim_thermal
+}
+
+fn run_system_cli(action: SystemCommands) -> Result<()> {
+    match action {
+        SystemCommands::Sample { layout, out } => {
+            let yaml = if layout.eq_ignore_ascii_case("dual") || layout.eq_ignore_ascii_case("side") {
+                core::sample_dual_board_system_yaml()
+            } else {
+                core::sample_stacked_mezzanine_system_yaml()
+            };
+            if let Some(p) = out {
+                std::fs::write(&p, yaml)?;
+                eprintln!("✓ Wrote sample opencircuit_system: v1 manifest -> {}", p.display());
+            } else {
+                print!("{yaml}");
+            }
+        }
+        SystemCommands::Verify {
+            manifest: spec,
+            json,
+            strict,
+        } => {
+            let (_raw, manifest) = load_system_manifest_source(&spec)?;
+            let sim_thermal = compute_system_mna_thermal(&manifest);
+            let report = core::compile_and_verify_system_with_powers(&manifest, Some(&sim_thermal))
+                .map_err(|e| anyhow::anyhow!(e))?;
+            let board_drc_errors: usize = report.boards.iter().map(|b| b.drc_errors).sum();
+            let ok = report.passed && (!strict || board_drc_errors == 0);
+            if json {
+                println!("{}", serde_json::to_string_pretty(&report)?);
+            } else {
+                println!(
+                    "◈ OpenCircuit System Verification ({}) — {}",
+                    report.system_id,
+                    if ok { "PASS ✓" } else { "FAIL ✕" }
+                );
+                println!(
+                    "  Boards: {} | Interconnects: {} ({} wires) | Worst ΔV: {:.2} mV | Max Amp: {:.1}% | Loss: {:.1} mW",
+                    report.board_count,
+                    report.interconnect_count,
+                    report.total_wires,
+                    report.worst_vdrop_mv,
+                    report.worst_ampacity_pct,
+                    report.total_harness_loss_mw
+                );
+                if let Some(enc) = &report.enclosure {
+                    println!(
+                        "  Enclosure [SYS-503]: {} ({:.0}×{:.0}×{:.0} mm) — {} (min margin {:.2} mm, {} collisions)",
+                        enc.name,
+                        enc.inner_mm[0],
+                        enc.inner_mm[1],
+                        enc.inner_mm[2],
+                        if enc.passed { "FIT ✓" } else { "COLLISION ✕" },
+                        enc.min_margin_mm,
+                        enc.collision_count
+                    );
+                }
+                if let Some(th) = &report.thermal {
+                    println!(
+                        "  Thermal   [SYS-504]: {} — Cavity {:.1}°C (+{:.1}°C) | Peak Tj {:.1}°C | {:.2} W @ {:.1} CFM ({})",
+                        if th.passed { "OK ✓" } else { "OVERTEMP ✕" },
+                        th.cavity_temp_c,
+                        th.cavity_rise_c,
+                        th.peak_junction_c,
+                        th.total_power_w,
+                        th.airflow_cfm,
+                        th.enclosure_material
+                    );
+                }
+                println!(
+                    "  BOM: {} SKUs | Board DRC Errors: {} | system_sha256: {}",
+                    report.bom.len(),
+                    board_drc_errors,
+                    report.system_sha256
+                );
+                for issue in &report.issues {
+                    println!(
+                        "  [{} · {}] {}: {}",
+                        issue.code,
+                        issue.severity.to_uppercase(),
+                        issue.scope,
+                        issue.message
+                    );
+                }
+            }
+            if !ok {
+                anyhow::bail!(
+                    "System '{}' failed verification ({} system errors, {} board DRC errors)",
+                    report.system_id,
+                    report.error_count,
+                    board_drc_errors
+                );
+            }
+        }
+        SystemCommands::Step {
+            manifest: spec,
+            out,
+        } => {
+            let (_raw, manifest) = load_system_manifest_source(&spec)?;
+            let step = core::export_system_step_ap214(&manifest).map_err(|e| anyhow::anyhow!(e))?;
+            let solids = step.matches("MANIFOLD_SOLID_BREP").count();
+            if out.as_deref() == Some(std::path::Path::new("-")) {
+                print!("{step}");
+            } else {
+                let path = out.unwrap_or_else(|| PathBuf::from(format!("{}.assembly.step", manifest.id)));
+                std::fs::write(&path, &step)?;
+                println!(
+                    "✓ Exported multi-board STEP AP214 ({solids} solids, {:.1} KB) -> {}",
+                    step.len() as f64 / 1024.0,
+                    path.display()
+                );
+            }
+        }
+        SystemCommands::Dossier {
+            manifest: spec,
+            out,
+        } => {
+            let (_raw, manifest) = load_system_manifest_source(&spec)?;
+            let sim_thermal = compute_system_mna_thermal(&manifest);
+            let report = core::compile_and_verify_system_with_powers(&manifest, Some(&sim_thermal))
+                .map_err(|e| anyhow::anyhow!(e))?;
+            let md = core::export_system_signoff_markdown(&report);
+            if let Some(path) = out {
+                std::fs::write(&path, &md)?;
+                println!(
+                    "✓ Exported 5-gate System Sign-Off Dossier ({:.1} KB, sha={}…) -> {}",
+                    md.len() as f64 / 1024.0,
+                    &report.system_sha256[..12],
+                    path.display()
+                );
+            } else {
+                print!("{md}");
+            }
+        }
+        SystemCommands::ReleaseZip {
+            manifest: spec,
+            out,
+            require_pass,
+        } => {
+            let (raw, manifest) = load_system_manifest_source(&spec)?;
+            let sim_thermal = compute_system_mna_thermal(&manifest);
+            if require_pass {
+                let rep = core::compile_and_verify_system_with_powers(&manifest, Some(&sim_thermal))
+                    .map_err(|e| anyhow::anyhow!(e))?;
+                if !rep.passed {
+                    anyhow::bail!(
+                        "Refusing to emit release bundle: '{}' failed verification ({} errors)",
+                        rep.system_id,
+                        rep.error_count
+                    );
+                }
+            }
+            let (zip_bytes, sum) =
+                core::build_system_release_zip_bytes(&manifest, Some(&raw), Some(&sim_thermal))
+                    .map_err(|e| anyhow::anyhow!(e))?;
+            let path = out.unwrap_or_else(|| PathBuf::from(format!("{}.release.zip", manifest.id)));
+            std::fs::write(&path, &zip_bytes)?;
+            println!(
+                "✓ Built deterministic System Release .ZIP ({} files, {:.1} KB) -> {}\n  zip_sha256:    {}\n  system_sha256: {}",
+                sum.file_count,
+                zip_bytes.len() as f64 / 1024.0,
+                path.display(),
+                sum.zip_sha256,
+                sum.system_sha256
+            );
+        }
+    }
     Ok(())
 }
 
@@ -973,5 +1235,59 @@ bridges:
             }))
             .await;
         assert_eq!(bad_yaml.unwrap_err().code(), tonic::Code::InvalidArgument);
+    }
+
+    #[test]
+    fn cli_system_commands_verify_step_dossier_and_release_zip_e2e() {
+        let dir = std::env::temp_dir().join(format!("oc_sys_cli_test_{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let manifest_path = dir.join("stacked.yaml");
+        let step_path = dir.join("stacked.step");
+        let dossier_path = dir.join("stacked.md");
+        let zip_path = dir.join("stacked.release.zip");
+
+        run_system_cli(SystemCommands::Sample {
+            layout: "stacked".into(),
+            out: Some(manifest_path.clone()),
+        })
+        .unwrap();
+        assert!(manifest_path.exists());
+
+        run_system_cli(SystemCommands::Verify {
+            manifest: manifest_path.to_string_lossy().into_owned(),
+            json: false,
+            strict: false,
+        })
+        .unwrap();
+
+        run_system_cli(SystemCommands::Step {
+            manifest: manifest_path.to_string_lossy().into_owned(),
+            out: Some(step_path.clone()),
+        })
+        .unwrap();
+        let step = std::fs::read_to_string(&step_path).unwrap();
+        assert!(step.starts_with("ISO-10303-21;"));
+        assert!(step.contains("remote_sensor_M3_STANDOFF_1"));
+
+        run_system_cli(SystemCommands::Dossier {
+            manifest: manifest_path.to_string_lossy().into_owned(),
+            out: Some(dossier_path.clone()),
+        })
+        .unwrap();
+        let md = std::fs::read_to_string(&dossier_path).unwrap();
+        assert!(md.contains("READY FOR SYSTEM RELEASE"));
+        assert!(md.contains("SYS-504"));
+
+        run_system_cli(SystemCommands::ReleaseZip {
+            manifest: manifest_path.to_string_lossy().into_owned(),
+            out: Some(zip_path.clone()),
+            require_pass: true,
+        })
+        .unwrap();
+        let zip = std::fs::read(&zip_path).unwrap();
+        assert_eq!(&zip[0..4], b"PK\x03\x04");
+        assert!(zip.len() > 100_000);
+
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

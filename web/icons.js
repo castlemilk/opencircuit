@@ -1,5 +1,6 @@
 // The studio's icons. The drawings are in design/icons.js; this file says which one stands for what.
 import { icon } from "./design/icons.js";
+import { tone } from "./design/tokens.js";
 
 export const COMPONENT_THUMBS = {
   resistor: "./assets/components/resistor.png",
@@ -47,8 +48,8 @@ export const NOISE_META = {
     label: "EMI Spot",
     full: "EMI Near-Field Emitter",
     sub: "60Hz · 2.0V",
-    color: "#f0c05a",
-    bg: "rgb(255 255 255/0.06)",
+    color: tone("caution"),
+    bg: "var(--wash-1)",
     defaultAmp: 2.0,
     defaultRad: 14,
     defaultFreq: 60,
@@ -57,8 +58,8 @@ export const NOISE_META = {
     label: "Thermal",
     full: "Thermal Noise Hotspot",
     sub: "Johnson Heat",
-    color: "#ff6652",
-    bg: "rgb(255 255 255/0.06)",
+    color: tone("fault"),
+    bg: "var(--wash-1)",
     defaultAmp: 1.8,
     defaultRad: 15,
     defaultFreq: 120,
@@ -67,8 +68,8 @@ export const NOISE_META = {
     label: "Gnd Bounce",
     full: "Ground Bounce Emitter",
     sub: "120Hz Ripple",
-    color: "#c99be6",
-    bg: "rgb(255 255 255/0.06)",
+    color: tone("orchid"),
+    bg: "var(--wash-1)",
     defaultAmp: 2.2,
     defaultRad: 14,
     defaultFreq: 120,
@@ -77,8 +78,8 @@ export const NOISE_META = {
     label: "ESD Arc",
     full: "ESD Arc Impulse Emitter",
     sub: "4Hz · 3.5V",
-    color: "#c6c9d0",
-    bg: "rgb(255 255 255/0.06)",
+    color: tone("tin"),
+    bg: "var(--wash-1)",
     defaultAmp: 3.5,
     defaultRad: 12,
     defaultFreq: 4,

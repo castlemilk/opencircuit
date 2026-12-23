@@ -97,8 +97,8 @@ pub use stackup::{
 pub use step_export::{export_board_step_ap214, export_system_step_ap214};
 pub use system::{
     compile_and_verify_system, compile_and_verify_system_with_powers, compile_system_boards,
-    parse_system_manifest, sample_dual_board_system_yaml, sample_stacked_mezzanine_system_yaml,
-    EnclosureMaterial, SystemAssertion, SystemAssertionKind, SystemAssertionOutcome,
+    export_system_signoff_markdown, parse_system_manifest, sample_dual_board_system_yaml,
+    sample_stacked_mezzanine_system_yaml, EnclosureMaterial, SystemAssertion, SystemAssertionKind, SystemAssertionOutcome,
     SystemBoardNode, SystemBoardSummary, SystemBomRow, SystemEnclosureSpec,
     SystemEnclosureSummary, SystemInterconnect, SystemIssue, SystemManifest, SystemThermalSummary,
     SystemVerificationReport, SystemWireLink, SystemWireOutcome,

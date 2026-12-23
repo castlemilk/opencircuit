@@ -1178,6 +1178,24 @@ impl eframe::App for OpenCircuitApp {
                                 }
                             }
                         }
+                        if ui.small_button("📋 System Dossier").clicked() {
+                            let src = if self.system_3d_stacked {
+                                opencircuit_core::sample_stacked_mezzanine_system_yaml()
+                            } else {
+                                opencircuit_core::sample_dual_board_system_yaml()
+                            };
+                            if let Ok(m) = opencircuit_core::parse_system_manifest(src) {
+                                if let Ok(rep) = opencircuit_core::compile_and_verify_system(&m) {
+                                    let md = opencircuit_core::export_system_signoff_markdown(&rep);
+                                    let path = format!("{}.signoff.md", m.id);
+                                    let _ = std::fs::write(&path, &md);
+                                    self.status_toast = format!(
+                                        "Exported 5-gate System Sign-Off Dossier -> {path} ({:.1} KB)",
+                                        md.len() as f64 / 1024.0
+                                    );
+                                }
+                            }
+                        }
                         ui.label(
                             RichText::new(&self.lab_stats_summary)
                                 .monospace()

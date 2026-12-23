@@ -3100,6 +3100,37 @@ mod browser {
                 .map_err(|e| JsValue::from_str(&e))
         }
 
+        /// Exports the 5-gate Multi-Board System Sign-Off Dossier in Markdown (`system_signoff.md`) with live MNA thermal coupling.
+        pub fn export_system_signoff_markdown(&self, system_yaml: &str) -> Result<String, JsValue> {
+            let src = if system_yaml.trim().is_empty() {
+                self.system_yaml_active
+                    .as_deref()
+                    .unwrap_or_else(|| opencircuit_core::sample_stacked_mezzanine_system_yaml())
+            } else {
+                system_yaml
+            };
+            let manifest = opencircuit_core::parse_system_manifest(src)
+                .map_err(|e| JsValue::from_str(&e))?;
+            let mut sim_thermal = std::collections::HashMap::new();
+            if let Ok(raw_boards) = opencircuit_core::compile_system_boards(&manifest) {
+                for (node, circuit) in raw_boards {
+                    let amb = circuit.board.ambient_temp_c;
+                    let mut sim = LiveSimulator::new(circuit, self.sim_config.clone());
+                    let fr = sim.solve_dc_operating_point();
+                    sim_thermal.insert(
+                        node.id,
+                        (fr.total_power_w, (fr.peak_temperature_c - amb).max(0.0)),
+                    );
+                }
+            }
+            let report = opencircuit_core::compile_and_verify_system_with_powers(
+                &manifest,
+                Some(&sim_thermal),
+            )
+            .map_err(|e| JsValue::from_str(&e))?;
+            Ok(opencircuit_core::export_system_signoff_markdown(&report))
+        }
+
         fn rebuild_system_3d_scene_internal(
             &mut self,
             system_yaml: &str,

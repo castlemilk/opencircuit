@@ -889,8 +889,11 @@ analyses:
     id: "19_multiboard_system_assembly_ir_drop_bom",
     title: "Pillar 10: Multi-Board System Assembly, SYS-501/502 IR Drop & Unified BOM",
     async run(client) {
-      // 1. Verify built-in 2-board showcase system + combined multi-board AP214 STEP assembly
-      const okRes = await callTool(client, "verify_system_assembly", { include_step: true });
+      // 1. Verify built-in 2-board showcase system + combined AP214 STEP assembly + 5-gate Sign-Off Dossier
+      const okRes = await callTool(client, "verify_system_assembly", {
+        include_step: true,
+        include_dossier: true,
+      });
       const s = okRes.structuredContent;
       const stepStr = String(s.system_step_ap214 || "");
       const hasStep =
@@ -898,6 +901,12 @@ analyses:
         stepStr.includes("carrier_main_PCB_SUBSTRATE") &&
         stepStr.includes("remote_sensor_PCB_SUBSTRATE") &&
         stepStr.includes("carrier_main_CONN_J_REMOTE_JstXh");
+      const dossierStr = String(s.system_signoff_md || "");
+      const hasDossier =
+        dossierStr.includes("READY FOR SYSTEM RELEASE") &&
+        dossierStr.includes("SYS-501") &&
+        dossierStr.includes("SYS-504") &&
+        dossierStr.includes(String(s.system_sha256 || ""));
       // 2. Verify adversarial polarity short + thin 30 AWG overload + tight lid + sealed overheat triggers SYS-501/502/503/504
       const badYaml = `opencircuit_system: v1
 id: sys_bad_test
@@ -942,6 +951,7 @@ interconnects:
         String(s.system_bom_csv || "").includes("B3B-XH-A") &&
         String(s.system_wirelist_csv || "").includes("H_SYS_1,W_3V3") &&
         hasStep &&
+        hasDossier &&
         b.passed === false &&
         hasSys501 &&
         hasSys502 &&

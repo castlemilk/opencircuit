@@ -11102,6 +11102,18 @@ function wireProStudioFeatures() {
       setWhisper(`System STEP export error: ${e}`);
     }
   });
+  el("btn-sys-export-dossier")?.addEventListener("click", () => {
+    if (!state.engine?.export_system_signoff_markdown) return;
+    try {
+      const src = el("v2-system-yaml")?.value || "";
+      const md = state.engine.export_system_signoff_markdown(src);
+      const slug = (lastSystemReport?.system_id || "opencircuit_system").replace(/[^a-zA-Z0-9_-]/g, "_");
+      downloadText(`${slug}.signoff.md`, md, "text/markdown");
+      setWhisper(`Exported 5-gate Multi-Board System Sign-Off Dossier (${(md.length / 1024).toFixed(1)} KB · SYS-501..504)`);
+    } catch (e) {
+      setWhisper(`System Dossier export error: ${e}`);
+    }
+  });
   el("btn-sys-exit-3d")?.addEventListener("click", () => {
     state.engine?.exit_system_3d_mode?.();
     el("v2-system-editor-wrap")?.classList.add("hidden");

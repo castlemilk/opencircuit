@@ -1094,6 +1094,183 @@ pub fn compile_and_verify_system_with_powers(
     })
 }
 
+/// Renders an auditable multi-board Hardware System Sign-Off Dossier in Markdown (`system_signoff.md`)
+/// covering all 5 system verification gates (`Board DRC`, `SYS-501`..`SYS-504`), canonical dual-hash
+/// board receipts, cross-board IR drop table, system assertions, and consolidated System BOM.
+pub fn export_system_signoff_markdown(rep: &SystemVerificationReport) -> String {
+    let mut md = String::with_capacity(4096);
+    let board_drc_total: usize = rep.boards.iter().map(|b| b.drc_errors).sum();
+    let sys501_errs = rep.issues.iter().filter(|i| i.code == "SYS-501" && i.severity == "error").count();
+    let sys502_errs = rep.issues.iter().filter(|i| i.code == "SYS-502" && i.severity == "error").count();
+    let sys503_errs = rep.issues.iter().filter(|i| i.code == "SYS-503" && i.severity == "error").count();
+    let sys504_errs = rep.issues.iter().filter(|i| i.code == "SYS-504" && i.severity == "error").count();
+
+    let verdict = if rep.passed && board_drc_total == 0 {
+        "READY FOR SYSTEM RELEASE"
+    } else {
+        "BLOCKED — REQUIRES ENGINEERING ACTION"
+    };
+
+    let _ = writeln!(md, "# OpenCircuit Multi-Board System Sign-Off Dossier");
+    let _ = writeln!(md);
+    let _ = writeln!(md, "- **System**: `{}` — {}", rep.system_id, rep.name);
+    let _ = writeln!(md, "- **Schema**: `{}`", rep.schema);
+    let _ = writeln!(md, "- **Release Verdict**: **{}** ({} system errors, {} warnings, {} board DRC errors)", verdict, rep.error_count, rep.warning_count, board_drc_total);
+    let _ = writeln!(md, "- **Ambient Environment**: `{:.1} °C` · **Boards**: `{}` · **Interconnects**: `{}` (`{}` wires)", rep.ambient_temp_c, rep.board_count, rep.interconnect_count, rep.total_wires);
+    let _ = writeln!(md, "- **Deterministic `system_sha256`**: `{}`", rep.system_sha256);
+    let _ = writeln!(md);
+
+    let _ = writeln!(md, "## 1. Five-Gate System Verification Scorecard");
+    let _ = writeln!(md);
+    let _ = writeln!(md, "| Gate | Rule | Status | Key Telemetry |");
+    let _ = writeln!(md, "|---|---|---|---|");
+    let _ = writeln!(
+        md,
+        "| Board DRC/ERC | `DRC/ERC` | {} | {} total errors across {} PCBs |",
+        if board_drc_total == 0 { "PASS" } else { "FAIL" },
+        board_drc_total,
+        rep.board_count
+    );
+    let _ = writeln!(
+        md,
+        "| Interconnect Continuity & Polarity | `SYS-501` | {} | {} errors across {} harness wires |",
+        if sys501_errs == 0 { "PASS" } else { "FAIL" },
+        sys501_errs,
+        rep.total_wires
+    );
+    let _ = writeln!(
+        md,
+        "| Cable IR Drop & Ampacity | `SYS-502` | {} | Worst ΔV={:.2} mV · Max Amp={:.1}% · Loss={:.1} mW |",
+        if sys502_errs == 0 { "PASS" } else { "FAIL" },
+        rep.worst_vdrop_mv,
+        rep.worst_ampacity_pct,
+        rep.total_harness_loss_mw
+    );
+    if let Some(enc) = &rep.enclosure {
+        let _ = writeln!(
+            md,
+            "| 3D Mechanical Enclosure Fit | `SYS-503` | {} | {} ({:.0}×{:.0}×{:.0} mm) · Min margin {:.2} mm ({} collisions) |",
+            if enc.passed && sys503_errs == 0 { "PASS" } else { "FAIL" },
+            enc.name,
+            enc.inner_mm[0],
+            enc.inner_mm[1],
+            enc.inner_mm[2],
+            enc.min_margin_mm,
+            enc.collision_count
+        );
+    } else {
+        let _ = writeln!(md, "| 3D Mechanical Enclosure Fit | `SYS-503` | N/A | No `enclosure:` declared |");
+    }
+    if let Some(th) = &rep.thermal {
+        let _ = writeln!(
+            md,
+            "| Coupled Enclosure Thermal & Airflow | `SYS-504` | {} | Cavity {:.1}°C (+{:.1}°C) · Peak Tj {:.1}°C · {:.2} W @ {:.1} CFM ({}) |",
+            if th.passed && sys504_errs == 0 { "PASS" } else { "FAIL" },
+            th.cavity_temp_c,
+            th.cavity_rise_c,
+            th.peak_junction_c,
+            th.total_power_w,
+            th.airflow_cfm,
+            th.enclosure_material
+        );
+    } else {
+        let _ = writeln!(md, "| Coupled Enclosure Thermal & Airflow | `SYS-504` | N/A | No `enclosure:` declared |");
+    }
+    let _ = writeln!(md);
+
+    let _ = writeln!(md, "## 2. Constituent PCBs & Canonical Receipts");
+    let _ = writeln!(md);
+    let _ = writeln!(md, "| Board ID | Name | Qty | Parts | Connectors | DRC Errors | `source_sha256` | `sim_semantic_sha256` |");
+    let _ = writeln!(md, "|---|---|---:|---:|---:|---:|---|---|");
+    for b in &rep.boards {
+        let _ = writeln!(
+            md,
+            "| `{}` | {} | {} | {} | {} | {} | `{}…` | `{}…` |",
+            b.id,
+            b.name,
+            b.quantity,
+            b.component_count,
+            b.connector_count,
+            b.drc_errors,
+            &b.source_sha256[..12.min(b.source_sha256.len())],
+            &b.sim_semantic_sha256[..12.min(b.sim_semantic_sha256.len())]
+        );
+    }
+    let _ = writeln!(md);
+
+    if !rep.wires.is_empty() {
+        let _ = writeln!(md, "## 3. Cross-Board Harness Interconnects & IR Drop");
+        let _ = writeln!(md);
+        let _ = writeln!(md, "| Harness | Wire | From → To | Net | AWG | R(T) mΩ | I (A) | ΔV (mV) | Loss (mW) | Amp % | Status |");
+        let _ = writeln!(md, "|---|---|---|---|---:|---:|---:|---:|---:|---:|---|");
+        for w in &rep.wires {
+            let _ = writeln!(
+                md,
+                "| `{}` | `{}` | `{}` → `{}` | `{}` | {} | {:.2} | {:.2} | {:.2} | {:.2} | {:.1}% | {} |",
+                w.interconnect_id,
+                w.wire_id,
+                w.from_endpoint,
+                w.to_endpoint,
+                w.net,
+                w.awg,
+                w.resistance_mohm,
+                w.estimated_current_a,
+                w.vdrop_mv,
+                w.power_loss_mw,
+                w.ampacity_utilization_pct,
+                if w.passed { "PASS" } else { "FAIL" }
+            );
+        }
+        let _ = writeln!(md);
+    }
+
+    if !rep.assertions.is_empty() {
+        let _ = writeln!(md, "## 4. System Assertions");
+        let _ = writeln!(md);
+        let _ = writeln!(md, "| Assertion ID | Outcome | Detail |");
+        let _ = writeln!(md, "|---|---|---|");
+        for a in &rep.assertions {
+            let _ = writeln!(
+                md,
+                "| `{}` | {} | {} |",
+                a.id,
+                if a.passed { "PASS" } else { "FAIL" },
+                a.detail
+            );
+        }
+        let _ = writeln!(md);
+    }
+
+    if !rep.issues.is_empty() {
+        let _ = writeln!(md, "## 5. Active Engineering Issues (`SYS-501`..`SYS-504`)");
+        let _ = writeln!(md);
+        for i in &rep.issues {
+            let _ = writeln!(md, "- **[{} · {}]** `{}`: {}", i.code, i.severity.to_uppercase(), i.scope, i.message);
+        }
+        let _ = writeln!(md);
+    }
+
+    let _ = writeln!(md, "## 6. Consolidated System BOM ({} Line Items)", rep.bom.len());
+    let _ = writeln!(md);
+    let _ = writeln!(md, "| Category | Part Key | Description | Total Qty | Boards |");
+    let _ = writeln!(md, "|---|---|---|---:|---|");
+    for row in &rep.bom {
+        let _ = writeln!(
+            md,
+            "| {} | `{}` | {} | {} | {} |",
+            row.category,
+            row.part_key,
+            row.description,
+            row.total_qty,
+            row.boards.join(", ")
+        );
+    }
+    let _ = writeln!(md);
+    let _ = writeln!(md, "---");
+    let _ = writeln!(md, "*Generated by OpenCircuit · RFC-8785 `system_sha256={}`*", rep.system_sha256);
+    md
+}
+
 /// Built-in 2-board showcase manifest (`Controller Mainboard` + `Remote Schmitt Sensor Node` linked by a 350mm 22 AWG shielded loom).
 pub fn sample_dual_board_system_yaml() -> &'static str {
     r#"opencircuit_system: v1
@@ -1318,5 +1495,20 @@ mod tests {
         let th_cooled = cooled.thermal.as_ref().unwrap();
         assert!(th_cooled.passed, "expected 2.5 CFM fan to cool cavity, got {}C", th_cooled.cavity_temp_c);
         assert!(th_cooled.cavity_temp_c < th_sealed.cavity_temp_c - 20.0);
+    }
+
+    #[test]
+    fn system_signoff_dossier_markdown_contains_all_five_gates_and_receipts() {
+        let manifest = parse_system_manifest(sample_stacked_mezzanine_system_yaml()).unwrap();
+        let rep = compile_and_verify_system(&manifest).unwrap();
+        let md = export_system_signoff_markdown(&rep);
+        assert!(md.contains("READY FOR SYSTEM RELEASE"));
+        assert!(md.contains("SYS-501"));
+        assert!(md.contains("SYS-502"));
+        assert!(md.contains("SYS-503"));
+        assert!(md.contains("SYS-504"));
+        assert!(md.contains(&rep.system_sha256));
+        assert!(md.contains("Consolidated System BOM"));
+        assert!(md.contains("B3B-XH-A"));
     }
 }

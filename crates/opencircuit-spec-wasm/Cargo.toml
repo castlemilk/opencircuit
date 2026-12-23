@@ -1,0 +1,15 @@
+[package]
+name = "opencircuit-spec-wasm"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+# The compiler, the rule checks and the solver, without the 3D renderer: small enough for a page.
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+opencircuit-core = { path = "../opencircuit-core" }
+opencircuit-sim = { path = "../opencircuit-sim" }
+serde_json.workspace = true
+wasm-bindgen.workspace = true

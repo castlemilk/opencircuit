@@ -2408,6 +2408,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "opencircuit-spec-wasm"
+version = "0.10.0-alpha.1"
+dependencies = [
+ "opencircuit-core",
+ "opencircuit-sim",
+ "serde_json",
+ "wasm-bindgen",
+]
+
+[[package]]
 name = "opencircuit-wasm"
 version = "0.10.0-alpha.1"
 dependencies = [

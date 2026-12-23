@@ -16,6 +16,14 @@ tasks:
       - mkdir -p {{.WASM_OUT}}
       - cd crates && cargo build --release --target wasm32-unknown-unknown -p opencircuit-wasm {{.CARGO_FLAGS}}
       - wasm-bindgen --target web --out-dir {{.WASM_OUT}} crates/target/wasm32-unknown-unknown/release/opencircuit_wasm.wasm
+      - task: bench
+
+  bench:
+    desc: Compile the small engine the landing and spec pages check files with (opencircuit-spec-wasm) into web/src/spec-wasm/
+    cmds:
+      - mkdir -p web/src/spec-wasm
+      - cd crates && cargo build --profile page --target wasm32-unknown-unknown -p opencircuit-spec-wasm {{.CARGO_FLAGS}}
+      - wasm-bindgen --target web --remove-name-section --out-dir web/src/spec-wasm crates/target/wasm32-unknown-unknown/page/opencircuit_spec_wasm.wasm
 
   serve:
     desc: Serve OpenCircuit Browser Studio at http://127.0.0.1:5178 (runs 100% locally in WASM + WebGPU/WebGL2)
@@ -23,6 +31,8 @@ tasks:
       - |
         if [ ! -f {{.WASM_OUT}}/opencircuit_wasm.js ]; then
           task web:build
+        elif [ ! -f web/src/spec-wasm/opencircuit_spec_wasm.js ]; then
+          task web:bench
         fi
       - node web/serve.mjs
 

@@ -61,7 +61,10 @@ pub use drc::{
     RuleCategory, RuleSeverity, RuleViolation,
 };
 pub use drawing::{export_assembly_drawing_svg, export_schematic_drawing_svg};
-pub use eco::{compute_circuit_eco_diff, EcoChange, EcoDiffReport};
+pub use eco::{
+    compute_circuit_eco_diff, compute_full_eco_diff, format_eco_diff_markdown, EcoChange,
+    EcoDiffReport, EcoRevisionSummary, FullEcoDiffReport,
+};
 pub use enclosure::{
     check_enclosure_fit, component_height_mm, EnclosureFitReport, EnclosureSpec,
     EnclosureViolation,

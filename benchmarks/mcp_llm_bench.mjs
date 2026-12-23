@@ -1018,6 +1018,13 @@ interconnects:
       const ibom = ibomRes.structuredContent || {};
       const sysCir = String(sysSpiceRes.structuredContent?.system_spice_cir || "");
 
+      const diffRes = await callTool(client, "diff_circuits", {
+        base_preset: "mosfet_led_driver",
+        head_preset: "mixed_signal_pvt_dft",
+        include_markdown: true,
+      });
+      const diffSc = diffRes.structuredContent || {};
+
       const ok =
         !pdfRes.isError &&
         pdf.pages === 3 &&
@@ -1032,13 +1039,16 @@ interconnects:
         String(ibom.content || "").startsWith("<!DOCTYPE html>") &&
         String(ibom.content || "").includes("OpenCircuit Interactive BOM") &&
         sysCir.includes(".SUBCKT OC_BRD_CARRIER_MAIN") &&
-        sysCir.includes("R_H_");
+        sysCir.includes("R_H_") &&
+        !diffRes.isError &&
+        diffSc.impact_class === "ELECTRICAL_CHANGE" &&
+        String(diffSc.markdown || "").includes("## OpenCircuit Hardware ECO Diff");
 
       return {
         ok,
         drc_errors: 0,
-        turns: 8,
-        detail: `PDF 3p (${(Number(pdf.bytes || 0) / 1024).toFixed(1)}KB) · iBOM (${(Number(ibom.bytes || 0) / 1024).toFixed(1)}KB) · SVGs · .SUBCKT · KiCad 8/9 · System .CIR`,
+        turns: 9,
+        detail: `PDF 3p (${(Number(pdf.bytes || 0) / 1024).toFixed(1)}KB) · iBOM (${(Number(ibom.bytes || 0) / 1024).toFixed(1)}KB) · SVGs · .SUBCKT · KiCad 8/9 · System .CIR · ECO Diff`,
       };
     },
   },

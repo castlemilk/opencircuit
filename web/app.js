@@ -1,3 +1,5 @@
+import { icon, ICONS } from "./design/icons.js";
+import { FIGURES, MASK, tone } from "./design/tokens.js";
 import {
   BENCH_CHANNEL_COLORS,
   computeDsoStats,
@@ -41,17 +43,23 @@ const PALETTE = [
   { kind: "logic_xor", name: "XOR Gate", sub: "CMOS", cat: "Logic" },
 ];
 
-const MASKS = [
-  { id: "matte_obsidian", name: "Matte Obsidian", css: "#1b2029" },
-  { id: "emerald", name: "Classic Emerald", css: "#0f5c37" },
-  { id: "cobalt", name: "Royal Cobalt", css: "#15367e" },
-  { id: "crimson", name: "Studio Crimson", css: "#851822" },
-  { id: "arctic_white", name: "Arctic White", css: "#e5e8ec" },
-  { id: "amber_polyimide", name: "Kapton Amber", css: "#9f5b12" },
-];
+const MASKS = Object.entries({
+  matte_obsidian: "Matte Obsidian", emerald: "Classic Emerald", cobalt: "Royal Cobalt",
+  crimson: "Studio Crimson", arctic_white: "Arctic White", amber_polyimide: "Kapton Amber",
+}).map(([id, name]) => ({ id, name, css: MASK[id] }));
 
-const MASK_CSS = Object.fromEntries(MASKS.map((m) => [m.id, m.css]));
-const DARK_MODES = new Set(["thermal_vision", "xray_copper", "technical_blueprint"]);
+// The stage is black in every view. Settings can switch it to the white gallery.
+// The engine's messages name its own functions. Say what to do here instead.
+const plainRule = (m) => String(m ?? "")
+  .replace(/Courtyard collision between (\S+) and (\S+) \(run Placement Optimizer\)/, "$1 and $2 are too close together. Place the parts again to fix it.")
+  .replace(/Courtyard collision between (\S+) and (\S+)/, "$1 and $2 are too close together")
+  .replace(/ \(rule ([\d.]+)mm — try Shove Clear\)/, ". The limit is $1 mm. Push traces apart to fix it.")
+  .replace(/(\d)mm\b/g, "$1 mm");
+const stageTone = () => (state.prefs.gallery ? "light" : "dark");
+function applyStage() {
+  state.engine?.set_render_settings_json(JSON.stringify({ stage: state.prefs.gallery ? "gallery" : "obsidian" }));
+  document.body.dataset.stage = stageTone();
+}
 const MAX_COMP_SAMPLES = 280;
 
 // Fixed-capacity O(1) circular ring buffer: eliminates Array.shift() and per-frame
@@ -228,6 +236,7 @@ const state = {
     hover3dCard: true,
     darkCharts: true,
     dsoPersist: false,
+    gallery: false,
   },
 
   // Circuit Performance Lab, Experiment A/B Comparator, Multi-Channel Scope Bench, Altium Multi-Select & MCP
@@ -324,10 +333,10 @@ const el = (id) => document.getElementById(id);
 async function boot() {
   const bootMsg = el("boot-message");
   try {
-    bootMsg.textContent = "Loading OpenCircuit WebAssembly core…";
+    bootMsg.textContent = "Loading the engine";
     await initWasm();
 
-    bootMsg.textContent = "Starting wgpu WebGPU / WebGL2 renderer…";
+    bootMsg.textContent = "Starting the graphics";
     const canvas = el("viewport-canvas");
     syncCanvasSize(canvas);
 
@@ -353,6 +362,7 @@ async function boot() {
     syncAllLayerEyes();
     initRichTooltips();
     loadStudioPrefs();
+    applyStage();
     bindEvents(canvas);
     initShadcnUi();
     initWorkspaceProjects();
@@ -360,7 +370,11 @@ async function boot() {
     state.rafId = requestAnimationFrame(loop);
   } catch (err) {
     console.error(err);
-    bootMsg.textContent = `GPU Error: ${err}`;
+    const gpu = /GPU|adapter|WebGL/i.test(String(err));
+    el("boot-overlay").classList.add("failed");
+    bootMsg.textContent = gpu
+      ? "This browser didn't give OpenCircuit any graphics. Turn on hardware acceleration in its settings, or try a recent Chrome, Edge, Firefox or Safari."
+      : `OpenCircuit didn't start: ${err}`;
   }
 }
 
@@ -516,7 +530,7 @@ const BUILDER_STORIES = [
   },
   {
     id: "rf_keepout",
-    title: "RF Keepout & DRC Hardening",
+    title: "Keep an antenna clear",
     badge: "5 steps · DRC-301",
     summary: "Harden a wireless PCB with an RF antenna keepout zone, 4× M3 corner mounting holes, keepout-aware octilinear detour autorouting, and 6-gate release review.",
     initMode: "template",
@@ -1131,7 +1145,7 @@ function persistWorkspaceProjects(pushToDisk = true) {
     };
     localStorage.setItem(WORKSPACE_PROJECTS_KEY, JSON.stringify(payload));
   } catch (err) {
-    setWhisper(`Workspace storage notice: ${err}`);
+    setWhisper(`Workspace: ${err}`);
   }
   if (pushToDisk) {
     const active = getActiveProject();
@@ -1172,10 +1186,10 @@ function syncActiveCircuitIntoProject(silent = true) {
     persistWorkspaceProjects(true);
     renderProjectWorkspaceUi();
     if (!silent) {
-      setWhisper(`Saved "${entry.name}" into project "${proj.name}"`);
+      setWhisper(`Saved "${entry.name}" in "${proj.name}"`);
     }
   } catch (err) {
-    if (!silent) setWhisper(`Save notice: ${err}`);
+    if (!silent) setWhisper(`Not saved: ${err}`);
   }
 }
 
@@ -1345,7 +1359,7 @@ function switchToProject(projectId) {
       heightMm: 64,
     });
   }
-  setWhisper(`Switched to project "${target.name}" (${target.circuits.length} circuits)`);
+  setWhisper(`Switched to project "${target.name}" (${target.circuits.length} boards)`);
 }
 
 function createProject({ name, description = "", initMode = "blank", firstCircuitName = "Main Controller Board", style = "pcb", storyId = "", templateId = "mosfet_led_driver" }) {
@@ -1462,7 +1476,7 @@ function launchBuilderStory(storyId) {
   if (proj) {
     state.storyHudExpanded = true;
     evaluateBuilderStoryProgress(true);
-    setWhisper(`Started Builder Story: "${story.title}"`);
+    setWhisper(`Started "${story.title}"`);
   }
 }
 
@@ -1492,7 +1506,7 @@ function saveCircuitSnapshot(customLabel = null) {
   persistWorkspaceProjects(true);
   renderProjectWorkspaceUi();
   evaluateBuilderStoryProgress(false);
-  setWhisper(`Saved revision snapshot "${snap.label}" (${snap.partsCount} parts · ${snap.drcErrors} DRC err)`);
+  setWhisper(`Saved "${snap.label}"`);
   return snap;
 }
 
@@ -1506,7 +1520,7 @@ function restoreCircuitSnapshot(snapId) {
     closeComponentDso(false);
     refreshCircuitState(true);
     syncActiveCircuitIntoProject(true);
-    setWhisper(`Restored revision "${snap.label}"`);
+    setWhisper(`Went back to "${snap.label}"`);
   } catch (err) {
     setWhisper(`Could not restore snapshot: ${err}`);
   }
@@ -1533,7 +1547,7 @@ function renameActiveProject() {
   persistWorkspaceProjects(true);
   renderProjectWorkspaceUi();
   if (state.hubOpen) renderProjectHubModal();
-  setWhisper(`Renamed project to "${proj.name}"`);
+  setWhisper(`Renamed to "${proj.name}"`);
 }
 
 function renameActiveCircuitInline() {
@@ -1550,7 +1564,7 @@ function renameActiveCircuitInline() {
   } catch {}
   if (el("circuit-title")) setTextFast(el("circuit-title"), clean);
   syncActiveCircuitIntoProject(true);
-  setWhisper(`Renamed circuit to "${clean}"`);
+  setWhisper(`Renamed to "${clean}"`);
 }
 
 function importProjectJsonFile(file) {
@@ -1560,7 +1574,7 @@ function importProjectJsonFile(file) {
     try {
       const parsed = JSON.parse(String(reader.result || ""));
       if (!parsed || !Array.isArray(parsed.circuits) || parsed.circuits.length === 0) {
-        setWhisper("Invalid .ocproj.json bundle: missing circuits array");
+        setWhisper("That project file has no boards in it");
         return;
       }
       const now = Date.now();
@@ -1599,9 +1613,9 @@ function importProjectJsonFile(file) {
       closeProjectHubModal();
       setLeftOpen(true);
       switchLeftTab("project");
-      setWhisper(`Imported project "${imported.name}" (${imported.circuits.length} circuits)`);
+      setWhisper(`Opened project "${imported.name}" (${imported.circuits.length} boards)`);
     } catch (err) {
-      setWhisper(`Project import failed: ${err.message || err}`);
+      setWhisper(`Couldn't open that project: ${err.message || err}`);
     }
   };
   reader.readAsText(file);
@@ -1717,7 +1731,7 @@ function renderBuilderStoryUi() {
       <div class="story-mini-card">
         <div class="story-mini-head">
           <span>${escAttr(story.title)}</span>
-          <span class="mono" style="color:${complete ? "#047857" : "#a85224"}">${doneCount}/${total}</span>
+          <span class="mono" style="color:${complete ? "var(--ink)" : "var(--copper)"}">${doneCount}/${total}</span>
         </div>
         <div class="story-mini-sub">${nextStep ? `Next: ${escAttr(nextStep.title)}` : "All milestones verified and ready for fab."}</div>
         <div style="display:flex;gap:5px;margin-top:2px">
@@ -1843,7 +1857,7 @@ function renderProjectHubModal() {
         <div class="hub-story-steps mono">${story.steps.map((s, i) => `${i + 1}. ${escAttr(s.title)}`).join(" · ")}</div>
         <div class="hub-story-foot">
           <span class="muted-xs mono">Creates tracked project &amp; live checklist</span>
-          <button type="button" class="btn-solid mono" style="padding:4px 10px;font-size:10.5px">Start Story →</button>
+          <button type="button" class="btn-solid mono" style="padding:4px 10px;font-size:12px">Start Story →</button>
         </div>
       `;
       card.querySelector("button").onclick = () => launchBuilderStory(story.id);
@@ -1915,7 +1929,7 @@ function bootstrapCircuitInActiveProject({ name, source = "blank", style = "pcb"
   proj.updatedAt = now;
   persistWorkspaceProjects();
   loadCircuitEntryIntoEngine(entry, false);
-  setWhisper(`Bootstrapped "${entry.name}" inside "${proj.name}"`);
+  setWhisper(`Started "${entry.name}" in "${proj.name}"`);
   return entry;
 }
 
@@ -1959,7 +1973,7 @@ function seedDefaultLibraryIntoActiveProject() {
   proj.updatedAt = Date.now();
   persistWorkspaceProjects();
   renderProjectWorkspaceUi();
-  setWhisper(`Added ${defaults.length} default library circuits to "${proj.name}"`);
+  setWhisper(`Added ${defaults.length} example boards to "${proj.name}"`);
 }
 
 function duplicateCircuitInProject(entryId) {
@@ -1986,7 +2000,7 @@ function deleteCircuitFromProject(entryId) {
   const proj = getActiveProject();
   if (!proj) return;
   if (proj.circuits.length <= 1) {
-    setWhisper("A project must contain at least 1 circuit — create another circuit first");
+    setWhisper("A project needs at least one board. Make another one first.");
     return;
   }
   const victim = proj.circuits.find((c) => c.id === entryId);
@@ -2006,7 +2020,7 @@ function deleteActiveProject() {
   const proj = getActiveProject();
   if (!proj) return;
   if (state.projects.length <= 1) {
-    setWhisper("Cannot delete the only workspace project — create a new project first");
+    setWhisper("This is your only project. Make another one first.");
     return;
   }
   const removedName = proj.name;
@@ -2018,7 +2032,7 @@ function deleteActiveProject() {
   const nextProj = state.projects[0];
   const nextCir = nextProj.circuits.find((c) => c.id === nextProj.activeCircuitId) || nextProj.circuits[0];
   if (nextCir) loadCircuitEntryIntoEngine(nextCir, false);
-  setWhisper(`Deleted project "${removedName}" — switched to "${nextProj.name}"`);
+  setWhisper(`Deleted project "${removedName}". You're now in "${nextProj.name}"`);
 }
 
 function exportActiveProjectJson() {
@@ -2027,7 +2041,7 @@ function exportActiveProjectJson() {
   if (!proj) return;
   const slug = proj.name.toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_|_$/g, "") || "opencircuit_project";
   downloadText(`${slug}.ocproj.json`, JSON.stringify(proj, null, 2), "application/json");
-  setWhisper(`Exported project "${proj.name}" (${proj.circuits.length} circuits)`);
+  setWhisper(`Saved project "${proj.name}" (${proj.circuits.length} boards)`);
 }
 
 function renderProjectWorkspaceUi() {
@@ -2048,7 +2062,7 @@ function renderProjectWorkspaceUi() {
   const meta = el("project-meta-line");
   if (meta) {
     const n = proj.circuits.length;
-    const syncLbl = state.storageMode === "cloud" ? "Cloud synced" : state.storageMode === "disk" ? "Disk synced" : "Local storage";
+    const syncLbl = state.storageMode === "cloud" ? "saved to the server" : state.storageMode === "disk" ? "saved to disk" : "saved in this browser";
     setTextFast(meta, `${n} ${n === 1 ? "circuit" : "circuits"} · ${state.projects.length} proj · ${syncLbl}`);
   }
   const cnt = el("proj-circuits-count");
@@ -2063,7 +2077,7 @@ function renderProjectWorkspaceUi() {
   if (snapList) {
     snapList.innerHTML = "";
     if (snaps.length === 0) {
-      snapList.innerHTML = `<div class="tree-empty">No snapshots yet — click + Snapshot to checkpoint Rev 1.0</div>`;
+      snapList.innerHTML = `<div class="tree-empty">No saved versions yet</div>`;
     } else {
       for (const s of snaps) {
         const row = document.createElement("div");
@@ -2105,7 +2119,7 @@ function renderProjectWorkspaceUi() {
     const row = document.createElement("div");
     row.className = `proj-circuit-item ${isAct ? "active" : ""}`;
     row.dataset.cirId = cir.id;
-    const dotCol = MASK_CSS[cir.mask] || "#1b2029";
+    const dotCol = MASK[cir.mask] || MASK.matte_obsidian;
     row.innerHTML = `
       <div class="proj-circuit-main">
         <span class="proj-circuit-dot" style="background:${dotCol}"></span>
@@ -2205,7 +2219,7 @@ function renderBootstrapTemplateList() {
         <div class="proj-tpl-title">${escAttr(p.name)}</div>
         <div class="proj-tpl-meta mono">${escAttr(p.category)} · ${p.component_count} parts · ${p.width_mm}×${p.height_mm}mm</div>
       </div>
-      <span class="proj-circuit-dot" style="background:${MASK_CSS[p.solder_mask] || "#1b2029"}"></span>
+      <span class="proj-circuit-dot" style="background:${MASK[p.solder_mask] || MASK.matte_obsidian}"></span>
     `;
     btn.onclick = () => {
       state.newCircuitTemplateId = p.id;
@@ -2222,7 +2236,7 @@ function loadPresetById(id) {
   state.engine.load_preset(id);
   closeComponentDso(false);
   refreshCircuitState(true);
-  setWhisper(`Loaded ${state.circuit.name}`);
+  setWhisper(`Opened ${state.circuit.name}`);
 }
 
 function saveCurrentProject() {
@@ -2288,7 +2302,7 @@ function drawHoverMiniDso(vSeries, iSeries, isDark, isRunning, singleChannel) {
   ctx.clearRect(0, 0, w, h);
 
   // Subtle precision Swiss graticule (4 cols × 2 rows)
-  ctx.strokeStyle = isDark ? "rgba(255,255,255,0.07)" : "rgba(24,24,27,0.07)";
+  ctx.strokeStyle = tone("light", 0.07, isDark);
   ctx.lineWidth = 1;
   ctx.beginPath();
   for (let gx = 1; gx < 4; gx++) {
@@ -2385,19 +2399,19 @@ function drawHoverMiniDso(vSeries, iSeries, isDark, isRunning, singleChannel) {
   if (!singleChannel && iSeries && iSeries.length >= 2) {
     plotTrace(
       iSeries,
-      isDark ? "#38bdf8" : "#1d4ed8",
-      isDark ? "rgba(56,189,248,0.22)" : "rgba(29,78,216,0.16)",
-      "rgba(29,78,216,0.0)",
+      tone("brass", 1, isDark),
+      tone("brass", 0.22, isDark),
+      tone("brass", 0),
       2.1,
       false,
     );
   }
-  // CH1 Voltage (primary Swiss vermilion / coral)
+  // Channel 1, voltage, in copper
   plotTrace(
     vSeries,
-    isDark ? "#f87171" : "#dc3826",
-    isDark ? "rgba(248,113,113,0.22)" : "rgba(220,56,38,0.14)",
-    "rgba(220,56,38,0.0)",
+    tone("copper", 1, isDark),
+    tone("copper", 0.22, isDark),
+    tone("copper", 0),
     2.6,
     true,
   );
@@ -2571,7 +2585,7 @@ function renderHoverHudContents(targetChanged = false) {
       aux.classList.remove("hidden");
       aux.innerHTML = `
         <div class="hh-flux-row mono"><span>CONTACT STATE</span><span>${on ? "0.05 Ω CLOSED" : "1 GΩ OPEN"}</span></div>
-        <div class="hh-flux-track"><div class="hh-flux-fill" style="width:${on ? 100 : 0}%;background:var(--emerald)"></div></div>
+        <div class="hh-flux-track"><div class="hh-flux-fill" style="width:${on ? 100 : 0}%;background:var(--ink)"></div></div>
       `;
     } else {
       aux.classList.add("hidden");
@@ -2722,7 +2736,7 @@ function populatePalette() {
       const id = state.engine.add_component(item.kind);
       refreshCircuitState(false);
       openComponentDso(id);
-      setWhisper(`Placed ${id} (${item.name}) & autorouted`);
+      setWhisper(`Placed ${id}, ${item.name}`);
     };
     grid.appendChild(btn);
   }
@@ -2786,7 +2800,7 @@ function syncBoardPlatformUi() {
           ? "Hookup Wire Bridges"
           : style === "flex_fpc"
             ? "ENIG Gold Microstrips"
-            : "L1 · Top Copper";
+            : "Top copper";
   }
 }
 
@@ -2803,7 +2817,7 @@ function applyBoardStyle(style) {
     perfboard: "Phenolic Perfboard (2.54mm copper pads)",
     flex_fpc: "Kapton Polyimide Flex FPC (ENIG ZIF)",
   };
-  setWhisper(`Platform → ${names[style] || style}`);
+  setWhisper(`Now on ${names[style] || style}`);
 }
 
 function updateActiveMaskSwatch() {
@@ -3182,7 +3196,7 @@ function stampHierarchicalBlock(blockId) {
     renderOutliner();
     renderNetTree();
     renderSchematicSvg();
-    setWhisper(`Stamped hierarchical block ${rep.instance_prefix} (+${rep.added_components.length} parts)`);
+    setWhisper(`Added block ${rep.instance_prefix}, ${rep.added_components.length} parts`);
   } catch (err) {
     setWhisper(`Block error: ${err}`);
   }
@@ -3195,7 +3209,7 @@ function populateSpicePresets() {
   box.innerHTML = presets
     .map(
       (p, idx) =>
-        `<button class="cat-pill mono" style="font-size:10.5px;padding:2px 8px" data-sp-idx="${idx}" title="${p.description}">${p.name}</button>`,
+        `<button class="cat-pill mono" style="font-size:12px;padding:2px 8px" data-sp-idx="${idx}" title="${p.description}">${p.name}</button>`,
     )
     .join("");
   for (const btn of box.querySelectorAll("[data-sp-idx]")) {
@@ -3325,7 +3339,7 @@ function fitViewportToBoard() {
   state.engine.fit_to_board();
   resetSchematicCamera();
   updateZoomHud(true);
-  setWhisper("Fitted board to viewport");
+  setWhisper("Board fitted");
 }
 
 function renderRouteOverlay() {
@@ -3345,7 +3359,7 @@ function renderRouteOverlay() {
   let html = "";
   if (r && state.routeMode) {
     for (const seg of r.segs) {
-      const col = seg.layer === "bottom" ? "#1d4ed8" : "#dc3826";
+      const col = seg.layer === "bottom" ? "var(--cobalt)" : "var(--copper)";
       const pts = seg.points.map(proj).filter(Boolean).map((p) => `${p[0].toFixed(1)},${p[1].toFixed(1)}`).join(" ");
       if (pts) html += `<polyline points="${pts}" fill="none" stroke="${col}" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>`;
     }
@@ -3353,13 +3367,13 @@ function renderRouteOverlay() {
     if (curSeg && curSeg.points.length > 0 && r.cursorPt) {
       const last = curSeg.points[curSeg.points.length - 1];
       const dog = snap45Dogleg({ x: last[0], y: last[1] }, r.cursorPt);
-      const col = r.layer === "bottom" ? "#1d4ed8" : "#dc3826";
+      const col = r.layer === "bottom" ? "var(--cobalt)" : "var(--copper)";
       const pts = dog.map(proj).filter(Boolean).map((p) => `${p[0].toFixed(1)},${p[1].toFixed(1)}`).join(" ");
       if (pts) html += `<polyline points="${pts}" fill="none" stroke="${col}" stroke-width="2.2" stroke-dasharray="5,3" stroke-linecap="round"/>`;
     }
     for (const v of r.vias) {
       const p = proj([v.x, v.y]);
-      if (p) html += `<circle cx="${p[0].toFixed(1)}" cy="${p[1].toFixed(1)}" r="5" fill="#ffffff" stroke="#b45309" stroke-width="2"/>`;
+      if (p) html += `<circle cx="${p[0].toFixed(1)}" cy="${p[1].toFixed(1)}" r="5" fill="var(--ground)" stroke="var(--copper)" stroke-width="2"/>`;
     }
   }
 
@@ -3390,7 +3404,7 @@ function renderRouteOverlay() {
 
       // Dashed ΔX / ΔY right-angle guides
       if (pCorner && distMm > 1.2) {
-        html += `<polyline points="${pA[0].toFixed(1)},${pA[1].toFixed(1)} ${pCorner[0].toFixed(1)},${pCorner[1].toFixed(1)} ${pB[0].toFixed(1)},${pB[1].toFixed(1)}" fill="none" stroke="rgba(220,56,38,0.35)" stroke-width="1.1" stroke-dasharray="3,3"/>`;
+        html += `<polyline points="${pA[0].toFixed(1)},${pA[1].toFixed(1)} ${pCorner[0].toFixed(1)},${pCorner[1].toFixed(1)} ${pB[0].toFixed(1)},${pB[1].toFixed(1)}" fill="none" stroke="color-mix(in srgb, var(--copper) 35%, transparent)" stroke-width="1.1" stroke-dasharray="3,3"/>`;
       }
 
       // Primary caliper vector + orthogonal end ticks
@@ -3399,13 +3413,13 @@ function renderRouteOverlay() {
       const vLen = Math.max(1, Math.hypot(vx, vy));
       const nx = (-vy / vLen) * 6.5;
       const ny = (vx / vLen) * 6.5;
-      html += `<line x1="${pA[0].toFixed(1)}" y1="${pA[1].toFixed(1)}" x2="${pB[0].toFixed(1)}" y2="${pB[1].toFixed(1)}" stroke="#dc3826" stroke-width="1.8"/>`;
-      html += `<line x1="${(pA[0] - nx).toFixed(1)}" y1="${(pA[1] - ny).toFixed(1)}" x2="${(pA[0] + nx).toFixed(1)}" y2="${(pA[1] + ny).toFixed(1)}" stroke="#dc3826" stroke-width="1.5"/>`;
-      html += `<line x1="${(pB[0] - nx).toFixed(1)}" y1="${(pB[1] - ny).toFixed(1)}" x2="${(pB[0] + nx).toFixed(1)}" y2="${(pB[1] + ny).toFixed(1)}" stroke="#dc3826" stroke-width="1.5"/>`;
+      html += `<line x1="${pA[0].toFixed(1)}" y1="${pA[1].toFixed(1)}" x2="${pB[0].toFixed(1)}" y2="${pB[1].toFixed(1)}" stroke="var(--live)" stroke-width="1.8"/>`;
+      html += `<line x1="${(pA[0] - nx).toFixed(1)}" y1="${(pA[1] - ny).toFixed(1)}" x2="${(pA[0] + nx).toFixed(1)}" y2="${(pA[1] + ny).toFixed(1)}" stroke="var(--live)" stroke-width="1.5"/>`;
+      html += `<line x1="${(pB[0] - nx).toFixed(1)}" y1="${(pB[1] - ny).toFixed(1)}" x2="${(pB[0] + nx).toFixed(1)}" y2="${(pB[1] + ny).toFixed(1)}" stroke="var(--live)" stroke-width="1.5"/>`;
 
       // Endpoint snap anchors (emerald ring when locked to a real electrical pin)
-      html += `<circle cx="${pA[0].toFixed(1)}" cy="${pA[1].toFixed(1)}" r="${m.a.pin ? 5.5 : 3.5}" fill="#ffffff" stroke="${m.a.pin ? "#15803d" : "#dc3826"}" stroke-width="1.8"/>`;
-      html += `<circle cx="${pB[0].toFixed(1)}" cy="${pB[1].toFixed(1)}" r="${m.b.pin ? 5.5 : 3.5}" fill="#ffffff" stroke="${m.b.pin ? "#15803d" : "#dc3826"}" stroke-width="1.8"/>`;
+      html += `<circle cx="${pA[0].toFixed(1)}" cy="${pA[1].toFixed(1)}" r="${m.a.pin ? 5.5 : 3.5}" fill="var(--ground)" stroke="${m.a.pin ? "var(--live)" : "var(--live)"}" stroke-width="1.8"/>`;
+      html += `<circle cx="${pB[0].toFixed(1)}" cy="${pB[1].toFixed(1)}" r="${m.b.pin ? 5.5 : 3.5}" fill="var(--ground)" stroke="${m.b.pin ? "var(--live)" : "var(--live)"}" stroke-width="1.8"/>`;
 
       // Floating centered mono readout pill
       const midX = (pA[0] + pB[0]) * 0.5;
@@ -3417,8 +3431,8 @@ function renderRouteOverlay() {
       const pillW = Math.min(rect.width - 24, Math.max(120, label.length * 6.5 + 18));
       const px = Math.max(12, Math.min(rect.width - pillW - 12, midX - pillW * 0.5));
       html += `<g>
-        <rect x="${px.toFixed(1)}" y="${(midY - 12).toFixed(1)}" width="${pillW.toFixed(1)}" height="22" rx="6" fill="rgba(17,17,17,0.92)" stroke="rgba(255,255,255,0.16)" stroke-width="1"/>
-        <text x="${(px + pillW * 0.5).toFixed(1)}" y="${(midY + 2.5).toFixed(1)}" text-anchor="middle" fill="#ffffff" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10.5" font-weight="600">${label}</text>
+        <rect x="${px.toFixed(1)}" y="${(midY - 12).toFixed(1)}" width="${pillW.toFixed(1)}" height="22" rx="0" fill="color-mix(in srgb, var(--ground) 92%, transparent)" stroke="var(--wash-3)" stroke-width="1"/>
+        <text x="${(px + pillW * 0.5).toFixed(1)}" y="${(midY + 2.5).toFixed(1)}" text-anchor="middle" fill="var(--light)" font-family="var(--figures)" font-stretch="75%" font-size="10.5" font-weight="600">${label}</text>
       </g>`;
     }
   }
@@ -3490,6 +3504,7 @@ function loadStudioPrefs() {
       if (typeof p.hover3dCard === "boolean") state.prefs.hover3dCard = p.hover3dCard;
       if (typeof p.darkCharts === "boolean") state.prefs.darkCharts = p.darkCharts;
       if (typeof p.dsoPersist === "boolean") state.prefs.dsoPersist = p.dsoPersist;
+      if (typeof p.gallery === "boolean") state.prefs.gallery = p.gallery;
     }
   } catch {}
   state.prefs.richTooltips = isRichTooltipsEnabled();
@@ -3513,6 +3528,7 @@ function syncStudioPrefsUi() {
   setChk("pref-3d-hover", state.prefs.hover3dCard);
   setChk("pref-dark-charts", state.prefs.darkCharts);
   setChk("pref-dso-persist", state.prefs.dsoPersist);
+  setChk("pref-gallery", state.prefs.gallery);
   el("btn-dso-persist")?.classList.toggle("active", state.prefs.dsoPersist);
   if (!state.prefs.hover3dCard) hideHoverHud();
 }
@@ -3691,7 +3707,7 @@ function addNoiseComponent(kind = "emi_radiator", xMm = Number.NaN, yMm = Number
   renderSchematicSvg();
   if (state.activeToolTab === "perf" || state.expBaseline) refreshPerformanceLab();
   openComponentDso(res.probe.id);
-  setWhisper(`Added ${res.probe.id} (${m.full}) — drag anywhere on board or tune parameters`);
+  setWhisper(`Added ${res.probe.id}. Drag it to move it.`);
 }
 
 function updateNoiseProbePatch(id, patch, rebuildForm = false) {
@@ -3736,7 +3752,7 @@ function scatterRandomSpatialNoise(count = 3) {
   renderOutliner();
   renderSchematicSvg();
   if (state.activeToolTab === "perf" || state.expBaseline) refreshPerformanceLab();
-  setWhisper(`Scattered ${count} localized noise spots across board (${res.probes.length} active) — inspect traces in DSO`);
+  setWhisper(`Placed ${count} noise sources`);
 }
 
 function removeSpatialNoiseProbe(id) {
@@ -3750,7 +3766,7 @@ function removeSpatialNoiseProbe(id) {
   renderOutliner();
   renderSchematicSvg();
   if (state.activeToolTab === "perf" || state.expBaseline) refreshPerformanceLab();
-  setWhisper(`Removed noise component ${id}`);
+  setWhisper(`Removed ${id}`);
 }
 
 function clearSpatialNoiseProbes() {
@@ -3765,7 +3781,7 @@ function clearSpatialNoiseProbes() {
   renderOutliner();
   renderSchematicSvg();
   if (state.activeToolTab === "perf" || state.expBaseline) refreshPerformanceLab();
-  setWhisper("Cleared all localized board noise components");
+  setWhisper("Noise sources removed");
 }
 
 function fireEsdPulse(amplitudeV) {
@@ -3781,7 +3797,7 @@ function fireEsdPulse(amplitudeV) {
   }
   const res = JSON.parse(state.engine.inject_esd_pulse_json(targetNet, amplitudeV, 28.0));
   const sign = amplitudeV >= 0 ? "+" : "";
-  setWhisper(`IEC ESD Impulse ${sign}${amplitudeV.toFixed(1)}V injected on net ${res.net || "signal"}`);
+  setWhisper(`Static shock of ${sign}${amplitudeV.toFixed(1)} V on ${res.net || "the signal"}`);
 }
 
 function updateFlowBadgeLabel() {
@@ -3980,7 +3996,7 @@ function bindEvents(canvas) {
           r.layer = r.layer === "top" ? "bottom" : "top";
           r.segs.push({ layer: r.layer, width_mm: 0.55, points: [[viaPt.x, viaPt.y]] });
           renderRouteOverlay();
-          setWhisper(`Dropped via -> switched to ${r.layer === "top" ? "L1 Top Cu" : "L4 Bottom Cu"}`);
+          setWhisper(`Via placed. Now on ${r.layer === "top" ? "top" : "bottom"} copper.`);
         }
         return;
       }
@@ -3995,7 +4011,7 @@ function bindEvents(canvas) {
     if (!isInput && !mod) {
       if (key === "v") {
         setActiveTool("select");
-        setWhisper("Probe & Pan mode — drag empty board to pan, drag any part to move, click for DSO");
+        setWhisper("Select: drag a part to move it, or click it for its scope");
         return;
       }
       if (key === "o") {
@@ -4037,7 +4053,7 @@ function bindEvents(canvas) {
       }
       if (key === "w") {
         setActiveTool("wire");
-        setWhisper("2D Schematic Wiring — click source pin then destination pin");
+        setWhisper("Wiring: click one pin, then the pin it should join");
         return;
       }
       if (e.key === "=" || e.key === "+") {
@@ -4083,7 +4099,7 @@ function bindEvents(canvas) {
         renderSpatialProbesList();
         refreshEngineeringReports();
         renderSchematicSvg();
-        if (moved) setWhisper(`Nudged ${sel} → (${moved.position_mm.x.toFixed(1)}, ${moved.position_mm.y.toFixed(1)})mm`);
+        if (moved) setWhisper(`${sel} is at (${moved.position_mm.x.toFixed(1)}, ${moved.position_mm.y.toFixed(1)})mm`);
         return;
       }
       if (sel && (e.key === "Backspace" || e.key === "Delete")) {
@@ -4091,7 +4107,7 @@ function bindEvents(canvas) {
         state.engine.remove_component(sel);
         closeComponentDso(false);
         refreshCircuitState(false);
-        setWhisper(`Removed ${sel} (⌘Z to undo)`);
+        setWhisper(`Removed ${sel}. ⌘Z brings it back.`);
         return;
       }
       if (sel && (e.key === "r" || e.key === "R") && !e.metaKey && !e.ctrlKey && !e.altKey) {
@@ -4102,7 +4118,7 @@ function bindEvents(canvas) {
           refreshEngineeringReports();
           renderSchematicSvg();
           const rotComp = state.circuit.components.find((c) => c.id === sel);
-          setWhisper(`Rotated ${sel} → ${(rotComp?.rotation_deg ?? 0).toFixed(0)}° (3D + 2D synced)`);
+          setWhisper(`${sel} turned to ${(rotComp?.rotation_deg ?? 0).toFixed(0)}°`);
         }
         return;
       }
@@ -4118,12 +4134,12 @@ function bindEvents(canvas) {
       } else if (state.measureSpan) {
         state.measureSpan = null;
         renderRouteOverlay();
-        setWhisper("Cleared caliper measurement");
+        setWhisper("Measurement cleared");
       } else if (state.wiringPin) {
         state.wiringPin = null;
         el("schematic-svg")?.querySelector("#sch-wire-rubberband")?.remove();
         renderSchematicSvg();
-        setWhisper("Cancelled 2D wire tool");
+        setWhisper("Wire dropped");
       } else if (el("eco-diff-modal") && !el("eco-diff-modal").classList.contains("hidden")) {
         closeEcoDiffModal();
       } else if (el("gerber-modal") && !el("gerber-modal").classList.contains("hidden")) {
@@ -4161,7 +4177,7 @@ function bindEvents(canvas) {
     el("yaml-editor").value = state.engine.export_yaml();
     refreshEngineeringReports();
     renderSchematicSvg();
-    setWhisper(`Snapped to 2.54mm (0.1") grid & re-wired`);
+    setWhisper(`Moved to the 2.54 mm grid and wired again`);
   };
   el("btn-board-resize").onclick = () => {
     const w = parseFloat(el("board-w-in").value) || 96;
@@ -4174,7 +4190,7 @@ function bindEvents(canvas) {
     syncBoardPlatformUi();
     refreshEngineeringReports();
     renderSchematicSvg();
-    setWhisper(`Resized board to ${state.circuit.board.width_mm}×${state.circuit.board.height_mm}mm · ${state.circuit.board.layer_count}L`);
+    setWhisper(`The board is now ${state.circuit.board.width_mm} × ${state.circuit.board.height_mm} mm with ${state.circuit.board.layer_count} layers`);
   };
 
   // Left & Right Sidebar Dock Toggles
@@ -4300,6 +4316,11 @@ function bindEvents(canvas) {
     drawParametricSweep();
     if (el("stage").dataset.inspecting === "true") updateLiveDsoCanvases();
   };
+  el("pref-gallery").onchange = (e) => {
+    state.prefs.gallery = e.target.checked;
+    saveStudioPrefs();
+    applyStage();
+  };
   el("pref-dso-persist").onchange = (e) => {
     state.prefs.dsoPersist = e.target.checked;
     if (!state.prefs.dsoPersist) state.dsoPersistTrails = [];
@@ -4318,14 +4339,14 @@ function bindEvents(canvas) {
   el("btn-emc-clean").onclick = () => {
     applyEmcPatch(EMC_PRESETS.clean, "clean");
     clearSpatialNoiseProbes();
-    setWhisper("EMC bench & spatial noise spots reset to Clean Lab");
+    setWhisper("Back to a quiet bench");
   };
   for (const b of document.querySelectorAll("#emc-presets button")) {
     b.onclick = () => {
       const k = b.dataset.emc;
       if (EMC_PRESETS[k]) {
         applyEmcPatch(EMC_PRESETS[k], k);
-        setWhisper(`EMC Profile: ${b.textContent.trim()}`);
+        setWhisper(`Bench noise: ${b.textContent.trim()}`);
       }
     };
   }
@@ -4365,7 +4386,7 @@ function bindEvents(canvas) {
     el("emc-popover")?.classList.add("hidden");
     el("btn-emc-pill")?.classList.remove("active");
     setActiveTool("noise");
-    setWhisper("Click anywhere on the board to place a localized spatial noise spot (Esc to exit)");
+    setWhisper("Click the board to place a noise source. Esc to stop.");
   };
   el("btn-spatial-scatter").onclick = () => scatterRandomSpatialNoise(3);
   el("btn-spatial-clear").onclick = () => clearSpatialNoiseProbes();
@@ -4421,12 +4442,12 @@ function bindEvents(canvas) {
       el("forge-spec-editor").value = text;
       switchForgeMode(text.trim().startsWith("{") ? "json" : "yaml", false);
       validateForgeEditorLive();
-      setWhisper(`Loaded ${file.name} into Spec Forge`);
+      setWhisper(`Opened ${file.name}`);
     } else {
       el("forge-raw-input").value = text;
       switchForgeMode("ingest", false);
       runDatasheetAutoIngest();
-      setWhisper(`Auto-processed ${file.name} into OpenCircuit spec`);
+      setWhisper(`Read ${file.name} into a part`);
     }
   };
   el("btn-forge-render").onclick = () => commitForgeSpec(true);
@@ -4434,12 +4455,12 @@ function bindEvents(canvas) {
   el("btn-forge-dl-yaml").onclick = () => {
     if (!state.forgeResult?.yaml || !state.forgeResult?.spec) return;
     downloadText(`${state.forgeResult.spec.part_id}.ocspec.yaml`, state.forgeResult.yaml, "text/yaml");
-    setWhisper(`Exported ${state.forgeResult.spec.part_id}.ocspec.yaml`);
+    setWhisper(`Saved ${state.forgeResult.spec.part_id}.ocspec.yaml`);
   };
   el("btn-forge-dl-json").onclick = () => {
     if (!state.forgeResult?.json || !state.forgeResult?.spec) return;
     downloadText(`${state.forgeResult.spec.part_id}.ocspec.json`, state.forgeResult.json, "application/json");
-    setWhisper(`Exported ${state.forgeResult.spec.part_id}.ocspec.json`);
+    setWhisper(`Saved ${state.forgeResult.spec.part_id}.ocspec.json`);
   };
 
   const applySimSpeed = (val) => {
@@ -4488,12 +4509,12 @@ function bindEvents(canvas) {
   // Floating Figma Bottom Tool Dock
   el("btn-tool-select").onclick = () => {
     setActiveTool("select");
-    setWhisper("Probe & Pan mode — drag empty board to pan, drag any part to move, click for DSO");
+    setWhisper("Select: drag a part to move it, or click it for its scope");
   };
   el("btn-orbit-mode").onclick = () => {
     const next = state.activeTool === "orbit" ? "select" : "orbit";
     setActiveTool(next);
-    setWhisper(next === "orbit" ? "3D Orbit mode — drag smoothly to tilt & swivel camera" : "Probe & Pan mode");
+    setWhisper(next === "orbit" ? "Orbit: drag to turn the board" : "Probe & Pan mode");
   };
   el("btn-move-mode").onclick = () => {
     const next = state.activeTool === "move" ? "select" : "move";
@@ -4551,14 +4572,14 @@ function bindEvents(canvas) {
     state.rafDeltaIdx = 0;
     state.perfLeakSummary = "";
     renderPerfHud();
-    setWhisper("Reset profiler counters");
+    setWhisper("Counters back to zero");
   };
   el("btn-perf-leak")?.addEventListener("click", () => runBrowserLeakAndPerfAudit());
   el("btn-perf-trace").onclick = () => {
     if (!state.engine) return;
     const json = state.engine.export_chrome_trace_json();
     downloadText(`${state.circuit?.id || "opencircuit"}_perfetto_trace.json`, json, "application/json");
-    setWhisper("Exported Perfetto / Chrome Trace (.json — open in ui.perfetto.dev)");
+    setWhisper("Saved a performance trace. It opens in Perfetto.");
   };
 
   // Characteristic / FFT Spectrum toggle inside Component DSO
@@ -4668,7 +4689,7 @@ function bindEvents(canvas) {
   el("btn-eco-baseline").onclick = () => {
     state.engine.set_eco_baseline();
     renderEcoDiffPanel();
-    setWhisper("Updated Hardware ECO baseline snapshot");
+    setWhisper("This is the new baseline");
   };
   el("btn-eco-revert").onclick = () => {
     state.circuit = JSON.parse(state.engine.revert_to_eco_baseline_json());
@@ -4677,7 +4698,7 @@ function bindEvents(canvas) {
     renderSpatialProbesList();
     renderOutliner();
     renderSchematicSvg();
-    setWhisper("Reverted board to ECO baseline");
+    setWhisper("Went back to the saved baseline");
   };
 
   // Live Collaborative Hardware Room (SSE via Connect-Go Gateway)
@@ -4703,7 +4724,7 @@ function bindEvents(canvas) {
         } else if (msg.client_id !== state.collabClientId && msg.yaml_src) {
           state.engine.compile_yaml(msg.yaml_src);
           refreshCircuitState(true);
-          setWhisper(`Synced update from ${msg.client_id} in '${msg.room}'`);
+          setWhisper(`${msg.client_id} changed the board`);
         }
       };
       es.onerror = () => {
@@ -4731,7 +4752,7 @@ function bindEvents(canvas) {
       if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
       const data = await resp.json();
       el("server-status").textContent = `Broadcast to '${room}' (${data.delivered} peer${data.delivered === 1 ? "" : "s"})`;
-      setWhisper(`Broadcast live circuit to room '${room}'`);
+      setWhisper(`Shared with everyone in ${room}`);
     } catch {
       el("server-status").textContent = `Gateway offline — local WASM active`;
     }
@@ -4746,7 +4767,7 @@ function bindEvents(canvas) {
     a.download = `${state.circuit.id}_fab_gerbers.zip`;
     a.click();
     URL.revokeObjectURL(a.href);
-    setWhisper(`Exported ${state.circuit.id}_fab_gerbers.zip (9 CAM files)`);
+    setWhisper(`Saved the fabrication pack`);
   };
   el("btn-export-ipc2581").onclick = () => {
     downloadText(`${state.circuit.id}_ipc2581.xml`, state.engine.export_ipc2581_xml(), "application/xml");
@@ -4765,7 +4786,7 @@ function bindEvents(canvas) {
     const yaml = state.engine.export_yaml();
     try {
       await navigator.clipboard.writeText(yaml);
-      setWhisper(`Copied ${state.circuit.id}.oc.yaml to clipboard`);
+      setWhisper(`Copied the board file`);
     } catch {
       downloadText(`${state.circuit.id}.oc.yaml`, yaml, "text/yaml");
     }
@@ -4779,25 +4800,25 @@ function bindEvents(canvas) {
       const isAltium = forceAltium || src.includes("|RECORD=");
       const isKicadSch = !isAltium && trimmed.startsWith("(kicad_sch");
       const isSpiceSubckt = !isAltium && !isKicadSch && /\.SUBCKT\b/i.test(src);
-      let kindLabel = "KiCad PCB";
+      let kindLabel = "KiCad board";
       if (isAltium) {
         state.engine.import_altium_ascii_str(src);
-        kindLabel = "Altium ASCII";
+        kindLabel = "Altium board";
       } else if (isKicadSch) {
         state.engine.import_kicad_sch_str(src);
-        kindLabel = "KiCad Schematic";
+        kindLabel = "KiCad schematic";
       } else if (isSpiceSubckt) {
         state.engine.import_spice_subckt_json(src);
-        kindLabel = "SPICE .SUBCKT";
+        kindLabel = "SPICE block";
       } else {
         state.engine.import_kicad_pcb_str(src);
       }
       closeComponentDso(false);
       refreshCircuitState(true);
       registerCurrentEngineCircuitInActiveProject();
-      setWhisper(`Imported ${kindLabel} into project: ${state.circuit.name} (${state.circuit.components.length} parts)`);
+      setWhisper(`Opened a ${kindLabel}: ${state.circuit.name}, ${state.circuit.components.length} parts`);
     } catch (err) {
-      setWhisper(`CAD import error: ${err}`);
+      setWhisper(`Couldn't open that file: ${err}`);
     }
   };
   el("btn-kicad-sample").onclick = () => loadImportedCad(state.engine.sample_kicad_pcb_str(), false);
@@ -4815,9 +4836,9 @@ function bindEvents(canvas) {
         closeComponentDso(false);
         refreshCircuitState(true);
         registerCurrentEngineCircuitInActiveProject(state.circuit?.name || file.name.replace(/\.(oc\.)?ya?ml$/i, ""));
-        setWhisper(`Imported ${file.name} into project (${res.diagnostics.length} notice)`);
+        setWhisper(`Opened ${file.name}. Notes: ${res.diagnostics.length}.`);
       } catch (err) {
-        setWhisper(`YAML load error: ${err}`);
+        setWhisper(`Didn't build: ${err}`);
       }
     } else {
       loadImportedCad(text, low.endsWith(".pcbdoc"));
@@ -4925,7 +4946,7 @@ function bindEvents(canvas) {
     try {
       await StorageManager.setConfig(nextCfg);
       renderProjectHubModal();
-      setWhisper(`Storage backend switched to ${mode.toUpperCase()}`);
+      setWhisper(`Now saving to ${mode}`);
     } catch (err) {
       if (msgEl) setTextFast(msgEl, `Provider switch failed: ${err.message || err}`);
     }
@@ -4936,7 +4957,7 @@ function bindEvents(canvas) {
     syncActiveCircuitIntoProject(true);
     await StorageManager.syncNow();
     renderProjectHubModal();
-    setWhisper(`Workspace synced (${state.storageMode})`);
+    setWhisper(`Workspace saved`);
   });
 
   // Floating Collapsible Builder Story Rail bindings
@@ -5010,8 +5031,8 @@ function bindEvents(canvas) {
   el("btn-play").onclick = () => {
     state.running = !state.running;
     el("icon-play-svg").innerHTML = state.running
-      ? `<line x1="5.5" y1="3.5" x2="5.5" y2="12.5"/><line x1="10.5" y1="3.5" x2="10.5" y2="12.5"/>`
-      : `<polygon points="4.5,3 12.5,8 4.5,13" fill="currentColor" stroke="none"/>`;
+      ? `<path d="${ICONS.pause.f}" fill="currentColor"/>`
+      : `<path d="${ICONS.play.f}" fill="currentColor"/>`;
   };
 
   el("btn-step").onclick = () => {
@@ -5027,7 +5048,7 @@ function bindEvents(canvas) {
     const warm = JSON.parse(state.engine.warmup_history_json(60, 0.004));
     for (const f of warm) ingestFrame(f);
     refreshEngineeringReports();
-    setWhisper("Simulation reset");
+    setWhisper("Back to the start");
   };
 
   // Render Modes (with light/dark surface tone switching)
@@ -5036,7 +5057,7 @@ function bindEvents(canvas) {
       document.querySelectorAll("#render-mode-group .mode-btn").forEach((b) => b.classList.remove("active"));
       btn.classList.add("active");
       state.activeRenderMode = btn.dataset.mode;
-      document.body.dataset.canvasTone = DARK_MODES.has(state.activeRenderMode) ? "dark" : "light";
+      document.body.dataset.canvasTone = stageTone();
       state.engine.set_render_settings_json(JSON.stringify({ mode: state.activeRenderMode }));
     };
   }
@@ -5072,7 +5093,7 @@ function bindEvents(canvas) {
     el("btn-dso-hold").classList.remove("held");
     el("btn-dso-hold").textContent = "Hold";
     el("btn-dso-arm")?.classList.add("armed");
-    setWhisper(`DSO Trigger ARMED (${state.dsoTrigSlope}) — waiting for edge crossing…`);
+    setWhisper(`Waiting for a ${state.dsoTrigSlope} edge`);
   };
 
   for (const btn of document.querySelectorAll("#dso-acq-group button")) {
@@ -5116,7 +5137,7 @@ function bindEvents(canvas) {
       sl.value = String(state.dsoTrigLevel);
     }
     el("dso-trig-lvl-val").textContent = `${state.dsoTrigLevel.toFixed(2)}V`;
-    setWhisper(`Trigger level centered at 50% (${state.dsoTrigLevel.toFixed(2)}V)`);
+    setWhisper(`Trigger set halfway, at ${state.dsoTrigLevel.toFixed(2)} V`);
   };
 
   el("btn-dso-arm").onclick = () => {
@@ -5134,7 +5155,7 @@ function bindEvents(canvas) {
       state.dsoCapturedWindow = samples;
       state.dsoSingleArmed = false;
       el("btn-dso-arm")?.classList.remove("armed");
-      setWhisper(`Forced DSO capture (${samples.length} samples locked)`);
+      setWhisper(`Caught ${samples.length} samples`);
     }
   };
 
@@ -5163,14 +5184,14 @@ function bindEvents(canvas) {
     const sel = state.engine.selected_component() || "probe";
     const rows = state.dsoLastWindowSamples || [];
     if (rows.length === 0) {
-      setWhisper("No DSO samples captured yet");
+      setWhisper("The scope hasn't caught anything yet");
       return;
     }
     const csv = ["time_s,voltage_v,current_ma,power_mw,temp_c"]
       .concat(rows.map((s) => `${s.t.toFixed(6)},${s.v.toFixed(5)},${s.iMa.toFixed(4)},${s.pMw.toFixed(4)},${s.tempC.toFixed(2)}`))
       .join("\n");
     downloadText(`${state.circuit?.id || "opencircuit"}_${sel}_dso.csv`, csv, "text/csv");
-    setWhisper(`Exported ${rows.length} DSO samples (${sel}_dso.csv)`);
+    setWhisper(`Saved ${rows.length} scope samples`);
   };
 
   el("btn-comp-dup").onclick = () => {
@@ -5186,7 +5207,7 @@ function bindEvents(canvas) {
     renderSwitchBench();
     renderSchematicSvg();
     openComponentDso(res.new_id);
-    setWhisper(`Duplicated ${sel} → ${res.new_id}`);
+    setWhisper(`Copied ${sel} as ${res.new_id}`);
   };
 
   el("btn-comp-rotate").onclick = () => {
@@ -5231,7 +5252,7 @@ function bindEvents(canvas) {
       HPWL: ${m.wirelength_before_mm.toFixed(0)} → ${m.wirelength_after_mm.toFixed(0)}mm (${sign}${pct}%)<br/>
       Overlaps: ${m.overlaps_before} → ${m.overlaps_after} · Copper: ${m.total_trace_length_mm.toFixed(0)}mm · ${m.via_count} vias
     `;
-    setWhisper(`Optimized (${sign}${pct}% HPWL · ${m.overlaps_after} overlaps)`);
+    setWhisper(`Placed again: wire length ${sign}${pct}%, ${m.overlaps_after} overlaps`);
   };
 
   const runScramble = () => {
@@ -5244,7 +5265,7 @@ function bindEvents(canvas) {
       <strong>Scrambled Layout</strong><br/>
       HPWL: ${info.hpwl_mm.toFixed(0)}mm · Overlaps: ${info.overlaps} · Copper: ${info.trace_length_mm.toFixed(0)}mm
     `;
-    setWhisper(`Scrambled (${info.overlaps} overlaps)`);
+    setWhisper(`Parts scattered, ${info.overlaps} overlaps`);
   };
 
   el("btn-opt-run").onclick = runOptimize;
@@ -5275,7 +5296,7 @@ function bindEvents(canvas) {
       box.classList.remove("hidden");
       box.innerHTML = `<strong>Length Tuned · ${rep.net_name}</strong><br/>${rep.length_before_mm.toFixed(1)} → ${rep.length_after_mm.toFixed(1)}mm (+${rep.delay_added_ps.toFixed(0)}ps · ${rep.meanders_added} meanders)`;
       el("hs-route-status").textContent = `+${rep.delay_added_ps.toFixed(0)}ps tuned`;
-      setWhisper(`Inserted ${rep.meanders_added} meanders on ${rep.net_name} (${rep.length_after_mm.toFixed(1)}mm)`);
+      setWhisper(`Added ${rep.meanders_added} bends to ${rep.net_name}. It is now ${rep.length_after_mm.toFixed(1)} mm long.`);
     } catch (err) {
       el("hs-route-status").textContent = String(err);
     }
@@ -5293,7 +5314,7 @@ function bindEvents(canvas) {
       box.classList.remove("hidden");
       box.innerHTML = `<strong>Diff Pair · ${rep.net_p} / ${rep.net_n}</strong><br/>Z_diff: ${rep.coupled_zdiff_ohms.toFixed(1)}Ω (w=${rep.trace_width_mm}mm, gap=${rep.pair_gap_mm}mm)<br/>Skew: ${rep.skew_mm.toFixed(2)}mm (${rep.skew_ps.toFixed(1)}ps)`;
       el("hs-route-status").textContent = `${rep.coupled_zdiff_ohms.toFixed(0)}Ω · ${rep.skew_ps.toFixed(1)}ps skew`;
-      setWhisper(`Routed ${rep.coupled_zdiff_ohms.toFixed(0)}Ω diff pair ${rep.net_p}/${rep.net_n}`);
+      setWhisper(`Routed ${rep.net_p} and ${rep.net_n} as a ${rep.coupled_zdiff_ohms.toFixed(0)} Ω pair`);
     } catch (err) {
       el("hs-route-status").textContent = String(err);
     }
@@ -5304,7 +5325,7 @@ function bindEvents(canvas) {
     refreshEngineeringReports();
     renderSchematicSvg();
     el("hs-route-status").textContent = `Shoved ${rep.vertices_nudged} pts`;
-    setWhisper(`Push-and-Shove cleared ${rep.conflicts_resolved} obstacle conflicts (${rep.clearance_mm.toFixed(2)}mm rule)`);
+    setWhisper(`Moved traces out of the way in ${rep.conflicts_resolved} places`);
   };
 
   // Design Rules Constraint Matrix Apply
@@ -5321,7 +5342,7 @@ function bindEvents(canvas) {
     };
     state.drcReport = JSON.parse(state.engine.set_design_rules_json(JSON.stringify(rules)));
     renderDrcPanel();
-    setWhisper(`DRC/DFM updated: ${state.drcReport.error_count}E · ${state.drcReport.warning_count}W`);
+    setWhisper(`${state.drcReport.error_count} broken rules, ${state.drcReport.warning_count} to look at`);
   };
 
   // SPICE .MODEL Vendor Device Importer
@@ -5336,7 +5357,7 @@ function bindEvents(canvas) {
       refreshEngineeringReports();
       renderOutliner();
       openComponentDso(res.component_id);
-      setWhisper(`SPICE .MODEL applied to ${res.component_id} (${res.model.name})`);
+      setWhisper(`${res.component_id} now uses the ${res.model.name} model`);
     } catch (err) {
       el("spice-status").textContent = `Error: ${err}`;
     }
@@ -5353,7 +5374,7 @@ function bindEvents(canvas) {
       const rep = JSON.parse(state.engine.import_spice_subckt_json(src));
       refreshCircuitState(true);
       el("spice-status").textContent = `Imported .SUBCKT ${rep.name}: ${rep.component_count} parts, ${rep.ports.length} ports`;
-      setWhisper(`Imported SPICE .SUBCKT ${rep.name} (${rep.component_count} elements · J_PORT ${rep.ports.join("/")})`);
+      setWhisper(`Opened ${rep.name}: ${rep.component_count} parts, ports ${rep.ports.join(", ")}`);
     } catch (err) {
       el("spice-status").textContent = `SUBCKT Error: ${err}`;
     }
@@ -5362,7 +5383,7 @@ function bindEvents(canvas) {
   // Engineering tools controls
   el("btn-drc-refresh").onclick = () => {
     refreshEngineeringReports();
-    setWhisper(`DRC: ${state.drcReport.error_count}E · ${state.drcReport.warning_count}W`);
+    setWhisper(`${state.drcReport.error_count} broken rules, ${state.drcReport.warning_count} to look at`);
   };
 
   el("sweep-comp").onchange = (e) => {
@@ -5392,38 +5413,38 @@ function bindEvents(canvas) {
     if (!state.engine?.export_interactive_bom_html) return;
     const html = state.engine.export_interactive_bom_html();
     downloadText(`${state.circuit.id}.ibom.html`, html, "text/html");
-    setWhisper(`Exported standalone Interactive HTML BOM (${(html.length / 1024).toFixed(1)} KB · offline bench assembly checklist)`);
+    setWhisper(`Saved the interactive parts list, ${(html.length / 1024).toFixed(1)} KB. It works offline.`);
   });
   el("btn-export-spice").onclick = () => downloadText(`${state.circuit.id}.cir`, state.engine.export_spice_netlist(), "text/plain");
   el("btn-export-spice-subckt")?.addEventListener("click", () => {
     if (!state.engine?.export_spice_subckt) return;
     const subckt = state.engine.export_spice_subckt();
     downloadText(`${state.circuit.id}.subckt.cir`, subckt, "text/plain");
-    setWhisper(`Exported hierarchical SPICE .SUBCKT (${(subckt.length / 1024).toFixed(1)} KB)`);
+    setWhisper(`Saved the SPICE block, ${(subckt.length / 1024).toFixed(1)} KB`);
   });
   el("btn-export-kicad-sch")?.addEventListener("click", () => {
     if (!state.engine?.export_kicad_sch) return;
     const sch = state.engine.export_kicad_sch();
     downloadText(`${state.circuit.id}.kicad_sch`, sch, "text/plain");
-    setWhisper(`Exported KiCad 8/9 Schematic .kicad_sch (${(sch.length / 1024).toFixed(1)} KB)`);
+    setWhisper(`Saved the KiCad schematic, ${(sch.length / 1024).toFixed(1)} KB`);
   });
   el("btn-export-kicad-pcb")?.addEventListener("click", () => {
     if (!state.engine?.export_kicad_pcb) return;
     const pcb = state.engine.export_kicad_pcb();
     downloadText(`${state.circuit.id}.kicad_pcb`, pcb, "text/plain");
-    setWhisper(`Exported KiCad 8/9 PCB Layout .kicad_pcb (${(pcb.length / 1024).toFixed(1)} KB)`);
+    setWhisper(`Saved the KiCad board, ${(pcb.length / 1024).toFixed(1)} KB`);
   });
   el("btn-export-schematic-svg")?.addEventListener("click", () => {
     if (!state.engine?.export_schematic_drawing_svg) return;
     const svg = state.engine.export_schematic_drawing_svg();
     downloadText(`${state.circuit.id}.schematic.svg`, svg, "image/svg+xml");
-    setWhisper(`Exported ISO-7200 Electrical Schematic Sheet (${(svg.length / 1024).toFixed(1)} KB · IEEE/IEC symbols + net directory)`);
+    setWhisper(`Saved the schematic sheet, ${(svg.length / 1024).toFixed(1)} KB`);
   });
   el("btn-export-assembly-svg")?.addEventListener("click", () => {
     if (!state.engine?.export_assembly_drawing_svg) return;
     const svg = state.engine.export_assembly_drawing_svg();
     downloadText(`${state.circuit.id}.assembly.svg`, svg, "image/svg+xml");
-    setWhisper(`Exported ISO-7200 Production Assembly Drawing (${(svg.length / 1024).toFixed(1)} KB · BOM + RFC-8785 title block)`);
+    setWhisper(`Saved the assembly drawing, ${(svg.length / 1024).toFixed(1)} KB`);
   });
   el("btn-export-printpack-pdf")?.addEventListener("click", () => {
     if (!state.engine?.export_print_pack_pdf_bytes) return;
@@ -5435,7 +5456,7 @@ function bindEvents(canvas) {
     a.download = `${state.circuit.id}.printpack.pdf`;
     a.click();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
-    setWhisper(`Exported 3-page ISO-32000 Print Pack .PDF (${(bytes.length / 1024).toFixed(1)} KB · Schematic + Assembly + BOM/Provenance)`);
+    setWhisper(`Saved the print pack, ${(bytes.length / 1024).toFixed(1)} KB`);
   });
   el("btn-export-yaml").onclick = () => downloadText(`${state.circuit.id}.oc.yaml`, state.engine.export_yaml(), "text/yaml");
   el("btn-save-project").onclick = () => saveCurrentProject();
@@ -5449,7 +5470,7 @@ function bindEvents(canvas) {
       refreshCircuitState(true);
       syncVariantSelectOptions("");
       el("yaml-status").textContent = res.diagnostics.length === 0 ? "Compiled cleanly" : `${res.diagnostics.length} notice(s)`;
-      setWhisper(`Compiled YAML: ${state.circuit.name}`);
+      setWhisper(`Built ${state.circuit.name}`);
     } catch (err) {
       el("yaml-status").textContent = `Error: ${err}`;
     }
@@ -5531,7 +5552,7 @@ function bindEvents(canvas) {
           state.draggingCompId = hit;
           const bStyle = state.circuit?.board?.style || "pcb";
           const pitchTxt = bStyle === "breadboard" || bStyle === "perfboard" ? "2.54mm" : "0.5mm";
-          setWhisper(`Dragging ${hit} (${pitchTxt} snap grid)…`);
+          setWhisper(`Moving ${hit} on a ${pitchTxt} grid`);
         } else {
           // Promote to component drag only if pointer travels > 4px (otherwise clean click opens DSO!)
           state.dragging = "maybe_comp";
@@ -5613,7 +5634,7 @@ function bindEvents(canvas) {
         state.dragMoved = true;
         const bStyle = state.circuit?.board?.style || "pcb";
         const pitchTxt = bStyle === "breadboard" || bStyle === "perfboard" ? "2.54mm" : "0.5mm";
-        setWhisper(`Dragging ${state.draggingCompId} (${pitchTxt} snap grid)…`);
+        setWhisper(`Moving ${state.draggingCompId} on a ${pitchTxt} grid`);
       } else {
         return;
       }
@@ -5721,13 +5742,13 @@ function bindEvents(canvas) {
           renderDsoPanel(false);
         }
         if (state.activeToolTab === "perf" || state.expBaseline) refreshPerformanceLab();
-        setWhisper(`Moved noise component ${cid} to (${noiseItem.position_mm.x.toFixed(1)}, ${noiseItem.position_mm.y.toFixed(1)})mm`);
+        setWhisper(`Moved ${cid} to (${noiseItem.position_mm.x.toFixed(1)}, ${noiseItem.position_mm.y.toFixed(1)})mm`);
       } else if (comp && state.dragMoved) {
         state.circuit = JSON.parse(state.engine.move_component_live(cid, comp.position_mm.x, comp.position_mm.y, true));
         el("yaml-editor").value = state.engine.export_yaml();
         refreshEngineeringReports();
         renderSchematicSvg();
-        setWhisper(`Moved ${cid} to (${comp.position_mm.x.toFixed(1)}, ${comp.position_mm.y.toFixed(1)})mm & rerouted`);
+        setWhisper(`Moved ${cid} to (${comp.position_mm.x.toFixed(1)}, ${comp.position_mm.y.toFixed(1)}) mm and routed it again`);
       } else {
         openComponentDso(cid);
       }
@@ -5759,7 +5780,7 @@ function bindEvents(canvas) {
         if (pin) {
           if (!state.wiringPin) {
             state.wiringPin = { compId: pin.comp_id, pinName: pin.pin_name };
-            setWhisper(`Wire start: ${pin.comp_id}.${pin.pin_name} — click destination pin to connect`);
+            setWhisper(`From ${pin.comp_id}.${pin.pin_name}. Click the pin it should join.`);
           } else {
             const src = state.wiringPin;
             state.wiringPin = null;
@@ -5784,7 +5805,7 @@ function bindEvents(canvas) {
           if (!state.measureSpan || state.measureSpan.locked) {
             state.measureSpan = { a: snapped, b: snapped, locked: false };
             const tagA = snapped.pin ? `${snapped.pin.comp_id}.${snapped.pin.pin_name} (${snapped.pin.net_name})` : `(${snapped.x.toFixed(1)}, ${snapped.y.toFixed(1)})mm`;
-            setWhisper(`Caliper A = ${tagA} — click Point B to measure`);
+            setWhisper(`Measuring from ${tagA}. Click the second point.`);
           } else {
             state.measureSpan.b = snapped;
             state.measureSpan.locked = true;
@@ -5794,7 +5815,7 @@ function bindEvents(canvas) {
             const nA = state.measureSpan.a.pin?.net_name;
             const nB = snapped.pin?.net_name;
             const dvTxt = nA && nB ? ` · ΔV = ${((volts[nB] ?? 0) - (volts[nA] ?? 0)).toFixed(2)}V` : "";
-            setWhisper(`Measured ${dMm.toFixed(2)}mm (${mil}mil)${dvTxt}`);
+            setWhisper(`${dMm.toFixed(2)} mm, ${mil} mil${dvTxt}`);
           }
           renderRouteOverlay();
         }
@@ -5817,7 +5838,7 @@ function bindEvents(canvas) {
               vias: [],
               cursorPt: target,
             };
-            setWhisper(`Routing ${net} (L1 Top) — click to route, V = via, Enter = commit`);
+            setWhisper(`Routing ${net} on top copper. Click for a corner, V for a via, Enter to finish.`);
           } else {
             const r = state.activeRoute;
             const curSeg = r.segs[r.segs.length - 1];
@@ -6002,7 +6023,7 @@ function bindEvents(canvas) {
           preview = document.createElementNS("http://www.w3.org/2000/svg", "polyline");
           preview.setAttribute("id", "sch-wire-rubberband");
           preview.setAttribute("fill", "none");
-          preview.setAttribute("stroke", "#22d3ee");
+          preview.setAttribute("stroke", "var(--ink)");
           preview.setAttribute("stroke-width", "0.7");
           preview.setAttribute("stroke-dasharray", "1.6,1.2");
           preview.setAttribute("pointer-events", "none");
@@ -6055,7 +6076,7 @@ function bindEvents(canvas) {
         if (el("yaml-editor")) el("yaml-editor").value = state.engine.export_yaml();
         refreshEngineeringReports();
         renderSchematicSvg();
-        setWhisper(`Moved ${d.compId} to (${d.lastX.toFixed(1)}, ${d.lastY.toFixed(1)} mm) & autorouted`);
+        setWhisper(`Moved ${d.compId} to ${d.lastX.toFixed(1)}, ${d.lastY.toFixed(1)} mm and routed it again`);
       }
       return;
     }
@@ -6217,9 +6238,9 @@ function loop(nowTs) {
       a.href = url;
       a.download = `${state.circuit?.id || "opencircuit"}_render.png`;
       a.click();
-      setWhisper(`Exported ${state.circuit?.id || "opencircuit"}_render.png`);
+      setWhisper(`Saved ${state.circuit?.id || "opencircuit"}_render.png`);
     } catch (err) {
-      setWhisper(`PNG capture unavailable: ${err}`);
+      setWhisper(`Couldn't save the picture: ${err}`);
     }
   }
 
@@ -6355,7 +6376,7 @@ function renderPerfHud() {
     if (anomBox.className !== nextCls) anomBox.className = nextCls;
     anomBox.innerHTML = snap.anomalies
       .slice(0, 2)
-      .map((a) => `<div><strong>${a.code}</strong>: ${a.message}</div>`)
+      .map((a) => `<div><strong>${a.code}</strong>: ${plainRule(a.message)}</div>`)
       .join("");
   }
 
@@ -6377,7 +6398,7 @@ function renderPerfHud() {
   const ctx = c.getContext("2d");
   const w = c.width, h = c.height;
   const isDark = document.body.dataset.canvasTone === "dark";
-  ctx.fillStyle = isDark ? "#0b101b" : "#fbfbf9";
+  ctx.fillStyle = tone("void", 1, isDark);
   ctx.fillRect(0, 0, w, h);
 
   const hist = snap.history || [];
@@ -6388,7 +6409,7 @@ function renderPerfHud() {
   const mapH = (ms) => Math.min(ph, (ms / scaleMax) * ph);
 
   // Subtle horizontal reference grid
-  ctx.strokeStyle = isDark ? "rgba(255,255,255,0.08)" : "#ecece7";
+  ctx.strokeStyle = tone("light", 0.08, isDark);
   ctx.lineWidth = 1;
   for (const refMs of [1.0, 4.0, 16.67]) {
     if (refMs <= scaleMax) {
@@ -6414,23 +6435,23 @@ function renderPerfHud() {
     const hGpu = mapH(f.gpu_us / 1000);
     let y = h - padB;
     if (hSim > 0.3) {
-      ctx.fillStyle = "#2563eb";
+      ctx.fillStyle = tone("copper");
       ctx.fillRect(x, y - hSim, bw, hSim);
       y -= hSim;
     }
     if (hMesh > 0.3) {
-      ctx.fillStyle = f.full_rebuilt ? "#f59e0b" : "#16a34a";
+      ctx.fillStyle = f.full_rebuilt ? tone("brass") : tone("verdigris");
       ctx.fillRect(x, y - hMesh, bw, hMesh);
       y -= hMesh;
     }
     if (hGpu > 0.3) {
-      ctx.fillStyle = "#dc3826";
+      ctx.fillStyle = tone("cobalt");
       ctx.fillRect(x, y - hGpu, bw, hGpu);
     }
   }
 
-  ctx.font = `${8.5 * dpr}px ui-monospace, monospace`;
-  ctx.fillStyle = isDark ? "#94a3b8" : "#787873";
+  ctx.font = `condensed ${8.5 * dpr}px ${FIGURES}`;
+  ctx.fillStyle = tone("ink-3", 1, isDark);
   ctx.textAlign = "right";
   ctx.fillText(`scale ${scaleMax.toFixed(1)}ms`, w - 5 * dpr, 11 * dpr);
 }
@@ -6468,23 +6489,23 @@ function drawProbeLeader() {
     const ring = document.createElementNS(NS, "circle");
     ring.setAttribute("r", "10");
     ring.setAttribute("fill", "none");
-    ring.setAttribute("stroke", "#dc3826");
+    ring.setAttribute("stroke", tone("light"));
     ring.setAttribute("stroke-width", "1.2");
     ring.setAttribute("opacity", "0.45");
 
     const dot0 = document.createElementNS(NS, "circle");
     dot0.setAttribute("r", "3.5");
-    dot0.setAttribute("fill", "#dc3826");
+    dot0.setAttribute("fill", tone("light"));
 
     const line = document.createElementNS(NS, "polyline");
     line.setAttribute("fill", "none");
-    line.setAttribute("stroke", "#dc3826");
+    line.setAttribute("stroke", tone("light"));
     line.setAttribute("stroke-width", "1.25");
     line.setAttribute("stroke-dasharray", "3,2");
 
     const dot1 = document.createElementNS(NS, "circle");
     dot1.setAttribute("r", "3");
-    dot1.setAttribute("fill", "#dc3826");
+    dot1.setAttribute("fill", tone("light"));
 
     svg.innerHTML = "";
     svg.append(ring, dot0, line, dot1);
@@ -6622,7 +6643,7 @@ function updateLiveDsoCanvases() {
     state.dsoCapturedWindow = windowSamples.map((s) => (s.pinVoltages ? { ...s, pinVoltages: { ...s.pinVoltages } } : { ...s }));
     state.dsoSingleArmed = false;
     el("btn-dso-arm")?.classList.remove("armed");
-    setWhisper(`Single-Shot CAPTURED on ${comp.id} (T=${trigRes.trigLevelV.toFixed(2)}V ${state.dsoTrigSlope})`);
+    setWhisper(`Caught one on ${comp.id} at ${trigRes.trigLevelV.toFixed(2)} V`);
   }
 
   const pill = el("dso-trig-pill");
@@ -7162,10 +7183,10 @@ function updateLayerStackupCounts() {
   const in1 = stackup.find((l) => String(l.name || "").toLowerCase() === "inner1");
   const in2 = stackup.find((l) => String(l.name || "").toLowerCase() === "inner2");
   if (el("lbl-layer-inner1")) {
-    el("lbl-layer-inner1").textContent = in1?.net ? `L2 · Inner 1 (${in1.net})` : "L2 · Inner 1 (GND)";
+    el("lbl-layer-inner1").textContent = in1?.net ? `Inner 1, ${in1.net}` : "Inner 1, ground";
   }
   if (el("lbl-layer-inner2")) {
-    el("lbl-layer-inner2").textContent = in2?.net ? `L3 · Inner 2 (${in2.net})` : "L3 · Inner 2 (PWR)";
+    el("lbl-layer-inner2").textContent = in2?.net ? `Inner 2, ${in2.net}` : "Inner 2, power";
   }
 }
 
@@ -7197,7 +7218,7 @@ function renderNetTree() {
       <span class="net-dot ${dotCls}"></span>
       <span class="tree-item-id">${net.name}</span>
       <span class="tree-item-label"></span>
-      <button type="button" class="mini-btn mono" data-lock-net="${escAttr(net.name)}" style="padding:0 4px;font-size:10px;opacity:${isLocked ? "1" : "0.45"};margin-right:4px" title="${isLocked ? "Unlock copper routing on this net" : "Lock manual copper traces on this net across autoroutes"}">${isLocked ? "🔒" : "🔓"}</button>
+      <button type="button" class="mini-btn mono" data-lock-net="${escAttr(net.name)}" style="padding:0 4px;font-size:11px;opacity:${isLocked ? "1" : "0.45"};margin-right:4px" title="${isLocked ? "Unlock copper routing on this net" : "Lock manual copper traces on this net across autoroutes"}">${isLocked ? "🔒" : "🔓"}</button>
       <span class="tree-item-val" data-net-val="${net.name}">${v.toFixed(2)}V</span>
     `;
     const lockBtn = row.querySelector("[data-lock-net]");
@@ -7248,12 +7269,12 @@ function renderDrcPanel() {
   }
   const qDrc = el("btn-quick-drc");
   if (qDrc) {
-    qDrc.textContent = rep.passed ? `DRC ✓` : `DRC ${rep.error_count}E`;
+    qDrc.textContent = rep.passed ? "Checks pass" : `${rep.error_count} to fix`;
     qDrc.classList.toggle("has-err", !rep.passed);
   }
   el("drc-summary").textContent = rep.passed
-    ? `PASSED · 0 errors, ${rep.warning_count} warnings`
-    : `FAILED · ${rep.error_count} errors, ${rep.warning_count} warnings`;
+    ? `No rule is broken. ${rep.warning_count} to look at.`
+    : `${rep.error_count} broken, ${rep.warning_count} to look at`;
 
   const box = el("drc-content");
   if (rep.violations.length === 0) {
@@ -7263,7 +7284,7 @@ function renderDrcPanel() {
   }
   box.innerHTML = rep.violations
     .map(
-      (v, i) => `<div class="drc-row ${v.severity}" data-idx="${i}"><span class="drc-code">${v.code}</span><span>${v.message}</span></div>`,
+      (v, i) => { const [what, ...todo] = plainRule(v.message).split(/(?<=\.)\s+(?=[A-Z])/); return `<button type="button" class="drc-row oc-check ${v.severity === "error" ? "bad" : "near"}" data-idx="${i}">${icon("fault")}<b>${escapeHtml(what)}</b><span class="oc-num">${v.code}</span>${todo.length ? `<p>${escapeHtml(todo.join(" "))}</p>` : ""}</button>`; },
     )
     .join("");
   for (const row of box.querySelectorAll(".drc-row")) {
@@ -7290,13 +7311,13 @@ function renderSpecV2Panel() {
     const harnCount = (state.circuit?.harnesses || []).length;
     const hasAn = !!state.circuit?.analyses;
     receiptEl.innerHTML =
-      `<div><strong>design/v2</strong>${escapeHtml(variantTag)} · ${data.domains_count} domains · ${data.bridges_count} bridges · ${data.cutouts_count} cutouts · ${data.zones_count} zones · ${tpCount} TPs · ${connCount} conn · ${harnCount} harness · ${lockedCount} locked${hasAn ? " · PVT ✓" : ""}</div>` +
-      `<div style="opacity:.82;margin-top:3px">src_sha256: <code>${escapeHtml(srcHash)}…</code> · sim_sha256: <code>${escapeHtml(simHash)}…</code></div>`;
+      `<div><strong>Design record</strong>${escapeHtml(variantTag)}: ${data.domains_count} supplies, ${data.bridges_count} bridges, ${data.cutouts_count} cutouts, ${data.zones_count} zones, ${tpCount} test points, ${connCount} connectors, ${harnCount} cables, ${lockedCount} locked${hasAn ? ", with its own tests" : ""}</div>` +
+      `<div style="opacity:.82;margin-top:3px">File <code>${escapeHtml(srcHash)}…</code>, behaviour <code>${escapeHtml(simHash)}…</code></div>`;
     syncVariantSelectOptions(data.active_variant || "");
 
     const a = data.assertions;
     if (!a || !a.outcomes || a.outcomes.length === 0) {
-      listEl.innerHTML = `<div class="mono-box" style="opacity:.78">No declarative <code>assertions:</code> in this circuit. Add Hardware TDD contracts in YAML to auto-verify rails, temps &amp; DRC.</div>`;
+      listEl.innerHTML = `<div class="mono-box" style="opacity:.78">This board has no tests of its own. Add <code>assertions:</code> to its file to check voltages, heat and rules every time.</div>`;
       return;
     }
     listEl.innerHTML = a.outcomes
@@ -7438,7 +7459,7 @@ async function refreshLabNotebookUi() {
         .map(
           (n) => `<div class="drc-row ${n.status === "resolved" ? "info" : "warning"}" style="justify-content:space-between;align-items:center">
             <span><span class="drc-code">${escapeHtml(n.targetId || n.targetType)}</span> ${escapeHtml(n.body)}</span>
-            <button class="mini-btn" data-del-note="${escapeHtml(n.id)}" style="padding:1px 5px;font-size:9.5px">×</button>
+            <button class="mini-btn" data-del-note="${escapeHtml(n.id)}" style="padding:1px 5px;font-size:11px">×</button>
           </div>`,
         )
         .join("");
@@ -7464,7 +7485,7 @@ async function refreshLabNotebookUi() {
             })
             .join("");
   } catch {
-    metaEl.textContent = "Gateway :8080 offline — start Connect-Go server for SQLite WAL tracking";
+    metaEl.textContent = "No local server, so runs aren't being kept";
   }
 }
 
@@ -7498,10 +7519,10 @@ async function recordCurrentSimRunToSqlite() {
       body: JSON.stringify(payload),
     });
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
-    setWhisper("Recorded simulation & SHA-256 verification receipt to embedded SQLite WAL");
+    setWhisper("Run recorded");
     await refreshLabNotebookUi();
   } catch (err) {
-    setWhisper(`SQLite run record failed: ${err.message}`);
+    setWhisper(`The run wasn't recorded: ${err.message}`);
   }
 }
 
@@ -7527,10 +7548,10 @@ async function addEngineeringNoteToSqlite() {
     });
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     input.value = "";
-    setWhisper("Pinned engineering review note to SQLite WAL");
+    setWhisper("Note saved");
     await refreshLabNotebookUi();
   } catch (err) {
-    setWhisper(`Note save failed: ${err.message}`);
+    setWhisper(`The note wasn't saved: ${err.message}`);
   }
 }
 
@@ -7538,19 +7559,18 @@ function renderCamPanel() {
   const pkg = state.camPackage;
   if (!pkg) return;
   el("cam-summary-box").textContent =
-    `${pkg.board_width_mm}×${pkg.board_height_mm}mm · ${pkg.layer_count}L FR4 · ${pkg.total_pads} pads · ${pkg.total_vias} vias · ${pkg.total_drill_hits} drill hits`;
+    `${pkg.board_width_mm} × ${pkg.board_height_mm} mm, ${pkg.layer_count} layers, ${pkg.total_pads} pads, ${pkg.total_vias} vias, ${pkg.total_drill_hits} holes`;
   const list = el("cam-files-list");
   const prev = el("cam-preview-pre");
   list.innerHTML = pkg.files
     .map(
       (f, idx) => `<div class="cam-file-row">
         <div class="cam-file-meta">
-          <span class="cam-file-name mono">${f.filename}</span>
-          <span class="muted-sm">${f.format} · ${f.layer_role} (${f.line_count} lines)</span>
+          <b title="${f.filename}">${f.layer_role}</b>
         </div>
         <div class="cam-file-actions">
-          <button class="mini-btn" data-cam-view="${idx}">Inspect</button>
-          <button class="mini-btn" data-cam-dl="${idx}">Download</button>
+          <button class="mini-btn" data-cam-view="${idx}" aria-label="Look at ${f.layer_role}">Look</button>
+          <button class="mini-btn" data-cam-dl="${idx}" aria-label="Save ${f.layer_role}">Save</button>
         </div>
       </div>`,
     )
@@ -7605,7 +7625,7 @@ function renderStackupAndNetsPanel() {
       state.engine.set_render_settings_json(JSON.stringify({ highlighted_net: state.highlightedNet || "" }));
       renderNetTree();
       renderStackupAndNetsPanel();
-      if (state.highlightedNet) setWhisper(`Highlighted net ${state.highlightedNet}`);
+      if (state.highlightedNet) setWhisper(`Showing ${state.highlightedNet}`);
     };
   }
 }
@@ -7629,7 +7649,7 @@ function renderEnclosureFitPanel(repOverride = null) {
     box.innerHTML = `<span class="badge-pass">FIT PASSED ✓</span> · Tallest: ${rep.tallest_component_id} (${rep.max_component_height_mm.toFixed(1)}mm)<br/>Ceiling headroom: +${rep.min_ceiling_clearance_mm.toFixed(1)}mm clearance`;
   } else {
     const first = rep.violations[0];
-    box.innerHTML = `<span class="badge-fail">COLLISION (${rep.violations.length})</span> · ${first.code}<br/>${first.message}`;
+    box.innerHTML = `<span class="badge-fail">Doesn't fit</span> ${first.code}<br/>${plainRule(first.message)}`;
   }
 }
 
@@ -7646,17 +7666,16 @@ function renderEcoDiffPanel() {
     d = JSON.parse(state.engine.get_eco_diff_json());
   }
   if (!d || (d.total_changes === 0 && Math.abs(d.copper_delta_mm) < 0.2 && d.via_delta === 0)) {
-    const hashTag = full ? ` · <span class="badge-pass">IDENTICAL</span>` : "";
-    sum.innerHTML = `Clean — 0 changes vs ECO baseline snapshot.${hashTag}`;
+    sum.textContent = "No changes.";
     list.innerHTML = "";
     return;
   }
   const cSign = d.copper_delta_mm >= 0 ? "+" : "";
   const bSign = d.bom_cost_delta_usd >= 0 ? "+" : "";
   const impactHtml = full
-    ? ` · <span class="${full.impact_class === "ELECTRICAL_CHANGE" ? "badge-warn" : "badge-pass"}">${full.impact_class === "LAYOUT_OR_METADATA_ONLY" ? "LAYOUT ONLY" : full.impact_class}</span>`
+    ? ` · <span class="${full.impact_class === "ELECTRICAL_CHANGE" ? "badge-warn" : "badge-pass"}">${ECO_IMPACT[full.impact_class]?.[0] || full.impact_class}</span>`
     : "";
-  sum.innerHTML = `<strong>${d.total_changes} ECO change${d.total_changes === 1 ? "" : "s"}</strong>${impactHtml} (+${d.components_added} ~${d.components_modified} -${d.components_removed} parts)<br/>Copper: ${cSign}${d.copper_delta_mm.toFixed(1)}mm · Vias: ${d.via_delta >= 0 ? "+" : ""}${d.via_delta} · BOM: ${bSign}$${d.bom_cost_delta_usd.toFixed(2)}`;
+  sum.innerHTML = `<strong>${d.total_changes} change${d.total_changes === 1 ? "" : "s"}</strong>${impactHtml} (+${d.components_added} ~${d.components_modified} -${d.components_removed} parts)<br/>Copper: ${cSign}${d.copper_delta_mm.toFixed(1)}mm · Vias: ${d.via_delta >= 0 ? "+" : ""}${d.via_delta} · BOM: ${bSign}$${d.bom_cost_delta_usd.toFixed(2)}`;
   list.innerHTML = d.changes
     .slice(0, 12)
     .map(
@@ -7687,7 +7706,7 @@ function drawTdrCanvas() {
   const ctx = canvas.getContext("2d");
   const w = canvas.width, h = canvas.height;
   const dark = state.prefs.darkCharts;
-  ctx.fillStyle = dark ? "#0a0f18" : "#fbfbf9";
+  ctx.fillStyle = tone("void", 1, dark);
   ctx.fillRect(0, 0, w, h);
 
   const padL = 36 * dpr, padR = 12 * dpr, padT = 14 * dpr, padB = 20 * dpr;
@@ -7697,7 +7716,7 @@ function drawTdrCanvas() {
   const mapX = (i) => padL + (i / (tdr.points.length - 1)) * pw;
   const mapZ = (z) => padT + ((zMax - z) / Math.max(1, zMax - zMin)) * ph;
 
-  ctx.strokeStyle = dark ? "rgba(148,163,184,0.13)" : "#e8e8e3";
+  ctx.strokeStyle = tone("light", 0.13, dark);
   ctx.lineWidth = 1;
   for (let i = 0; i <= 4; i++) {
     const y = Math.round(padT + (ph * i) / 4) + 0.5;
@@ -7707,15 +7726,15 @@ function drawTdrCanvas() {
   if (50 >= zMin && 50 <= zMax) {
     ctx.save();
     ctx.setLineDash([4 * dpr, 3 * dpr]);
-    ctx.strokeStyle = dark ? "rgba(251,191,36,0.45)" : "rgba(26,26,26,0.35)";
+    ctx.strokeStyle = tone("caution", 0.45, dark);
     const y50 = mapZ(50);
     ctx.beginPath(); ctx.moveTo(padL, y50); ctx.lineTo(padL + pw, y50); ctx.stroke();
     ctx.restore();
   }
 
   const grad = ctx.createLinearGradient(0, padT, 0, padT + ph);
-  grad.addColorStop(0, dark ? "rgba(251,113,133,0.22)" : "rgba(220,56,38,0.14)");
-  grad.addColorStop(1, "rgba(220,56,38,0)");
+  grad.addColorStop(0, tone("copper", 0.22, dark));
+  grad.addColorStop(1, tone("copper", 0));
   ctx.beginPath();
   tdr.points.forEach((p, i) => {
     const x = mapX(i), y = mapZ(p.impedance_ohms);
@@ -7727,7 +7746,7 @@ function drawTdrCanvas() {
   ctx.fillStyle = grad;
   ctx.fill();
 
-  ctx.strokeStyle = dark ? "#fb7185" : "#dc3826";
+  ctx.strokeStyle = tone("copper", 1, dark);
   ctx.lineWidth = 2.0 * dpr;
   ctx.beginPath();
   tdr.points.forEach((p, i) => {
@@ -7736,8 +7755,8 @@ function drawTdrCanvas() {
   });
   ctx.stroke();
 
-  ctx.font = `600 ${9 * dpr}px ui-monospace, monospace`;
-  ctx.fillStyle = dark ? "#94a3b8" : "#787873";
+  ctx.font = `600 condensed ${9 * dpr}px ${FIGURES}`;
+  ctx.fillStyle = tone("ink-3", 1, dark);
   ctx.fillText(`${zMax}Ω`, 4 * dpr, padT + 7 * dpr);
   ctx.fillText(`${zMin}Ω`, 4 * dpr, padT + ph);
   ctx.fillText("0mm", padL, h - 5 * dpr);
@@ -7759,21 +7778,21 @@ function drawEyeCanvas() {
   const ctx = canvas.getContext("2d");
   const w = canvas.width, h = canvas.height;
   const dark = state.prefs.darkCharts;
-  ctx.fillStyle = dark ? "#0a0f18" : "#fbfbf9";
+  ctx.fillStyle = tone("void", 1, dark);
   ctx.fillRect(0, 0, w, h);
 
   const padL = 36 * dpr, padR = 12 * dpr, padT = 14 * dpr, padB = 20 * dpr;
   const pw = w - padL - padR, ph = h - padT - padB;
   const mapY = (v) => padT + ((1.15 - v) / 1.3) * ph;
 
-  ctx.strokeStyle = dark ? "rgba(148,163,184,0.13)" : "#e8e8e3";
+  ctx.strokeStyle = tone("light", 0.13, dark);
   ctx.lineWidth = 1;
   for (let i = 0; i <= 4; i++) {
     const y = Math.round(padT + (ph * i) / 4) + 0.5;
     ctx.beginPath(); ctx.moveTo(padL, y); ctx.lineTo(padL + pw, y); ctx.stroke();
   }
 
-  ctx.strokeStyle = dark ? "rgba(56, 189, 248, 0.36)" : "rgba(29, 78, 216, 0.34)";
+  ctx.strokeStyle = tone("brass", 0.36, dark);
   ctx.lineWidth = 1.25 * dpr;
   for (const tr of eye.traces_v) {
     ctx.beginPath();
@@ -7790,9 +7809,9 @@ function drawEyeCanvas() {
   const rx = pw * 0.14;
   const ry = ph * 0.16;
   ctx.fillStyle = eye.mask_passed
-    ? (dark ? "rgba(52, 211, 153, 0.16)" : "rgba(21, 128, 61, 0.12)")
-    : (dark ? "rgba(251, 113, 133, 0.20)" : "rgba(220, 56, 38, 0.16)");
-  ctx.strokeStyle = eye.mask_passed ? (dark ? "#34d399" : "#15803d") : (dark ? "#fb7185" : "#dc3826");
+    ? (tone("verdigris", 0.16, dark))
+    : (tone("copper", 0.2, dark));
+  ctx.strokeStyle = eye.mask_passed ? (tone("verdigris", 1, dark)) : (tone("copper", 1, dark));
   ctx.lineWidth = 1.5 * dpr;
   ctx.beginPath();
   ctx.moveTo(mx - rx, my);
@@ -7805,8 +7824,8 @@ function drawEyeCanvas() {
   ctx.fill();
   ctx.stroke();
 
-  ctx.font = `600 ${9 * dpr}px ui-monospace, monospace`;
-  ctx.fillStyle = "#787873";
+  ctx.font = `600 condensed ${9 * dpr}px ${FIGURES}`;
+  ctx.fillStyle = tone("ink-3", 1, dark);
   ctx.fillText("1.0V", 4 * dpr, mapY(1.0) + 3 * dpr);
   ctx.fillText("0.0V", 4 * dpr, mapY(0.0) + 3 * dpr);
   ctx.fillText("0 UI", padL, h - 5 * dpr);
@@ -7865,7 +7884,7 @@ function drawFemFieldCanvas() {
   const ctx = canvas.getContext("2d");
   const w = canvas.width, h = canvas.height;
 
-  ctx.fillStyle = "#fbfbf9";
+  ctx.fillStyle = tone("void");
   ctx.fillRect(0, 0, w, h);
 
   const isPdn = state.femMode === "pdn";
@@ -7889,7 +7908,7 @@ function drawFemFieldCanvas() {
   }
 
   // Board outline & component footprint overlays
-  ctx.strokeStyle = "#1a1a1a";
+  ctx.strokeStyle = tone("ink");
   ctx.lineWidth = 1 * dpr;
   ctx.strokeRect(pad, pad, gw, gh);
 
@@ -7898,7 +7917,7 @@ function drawFemFieldCanvas() {
     const uy = (comp.position_mm.y + fem.board_height_mm * 0.5) / fem.board_height_mm;
     const cx = pad + ux * gw;
     const cy = pad + uy * gh;
-    ctx.fillStyle = "rgba(26,26,26,0.75)";
+    ctx.fillStyle = tone("light", 0.75);
     ctx.fillRect(cx - 2.2 * dpr, cy - 2.2 * dpr, 4.4 * dpr, 4.4 * dpr);
   }
 
@@ -7906,7 +7925,7 @@ function drawFemFieldCanvas() {
   if (!isPdn) {
     const hx = pad + ((fem.hotspot_mm[0] + fem.board_width_mm * 0.5) / fem.board_width_mm) * gw;
     const hy = pad + ((fem.hotspot_mm[1] + fem.board_height_mm * 0.5) / fem.board_height_mm) * gh;
-    ctx.strokeStyle = "#ffffff";
+    ctx.strokeStyle = tone("light");
     ctx.lineWidth = 1.5 * dpr;
     ctx.beginPath();
     ctx.arc(hx, hy, 5.5 * dpr, 0, Math.PI * 2);
@@ -7915,7 +7934,7 @@ function drawFemFieldCanvas() {
 
   el("fem-stats-line").innerHTML = isPdn
     ? `<strong>PDN 2D Plane PDE</strong> (${fem.nx}×${fem.ny} mesh)<br/>Max IR Drop: ${fem.max_ir_drop_mv.toFixed(2)} mV · Peak J: ${fem.max_current_density_a_mm2.toFixed(2)} A/mm²`
-    : `<strong>FEM Thermal PDE</strong> (k_eff=${fem.copper_conductivity_w_mk.toFixed(0)} W/m·K)<br/>Board: ${fem.min_temp_c.toFixed(1)}–${fem.max_temp_c.toFixed(1)}°C · Hotspot (${fem.hotspot_mm[0].toFixed(0)}, ${fem.hotspot_mm[1].toFixed(0)})mm`;
+    : `<strong>${fem.min_temp_c.toFixed(1)} to ${fem.max_temp_c.toFixed(1)} °C</strong> across the board<br/>Hottest at ${fem.hotspot_mm[0].toFixed(0)}, ${fem.hotspot_mm[1].toFixed(0)} mm`;
 }
 
 function drawSParamCanvas() {
@@ -7930,13 +7949,13 @@ function drawSParamCanvas() {
   const ctx = canvas.getContext("2d");
   const w = canvas.width, h = canvas.height;
   const dark = state.prefs.darkCharts;
-  ctx.fillStyle = dark ? "#0a0f18" : "#fbfbf9";
+  ctx.fillStyle = tone("void", 1, dark);
   ctx.fillRect(0, 0, w, h);
 
   const padL = 36 * dpr, padR = 12 * dpr, padT = 14 * dpr, padB = 20 * dpr;
   const pw = w - padL - padR, ph = h - padT - padB;
 
-  ctx.strokeStyle = dark ? "rgba(148,163,184,0.13)" : "#e8e8e3";
+  ctx.strokeStyle = tone("light", 0.13, dark);
   ctx.lineWidth = 1;
   for (let i = 0; i <= 4; i++) {
     const y = Math.round(padT + (ph * i) / 4) + 0.5;
@@ -7945,7 +7964,7 @@ function drawSParamCanvas() {
   const mapX = (idx) => padL + (idx / (sp.points.length - 1)) * pw;
   const mapY = (db) => padT + ((0 - Math.max(-40, Math.min(0, db))) / 40) * ph;
 
-  ctx.strokeStyle = dark ? "#fb7185" : "#dc3826";
+  ctx.strokeStyle = tone("copper", 1, dark);
   ctx.lineWidth = 1.75 * dpr;
   ctx.beginPath();
   sp.points.forEach((p, i) => {
@@ -7954,7 +7973,7 @@ function drawSParamCanvas() {
   });
   ctx.stroke();
 
-  ctx.strokeStyle = dark ? "#38bdf8" : "#1d4ed8";
+  ctx.strokeStyle = tone("brass", 1, dark);
   ctx.lineWidth = 1.95 * dpr;
   ctx.beginPath();
   sp.points.forEach((p, i) => {
@@ -7963,17 +7982,17 @@ function drawSParamCanvas() {
   });
   ctx.stroke();
 
-  ctx.font = `600 ${9 * dpr}px ui-monospace, monospace`;
-  ctx.fillStyle = dark ? "#94a3b8" : "#787873";
+  ctx.font = `600 condensed ${9 * dpr}px ${FIGURES}`;
+  ctx.fillStyle = tone("ink-3", 1, dark);
   ctx.fillText("0dB", 4 * dpr, padT + 7 * dpr);
   ctx.fillText("-40dB", 2 * dpr, padT + ph);
   ctx.fillText("1MHz", padL, h - 5 * dpr);
   ctx.fillText("1GHz", padL + pw * 0.68, h - 5 * dpr);
   ctx.fillText("5GHz", padL + pw - 26 * dpr, h - 5 * dpr);
 
-  ctx.fillStyle = dark ? "#38bdf8" : "#1d4ed8";
+  ctx.fillStyle = tone("brass", 1, dark);
   ctx.fillText("S21", padL + 6 * dpr, padT + 10 * dpr);
-  ctx.fillStyle = dark ? "#fb7185" : "#dc3826";
+  ctx.fillStyle = tone("copper", 1, dark);
   ctx.fillText("S11", padL + 30 * dpr, padT + 10 * dpr);
 
   el("sparam-stats-line").textContent =
@@ -7984,8 +8003,8 @@ function renderBomPanel() {
   const bom = state.bom;
   if (!bom) return;
   el("bom-summary-line").innerHTML =
-    `${bom.total_components} parts (${bom.unique_lines} unique) · 5-PCB Fab: $${bom.pcb_fab_5pc_usd.toFixed(2)}<br/>` +
-    `Unit BOM: <strong>1× $${bom.estimated_bom_cost_usd.toFixed(2)}</strong> · 10× $${bom.estimated_10pc_unit_usd.toFixed(2)} · 100× $${bom.estimated_100pc_unit_usd.toFixed(2)}`;
+    `${bom.total_components} parts, ${bom.unique_lines} different. Five bare boards: about $${bom.pcb_fab_5pc_usd.toFixed(2)}<br/>` +
+    `Parts for one: <strong>$${bom.estimated_bom_cost_usd.toFixed(2)}</strong>, each of 10: $${bom.estimated_10pc_unit_usd.toFixed(2)}, each of 100: $${bom.estimated_100pc_unit_usd.toFixed(2)}`;
   const rows = bom.lines
     .map(
       (l) => `<tr><td>${l.quantity}</td><td><strong>${l.designators.join(", ")}</strong></td><td>${l.part_number}<br/><span class="muted-sm">${l.lcsc_part} · ${(l.stock_qty / 1000).toFixed(0)}k</span></td><td>${l.value}</td><td>$${l.extended_cost_usd.toFixed(2)}</td></tr>`,
@@ -8017,7 +8036,7 @@ function drawParametricSweep() {
   canvas.height = h;
   const ctx = canvas.getContext("2d");
   const dark = state.prefs.darkCharts;
-  ctx.fillStyle = dark ? "#0a0f18" : "#fbfbf9";
+  ctx.fillStyle = tone("void", 1, dark);
   ctx.fillRect(0, 0, w, h);
 
   const padL = 42 * dpr, padR = 14 * dpr, padT = 18 * dpr, padB = 20 * dpr;
@@ -8027,13 +8046,13 @@ function drawParametricSweep() {
   const iMax = Math.max(1, ...res.points.map((p) => p.component_current_ma)) * 1.12;
   const tMax = Math.max(40, ...res.points.map((p) => p.peak_temperature_c)) * 1.12;
 
-  ctx.strokeStyle = dark ? "rgba(148,163,184,0.13)" : "#e8e8e3";
+  ctx.strokeStyle = tone("light", 0.13, dark);
   for (let i = 0; i <= 4; i++) {
     const y = Math.round(padT + (ph * i) / 4) + 0.5;
     ctx.beginPath(); ctx.moveTo(padL, y); ctx.lineTo(w - padR, y); ctx.stroke();
   }
 
-  ctx.strokeStyle = dark ? "#38bdf8" : "#1d4ed8";
+  ctx.strokeStyle = tone("brass", 1, dark);
   ctx.lineWidth = 2.1 * dpr;
   ctx.beginPath();
   res.points.forEach((p, idx) => {
@@ -8043,7 +8062,7 @@ function drawParametricSweep() {
   });
   ctx.stroke();
 
-  ctx.strokeStyle = dark ? "#fb7185" : "#dc3826";
+  ctx.strokeStyle = tone("copper", 1, dark);
   ctx.lineWidth = 1.75 * dpr;
   ctx.beginPath();
   res.points.forEach((p, idx) => {
@@ -8053,10 +8072,10 @@ function drawParametricSweep() {
   });
   ctx.stroke();
 
-  ctx.font = `600 ${9.5 * dpr}px ui-monospace, monospace`;
-  ctx.fillStyle = dark ? "#38bdf8" : "#1d4ed8"; ctx.fillText(`I(${res.component_id}) max ${iMax.toFixed(0)}mA`, padL, 12 * dpr);
-  ctx.fillStyle = dark ? "#fb7185" : "#dc3826"; ctx.fillText(`Temp max ${tMax.toFixed(0)}°C`, padL + 135 * dpr, 12 * dpr);
-  ctx.fillStyle = dark ? "#94a3b8" : "#787873";
+  ctx.font = `600 condensed ${9.5 * dpr}px ${FIGURES}`;
+  ctx.fillStyle = tone("brass", 1, dark); ctx.fillText(`I(${res.component_id}) max ${iMax.toFixed(0)}mA`, padL, 12 * dpr);
+  ctx.fillStyle = tone("copper", 1, dark); ctx.fillText(`Temp max ${tMax.toFixed(0)}°C`, padL + 135 * dpr, 12 * dpr);
+  ctx.fillStyle = tone("ink-3", 1, dark);
   ctx.fillText(`${xMin.toFixed(0)}${res.unit}`, padL, h - 5 * dpr);
   ctx.fillText(`${xMax.toFixed(0)}${res.unit}`, w - padR - 40 * dpr, h - 5 * dpr);
 }
@@ -8076,10 +8095,10 @@ function renderSchematicSvg() {
 
   const layerColor = (layer) => {
     const l = String(layer || "top").toLowerCase();
-    if (l === "inner1") return "#18a07a";
-    if (l === "inner2") return "#d4831a";
-    if (l === "bottom") return "#3672b5";
-    return "#c96f32";
+    if (l === "inner1") return "var(--brass)";
+    if (l === "inner2") return "var(--verdigris)";
+    if (l === "bottom") return "var(--cobalt)";
+    return "var(--copper)";
   };
   const layerDash = (layer) => {
     const l = String(layer || "top").toLowerCase();
@@ -8089,34 +8108,34 @@ function renderSchematicSvg() {
     return "none";
   };
   const wireColor = (net, layer) => {
-    if (hlNet && net === hlNet) return "#dc3826";
+    if (hlNet && net === hlNet) return "var(--live)";
     if (state.schColorMode === "layer") return layerColor(layer);
-    if (!net || net.toUpperCase() === "GND") return "#a3a39e";
+    if (!net || net.toUpperCase() === "GND") return "var(--edge)";
     const v = volts[net] ?? 0;
-    if (v > 4.0) return "#dc3826";
-    if (v > 0.2) return "#1d4ed8";
-    return "#52524e";
+    if (v > 4.0) return "var(--live)";
+    if (v > 0.2) return "var(--ink-2)";
+    return "var(--ink-3)";
   };
 
   const bStyle = state.circuit.board.style || "pcb";
   const gridStep = bStyle === "breadboard" || bStyle === "perfboard" ? 2.54 : 5;
   let out = `<defs>
-    <pattern id="schgrid" width="${gridStep}" height="${gridStep}" patternUnits="userSpaceOnUse"><path d="M ${gridStep} 0 L 0 0 0 ${gridStep}" fill="none" stroke="#efefec" stroke-width="0.22"/></pattern>
-    <pattern id="ko-hatch-rf" width="3.2" height="3.2" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><line x1="0" y1="0" x2="0" y2="3.2" stroke="#d97706" stroke-width="0.55" opacity="0.65"/></pattern>
-    <pattern id="ko-hatch-cu" width="3.2" height="3.2" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><line x1="0" y1="0" x2="0" y2="3.2" stroke="#dc2626" stroke-width="0.55" opacity="0.65"/></pattern>
+    <pattern id="schgrid" width="${gridStep}" height="${gridStep}" patternUnits="userSpaceOnUse"><path d="M ${gridStep} 0 L 0 0 0 ${gridStep}" fill="none" stroke="var(--raised)" stroke-width="0.22"/></pattern>
+    <pattern id="ko-hatch-rf" width="3.2" height="3.2" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><line x1="0" y1="0" x2="0" y2="3.2" stroke="var(--caution)" stroke-width="0.55" opacity="0.65"/></pattern>
+    <pattern id="ko-hatch-cu" width="3.2" height="3.2" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><line x1="0" y1="0" x2="0" y2="3.2" stroke="var(--fault)" stroke-width="0.55" opacity="0.65"/></pattern>
   </defs>`;
   out += `<rect x="${-bw * 3}" y="${-bh * 3}" width="${bw * 6}" height="${bh * 6}" fill="url(#schgrid)"/>`;
 
   if (bStyle === "breadboard") {
     // 2D Solderless Breadboard with power rails, central DIP channel & 2.54mm tie-holes
-    out += `<rect x="${-bw / 2 - 2}" y="${-bh / 2 - 2}" width="${bw + 4}" height="${bh + 4}" rx="2" fill="#faf9f4" stroke="#c8c6be" stroke-width="0.6" />`;
-    out += `<rect x="${-bw / 2 - 1.4}" y="-1.7" width="${bw + 2.8}" height="3.4" fill="#eceae2" stroke="#d5d3ca" stroke-width="0.3" />`;
+    out += `<rect x="${-bw / 2 - 2}" y="${-bh / 2 - 2}" width="${bw + 4}" height="${bh + 4}" rx="2" fill="var(--panel)" stroke="var(--edge)" stroke-width="0.6" />`;
+    out += `<rect x="${-bw / 2 - 1.4}" y="-1.7" width="${bw + 2.8}" height="3.4" fill="var(--raised)" stroke="var(--line)" stroke-width="0.3" />`;
     const rOut = bh * 0.5 - 0.8;
     const rIn = bh * 0.5 - 6.6;
-    out += `<line x1="${-bw / 2 + 2}" y1="${-rOut}" x2="${bw / 2 - 2}" y2="${-rOut}" stroke="#dc3826" stroke-width="0.55"/>`;
-    out += `<line x1="${-bw / 2 + 2}" y1="${-rIn}" x2="${bw / 2 - 2}" y2="${-rIn}" stroke="#1d4ed8" stroke-width="0.55"/>`;
-    out += `<line x1="${-bw / 2 + 2}" y1="${rIn}" x2="${bw / 2 - 2}" y2="${rIn}" stroke="#dc3826" stroke-width="0.55"/>`;
-    out += `<line x1="${-bw / 2 + 2}" y1="${rOut}" x2="${bw / 2 - 2}" y2="${rOut}" stroke="#1d4ed8" stroke-width="0.55"/>`;
+    out += `<line x1="${-bw / 2 + 2}" y1="${-rOut}" x2="${bw / 2 - 2}" y2="${-rOut}" stroke="var(--live)" stroke-width="0.55"/>`;
+    out += `<line x1="${-bw / 2 + 2}" y1="${-rIn}" x2="${bw / 2 - 2}" y2="${-rIn}" stroke="var(--ink-2)" stroke-width="0.55"/>`;
+    out += `<line x1="${-bw / 2 + 2}" y1="${rIn}" x2="${bw / 2 - 2}" y2="${rIn}" stroke="var(--live)" stroke-width="0.55"/>`;
+    out += `<line x1="${-bw / 2 + 2}" y1="${rOut}" x2="${bw / 2 - 2}" y2="${rOut}" stroke="var(--ink-2)" stroke-width="0.55"/>`;
     const cols = Math.min(34, Math.floor((bw - 6) / 2.54));
     const x0 = -((cols - 1) * 2.54) / 2;
     for (let c = 0; c < cols; c++) {
@@ -8124,36 +8143,36 @@ function renderSchematicSvg() {
       for (let r = 0; r < 5; r++) {
         const y = 3.81 + r * 2.54;
         if (y < rIn - 1.2) {
-          out += `<rect x="${(x - 0.32).toFixed(2)}" y="${(-y - 0.32).toFixed(2)}" width="0.64" height="0.64" fill="#3b3b38" opacity="0.55"/>`;
-          out += `<rect x="${(x - 0.32).toFixed(2)}" y="${(y - 0.32).toFixed(2)}" width="0.64" height="0.64" fill="#3b3b38" opacity="0.55"/>`;
+          out += `<rect x="${(x - 0.32).toFixed(2)}" y="${(-y - 0.32).toFixed(2)}" width="0.64" height="0.64" fill="var(--edge)" opacity="0.55"/>`;
+          out += `<rect x="${(x - 0.32).toFixed(2)}" y="${(y - 0.32).toFixed(2)}" width="0.64" height="0.64" fill="var(--edge)" opacity="0.55"/>`;
         }
       }
     }
   } else if (bStyle === "perfboard") {
-    out += `<rect x="${-bw / 2}" y="${-bh / 2}" width="${bw}" height="${bh}" rx="1.5" fill="#f3e6cf" stroke="#b98a4c" stroke-width="0.6" />`;
+    out += `<rect x="${-bw / 2}" y="${-bh / 2}" width="${bw}" height="${bh}" rx="1.5" fill="var(--part)" stroke="var(--part-edge)" stroke-width="0.6" />`;
     const cols = Math.min(32, Math.floor((bw - 8) / 2.54));
     const rows = Math.min(20, Math.floor((bh - 8) / 2.54));
     const x0 = -((cols - 1) * 2.54) / 2;
     const y0 = -((rows - 1) * 2.54) / 2;
     for (let r = 0; r < rows; r++) {
       for (let c = 0; c < cols; c++) {
-        out += `<circle cx="${(x0 + c * 2.54).toFixed(2)}" cy="${(y0 + r * 2.54).toFixed(2)}" r="0.62" fill="none" stroke="#c87b3c" stroke-width="0.28" opacity="0.65"/>`;
+        out += `<circle cx="${(x0 + c * 2.54).toFixed(2)}" cy="${(y0 + r * 2.54).toFixed(2)}" r="0.62" fill="none" stroke="var(--copper)" stroke-width="0.28" opacity="0.65"/>`;
       }
     }
   } else if (bStyle === "flex_fpc") {
-    out += `<rect x="${-bw / 2 - 9}" y="${-bh * 0.24}" width="10" height="${bh * 0.48}" rx="1" fill="#f7dca8" stroke="#c27a1e" stroke-width="0.5" />`;
-    out += `<rect x="${-bw / 2}" y="${-bh / 2}" width="${bw}" height="${bh}" rx="1.5" fill="#fdf1d6" stroke="#c98020" stroke-width="0.55" />`;
+    out += `<rect x="${-bw / 2 - 9}" y="${-bh * 0.24}" width="10" height="${bh * 0.48}" rx="1" fill="var(--part)" stroke="var(--part-edge)" stroke-width="0.5" />`;
+    out += `<rect x="${-bw / 2}" y="${-bh / 2}" width="${bw}" height="${bh}" rx="1.5" fill="var(--part)" stroke="var(--part-edge)" stroke-width="0.55" />`;
     for (let i = 0; i < 10; i++) {
       const fy = -bh * 0.2 + (i / 9) * (bh * 0.4);
-      out += `<line x1="${-bw / 2 - 8.2}" y1="${fy.toFixed(2)}" x2="${-bw / 2 - 1.2}" y2="${fy.toFixed(2)}" stroke="#ca8a04" stroke-width="0.75"/>`;
+      out += `<line x1="${-bw / 2 - 8.2}" y1="${fy.toFixed(2)}" x2="${-bw / 2 - 1.2}" y2="${fy.toFixed(2)}" stroke="var(--brass)" stroke-width="0.75"/>`;
     }
   } else {
     const customOutline = state.circuit.board.outline || [];
     if (customOutline.length >= 3) {
       const pts = customOutline.map((p) => `${Number(p[0]).toFixed(2)},${Number(p[1]).toFixed(2)}`).join(" ");
-      out += `<polygon points="${pts}" fill="rgba(255,255,255,0.86)" stroke="#b45309" stroke-width="0.65" />`;
+      out += `<polygon points="${pts}" fill="var(--panel)" stroke="var(--copper)" stroke-width="0.65" />`;
     } else {
-      out += `<rect x="${-bw / 2}" y="${-bh / 2}" width="${bw}" height="${bh}" rx="1.5" fill="rgba(255,255,255,0.8)" stroke="#d6d6d0" stroke-width="0.5" />`;
+      out += `<rect x="${-bw / 2}" y="${-bh / 2}" width="${bw}" height="${bh}" rx="1.5" fill="var(--panel)" stroke="var(--edge)" stroke-width="0.5" />`;
     }
   }
 
@@ -8171,7 +8190,7 @@ function renderSchematicSvg() {
     const cy = z.outline.reduce((a, p) => a + Number(p[1]), 0) / z.outline.length;
     out += `<g class="sch-zone">
       <polygon points="${pts}" fill="${col}" fill-opacity="0.14" stroke="${col}" stroke-width="0.45" stroke-dasharray="2,1"/>
-      <text x="${cx.toFixed(2)}" y="${cy.toFixed(2)}" text-anchor="middle" font-size="2.0" font-family="ui-monospace,monospace" font-weight="600" fill="${col}" opacity="0.85">${escapeHtml(z.id)} (${escapeHtml(z.net)} · ${escapeHtml(zl.toUpperCase())})</text>
+      <text x="${cx.toFixed(2)}" y="${cy.toFixed(2)}" text-anchor="middle" font-size="2.0" font-family="var(--figures)" font-weight="600" fill="${col}" opacity="0.85">${escapeHtml(z.id)} (${escapeHtml(z.net)} · ${escapeHtml(zl.toUpperCase())})</text>
     </g>`;
   }
 
@@ -8179,10 +8198,10 @@ function renderSchematicSvg() {
   for (const cut of state.circuit.board.cutouts || []) {
     const x = cut.center_mm.x - cut.width_mm * 0.5;
     const y = cut.center_mm.y - cut.height_mm * 0.5;
-    const stroke = cut.plated ? "#ca8a04" : "#334155";
+    const stroke = cut.plated ? "var(--brass)" : "var(--edge)";
     out += `<g class="sch-cutout">
-      <rect x="${x.toFixed(2)}" y="${y.toFixed(2)}" width="${cut.width_mm.toFixed(2)}" height="${cut.height_mm.toFixed(2)}" rx="0.4" fill="#18181b" fill-opacity="0.18" stroke="${stroke}" stroke-width="0.65"/>
-      <text x="${cut.center_mm.x.toFixed(2)}" y="${(cut.center_mm.y + 0.8).toFixed(2)}" text-anchor="middle" font-size="1.9" font-family="ui-monospace,monospace" font-weight="700" fill="${stroke}">${escapeHtml(cut.id)} · SLOT</text>
+      <rect x="${x.toFixed(2)}" y="${y.toFixed(2)}" width="${cut.width_mm.toFixed(2)}" height="${cut.height_mm.toFixed(2)}" rx="0.4" fill="var(--void)" fill-opacity="0.18" stroke="${stroke}" stroke-width="0.65"/>
+      <text x="${cut.center_mm.x.toFixed(2)}" y="${(cut.center_mm.y + 0.8).toFixed(2)}" text-anchor="middle" font-size="1.9" font-family="var(--figures)" font-weight="700" fill="${stroke}">${escapeHtml(cut.id)} · SLOT</text>
     </g>`;
   }
 
@@ -8191,11 +8210,11 @@ function renderSchematicSvg() {
     const x = kz.center_mm.x - kz.width_mm * 0.5;
     const y = kz.center_mm.y - kz.height_mm * 0.5;
     const isCu = kz.kind === "copper_keepout";
-    const stroke = isCu ? "#dc2626" : kz.kind === "courtyard_keepout" ? "#7c3aed" : "#d97706";
+    const stroke = isCu ? "var(--fault)" : kz.kind === "courtyard_keepout" ? "var(--orchid)" : "var(--caution)";
     const pat = isCu ? "url(#ko-hatch-cu)" : "url(#ko-hatch-rf)";
     out += `<g class="sch-keepout">
       <rect x="${x.toFixed(2)}" y="${y.toFixed(2)}" width="${kz.width_mm.toFixed(2)}" height="${kz.height_mm.toFixed(2)}" rx="0.6" fill="${pat}" stroke="${stroke}" stroke-width="0.55" stroke-dasharray="1.6,0.9"/>
-      <text x="${kz.center_mm.x.toFixed(2)}" y="${(kz.center_mm.y + 0.9).toFixed(2)}" text-anchor="middle" font-size="2.1" font-family="ui-monospace,monospace" font-weight="700" fill="${stroke}">${escapeHtml(kz.id)} · ${escapeHtml(kz.kind === "rf_antenna" ? "RF KO" : isCu ? "CU KO" : "CY KO")}</text>
+      <text x="${kz.center_mm.x.toFixed(2)}" y="${(kz.center_mm.y + 0.9).toFixed(2)}" text-anchor="middle" font-size="2.1" font-family="var(--figures)" font-weight="700" fill="${stroke}">${escapeHtml(kz.id)} · ${escapeHtml(kz.kind === "rf_antenna" ? "RF KO" : isCu ? "CU KO" : "CY KO")}</text>
     </g>`;
   }
 
@@ -8207,10 +8226,10 @@ function renderSchematicSvg() {
     const rDrill = (mh.drill_mm || 3.2) * 0.5;
     const rClear = rPad + 1.2;
     out += `<g class="sch-mhole">
-      <circle cx="${mx.toFixed(2)}" cy="${my.toFixed(2)}" r="${rClear.toFixed(2)}" fill="none" stroke="#94a3b8" stroke-width="0.28" stroke-dasharray="1.0,0.8"/>
-      <circle cx="${mx.toFixed(2)}" cy="${my.toFixed(2)}" r="${rPad.toFixed(2)}" fill="${mh.plated ? "#eab308" : "#cbd5e1"}" fill-opacity="0.35" stroke="${mh.plated ? "#b45309" : "#64748b"}" stroke-width="0.42"/>
-      <circle cx="${mx.toFixed(2)}" cy="${my.toFixed(2)}" r="${rDrill.toFixed(2)}" fill="#18181b" stroke="#09090b" stroke-width="0.25"/>
-      <text x="${mx.toFixed(2)}" y="${(my + rClear + 2.1).toFixed(2)}" text-anchor="middle" font-size="1.8" font-family="ui-monospace,monospace" font-weight="700" fill="#78716c">${escapeHtml(mh.id)}</text>
+      <circle cx="${mx.toFixed(2)}" cy="${my.toFixed(2)}" r="${rClear.toFixed(2)}" fill="none" stroke="var(--ink-3)" stroke-width="0.28" stroke-dasharray="1.0,0.8"/>
+      <circle cx="${mx.toFixed(2)}" cy="${my.toFixed(2)}" r="${rPad.toFixed(2)}" fill="${mh.plated ? "var(--brass)" : "var(--tin)"}" fill-opacity="0.35" stroke="${mh.plated ? "var(--copper)" : "var(--ink-3)"}" stroke-width="0.42"/>
+      <circle cx="${mx.toFixed(2)}" cy="${my.toFixed(2)}" r="${rDrill.toFixed(2)}" fill="var(--void)" stroke="var(--edge)" stroke-width="0.25"/>
+      <text x="${mx.toFixed(2)}" y="${(my + rClear + 2.1).toFixed(2)}" text-anchor="middle" font-size="1.8" font-family="var(--figures)" font-weight="700" fill="var(--ink-3)">${escapeHtml(mh.id)}</text>
     </g>`;
   }
 
@@ -8221,9 +8240,9 @@ function renderSchematicSvg() {
     const r = Math.max(0.45, Number(tp.diameter_mm || 1.2) * 0.5);
     const isSel = state.highlightedNet && state.highlightedNet === tp.net;
     out += `<g class="sch-testpoint" data-net="${escapeHtml(tp.net)}">
-      <circle cx="${tx.toFixed(2)}" cy="${ty.toFixed(2)}" r="${(r + 0.45).toFixed(2)}" fill="none" stroke="${isSel ? "#06b6d4" : "#94a3b8"}" stroke-width="0.32" stroke-dasharray="0.9,0.5"/>
-      <circle cx="${tx.toFixed(2)}" cy="${ty.toFixed(2)}" r="${r.toFixed(2)}" fill="#facc15" fill-opacity="0.88" stroke="#a16207" stroke-width="0.38"/>
-      <text x="${tx.toFixed(2)}" y="${(ty - r - 1.1).toFixed(2)}" text-anchor="middle" font-size="1.85" font-family="ui-monospace,monospace" font-weight="700" fill="#ca8a04">${escapeHtml(tp.id)} (${escapeHtml(tp.net)})</text>
+      <circle cx="${tx.toFixed(2)}" cy="${ty.toFixed(2)}" r="${(r + 0.45).toFixed(2)}" fill="none" stroke="${isSel ? "var(--ink)" : "var(--ink-3)"}" stroke-width="0.32" stroke-dasharray="0.9,0.5"/>
+      <circle cx="${tx.toFixed(2)}" cy="${ty.toFixed(2)}" r="${r.toFixed(2)}" fill="var(--brass)" fill-opacity="0.88" stroke="var(--edge)" stroke-width="0.38"/>
+      <text x="${tx.toFixed(2)}" y="${(ty - r - 1.1).toFixed(2)}" text-anchor="middle" font-size="1.85" font-family="var(--figures)" font-weight="700" fill="var(--brass)">${escapeHtml(tp.id)} (${escapeHtml(tp.net)})</text>
     </g>`;
   }
 
@@ -8237,13 +8256,14 @@ function renderSchematicSvg() {
     const hBox = Math.max(5.5, np * 2.5 + 1.8);
     const wBox = 5.2;
     out += `<g class="sch-connector" data-conn-id="${escapeHtml(cn.id)}">
-      <rect x="${(cx - wBox * 0.5).toFixed(2)}" y="${(cy - hBox * 0.5).toFixed(2)}" width="${wBox.toFixed(2)}" height="${hBox.toFixed(2)}" rx="0.9" fill="#fef3c7" fill-opacity="0.85" stroke="#b45309" stroke-width="0.45"/>`;
+      <rect x="${(cx - wBox * 0.5).toFixed(2)}" y="${(cy - hBox * 0.5).toFixed(2)}" width="${wBox.toFixed(2)}" height="${hBox.toFixed(2)}" rx="0.9" fill="var(--raised)" fill-opacity="0.85" stroke="var(--copper)" stroke-width="0.45"/>`;
     for (let pi = 0; pi < np; pi++) {
       const py = cy - hBox * 0.5 + 2.0 + pi * ((hBox - 4.0) / Math.max(1, np - 1));
-      out += `<circle cx="${cx.toFixed(2)}" cy="${py.toFixed(2)}" r="0.65" fill="#f59e0b" stroke="#78350f" stroke-width="0.25"/>`;
+      out += `<circle cx="${cx.toFixed(2)}" cy="${py.toFixed(2)}" r="0.65" fill="var(--copper)" stroke="var(--edge)" stroke-width="0.25"/>`;
     }
-    out += `<text x="${cx.toFixed(2)}" y="${(cy - hBox * 0.5 - 1.2).toFixed(2)}" text-anchor="middle" font-size="1.95" font-family="ui-monospace,monospace" font-weight="700" fill="#b45309">${escapeHtml(cn.id)} (${np}P)</text></g>`;
+    out += `<text x="${cx.toFixed(2)}" y="${(cy - hBox * 0.5 - 1.2).toFixed(2)}" text-anchor="middle" font-size="1.95" font-family="var(--figures)" font-weight="700" fill="var(--copper)">${escapeHtml(cn.id)} (${np}P)</text></g>`;
   }
+  // not-look: the wires' own insulation colours, by their IEC 60757 codes. They are facts about the cable.
   const iecHex = { RD: "#dc2626", BK: "#1e293b", BU: "#2563eb", YE: "#eab308", GN: "#16a34a", WH: "#cbd5e1", OG: "#ea580c", VT: "#7c3aed" };
   for (const h of state.circuit.harnesses || []) {
     const wires = h.wires || [];
@@ -8259,11 +8279,11 @@ function renderSchematicSvg() {
       const mx = (x1 + x2) * 0.5;
       const my = Math.min(y1, y2) - 8.0 - wi * 1.6;
       if (!labelMid) labelMid = { x: mx, y: my - 1.8 };
-      const stroke = iecHex[String(w.color || "BK").toUpperCase()] || "#475569";
+      const stroke = iecHex[String(w.color || "BK").toUpperCase()] || tone("edge");
       out += `<path class="sch-harness" d="M ${x1.toFixed(2)} ${y1.toFixed(2)} Q ${mx.toFixed(2)} ${my.toFixed(2)} ${x2.toFixed(2)} ${y2.toFixed(2)}" fill="none" stroke="${stroke}" stroke-width="0.65" stroke-dasharray="${h.shielded ? "2.4,0.8" : "none"}" opacity="0.88"><title>${escapeHtml(h.id)}.${escapeHtml(w.id)}: ${escapeHtml(w.from_connector)}.${w.from_pin} -> ${escapeHtml(w.to_connector)}.${w.to_pin} (${escapeHtml(w.net)}, ${w.awg} AWG)</title></path>`;
     });
     if (labelMid) {
-      out += `<text class="sch-harness-label" x="${labelMid.x.toFixed(2)}" y="${labelMid.y.toFixed(2)}" text-anchor="middle" font-size="1.9" font-family="ui-monospace,monospace" font-weight="700" fill="#0f766e">${escapeHtml(h.id)} · ${Number(h.length_mm || 0).toFixed(0)}mm · ${wires.length}W${h.shielded ? " (SHLD)" : ""}</text>`;
+      out += `<text class="sch-harness-label" x="${labelMid.x.toFixed(2)}" y="${labelMid.y.toFixed(2)}" text-anchor="middle" font-size="1.9" font-family="var(--figures)" font-weight="700" fill="var(--ink-2)">${escapeHtml(h.id)} · ${Number(h.length_mm || 0).toFixed(0)}mm · ${wires.length}W${h.shielded ? " (SHLD)" : ""}</text>`;
     }
   }
 
@@ -8291,9 +8311,9 @@ function renderSchematicSvg() {
     const labelTxt = `${g.inst} · ${g.mod}`;
     const pillW = Math.max(14, labelTxt.length * 1.45 + 3.2);
     out += `<g class="sch-mod-block">
-      <rect x="${x.toFixed(2)}" y="${y.toFixed(2)}" width="${w.toFixed(2)}" height="${h.toFixed(2)}" rx="1.6" fill="rgba(79,70,229,0.035)" stroke="#6366f1" stroke-width="0.45" stroke-dasharray="2.0,1.2"/>
-      <rect x="${(x + 1.2).toFixed(2)}" y="${(y - 2.3).toFixed(2)}" width="${pillW.toFixed(2)}" height="3.2" rx="0.9" fill="#eef2ff" stroke="#6366f1" stroke-width="0.32"/>
-      <text x="${(x + 2.4).toFixed(2)}" y="${(y - 0.1).toFixed(2)}" font-size="1.9" font-family="ui-monospace,monospace" font-weight="700" fill="#4338ca">${escapeHtml(labelTxt)}</text>
+      <rect x="${x.toFixed(2)}" y="${y.toFixed(2)}" width="${w.toFixed(2)}" height="${h.toFixed(2)}" rx="1.6" fill="var(--wash-1)" stroke="var(--edge)" stroke-width="0.45" stroke-dasharray="2.0,1.2"/>
+      <rect x="${(x + 1.2).toFixed(2)}" y="${(y - 2.3).toFixed(2)}" width="${pillW.toFixed(2)}" height="3.2" rx="0.9" fill="var(--raised)" stroke="var(--edge)" stroke-width="0.32"/>
+      <text x="${(x + 2.4).toFixed(2)}" y="${(y - 0.1).toFixed(2)}" font-size="1.9" font-family="var(--figures)" font-weight="700" fill="var(--ink-2)">${escapeHtml(labelTxt)}</text>
     </g>`;
   }
 
@@ -8314,17 +8334,17 @@ function renderSchematicSvg() {
       const mx = (p0.x + p1.x) * 0.5;
       const my = (p0.y + p1.y) * 0.5 - Math.min(8, Math.hypot(p1.x - p0.x, p1.y - p0.y) * 0.16);
       const d = `M ${p0.x.toFixed(2)} ${p0.y.toFixed(2)} Q ${mx.toFixed(2)} ${my.toFixed(2)} ${p1.x.toFixed(2)} ${p1.y.toFixed(2)}`;
-      out += `<path class="sch-trace-hit" data-net="${escAttr(tr.net_name)}" d="${d}" fill="none" stroke="transparent" stroke-width="3.0"><title>Click to cross-probe net ${escapeHtml(tr.net_name)}</title></path>`;
+      out += `<path class="sch-trace-hit" data-net="${escAttr(tr.net_name)}" d="${d}" fill="none" stroke="transparent" stroke-width="3.0"><title>${escapeHtml(tr.net_name)}</title></path>`;
       if (isHl) {
-        out += `<path d="${d}" fill="none" stroke="#dc3826" stroke-width="2.4" stroke-linecap="round" opacity="0.24" style="pointer-events:none"/>`;
+        out += `<path d="${d}" fill="none" stroke="var(--live)" stroke-width="2.4" stroke-linecap="round" opacity="0.24" style="pointer-events:none"/>`;
       }
       out += `<path class="sch-trace" data-net="${escAttr(tr.net_name)}" data-layer="${escAttr(lyr)}" d="${d}" fill="none" stroke="${col}" stroke-width="${isHl ? 1.25 : 0.85}" stroke-linecap="round" opacity="${dimOp}"/>`;
     } else {
       const pts = tr.points_mm.map((p) => `${p.x.toFixed(2)},${p.y.toFixed(2)}`).join(" ");
       const baseW = lyr === "bottom" ? 0.5 : lyr === "inner1" || lyr === "inner2" ? 0.85 : 0.75;
-      out += `<polyline class="sch-trace-hit" data-net="${escAttr(tr.net_name)}" points="${pts}" fill="none" stroke="transparent" stroke-width="3.0"><title>Click to cross-probe net ${escapeHtml(tr.net_name)} (${escapeHtml(lyr.toUpperCase())})</title></polyline>`;
+      out += `<polyline class="sch-trace-hit" data-net="${escAttr(tr.net_name)}" points="${pts}" fill="none" stroke="transparent" stroke-width="3.0"><title>${escapeHtml(tr.net_name)}, ${escapeHtml(lyr)} copper</title></polyline>`;
       if (isHl) {
-        out += `<polyline points="${pts}" fill="none" stroke="#dc3826" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" opacity="0.25" style="pointer-events:none"/>`;
+        out += `<polyline points="${pts}" fill="none" stroke="var(--live)" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" opacity="0.25" style="pointer-events:none"/>`;
       }
       out += `<polyline class="sch-trace" data-net="${escAttr(tr.net_name)}" data-layer="${escAttr(lyr)}" points="${pts}" fill="none" stroke="${col}" stroke-width="${isHl ? 1.25 : baseW}" stroke-dasharray="${isHl ? "none" : layerDash(lyr)}" stroke-linecap="round" stroke-linejoin="round" opacity="${dimOp}" />`;
       if (isHl && tr.points_mm.length >= 2) {
@@ -8332,7 +8352,7 @@ function renderSchematicSvg() {
         const vVal = volts[tr.net_name] ?? 0;
         const tag = `${tr.net_name} · ${vVal.toFixed(2)}V`;
         const tw = Math.max(12, tag.length * 1.35 + 2.6);
-        out += `<g style="pointer-events:none"><rect x="${(mid.x - tw / 2).toFixed(2)}" y="${(mid.y - 3.6).toFixed(2)}" width="${tw.toFixed(2)}" height="3.0" rx="0.9" fill="#dc3826"/><text x="${mid.x.toFixed(2)}" y="${(mid.y - 1.5).toFixed(2)}" text-anchor="middle" font-size="1.8" font-family="ui-monospace,monospace" font-weight="700" fill="#ffffff">${escapeHtml(tag)}</text></g>`;
+        out += `<g style="pointer-events:none"><rect x="${(mid.x - tw / 2).toFixed(2)}" y="${(mid.y - 3.6).toFixed(2)}" width="${tw.toFixed(2)}" height="3.0" rx="0.9" fill="var(--live)"/><text x="${mid.x.toFixed(2)}" y="${(mid.y - 1.5).toFixed(2)}" text-anchor="middle" font-size="1.8" font-family="var(--figures)" font-weight="700" fill="var(--ground)">${escapeHtml(tag)}</text></g>`;
       }
     }
   }
@@ -8342,23 +8362,23 @@ function renderSchematicSvg() {
     const sx = sp.position_mm.x, sy = sp.position_mm.y, sr = sp.radius_mm || 14;
     const isSel = sel === sp.id;
     const col = !sp.enabled
-      ? "#94a3b8"
+      ? "var(--ink-3)"
       : sp.kind === "thermal_hotspot"
-        ? "#ef4444"
+        ? "var(--fault)"
         : sp.kind === "ground_bounce"
-          ? "#a855f7"
+          ? "var(--orchid)"
           : sp.kind === "esd_zap"
-            ? "#06b6d4"
-            : "#f97316";
+            ? "var(--ink)"
+            : "var(--copper)";
     const selRing = isSel
-      ? `<circle cx="${sx.toFixed(2)}" cy="${sy.toFixed(2)}" r="3.4" fill="none" stroke="#dc3826" stroke-width="0.55" stroke-dasharray="1.1,0.7"/>`
+      ? `<circle cx="${sx.toFixed(2)}" cy="${sy.toFixed(2)}" r="3.4" fill="none" stroke="var(--live)" stroke-width="0.55" stroke-dasharray="1.1,0.7"/>`
       : "";
     out += `<g class="sch-spatial-probe" data-comp="${sp.id}" style="cursor:pointer">
       ${sp.enabled ? `<circle cx="${sx.toFixed(2)}" cy="${sy.toFixed(2)}" r="${sr.toFixed(2)}" fill="${col}" fill-opacity="0.09" stroke="${col}" stroke-width="0.45" stroke-dasharray="1.6,1.1"/>` : ""}
       ${sp.enabled ? `<circle cx="${sx.toFixed(2)}" cy="${sy.toFixed(2)}" r="${(sr * 0.45).toFixed(2)}" fill="none" stroke="${col}" stroke-width="0.35" stroke-dasharray="1.0,0.8" opacity="0.8"/>` : ""}
       ${selRing}
-      <circle cx="${sx.toFixed(2)}" cy="${sy.toFixed(2)}" r="1.45" fill="${col}" stroke="#ffffff" stroke-width="0.3"/>
-      <text x="${(sx + 2.0).toFixed(2)}" y="${(sy - 1.5).toFixed(2)}" fill="${col}" font-size="2.5" font-family="monospace" font-weight="700">${sp.id} · ${sp.enabled ? `${sp.amplitude_v.toFixed(1)}V` : "OFF"}</text>
+      <circle cx="${sx.toFixed(2)}" cy="${sy.toFixed(2)}" r="1.45" fill="${col}" stroke="var(--ground)" stroke-width="0.3"/>
+      <text x="${(sx + 2.0).toFixed(2)}" y="${(sy - 1.5).toFixed(2)}" fill="${col}" font-size="2.5" font-family="var(--figures)" font-stretch="75%" font-weight="700">${sp.id} · ${sp.enabled ? `${sp.amplitude_v.toFixed(1)}V` : "OFF"}</text>
     </g>`;
   }
 
@@ -8366,7 +8386,7 @@ function renderSchematicSvg() {
     const cx = c.position_mm.x, cy = c.position_mm.y;
     const isSel = sel === c.id;
     const st = states[c.id];
-    const stroke = isSel ? "#dc3826" : "#1a1a1a";
+    const stroke = isSel ? "var(--live)" : "var(--ink-2)";
     const sw = isSel ? 0.65 : 0.42;
 
     let sym = "";
@@ -8381,19 +8401,19 @@ function renderSchematicSvg() {
       const lum = Math.min(1.5, st?.luminance ?? 0);
       const fill = c.kind === "led" && lum > 0.08
         ? `rgba(${Math.round(col.r * 255)},${Math.round(col.g * 255)},${Math.round(col.b * 255)},0.75)`
-        : "#ffffff";
+        : "var(--ground)";
       sym = `<polygon class="sch-led-tri" data-led-id="${c.id}" points="${cx - 1.8},${cy - 1.7} ${cx - 1.8},${cy + 1.7} ${cx + 1.8},${cy}" fill="${fill}" stroke="${stroke}" stroke-width="${sw}"/><line x1="${cx + 1.8}" y1="${cy - 1.7}" x2="${cx + 1.8}" y2="${cy + 1.7}" stroke="${stroke}" stroke-width="${sw * 1.3}"/>`;
     } else if (c.kind === "op_amp") {
-      sym = `<polygon points="${cx - 3.2},${cy - 3} ${cx - 3.2},${cy + 3} ${cx + 3.4},${cy}" fill="#ffffff" stroke="${stroke}" stroke-width="${sw}"/>`;
+      sym = `<polygon points="${cx - 3.2},${cy - 3} ${cx - 3.2},${cy + 3} ${cx + 3.4},${cy}" fill="var(--ground)" stroke="${stroke}" stroke-width="${sw}"/>`;
     } else if (c.kind === "switch") {
       const closed = Boolean(c.params.state_active);
-      const swCol = closed ? "#15803d" : "#dc3826";
-      sym = `<line x1="${cx - 3.2}" y1="${cy}" x2="${cx - 1.5}" y2="${cy}" stroke="${stroke}" stroke-width="${sw}"/><line x1="${cx + 1.5}" y1="${cy}" x2="${cx + 3.2}" y2="${cy}" stroke="${stroke}" stroke-width="${sw}"/><circle cx="${cx - 1.5}" cy="${cy}" r="0.55" fill="#ffffff" stroke="${swCol}" stroke-width="${sw}"/><circle cx="${cx + 1.5}" cy="${cy}" r="0.55" fill="#ffffff" stroke="${swCol}" stroke-width="${sw}"/><line x1="${cx - 1.2}" y1="${cy}" x2="${cx + 1.4}" y2="${closed ? cy : cy - 2.2}" stroke="${swCol}" stroke-width="${sw * 1.6}" stroke-linecap="round"/>`;
+      const swCol = closed ? "var(--live)" : "var(--ink-3)";
+      sym = `<line x1="${cx - 3.2}" y1="${cy}" x2="${cx - 1.5}" y2="${cy}" stroke="${stroke}" stroke-width="${sw}"/><line x1="${cx + 1.5}" y1="${cy}" x2="${cx + 3.2}" y2="${cy}" stroke="${stroke}" stroke-width="${sw}"/><circle cx="${cx - 1.5}" cy="${cy}" r="0.55" fill="var(--ground)" stroke="${swCol}" stroke-width="${sw}"/><circle cx="${cx + 1.5}" cy="${cy}" r="0.55" fill="var(--ground)" stroke="${swCol}" stroke-width="${sw}"/><line x1="${cx - 1.2}" y1="${cy}" x2="${cx + 1.4}" y2="${closed ? cy : cy - 2.2}" stroke="${swCol}" stroke-width="${sw * 1.6}" stroke-linecap="round"/>`;
     } else if (c.kind === "voltage_source" || c.kind === "clock") {
-      sym = `<circle cx="${cx}" cy="${cy}" r="3.0" fill="#ffffff" stroke="${stroke}" stroke-width="${sw}"/><text x="${cx}" y="${cy + 0.8}" text-anchor="middle" fill="${stroke}" font-size="1.9" font-family="monospace">${c.kind === "clock" ? "CLK" : "+/-"}</text>`;
+      sym = `<circle cx="${cx}" cy="${cy}" r="3.0" fill="var(--ground)" stroke="${stroke}" stroke-width="${sw}"/><text x="${cx}" y="${cy + 0.8}" text-anchor="middle" fill="${stroke}" font-size="1.9" font-family="var(--figures)" font-stretch="75%">${c.kind === "clock" ? "CLK" : "+/-"}</text>`;
     } else if (c.kind === "mosfet_n" || c.kind === "mosfet_p") {
       // Standard IEEE MOSFET symbol: circle enclosure, insulated gate bar, segmented channel, drain/source leads
-      sym = `<circle cx="${cx}" cy="${cy}" r="3.2" fill="#ffffff" stroke="${stroke}" stroke-width="${sw * 0.8}"/>` +
+      sym = `<circle cx="${cx}" cy="${cy}" r="3.2" fill="var(--ground)" stroke="${stroke}" stroke-width="${sw * 0.8}"/>` +
         `<line x1="${cx - 2.6}" y1="${cy + 1.5}" x2="${cx - 1.1}" y2="${cy + 1.5}" stroke="${stroke}" stroke-width="${sw}"/>` +
         `<line x1="${cx - 1.1}" y1="${cy - 1.8}" x2="${cx - 1.1}" y2="${cy + 1.8}" stroke="${stroke}" stroke-width="${sw * 1.2}"/>` +
         `<line x1="${cx - 0.3}" y1="${cy - 1.9}" x2="${cx - 0.3}" y2="${cy - 0.8}" stroke="${stroke}" stroke-width="${sw * 1.2}"/>` +
@@ -8403,7 +8423,7 @@ function renderSchematicSvg() {
         `<polyline points="${cx - 0.3},${cy + 1.4} ${cx + 1.4},${cy + 1.4} ${cx + 1.4},${cy + 2.6}" fill="none" stroke="${stroke}" stroke-width="${sw}"/>` +
         `<line x1="${cx - 0.3}" y1="${cy}" x2="${cx + 1.4}" y2="${cy}" stroke="${stroke}" stroke-width="${sw * 0.9}"/>`;
     } else if (c.kind === "bjt_npn") {
-      sym = `<circle cx="${cx}" cy="${cy}" r="3.2" fill="#ffffff" stroke="${stroke}" stroke-width="${sw * 0.8}"/>` +
+      sym = `<circle cx="${cx}" cy="${cy}" r="3.2" fill="var(--ground)" stroke="${stroke}" stroke-width="${sw * 0.8}"/>` +
         `<line x1="${cx - 2.6}" y1="${cy}" x2="${cx - 0.9}" y2="${cy}" stroke="${stroke}" stroke-width="${sw}"/>` +
         `<line x1="${cx - 0.9}" y1="${cy - 1.8}" x2="${cx - 0.9}" y2="${cy + 1.8}" stroke="${stroke}" stroke-width="${sw * 1.35}"/>` +
         `<line x1="${cx - 0.9}" y1="${cy - 0.7}" x2="${cx + 1.5}" y2="${cy - 2.3}" stroke="${stroke}" stroke-width="${sw}"/>` +
@@ -8411,17 +8431,17 @@ function renderSchematicSvg() {
     } else if (String(c.kind || "").startsWith("logic_")) {
       const isInv = c.kind === "logic_not" || c.kind === "logic_nand";
       const lbl = String(c.kind).replace("logic_", "").toUpperCase();
-      sym = `<path d="M ${cx - 2.8} ${cy - 2.2} L ${cx + 0.4} ${cy - 2.2} A 2.2 2.2 0 0 1 ${cx + 0.4} ${cy + 2.2} L ${cx - 2.8} ${cy + 2.2} Z" fill="#ffffff" stroke="${stroke}" stroke-width="${sw}"/>` +
-        (isInv ? `<circle cx="${cx + 3.1}" cy="${cy}" r="0.6" fill="#ffffff" stroke="${stroke}" stroke-width="${sw}"/>` : "") +
-        `<text x="${cx - 0.5}" y="${cy + 0.6}" text-anchor="middle" fill="${stroke}" font-size="1.45" font-family="monospace">${lbl}</text>`;
+      sym = `<path d="M ${cx - 2.8} ${cy - 2.2} L ${cx + 0.4} ${cy - 2.2} A 2.2 2.2 0 0 1 ${cx + 0.4} ${cy + 2.2} L ${cx - 2.8} ${cy + 2.2} Z" fill="var(--ground)" stroke="${stroke}" stroke-width="${sw}"/>` +
+        (isInv ? `<circle cx="${cx + 3.1}" cy="${cy}" r="0.6" fill="var(--ground)" stroke="${stroke}" stroke-width="${sw}"/>` : "") +
+        `<text x="${cx - 0.5}" y="${cy + 0.6}" text-anchor="middle" fill="${stroke}" font-size="1.45" font-family="var(--figures)" font-stretch="75%">${lbl}</text>`;
     } else {
-      sym = `<rect x="${cx - 3.4}" y="${cy - 2.4}" width="6.8" height="4.8" rx="0.6" fill="#ffffff" stroke="${stroke}" stroke-width="${sw}"/><text x="${cx}" y="${cy + 0.8}" text-anchor="middle" fill="${stroke}" font-size="1.8" font-family="monospace">${c.id}</text>`;
+      sym = `<rect x="${cx - 3.4}" y="${cy - 2.4}" width="6.8" height="4.8" rx="0.6" fill="var(--ground)" stroke="${stroke}" stroke-width="${sw}"/><text x="${cx}" y="${cy + 0.8}" text-anchor="middle" fill="${stroke}" font-size="1.8" font-family="var(--figures)" font-stretch="75%">${c.id}</text>`;
     }
 
     const isDnp = String(c.metadata?.dnp || "").toLowerCase() === "true";
-    const selRing = isSel ? `<circle cx="${cx}" cy="${cy}" r="5.2" fill="none" stroke="#dc3826" stroke-width="0.45" stroke-dasharray="1.2,0.8"/>` : "";
+    const selRing = isSel ? `<circle cx="${cx}" cy="${cy}" r="5.2" fill="none" stroke="var(--live)" stroke-width="0.45" stroke-dasharray="1.2,0.8"/>` : "";
     const dnpOverlay = isDnp
-      ? `<line x1="${cx - 3.6}" y1="${cy - 2.6}" x2="${cx + 3.6}" y2="${cy + 2.6}" stroke="#dc3826" stroke-width="0.55" stroke-dasharray="1.0,0.6"/><line x1="${cx - 3.6}" y1="${cy + 2.6}" x2="${cx + 3.6}" y2="${cy - 2.6}" stroke="#dc3826" stroke-width="0.55" stroke-dasharray="1.0,0.6"/>`
+      ? `<line x1="${cx - 3.6}" y1="${cy - 2.6}" x2="${cx + 3.6}" y2="${cy + 2.6}" stroke="var(--live)" stroke-width="0.55" stroke-dasharray="1.0,0.6"/><line x1="${cx - 3.6}" y1="${cy + 2.6}" x2="${cx + 3.6}" y2="${cy - 2.6}" stroke="var(--live)" stroke-width="0.55" stroke-dasharray="1.0,0.6"/>`
       : "";
     const currTxt = isDnp ? "DNP" : st ? `${(Math.abs(st.current_a) * 1000).toFixed(0)}mA` : "";
     // Interactive pin pads for 2D Schematic Pin-to-Pin Wiring
@@ -8432,10 +8452,10 @@ function renderSchematicSvg() {
         const px = cx + p.local_position_mm.x * cs - p.local_position_mm.y * sn;
         const py = cy + p.local_position_mm.x * sn + p.local_position_mm.y * cs;
         const isWiringSrc = state.wiringPin && state.wiringPin.compId === c.id && state.wiringPin.pinName === p.name;
-        return `<circle class="sch-pin" data-pin-comp="${c.id}" data-pin-name="${p.name}" cx="${px.toFixed(2)}" cy="${py.toFixed(2)}" r="${isWiringSrc ? 1.25 : 0.85}" fill="${isWiringSrc ? "#dc3826" : "#ffffff"}" stroke="${isWiringSrc ? "#dc3826" : "#1a1a1a"}" stroke-width="0.38" style="cursor:crosshair"><title>Wire ${c.id}.${p.name} (${p.net_name || "unconnected"})</title></circle>`;
+        return `<circle class="sch-pin" data-pin-comp="${c.id}" data-pin-name="${p.name}" cx="${px.toFixed(2)}" cy="${py.toFixed(2)}" r="${isWiringSrc ? 1.25 : 0.85}" fill="${isWiringSrc ? "var(--live)" : "var(--ground)"}" stroke="${isWiringSrc ? "var(--live)" : "var(--ink-2)"}" stroke-width="0.38" style="cursor:crosshair"><title>Wire ${c.id}.${p.name} (${p.net_name || "unconnected"})</title></circle>`;
       })
       .join("");
-    out += `<g data-comp="${c.id}" style="cursor:pointer" opacity="${isDnp ? "0.38" : "1"}">${selRing}${sym}${dnpOverlay}<text x="${cx}" y="${cy - 4.0}" text-anchor="middle" fill="${isSel ? "#dc3826" : "#1a1a1a"}" font-size="2.05" font-family="monospace">${c.id}${isDnp ? " [DNP]" : ""}</text><text class="sch-cur-lbl" data-cur-id="${c.id}" x="${cx}" y="${cy + 5.2}" text-anchor="middle" fill="${isDnp ? "#dc3826" : "#787873"}" font-size="1.7" font-family="monospace">${currTxt}</text></g>${pinDots}`;
+    out += `<g data-comp="${c.id}" style="cursor:pointer" opacity="${isDnp ? "0.38" : "1"}">${selRing}${sym}${dnpOverlay}<text x="${cx}" y="${cy - 4.0}" text-anchor="middle" fill="${isSel ? "var(--live)" : "var(--ink-2)"}" font-size="2.05" font-family="var(--figures)" font-stretch="75%">${c.id}${isDnp ? " [DNP]" : ""}</text><text class="sch-cur-lbl" data-cur-id="${c.id}" x="${cx}" y="${cy + 5.2}" text-anchor="middle" fill="${isDnp ? "var(--fault)" : "var(--ink-3)"}" font-size="1.7" font-family="var(--figures)" font-stretch="75%">${currTxt}</text></g>${pinDots}`;
   }
 
   svg.innerHTML = out;
@@ -8455,7 +8475,7 @@ function renderSchematicSvg() {
         if (!state.wiringPin) {
           state.wiringPin = { compId: cid, pinName: pname };
           renderSchematicSvg();
-          setWhisper(`Wiring from ${cid}.${pname} — click destination pin to connect`);
+          setWhisper(`Wiring from ${cid}.${pname}. Click the pin it should join.`);
         } else {
           const src = state.wiringPin;
           state.wiringPin = null;
@@ -8464,7 +8484,7 @@ function renderSchematicSvg() {
             el("yaml-editor").value = state.engine.export_yaml();
             refreshEngineeringReports();
             renderSchematicSvg();
-            setWhisper(`Wired ${src.compId}.${src.pinName} ↔ ${cid}.${pname} & autorouted`);
+            setWhisper(`Wired ${src.compId}.${src.pinName} ↔ ${cid}.${pname}`);
           } else {
             renderSchematicSvg();
           }
@@ -8502,7 +8522,7 @@ function renderSchematicSvg() {
       el("btn-sch-fit").onclick = () => {
         state.schCam = { cx: 0, cy: 0, zoom: 1.0 };
         applySchematicViewBox();
-        setWhisper("Fit 2D Schematic Sheet");
+        setWhisper("Schematic fitted");
       };
     }
   }
@@ -8524,12 +8544,12 @@ function patchSchematicTelemetryInPlace() {
     const net = trEl.dataset.net;
     if (hlNet && net === hlNet) continue;
     if (state.schColorMode === "layer") continue;
-    let col = "#52524e";
-    if (!net || net.toUpperCase() === "GND") col = "#a3a39e";
+    let col = "var(--ink-3)";
+    if (!net || net.toUpperCase() === "GND") col = "var(--edge)";
     else {
       const v = volts[net] ?? 0;
-      if (v > 4.0) col = "#dc3826";
-      else if (v > 0.2) col = "#1d4ed8";
+      if (v > 4.0) col = "var(--live)";
+      else if (v > 0.2) col = "var(--ink-2)";
     }
     if (trEl.getAttribute("stroke") !== col) trEl.setAttribute("stroke", col);
   }
@@ -8542,7 +8562,7 @@ function patchSchematicTelemetryInPlace() {
     const ec = comp.params?.emission_color || { r: 1, g: 0.4, b: 0.1 };
     const fill = (st?.luminance ?? 0) > 0.08
       ? `rgba(${Math.round(ec.r * 255)},${Math.round(ec.g * 255)},${Math.round(ec.b * 255)},0.75)`
-      : "#ffffff";
+      : "var(--ground)";
     if (ledEl.getAttribute("fill") !== fill) ledEl.setAttribute("fill", fill);
   }
   for (let i = 0; i < state.schCurEls.length; i++) {
@@ -8565,10 +8585,10 @@ async function syncWithConnectGateway() {
     if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
     const data = await resp.json();
     statusEl.textContent = `Synced (${data.circuit?.id || "ok"})`;
-    setWhisper(`Synced with Connect-Go Gateway`);
+    setWhisper(`Saved to the server`);
   } catch (err) {
     statusEl.textContent = `Offline — running locally in WASM`;
-    setWhisper(`Connect-Go offline (local WASM active)`);
+    setWhisper(`No server. Working in this browser.`);
   }
 }
 
@@ -8579,7 +8599,7 @@ function downloadText(filename, content, mime) {
   a.download = filename;
   a.click();
   URL.revokeObjectURL(a.href);
-  setWhisper(`Exported ${filename}`);
+  setWhisper(`Saved ${filename}`);
 }
 
 let whisperTimer = null;
@@ -8610,31 +8630,9 @@ function closeCmdK() {
   el("cmdk-modal").classList.add("hidden");
 }
 
-const CMDK_ICONS = {
-  studio: `<svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.45"><circle cx="8" cy="8" r="4.6"/><path d="M8 1.6v1.6M8 12.8v1.6M1.6 8h1.6M12.8 8h1.6"/></svg>`,
-  stipple: `<svg width="13" height="13" viewBox="0 0 16 16" fill="currentColor"><circle cx="4" cy="4" r="1.2"/><circle cx="8" cy="4" r="1.2"/><circle cx="12" cy="4" r="1.2"/><circle cx="6" cy="8" r="1.35"/><circle cx="10" cy="8" r="1.35"/><circle cx="4" cy="12" r="1.1"/><circle cx="8" cy="12" r="1.1"/><circle cx="12" cy="12" r="1.1"/></svg>`,
-  thermal: `<svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.45"><path d="M8.5 2C8.5 5 5.2 6.2 5.2 9.4a3.3 3.3 0 0 0 6.6 0c0-2-1.4-3.3-1.4-5.2"/><circle cx="8.5" cy="10.2" r="1.1" fill="currentColor" stroke="none"/></svg>`,
-  xray: `<svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><polygon points="8,2.2 14,5.4 8,8.6 2,5.4"/><polyline points="2,8.4 8,11.6 14,8.4"/><polyline points="2,11.2 8,14.2 14,11.2"/></svg>`,
-  blueprint: `<svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><rect x="2.2" y="2.2" width="11.6" height="11.6" rx="1.2"/><path d="M2.2 6.2h11.6M6.2 2.2v11.6"/><circle cx="10.2" cy="10.2" r="1.6"/></svg>`,
-  pcb: `<svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.45"><rect x="2" y="2.5" width="12" height="11" rx="1.4"/><circle cx="5.5" cy="8" r="1.4"/><path d="M6.9 8h3.6l1.5-2"/></svg>`,
-  breadboard: `<svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.35"><rect x="1.8" y="3" width="12.4" height="10" rx="1.2"/><line x1="1.8" y1="8" x2="14.2" y2="8"/><circle cx="5" cy="5.5" r="0.8" fill="currentColor"/><circle cx="8" cy="5.5" r="0.8" fill="currentColor"/><circle cx="11" cy="5.5" r="0.8" fill="currentColor"/><circle cx="5" cy="10.5" r="0.8" fill="currentColor"/><circle cx="8" cy="10.5" r="0.8" fill="currentColor"/><circle cx="11" cy="10.5" r="0.8" fill="currentColor"/></svg>`,
-  perfboard: `<svg width="13" height="13" viewBox="0 0 16 16" fill="currentColor"><circle cx="4" cy="4" r="1.2"/><circle cx="8" cy="4" r="1.2"/><circle cx="12" cy="4" r="1.2"/><circle cx="4" cy="8" r="1.2"/><circle cx="8" cy="8" r="1.2"/><circle cx="12" cy="8" r="1.2"/><circle cx="4" cy="12" r="1.2"/><circle cx="8" cy="12" r="1.2"/><circle cx="12" cy="12" r="1.2"/></svg>`,
-  flex: `<svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M2 10.5c3-5.5 9-5.5 12 0"/><path d="M2 13c3-5.5 9-5.5 12 0" opacity="0.55"/></svg>`,
-  view3d: `<svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.45"><polygon points="8,2 13.5,5.1 13.5,11 8,14 2.5,11 2.5,5.1"/><path d="M8 8v6M8 8l5.5-2.9M8 8L2.5 5.1"/></svg>`,
-  view2d: `<svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.45"><path d="M1.8 8h2.6l1.3-3 2.1 6 2.1-6 1.3 3h3"/></svg>`,
-  split: `<svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.45"><rect x="2" y="2.8" width="12" height="10.4" rx="1.2"/><line x1="8" y1="2.8" x2="8" y2="13.2"/></svg>`,
-  bolt: `<svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><polyline points="9.2,1.8 4.2,8.8 8.2,8.8 6.8,14.2 11.8,7.2 7.8,7.2"/></svg>`,
-  scope: `<svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.45"><rect x="1.8" y="2.8" width="12.4" height="10.4" rx="1.5"/><path d="M3.4 9.5l2.2-4.2 2.4 5.2 2.4-3.8 2.2 2.8"/></svg>`,
-  gear: `<svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><circle cx="8" cy="8" r="2.2"/><path d="M8 1.8v1.7M8 12.5v1.7M1.8 8h1.7M12.5 8h1.7M3.6 3.6l1.2 1.2M11.2 11.2l1.2 1.2M12.4 3.6l-1.2 1.2M4.8 11.2l-1.2 1.2"/></svg>`,
-  gauge: `<svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.45"><path d="M2.5 11.5a5.8 5.8 0 1 1 11 0"/><path d="M8 10.5l3.2-3.8"/><circle cx="8" cy="10.5" r="1" fill="currentColor"/></svg>`,
-  ruler: `<svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.45"><path d="M2.5 11.5L11.5 2.5l2 2-9 9-2-2z"/><path d="M6.2 7.8l1.2 1.2M8.8 5.2l1.2 1.2"/></svg>`,
-  spark: `<svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.45"><path d="M8 2v12M2 8h12M4.2 4.2l7.6 7.6M11.8 4.2l-7.6 7.6"/></svg>`,
-  file: `<svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M4 2h5.5L13 5.5V14H4V2z"/><path d="M9.5 2v3.5H13"/></svg>`,
-  save: `<svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M3 2.5h8.2L13.5 5v8.5H3V2.5z"/><rect x="5.2" y="2.5" width="4.8" height="3.2"/><rect x="5" y="9" width="6" height="4.5"/></svg>`,
-  plus: `<svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><line x1="8" y1="3" x2="8" y2="13"/><line x1="3" y1="8" x2="13" y2="8"/></svg>`,
-  check: `<svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="8" cy="8" r="5.6"/><polyline points="5.5,8.2 7.2,10 10.6,6.3"/></svg>`,
-  cam: `<svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><rect x="2" y="4" width="12" height="9" rx="1.5"/><circle cx="8" cy="8.5" r="2.3"/><path d="M5.5 4l1-1.5h3l1 1.5"/></svg>`,
-};
+const CMDK_ICONS = Object.fromEntries(Object.entries({
+  studio: "sun", stipple: "stipple", thermal: "heat", xray: "layers", blueprint: "drawing", pcb: "pcb", breadboard: "breadboard", perfboard: "perfboard", flex: "flex", view3d: "board", view2d: "schematic", split: "split", bolt: "bolt", scope: "scope", gear: "settings", gauge: "measure", ruler: "measure", spark: "fit", file: "file", save: "import", plus: "plus", check: "check", cam: "board",
+}).map(([k, name]) => [k, icon(name, { size: 15 })]));
 
 function buildCmdKCatalog() {
   const items = [];
@@ -8642,45 +8640,41 @@ function buildCmdKCatalog() {
   const actProj = getActiveProject();
   items.push(
     {
-      group: "Projects & Circuits",
+      group: "Projects",
       tag: "NEW PROJECT",
       icon: "plus",
-      title: "Create New Project…",
-      sub: "Start a blank project or initialize with the default 10-circuit hardware library",
-      desc: "Opens the New Hardware Project dialog where you can bootstrap a clean blank project or initialize one pre-seeded with the 10 reference circuits.",
+      title: "New project…",
+      sub: "Start empty, or with the example boards",
       keywords: "new project create workspace blank default library initialize",
       badge: "+ PROJ",
       run: () => openNewProjectModal("blank"),
     },
     {
-      group: "Projects & Circuits",
+      group: "Projects",
       tag: "NEW PROJECT",
       icon: "plus",
-      title: "Initialize New Project with Default Circuit Library (10 Circuits)",
-      sub: "Create a fresh project pre-populated with all 10 OpenCircuit reference hardware topologies",
-      desc: "Bootstraps a brand-new project pre-loaded with MOSFET Driver, RLC Op-Amp, Buck Converter, CMOS Logic, Breadboard, and 5 more circuits.",
+      title: "New project with the examples",
+      sub: "Ten boards to learn from and change",
       keywords: "new project default library 10 circuits initialize template seed",
       badge: "10×",
       run: () => openNewProjectModal("default_library"),
     },
     {
-      group: "Projects & Circuits",
+      group: "Projects",
       tag: "NEW CIRCUIT",
       icon: "plus",
-      title: `Bootstrap New Circuit in "${actProj?.name || "Project"}"…`,
-      sub: "Add a blank PCB, breadboard, perfboard, flex FPC, reference starter, or imported file",
-      desc: "Creates and registers a new circuit inside the active project without leaving the core view.",
+      title: `New board in ${actProj?.name || "this project"}…`,
+      sub: "Empty, from an example, or from a file",
       keywords: "bootstrap new circuit add board pcb breadboard template under project",
       badge: "+ CIR",
       run: () => openNewCircuitModal("blank"),
     },
     {
-      group: "Projects & Circuits",
+      group: "Projects",
       tag: "PROJECT",
       icon: "file",
-      title: `Seed Default Library (10 Circuits) into "${actProj?.name || "Project"}"`,
-      sub: "Append any missing reference topologies into the current project",
-      desc: "Adds the 10 built-in OpenCircuit reference circuits into your currently active project.",
+      title: `Add the examples to ${actProj?.name || "this project"}`,
+      sub: "Only the ones it doesn't have yet",
       keywords: "seed default library import circuits append project",
       badge: "SEED",
       run: () => seedDefaultLibraryIntoActiveProject(),
@@ -8692,7 +8686,6 @@ function buildCmdKCatalog() {
       tag: (cir.style || "pcb").toUpperCase(),
       title: cir.name,
       sub: `${cir.partsCount || 0} parts · ${cir.widthMm || 96}×${cir.heightMm || 64}mm`,
-      desc: `Switch to circuit "${cir.name}" inside project "${actProj.name}" (auto-saving any edits to the current circuit first).`,
       keywords: `circuit switch project ${cir.name} ${cir.style} ${actProj.name}`,
       badge: cir.id === state.activeCircuitEntryId ? "ACTIVE" : "OPEN",
       run: () => openProjectCircuit(cir.id),
@@ -8701,11 +8694,10 @@ function buildCmdKCatalog() {
   for (const p of state.projects) {
     if (p.id === actProj?.id) continue;
     items.push({
-      group: "Switch Project",
+      group: "Other projects",
       tag: "PROJECT",
-      title: `Switch Project → ${p.name}`,
-      sub: `${p.circuits.length} circuits · ${p.description || "Local Workspace"}`,
-      desc: `Saves your current circuit and opens project "${p.name}".`,
+      title: p.name,
+      sub: `Project, ${p.circuits.length} boards`,
       keywords: `switch project open workspace ${p.name}`,
       badge: `${p.circuits.length}`,
       run: () => switchToProject(p.id),
@@ -8716,12 +8708,11 @@ function buildCmdKCatalog() {
   for (const sw of (state.circuit?.components || []).filter((c) => c.kind === "switch")) {
     const on = Boolean(sw.params.state_active);
     items.push({
-      group: "Live Switches",
+      group: "Switches",
       tag: "SWITCH",
       iconImg: componentThumbSrc("switch"),
-      title: `Toggle ${sw.id} · ${sw.label}`,
-      sub: on ? "Currently CLOSED (ON) → click to OPEN" : "Currently OPEN (OFF) → click to CLOSE",
-      desc: `Live SPST tactile switch (${sw.id}). Toggles contact resistance between 0.05Ω (CLOSED) and 1GΩ (OPEN) in the real-time MNA solver.`,
+      title: `${on ? "Open" : "Close"} ${sw.id}, ${sw.label}`,
+      sub: on ? "It is closed now" : "It is open now",
       keywords: `switch toggle button ${sw.id} ${sw.label} ${on ? "closed on" : "open off"}`,
       badge: on ? "ON" : "OFF",
       run: () => toggleLiveSwitch(sw.id),
@@ -8730,186 +8721,168 @@ function buildCmdKCatalog() {
   // 1b. Circuit Performance Lab, Scope Bench, Impedance Calculator & MCP API Connect
   items.push(
     {
-      group: "Performance & Characterization",
+      group: "Measure",
       tag: "PERF LAB",
-      title: "Open Circuit Performance & Experiment Lab",
-      sub: "Health scorecard, A/B Baseline Diff, Power/Thermal Waterfall, AC Bode & Insights",
-      desc: "Analyze holistic circuit efficiency, sorted component dissipation & thermal headroom, small-signal AC Bode bandwidth & phase margin, and live A/B Experiment comparisons.",
+      title: "Performance",
+      sub: "Where the power goes, how hot it gets, and A against B",
       keywords: "perf performance efficiency power budget thermal bode experiment baseline compare ab insights",
       badge: "PERF",
       run: () => openBoardInspectorTab("perf"),
     },
     {
-      group: "Performance & Characterization",
+      group: "Measure",
       tag: "BENCH",
-      title: "Toggle Multi-Channel Logic & Analog Scope Bench",
-      sub: "Watch up to 4 synchronized live circuit nets stacked at the bottom of the canvas",
-      desc: "Simultaneous 4-channel oscilloscope & logic trace bench displaying live voltage waveforms and peak-to-peak readouts across multiple nets.",
+      title: "Four channel scope",
+      sub: "Watch up to four nets along the bottom",
       keywords: "scope bench logic analyzer multi channel waveform oscilloscope trace nets",
       badge: "S",
       run: () => toggleScopeBench(),
     },
     {
-      group: "Altium EDA Tools",
+      group: "Board tools",
       tag: "IPC-2141",
-      title: "IPC-2141 Controlled Impedance Calculator",
-      sub: "Microstrip / Stripline Z₀, differential Z_diff, 50Ω width solver & IPC-2221 ampacity",
-      desc: "Interactive Altium-grade controlled impedance calculator for FR4 microstrip and stripline stackups.",
+      title: "Impedance calculator",
+      sub: "Trace width for a target impedance, on FR4",
       keywords: "impedance ipc2141 microstrip stripline z0 zdiff 50 ohm calculator stackup",
       badge: "50Ω",
       run: () => openBoardInspectorTab("nets"),
     },
     {
-      group: "Performance & Characterization",
+      group: "Measure",
       tag: "SIGN-OFF",
-      title: "Engineering Design Sign-Off & Fabrication Dossier",
-      sub: "6-gate release checklist (Electrical, Thermal, EMC, DRC, BOM, CAM) + Markdown export",
-      desc: "Run a full Altium 365-style fabrication sign-off review and export a clean Markdown engineering dossier (design_review.md).",
+      title: "Sign-off",
+      sub: "Every check in one place, with a report to save",
       keywords: "review signoff dossier release fab checklist markdown report gate",
       badge: "FAB",
       run: () => openDesignReviewModal(),
     },
     {
-      group: "Altium EDA Tools",
+      group: "Board tools",
       tag: "MECH",
-      title: "Add 4× M3 Plated Corner Mounting Holes",
-      sub: "Place Ø3.2mm ENIG-ringed corner mounting holes & verify DFM-302 clearances",
-      desc: "Adds symmetric M3 plated corner mounting holes to the PCB, 3D WebGPU mesh, 2D schematic, and Excellon drill output.",
+      title: "Add four M3 mounting holes",
+      sub: "One in each corner, 3.2 mm",
       keywords: "mounting holes m3 m2 drill mechanical dfm-302 corner standoffs",
       badge: "M3",
       run: () => addBoardCornerMountingHolesUi("M3"),
     },
     {
-      group: "Altium EDA Tools",
+      group: "Board tools",
       tag: "RF KO",
-      title: "Add RF Antenna Keepout Zone (DRC-301)",
-      sub: "Drop a 3D hatched RF antenna keepout region & enforce DRC-301 copper/courtyard exclusion",
-      desc: "Creates an Altium-style RF antenna keepout zone on the board edge and runs live DRC-301 violation detection.",
+      title: "Add an antenna keepout",
+      sub: "Keeps copper and parts away from an antenna",
       keywords: "keepout rf antenna copper exclusion drc-301 hatch zone ble wifi",
       badge: "RF",
       run: () => addBoardKeepoutZoneUi("rf_antenna"),
     },
     {
-      group: "API & AI Integration",
+      group: "Agents",
       tag: "MCP / API",
-      title: "OpenCircuit MCP Server, REST API & OpenAPI 3.1",
-      sub: "25 Rust stdio MCP tools, Connect-Go POST /mcp, live SSE sync & tool runner",
-      desc: "Connect AI agents (Claude Desktop, Cursor, Antigravity) via Model Context Protocol or stream live AI hardware edits into the 3D WebGPU Studio.",
+      title: "Agents and API",
+      sub: "Let an agent work on this board, or call the API",
       keywords: "mcp api rest openapi connect grpc agent claude cursor tools jsonrpc live sync",
       badge: "MCP",
       run: () => openMcpModal(),
     },
     {
-      group: "API & AI Integration",
+      group: "Agents",
       tag: "LIVE SYNC",
-      title: "Toggle Live Bidirectional MCP ↔ 3D Studio Sync",
-      sub: "Stream AI agent MCP tool edits in real time into the 3D WebGPU PCB via :8080 SSE",
-      desc: "Subscribes to /collab/stream?room=studio-live so any mutating MCP call immediately updates the live 3D board without resetting camera framing.",
+      title: "Follow my agent",
+      sub: "Show an agent's changes here as it makes them",
       keywords: "live sync sse mcp agent realtime bidirectional stream collab",
       badge: "SSE",
       run: () => toggleMcpLiveSync(),
     },
     {
-      group: "Manufacturing, Print Packs & CAD Interchange",
+      group: "Files",
       tag: "RS-274X",
-      title: "Inspect RS-274X Gerbers & Excellon Drills (2D Viewer)",
-      sub: "Interactive copper, mask, silkscreen, paste, outline & drill hit viewer with mm cursor",
-      desc: "Parse and visually inspect every exported RS-274X Gerber layer and Excellon drill file with Top/Bottom/All presets before releasing to fabrication.",
+      title: "Look at the Gerbers",
+      sub: "Every copper, mask, print, outline and drill file, drawn as exported",
       keywords: "gerber viewer rs274x excellon drill cam copper mask silkscreen inspect fab",
       badge: "CAM",
       run: () => openGerberViewerModal(),
     },
     {
-      group: "Manufacturing, Print Packs & CAD Interchange",
+      group: "Files",
       tag: "PDF PACK",
-      title: "Export 3-Page ISO-32000 Print Pack (.PDF)",
-      sub: "Sheet 1 Electrical Schematic + Sheet 2 PCB Assembly + Sheet 3 BOM & RFC-8785 Provenance",
-      desc: "Generate a deterministic, print-ready 3-page vector PDF engineering dossier with zero external dependencies.",
+      title: "Save the print pack",
+      sub: "Schematic, assembly drawing and parts list in one PDF",
       keywords: "pdf print pack schematic assembly bom provenance export drawing iso32000",
       badge: "PDF",
       run: () => el("btn-export-printpack-pdf")?.click(),
     },
     {
-      group: "Manufacturing, Print Packs & CAD Interchange",
-      tag: "iBOM",
-      title: "Export Interactive HTML BOM (.ibom.html)",
-      sub: "Standalone offline hand-soldering checklist with clickable PCB cross-highlighting & flip",
-      desc: "Generate a single self-contained HTML Interactive BOM with localStorage placement tracking, LCSC/DigiKey SKUs, and RFC-8785 provenance.",
-      keywords: "ibom interactive bom html soldering assembly checklist bench export",
-      badge: "BOM",
+      group: "Files",
+      tag: "HTML",
+      title: "Save the interactive parts list",
+      sub: "One offline page for the workbench: tick parts off, and see where each one goes",
+      keywords: "ibom interactive bom html soldering assembly checklist bench export parts list",
+      badge: "HTML",
       run: () => el("btn-export-ibom")?.click(),
     },
     {
-      group: "Manufacturing, Print Packs & CAD Interchange",
+      group: "Files",
       tag: "SVG",
-      title: "Export ISO-7200 Electrical Schematic Sheet (.SVG)",
-      sub: "IEEE/IEC vector symbols, orthogonal Manhattan nets, GND forks & Netlist Directory",
-      desc: "Download a deterministic ISO A3 landscape electrical schematic vector sheet with RFC-8785 title block.",
+      title: "Save the schematic sheet",
+      sub: "One A3 page, as SVG",
       keywords: "schematic svg drawing ieee iec print sheet vector netlist export",
       badge: "SCH",
       run: () => el("btn-export-schematic-svg")?.click(),
     },
     {
-      group: "Manufacturing, Print Packs & CAD Interchange",
+      group: "Files",
       tag: "SVG",
-      title: "Export ISO-7200 Production Assembly Drawing (.SVG)",
-      sub: "Dimensioned PCB outline, multi-layer traces, courtyards, Pin-1 dots, DNP & BOM legend",
-      desc: "Download a deterministic ISO A3 landscape PCB assembly & fabrication vector drawing.",
+      title: "Save the assembly drawing",
+      sub: "Outline, parts and pin 1 marks on one A3 page, as SVG",
       keywords: "assembly svg drawing pcb fabrication courtyard dnp bom print export",
       badge: "ASM",
       run: () => el("btn-export-assembly-svg")?.click(),
     },
     {
-      group: "Manufacturing, Print Packs & CAD Interchange",
+      group: "Files",
       tag: "KICAD",
-      title: "Export KiCad 8/9 Schematic (.kicad_sch)",
-      sub: "Deterministic S-expression schematic with lib_symbols, wires, labels & MPN/DNP",
-      desc: "Export the active OpenCircuit design natively to KiCad 8/9 schematic format (bidirectional round-trip).",
+      title: "Save a KiCad schematic",
+      sub: "For KiCad 8 and 9",
       keywords: "kicad kicad_sch schematic export sexpr interop cad",
       badge: "SCH",
       run: () => el("btn-export-kicad-sch")?.click(),
     },
     {
-      group: "Manufacturing, Print Packs & CAD Interchange",
+      group: "Files",
       tag: "KICAD",
-      title: "Export KiCad 8/9 PCB Layout (.kicad_pcb)",
-      sub: "Deterministic 4L board with Edge.Cuts, footprints, pads, traces, vias & keepouts",
-      desc: "Export the active OpenCircuit board natively to KiCad 8/9 PCB layout format (round-trips through import_kicad_pcb).",
+      title: "Save a KiCad board",
+      sub: "For KiCad 8 and 9",
       keywords: "kicad kicad_pcb pcb layout board export sexpr interop cad",
       badge: "PCB",
       run: () => el("btn-export-kicad-pcb")?.click(),
     },
     {
-      group: "Manufacturing, Print Packs & CAD Interchange",
+      group: "Files",
       tag: "SPICE",
-      title: "Export Hierarchical SPICE Subcircuit (.SUBCKT)",
-      sub: "LTspice/ngspice .SUBCKT module with connector ports & silicon .MODEL cards",
-      desc: "Export the active circuit as a reusable hierarchical SPICE .SUBCKT block ready for external simulation.",
+      title: "Save a SPICE block",
+      sub: "To reuse in LTspice or ngspice",
       keywords: "spice subckt netlist cir ltspice ngspice export hierarchical",
       badge: "SUB",
       run: () => el("btn-export-spice-subckt")?.click(),
     },
     {
-      group: "Manufacturing, Print Packs & CAD Interchange",
+      group: "Files",
       tag: "SPICE",
-      title: "Import Sample SPICE .SUBCKT Into Live 3D PCB",
-      sub: "Parse 2nd-order RC filter + LED .SUBCKT into a live autorouted & simulatable board",
-      desc: "Demonstrates end-to-end SPICE .SUBCKT import with J_PORT connector generation, DFT testpoints, and autorouting.",
+      title: "Open the SPICE example",
+      sub: "A small filter, turned into a board",
       keywords: "spice subckt import sample cir netlist ltspice ngspice",
       badge: "IMP",
       run: () => {
         if (!state.engine?.sample_spice_subckt || !state.engine?.import_spice_subckt_json) return;
         const rep = JSON.parse(state.engine.import_spice_subckt_json(state.engine.sample_spice_subckt()));
         refreshCircuitState(true);
-        setWhisper(`Imported SPICE .SUBCKT ${rep.name} (${rep.component_count} elements · ${rep.ports.length} ports)`);
+        setWhisper(`Opened ${rep.name}: ${rep.component_count} parts, ${rep.ports.length} ports`);
       },
     },
     {
-      group: "Multi-Board Systems (Pillar 10)",
+      group: "Two boards",
       tag: "SYSTEM 3D",
-      title: "Enter 3D Multi-Board Stacked System View (SYS-501..504)",
-      sub: "Stacked mezzanine PCBs on M3 standoffs, 3D Bezier cables, enclosure fit & thermal coupling",
-      desc: "Compiles and verifies a multi-board opencircuit_system: v1 assembly against SYS-501..504 and launches the interactive 3D system viewport with click-picking.",
+      title: "Two boards together",
+      sub: "See how they stack, connect and heat each other",
       keywords: "system multiboard stacked mezzanine 3d harness cable enclosure sys-501 sys-502 sys-503 sys-504",
       badge: "SYS",
       run: () => {
@@ -8918,31 +8891,28 @@ function buildCmdKCatalog() {
       },
     },
     {
-      group: "Multi-Board Systems (Pillar 10)",
+      group: "Two boards",
       tag: "RELEASE",
-      title: "Export Multi-Board System Release Bundle (.ZIP)",
-      sub: "45-file deterministic PKZIP (per-board CAM, PDF, SVGs, KiCad, SPICE, STEP, Dossier & SHA256SUMS)",
-      desc: "Package the entire multi-board hardware system into a cryptographically audited release archive.",
+      title: "Save the two board release pack",
+      sub: "Every file for both boards, with checksums",
       keywords: "system release zip bundle sha256sums cam step dossier multiboard export",
       badge: "ZIP",
       run: () => el("btn-sys-export-zip")?.click(),
     },
     {
-      group: "Multi-Board Systems (Pillar 10)",
+      group: "Two boards",
       tag: "SPICE SYS",
-      title: "Export Multi-Board System SPICE Netlist (.CIR)",
-      sub: "Per-board .SUBCKT blocks linked by temperature-adjusted ASTM B258 harness resistors",
-      desc: "Download a complete multi-board hierarchical SPICE .cir netlist modeling cross-board cable IR drop.",
+      title: "Save the two board netlist",
+      sub: "Both boards and the cable between them",
       keywords: "system spice cir netlist subckt harness resistor astm multiboard export",
       badge: "CIR",
       run: () => el("btn-sys-export-spice")?.click(),
     },
     {
-      group: "Multi-Board Systems (Pillar 10)",
+      group: "Two boards",
       tag: "MCAD",
-      title: "Export Multi-Board Mechanical Assembly (.STEP AP214)",
-      sub: "Combined ISO-10303-21 STEP solid assembly of all PCBs, parts, connectors & M3 standoffs",
-      desc: "Download the multi-board mechanical assembly as a single STEP AP214 file for SolidWorks, Fusion 360, or FreeCAD.",
+      title: "Save the two board STEP model",
+      sub: "Boards, parts and standoffs as solids",
       keywords: "system step ap214 mcad 3d mechanical assembly standoffs export multiboard",
       badge: "STP",
       run: () => el("btn-sys-export-step")?.click(),
@@ -8954,12 +8924,11 @@ function buildCmdKCatalog() {
     const ma = st ? `${(Math.abs(st.current_a) * 1000).toFixed(1)}mA` : "";
     const tc = st ? `${st.temperature_c.toFixed(0)}°C` : "";
     items.push({
-      group: "Inspect Component (DSO)",
+      group: "Parts on this board",
       tag: "DSO PROBE",
       iconImg: componentThumbSrc(c.kind),
-      title: `${c.id} · ${c.label}`,
-      sub: `${c.kind.replace("_", " ")} · ${c.part_number}${ma ? ` · ${ma}` : ""}`,
-      desc: `Probe ${c.id} (${c.part_number}) in the live dual-trace DSO oscilloscope, Hann FFT spectrum analyzer, and device characteristic curve${tc ? ` (currently ${tc})` : ""}.`,
+      title: `${c.id}  ${c.label}`,
+      sub: `${c.kind.replace("_", " ")}, ${c.part_number}${ma ? `, ${ma}` : ""}`,
       keywords: `${c.id} ${c.label} ${c.kind} ${c.part_number} dso scope probe waveform fft`,
       badge: "DSO",
       run: () => openComponentDso(c.id),
@@ -8970,8 +8939,8 @@ function buildCmdKCatalog() {
     [
       "studio_pbr",
       "studio",
-      "Studio PBR",
-      "Photorealistic Cook-Torrance PBR + optical bloom",
+      "Studio",
+      "Lit like a photograph",
       "Cook-Torrance physically based lighting with satin solder mask, metallic copper & leads, optical LED bloom, and animated electron streamlines.",
       "pbr realistic bloom default lighting shader 3d",
       "1",
@@ -8979,8 +8948,8 @@ function buildCmdKCatalog() {
     [
       "monograph_stipple",
       "stipple",
-      "Monograph Stipple",
-      "High-contrast editorial ink & halftone screen",
+      "Stipple",
+      "Ink dots, for print",
       "Editorial high-contrast ink & halftone stipple shading modeled after classic technical electronics monographs and archival prints.",
       "stipple halftone dither ink monochrome paper editorial",
       "2",
@@ -8988,8 +8957,8 @@ function buildCmdKCatalog() {
     [
       "thermal_vision",
       "thermal",
-      "Thermal Infrared",
-      "Real-time blackbody IR heat plume camera",
+      "Heat",
+      "How hot each part is running",
       "Real-time blackbody IR camera highlighting self-heating MOSFETs, power shunts, LEDs, and coupled 3D thermal plumes.",
       "thermal heat temperature infrared ir blackbody hot hotspot",
       "3",
@@ -8997,8 +8966,8 @@ function buildCmdKCatalog() {
     [
       "xray_copper",
       "xray",
-      "X-Ray Copper",
-      "Translucent FR4 revealing internal copper & vias",
+      "Copper",
+      "See every layer through the board",
       "Translucent FR4 substrate revealing internal copper routing, bottom-layer tracks, plated vias, and live current density.",
       "xray see through copper tracks layers internal routing vias",
       "4",
@@ -9006,8 +8975,8 @@ function buildCmdKCatalog() {
     [
       "technical_blueprint",
       "blueprint",
-      "Technical Blueprint",
-      "Orthographic cyanotype CAD drafting projection",
+      "Drawing",
+      "Outlines only",
       "Cyanotype architectural CAD projection with crisp silhouette contours and coordinate axis reference lines.",
       "blueprint cyanotype drafting cad schematic orthographic wireframe",
       "5",
@@ -9015,12 +8984,11 @@ function buildCmdKCatalog() {
   ];
   for (const [mId, icon, name, sub, desc, keywords, kbd] of modes) {
     items.push({
-      group: "Render Shaders",
+      group: "Looks",
       tag: "RENDER SHADER",
       icon,
       title: name,
       sub,
-      desc,
       keywords: `shader mode view render ${keywords}`,
       kbd,
       badge: "GPU",
@@ -9031,124 +8999,114 @@ function buildCmdKCatalog() {
   // 4. EMC / Noise, EMI & Fault Injection Actions
   items.push(
     {
-      group: "EMC · Noise & Fault Injection",
+      group: "Noise",
       tag: "EMC LAB",
       icon: "bolt",
-      title: "Open EMC / Noise & EMI Bench",
-      sub: "Thermal noise, radiated EMI/RFI, rail ripple, brownout & ESD",
-      desc: "Inject real Johnson–Nyquist thermal noise, radiated EMI carriers, power-rail switching ripple, brownout sag, and ESD impulses directly into the Rust MNA solver.",
+      title: "Noise bench",
+      sub: "Heat noise, interference, ripple, supply dips and static",
       keywords: "emc emi rfi noise thermal johnson nyquist ripple brownout sag fault tolerance interference",
       badge: "EMC",
       run: () => el("btn-emc-pill")?.click(),
     },
     {
-      group: "EMC · Noise & Fault Injection",
+      group: "Noise",
       tag: "IEC 61000-4-2",
       icon: "bolt",
-      title: "Fire IEC +4.5V ESD Transient Spike",
-      sub: "Inject damped positive ringing surge (pair with Single DSO!)",
-      desc: "Fires a damped oscillatory +4.5V ESD/EFT transient impulse onto the active signal net inside the MNA physics solver to test noise immunity and Single-Shot trigger capture.",
+      title: "Static shock, +4.5 V",
+      sub: "One damped spike into the net you are watching",
       keywords: "esd eft glitch spike surge impulse transient shock static capture trigger",
       badge: "+ESD",
       run: () => fireEsdPulse(4.5),
     },
     {
-      group: "EMC · Noise & Fault Injection",
+      group: "Noise",
       tag: "IEC 61000-4-2",
       icon: "bolt",
-      title: "Fire IEC -4.5V ESD Transient Spike",
-      sub: "Inject negative ringing surge to test clamping & margins",
-      desc: "Fires a damped oscillatory -4.5V negative transient spike onto the signal net to test reverse diode clamping and noise margin.",
+      title: "Static shock, −4.5 V",
+      sub: "The same spike, the other way round",
       keywords: "esd negative eft glitch spike reverse surge transient",
       badge: "-ESD",
       run: () => fireEsdPulse(-4.5),
     },
     {
-      group: "EMC · Noise & Fault Injection",
+      group: "Noise",
       tag: "EMC PROFILE",
       icon: "bolt",
-      title: "EMC Preset: 60Hz Mains Hum + Thermal Noise",
-      sub: "0.75V 60Hz radiated EMI · 18mV Johnson noise · 0.25Vpp ripple",
-      desc: "Simulates unshielded benchtop 60Hz AC mains hum coupling onto high-impedance nodes along with subtle resistor thermal noise.",
+      title: "60 Hz mains hum",
+      sub: "What an unshielded bench picks up",
       keywords: "hum mains 60hz 50hz ac interference emi noise preset",
       badge: "60Hz",
       run: () => {
         applyEmcPatch({ thermal_noise_mv_rms: 18, emi_amplitude_v: 0.75, emi_freq_hz: 60, rail_ripple_vpp: 0.25, supply_sag_pct: 0 }, "hum");
-        setWhisper("EMC Profile: 60Hz Mains Hum active");
+        setWhisper("60 Hz mains hum is on");
       },
     },
     {
-      group: "EMC · Noise & Fault Injection",
+      group: "Noise",
       tag: "EMC PROFILE",
       icon: "bolt",
-      title: "EMC Preset: Harsh EMI Storm (Stress Test)",
-      sub: "2.1V 800Hz RFI · 145mV thermal noise · 1.2Vpp ripple · 8% sag",
-      desc: "Heavy industrial EMC stress profile injecting broadband thermal noise, high-frequency RFI carrier bursts, and rail ripple to verify circuit noise tolerance.",
+      title: "Heavy interference",
+      sub: "A workshop full of motors",
       keywords: "emi storm stress rfi harsh noise tolerance interference",
       badge: "STORM",
       run: () => {
         applyEmcPatch({ thermal_noise_mv_rms: 145, emi_amplitude_v: 2.1, emi_freq_hz: 800, rail_ripple_vpp: 1.2, supply_sag_pct: 8 }, "storm");
-        setWhisper("EMC Profile: EMI Storm active");
+        setWhisper("Heavy interference is on");
       },
     },
     {
-      group: "EMC · Noise & Fault Injection",
+      group: "Noise",
       tag: "POWER INTEGRITY",
       icon: "bolt",
-      title: "EMC Preset: Supply Brownout Sag (-25%)",
-      sub: "Drop DC power rails by 25% to stress MOSFET/CMOS thresholds",
-      desc: "Simulates battery depletion or power-rail brownout sag to observe gate-drive starvation, LED dimming, and CMOS logic threshold collapse.",
+      title: "Supply dips by 25%",
+      sub: "A tired battery, or a long cable",
       keywords: "brownout sag undervoltage drop power supply battery low",
       badge: "-25%",
       run: () => {
         applyEmcPatch({ thermal_noise_mv_rms: 24, emi_amplitude_v: 0.2, emi_freq_hz: 60, rail_ripple_vpp: 0.4, supply_sag_pct: 25 }, "brownout");
-        setWhisper("EMC Profile: 25% Brownout Sag active");
+        setWhisper("Supply dips by 25%");
       },
     },
     {
-      group: "EMC · Noise & Fault Injection",
+      group: "Noise",
       tag: "EMC PROFILE",
       icon: "check",
-      title: "EMC Reset: Clean Ideal Lab Bench",
-      sub: "Zero thermal noise, EMI, ripple & brownout sag",
-      desc: "Disables all active noise, EMI, ripple, and brownout fault injection to return the MNA solver to clean ideal conditions.",
+      title: "Quiet bench",
+      sub: "Turn all noise off",
       keywords: "clean reset clear noise off emi off ideal",
       badge: "CLEAN",
       run: () => el("btn-emc-clean")?.click(),
     },
     {
-      group: "EMC · Noise & Fault Injection",
+      group: "Noise",
       tag: "SPATIAL EMC",
       icon: "bolt",
-      title: "Drop Localized Noise Spot on Board",
-      sub: "Click any PCB/breadboard coordinate to place an EMI or thermal near-field beacon",
-      desc: "Activates spatial noise probe placement mode so you can click arbitrary spots on the board and observe distance-attenuated coupling into nearby traces.",
+      title: "Place a noise source",
+      sub: "Click a spot and see what it reaches",
       keywords: "spatial noise spot emi radiator thermal hotspot click board place",
       badge: "N",
       kbd: "N",
       run: () => {
         setActiveTool("noise");
-        setWhisper("Spatial Noise mode — click anywhere on the board to drop a localized EMI/thermal beacon");
+        setWhisper("Noise: click the board to place a source");
       },
     },
     {
-      group: "EMC · Noise & Fault Injection",
+      group: "Noise",
       tag: "SPATIAL EMC",
       icon: "bolt",
-      title: "Scatter 3 Random Board Noise Spots",
-      sub: "Place 3 randomized EMI, thermal & ground-bounce beacons across the circuit",
-      desc: "Instantly scatters three localized near-field disturbances across random coordinates of the board to stress-test trace noise immunity in real time.",
+      title: "Place three noise sources",
+      sub: "At random, to see what is sensitive",
       keywords: "random noise scatter spots board emi stress test traces",
       badge: "3×",
       run: () => scatterRandomSpatialNoise(3),
     },
     ...Object.entries(NOISE_META).map(([kind, m]) => ({
-      group: "EMC · Noise & Fault Injection",
+      group: "Noise",
       tag: "NOISE COMPONENT",
       icon: "bolt",
       title: `Add Noise Component: ${m.full}`,
-      sub: `Movable & configurable board component (${m.sub}, r${m.defaultRad}mm)`,
-      desc: `Places a movable ${m.full} component onto the board, lists it in the left Components outliner, and opens its live inspector to tune amplitude, radius & frequency.`,
+      sub: `Reaches ${m.defaultRad} mm`,
       keywords: `add noise component ${kind} ${m.label} ${m.full} emitter movable`,
       badge: "+ PART",
       run: () => addNoiseComponent(kind),
@@ -9156,7 +9114,7 @@ function buildCmdKCatalog() {
     ...(state.circuit?.spatial_noise_probes || []).map((p) => {
       const m = NOISE_META[p.kind] || NOISE_META.emi_radiator;
       return {
-        group: "Inspect Component (DSO)",
+        group: "Parts on this board",
         tag: "NOISE COMPONENT",
         icon: "bolt",
         title: `Configure ${p.id} — ${m.full}`,
@@ -9168,41 +9126,38 @@ function buildCmdKCatalog() {
       };
     }),
     {
-      group: "EMC · Noise & Fault Injection",
+      group: "Noise",
       tag: "COMPONENT VAULT",
       icon: "parts",
-      title: "Open 100-Component Hardware Vault & Datasheets",
-      sub: "ESP32, RP2040, STM32, MOSFETs, Op-Amps, Sensors & Passives with ±% tolerances",
-      desc: "Browse 100 real-world components normalized into OpenCircuit v1 YAML with absolute maximum ratings, ±3σ process tolerances, tempco, ESD ratings & pinouts.",
+      title: "Part library",
+      sub: "Real parts with their ratings, pins and tolerances",
       keywords: "vault catalog 100 components library datasheet tolerance esp32 stm32 rp2040",
       badge: "VAULT",
       kbd: "B",
       run: () => openCatalogModal(null, null, "vault"),
     },
     {
-      group: "EMC · Noise & Fault Injection",
+      group: "Noise",
       tag: "SPEC FORGE",
       icon: "parts",
-      title: "Spec Forge: Auto-Process Datasheet → OpenCircuit Spec",
-      sub: "Paste PDF datasheet text or vendor JSON/YAML dataspec → validate & render in 3D",
-      desc: "Converts raw manufacturer datasheets or semi-structured vendor JSON/YAML dataspecs into 12-check validated ocspec/v1 component specs with parametric 3D rendering.",
+      title: "Make a part from a datasheet",
+      sub: "Paste its text and check what was read",
       keywords: "datasheet ingest auto process dataspec spec forge yaml json custom component",
       badge: "INGEST",
       run: () => openCatalogModal(null, null, "forge"),
     },
     {
-      group: "Viewport & Platforms",
+      group: "View and board type",
       tag: "CAMERA",
       icon: "view3d",
-      title: "3D Orbit / Tilt Camera Mode",
-      sub: "Smoothly swivel & tilt around the active board area",
-      desc: "Switch left-drag to 3D orbital rotation around the board target (or right-drag / Option+drag anytime while keeping left-drag as smooth 1:1 board pan).",
+      title: "Orbit",
+      sub: "Drag to turn the board. Right drag always does.",
       keywords: "orbit rotate swivel tilt 3d camera drag pan",
       badge: "ORBIT",
       kbd: "O",
       run: () => {
         setActiveTool("orbit");
-        setWhisper("3D Orbit mode — drag smoothly to tilt & swivel camera");
+        setWhisper("Orbit: drag to turn the board");
       },
     },
   );
@@ -9210,12 +9165,11 @@ function buildCmdKCatalog() {
   // 4b. 100-Component Normalized Hardware Vault Parts (searchable directly inside Cmd+K!)
   for (const part of state.catalog) {
     items.push({
-      group: "100-Part Hardware Vault (Datasheets)",
+      group: "Part library",
       tag: part.category.toUpperCase(),
       kind: part.kind,
       title: `${part.mpn} — ${part.name}`,
       sub: `${part.manufacturer} · ${part.package} · ±${part.specs.tolerance_pct}% · $${part.unit_price_usd.toFixed(2)}`,
-      desc: `${part.summary} (${part.specs.technology}, ${part.specs.v_supply_nom_v}V nom, ${part.specs.tempco_ppm} ppm/°C, ${part.specs.esd_hbm_kv}kV ESD).`,
       keywords: `${part.part_id} ${part.mpn} ${part.manufacturer} ${part.name} ${part.category} ${part.package} ${part.lcsc_part} ${part.summary}`,
       badge: "SPEC",
       run: () => openCatalogModal(part.part_id),
@@ -9225,78 +9179,71 @@ function buildCmdKCatalog() {
   // 5. Viewport & Board Platforms
   items.push(
     {
-      group: "Viewport & Platforms",
+      group: "View and board type",
       tag: "VIEWPORT",
       icon: "view3d",
-      title: "3D Hardware Stage",
-      sub: "Full-bleed WebGPU / WebGL2 3D workbench",
-      desc: "Switch viewport to full 3D WebGPU hardware rendering with orbit, pan, cursor-anchored zoom, and live telemetry hover cards.",
+      title: "Board view",
+      sub: "The board in 3D",
       keywords: "3d viewport stage webgpu canvas",
       badge: "3D",
       run: () => document.querySelector('#view-tab-group [data-view="3d"]')?.click(),
     },
     {
-      group: "Viewport & Platforms",
+      group: "View and board type",
       tag: "VIEWPORT",
       icon: "view2d",
-      title: "2D IEEE Schematic View",
-      sub: "Interactive 2D circuit schematic & pin wiring",
-      desc: "Switch viewport to 2D IEEE schematic canvas with color-coded live node voltages and pin-to-pin wiring.",
+      title: "Schematic view",
+      sub: "Drag symbols, join pins and see live voltages",
       keywords: "2d schematic ieee diagram wire",
       badge: "2D",
       run: () => document.querySelector('#view-tab-group [data-view="2d"]')?.click(),
     },
     {
-      group: "Viewport & Platforms",
+      group: "View and board type",
       tag: "VIEWPORT",
       icon: "split",
-      title: "Split 3D + 2D Synchronized View",
-      sub: "Side-by-side hardware board & schematic",
-      desc: "Display the 3D hardware board and 2D schematic side-by-side with synchronized probing and live updates.",
+      title: "Board and schematic",
+      sub: "Side by side, and always in step",
       keywords: "split dual side by side 3d 2d",
       badge: "SPLIT",
       run: () => document.querySelector('#view-tab-group [data-view="split"]')?.click(),
     },
     {
-      group: "Viewport & Platforms",
+      group: "View and board type",
       tag: "SUBSTRATE",
       icon: "pcb",
-      title: "Switch to 4-Layer FR4 PCB",
-      sub: "Production solder mask, ENIG pads & plated vias",
-      desc: "Multi-layer rigid fiberglass PCB with customizable solder mask, ENIG gold pads, plated through-hole vias, and copper pours.",
+      title: "Printed board",
+      sub: "Four layers of copper on FR4",
       keywords: "pcb fr4 rigid board solder mask production",
       badge: "PCB",
       run: () => applyBoardStyle("pcb"),
     },
     {
-      group: "Viewport & Platforms",
+      group: "View and board type",
       tag: "SUBSTRATE",
       icon: "breadboard",
-      title: "Switch to Solderless Breadboard",
-      sub: "830-tie ivory ABS board · 2.54mm pitch · 3D jumper wires",
-      desc: "830-tie ivory ABS prototyping board with 2.54mm (0.1\") tie-strip matrix, red/blue power rails, and sculpted 3D arched jumper wires.",
+      title: "Breadboard",
+      sub: "830 holes on a 2.54 mm grid",
       keywords: "breadboard protoboard solderless 830 jumper wire 2.54mm",
       badge: "PROTO",
       run: () => applyBoardStyle("breadboard"),
     },
     {
-      group: "Viewport & Platforms",
+      group: "View and board type",
       tag: "SUBSTRATE",
       icon: "perfboard",
-      title: "Switch to Phenolic Perfboard",
-      sub: "FR-2 copper donut pad matrix & hookup bridges",
-      desc: "FR-2 perfboard matrix with 2.54mm copper donut pads, hand-soldered tin underside tracks, and top-side hookup bridges.",
+      title: "Perfboard",
+      sub: "A copper ring round every hole",
       keywords: "perfboard veroboard stripboard fr2 donut solder",
       badge: "PERF",
       run: () => applyBoardStyle("perfboard"),
     },
     {
-      group: "Viewport & Platforms",
+      group: "View and board type",
       tag: "SUBSTRATE",
       icon: "flex",
-      title: "Switch to Kapton Flex FPC",
-      sub: "0.35mm polyimide ribbon with ENIG ZIF edge fingers",
-      desc: "Ultra-thin 0.35mm amber polyimide flexible circuit ribbon with gold ZIF edge connector fingers.",
+      title: "Flex board",
+      sub: "A 0.35 mm ribbon that bends",
       keywords: "flex fpc kapton polyimide ribbon flexible zif",
       badge: "FLEX",
       run: () => applyBoardStyle("flex_fpc"),
@@ -9306,79 +9253,72 @@ function buildCmdKCatalog() {
   // 6. Studio Actions, Projects, Preferences & Instruments
   items.push(
     {
-      group: "Studio Actions",
+      group: "Studio",
       tag: "NEW PROJECT",
       icon: "plus",
-      title: "New Blank 4-Layer PCB",
-      sub: "Start a fresh custom PCB canvas with 5V power pilot",
-      desc: "Creates a clean blank 4-layer FR4 PCB seeded with a 5V bench rail and emerald power pilot LED ready for custom design.",
+      title: "New printed board",
+      sub: "Empty, apart from a 5 V supply and a lamp",
       keywords: "new blank create pcb scratch empty",
       badge: "NEW",
       run: () => createNewBoard("pcb"),
     },
     {
-      group: "Studio Actions",
+      group: "Studio",
       tag: "NEW PROJECT",
       icon: "breadboard",
-      title: "New Blank Solderless Breadboard",
-      sub: "Start a fresh 830-tie 2.54mm prototype board",
-      desc: "Creates a clean 830-tie ivory breadboard snapped to 2.54mm pitch with a 5V power pilot ready for interactive prototyping.",
+      title: "New breadboard",
+      sub: "Empty, apart from a 5 V supply and a lamp",
       keywords: "new blank create breadboard scratch prototype",
       badge: "NEW",
       run: () => createNewBoard("breadboard"),
     },
     {
-      group: "Studio Actions",
+      group: "Studio",
       tag: "PROJECT",
       icon: "save",
-      title: "Save Active Circuit to Project",
-      sub: "Persist live circuit YAML and board edits inside the active project",
-      desc: "Snapshots your active circuit YAML and component layout into the current OpenCircuit project.",
+      title: "Save",
+      sub: "Keep this board in the project",
       keywords: "save store persist local project circuit",
       kbd: "⌘S",
       badge: "SAVE",
       run: () => saveCurrentProject(),
     },
     {
-      group: "Studio Actions",
+      group: "Studio",
       tag: "HUB",
       icon: "spark",
-      title: "Open Studio Project Hub & Builder Stories",
-      sub: "Switch projects, import/export .ocproj.json, or start a guided hardware build story",
-      desc: "Opens the Studio Project Hub with disk-persisted project cards, revision counts, and 4 guided end-to-end hardware Builder Stories.",
+      title: "Projects",
+      sub: "Switch, import, export or follow a guided build",
       keywords: "hub projects workspace switch stories builder guide import export",
       badge: "HUB",
       run: () => openProjectHubModal(),
     },
     {
-      group: "Studio Actions",
+      group: "Studio",
       tag: "SNAPSHOT",
       icon: "save",
-      title: "Save Revision Snapshot (Checkpoint)",
-      sub: "Persist a restorable named revision (Rev 1.0, Rev 2.0) to disk & project history",
-      desc: "Captures the active circuit YAML, parts count, and DRC summary into restorable Revision History.",
+      title: "Save a version",
+      sub: "One you can name and go back to",
       keywords: "snapshot revision checkpoint version restore history backup",
       badge: "REV",
       run: () => saveCircuitSnapshot(),
     },
     {
-      group: "Studio Actions",
+      group: "Studio",
       tag: "IMPORT",
       icon: "file",
-      title: "Open .oc.yaml / KiCad / Altium File…",
-      sub: "Import local circuit YAML or external CAD PCB board",
-      desc: "Open a local OpenCircuit .oc.yaml file, KiCad 8 .kicad_pcb, or Altium ASCII .PcbDoc directly into the engine.",
+      title: "Open a file…",
+      sub: "OpenCircuit, KiCad board or schematic, Altium or SPICE",
       keywords: "open load import file yaml kicad altium pcbdoc",
       badge: "OPEN",
       run: () => el("input-kicad-file")?.click(),
     },
     {
-      group: "Studio Actions",
+      group: "Studio",
       tag: "PREFERENCES",
       icon: "gear",
-      title: state.prefs.richTooltips ? "Disable Rich Hover Tooltips" : "Enable Rich Hover Tooltips",
-      sub: "Toggle descriptive explanatory tooltip cards on all studio options",
-      desc: "Enables or disables the styled floating explanation cards when hovering render modes, tools, DSO triggers, and EMC controls.",
+      title: state.prefs.richTooltips ? "Hide explanations" : "Show explanations",
+      sub: "The notes that appear when you point at a tool",
       keywords: "tooltip tooltips help hints description settings preferences",
       badge: state.prefs.richTooltips ? "ON" : "OFF",
       run: () => {
@@ -9391,12 +9331,11 @@ function buildCmdKCatalog() {
       },
     },
     {
-      group: "Studio Actions",
+      group: "Studio",
       tag: "PREFERENCES",
       icon: "scope",
-      title: state.prefs.darkCharts ? "Switch Charts to Light Paper Theme" : "Switch Charts to OLED Dark Lab Theme",
-      sub: "Toggle Tektronix dark OLED glass vs editorial paper chart theme",
-      desc: "Switches DSO, FFT, I–V characteristic curves, VNA S-parameters, TDR, Eye Diagram, and Sweep charts between dark OLED glass and light paper.",
+      title: state.prefs.darkCharts ? "White charts" : "Dark charts",
+      sub: "White prints better",
       keywords: "chart graph theme dark oled light paper dso scope style",
       badge: state.prefs.darkCharts ? "OLED" : "LIGHT",
       run: () => {
@@ -9409,12 +9348,11 @@ function buildCmdKCatalog() {
       },
     },
     {
-      group: "Studio Actions",
+      group: "Studio",
       tag: "DSO PHOSPHOR",
       icon: "scope",
-      title: state.prefs.dsoPersist ? "Disable DSO Phosphor Persistence" : "Enable DSO Phosphor Persistence",
-      sub: "Overlay decaying afterglow sweep trails for noise & jitter",
-      desc: "Toggles Tektronix DPO-style decaying afterglow trails on the oscilloscope to reveal thermal noise spread, EMI modulation, and timing jitter.",
+      title: state.prefs.dsoPersist ? "Clear old traces on the scope" : "Keep old traces on the scope",
+      sub: "Shows noise and jitter building up",
       keywords: "persist persistence phosphor afterglow dpo jitter noise dso",
       badge: state.prefs.dsoPersist ? "ON" : "OFF",
       run: () => {
@@ -9425,268 +9363,245 @@ function buildCmdKCatalog() {
       },
     },
     {
-      group: "Studio Actions",
+      group: "Studio",
       tag: "PROFILER",
       icon: "gauge",
-      title: "Toggle Live Engine Profiler",
-      sub: "Real-time FPS, P50/P95 flamegraph, fast-patch rate & anomalies",
-      desc: "Inspect live WebGPU frame timing, MNA solver latency, 4KB GPU telemetry patch hit rate, vertex counts, and export Perfetto Chrome traces.",
+      title: "Engine speed",
+      sub: "Frame times and where they go",
       keywords: "profiler perf performance fps benchmark flamegraph perfetto trace",
       kbd: "P",
       badge: "PERF",
       run: () => togglePerfHud(),
     },
     {
-      group: "Studio Actions",
+      group: "Studio",
       tag: "PROFILER",
       icon: "file",
-      title: "Export Perfetto / Chrome Trace (.JSON)",
-      sub: "Download microsecond engine spans for ui.perfetto.dev",
-      desc: "Exports captured frame-by-frame MNA physics, geometry patch, and WebGPU submit spans in Chrome Trace Event JSON format.",
+      title: "Save a performance trace",
+      sub: "Opens in Perfetto",
       keywords: "trace perfetto chrome json export profile",
       badge: "TRACE",
       run: () => el("btn-perf-trace")?.click(),
     },
     {
-      group: "Studio Actions",
+      group: "Studio",
       tag: "DOCS",
       icon: "file",
-      title: "Open Engineering Documentation Portal",
-      sub: "Architecture, YAML DSL, ocspec/v1, DRC-301, SDKs & 20-tool MCP reference",
-      desc: "Opens the searchable OpenCircuit documentation portal (/docs) covering engine internals, autorouting, CAM exports, and polyglot SDKs.",
+      title: "Documentation",
+      sub: "How it works, and the file format",
       keywords: "docs documentation reference guide yaml ocspec mcp sdk api help",
       badge: "DOCS",
       run: () => window.open("./docs.html", "_blank", "noopener"),
     },
     {
-      group: "Studio Actions",
+      group: "Studio",
       tag: "MCP",
       icon: "spark",
-      title: "Open Circuit MCP Setup, Docs & Usage",
-      sub: "Configure Claude Code, Codex, or Cursor with 20 Rust EDA tools",
-      desc: "Opens the interactive Circuit MCP setup, usage recipes, resources, and live JSON-RPC tool tester (/mcp) for local stdio and Streamable HTTP SSE sync.",
+      title: "Set up an agent",
+      sub: "Claude Code, Codex, Cursor and others",
       keywords: "mcp claude codex cursor setup tools jsonrpc sse agent usage recipes",
       badge: "MCP",
       run: () => window.open("./mcp.html", "_blank", "noopener"),
     },
     {
-      group: "Studio Actions",
+      group: "Studio",
       tag: "LIBRARY",
       icon: "file",
-      title: "Open 100-Part Component Library Explorer",
-      sub: "Browse datasheets, ratings, pinouts & downloadable ocspec/v1 specs",
-      desc: "Opens the dedicated 100-part hardware component explorer (/components) with live category filtering, vendor datasheets, and YAML/JSON ocspec/v1 export.",
+      title: "Browse every part",
+      sub: "Ratings, pins and files to save",
       keywords: "components library catalog vault esp32 stm32 mosfet datasheet ocspec lcsc",
       badge: "PARTS",
       run: () => window.open("./components.html", "_blank", "noopener"),
     },
     {
-      group: "Studio Actions",
+      group: "Studio",
       tag: "SPEC",
       icon: "file",
-      title: "Open The OpenCircuit Spec & Validator",
-      sub: "opencircuit: v1 board IR, ocspec/v1 schema & live YAML validator",
-      desc: "Opens the formal OpenCircuit specification (/spec) with interactive in-browser YAML validation and live :8080 compilation.",
+      title: "The file format",
+      sub: "Read it, and check a file against it",
       keywords: "spec specification schema yaml ocspec validator grammar keepouts",
       badge: "SPEC",
       run: () => window.open("./spec.html", "_blank", "noopener"),
     },
     {
-      group: "Studio Actions",
+      group: "Studio",
       tag: "DOWNLOAD",
       icon: "spark",
-      title: "Open Studio Features & Desktop Downloads",
-      sub: "macOS Metal, Linux Vulkan, Windows DX12 & browser support matrix",
-      desc: "Opens the Studio capabilities & platform downloads view (/studio-features) with OS detection, optics switcher, and support matrix.",
+      title: "Desktop app",
+      sub: "For macOS, Windows and Linux",
       keywords: "studio features download desktop macos linux windows metal vulkan webgpu",
       badge: "APPS",
       run: () => window.open("./studio.html", "_blank", "noopener"),
     },
     {
-      group: "Studio Actions",
+      group: "Studio",
       tag: "OVERVIEW",
       icon: "spark",
-      title: "Open OpenCircuit Landing Page",
-      sub: "Interactive product overview, shader comparisons & release benchmarks",
-      desc: "Opens the OpenCircuit overview page (/landing) with interactive shader previews, WebGPU demos, and release benchmark tables.",
+      title: "About OpenCircuit",
+      sub: "What it does, in one page",
       keywords: "landing home overview marketing product showcase benchmarks",
       badge: "WEB",
       run: () => window.open("./landing.html", "_blank", "noopener"),
     },
     {
-      group: "Studio Actions",
+      group: "Studio",
       tag: "DIFF",
-      icon: "file",
-      title: "Open Hardware ECO Diff & Revision Compare",
-      sub: "Compare live board vs baseline, snapshot, preset, or YAML/KiCad/SPICE with RFC-8785 hashes",
-      desc: "Computes structural component, netlist, SI value, copper, BOM, and DRC deltas with Dual RFC-8785 hash impact classification and PR-ready Markdown export.",
-      keywords: "eco diff compare revision snapshot hash rfc8785 markdown pr changelog bom delta",
-      badge: "ECO",
+      icon: "history",
+      title: "Compare versions",
+      sub: "What changed between this board and another version, example or file",
+      desc: "Lists the parts, nets, copper and cost that changed, says whether the circuit itself did, and writes the summary for a pull request.",
+      keywords: "eco diff compare revision snapshot hash rfc8785 markdown pr changelog bom delta version",
+      badge: "TOOL",
       run: () => openEcoDiffModal(),
     },
     {
-      group: "Studio Actions",
+      group: "Studio",
       tag: "TOOL",
       icon: "ruler",
-      title: "3D Distance Caliper & ΔV Probe",
-      sub: "Measure mm / mil clearance and live pin-to-pin voltage ΔV",
-      desc: "Click any two board points or component pins in 3D to measure physical clearance (mm / mil) and instantaneous differential voltage ΔV.",
+      title: "Measure",
+      sub: "Distance and voltage between two points",
       keywords: "caliper measure distance clearance mm mil delta voltage probe",
       kbd: "L",
       badge: "TOOL",
       run: () => setActiveTool("measure"),
     },
     {
-      group: "Studio Actions",
+      group: "Studio",
       tag: "CAMERA",
       icon: "view3d",
-      title: "Fit Board to Viewport",
-      sub: "Reset 3D camera & 2D schematic pan/zoom",
-      desc: "Smoothly reframes the 3D camera distance and 2D schematic viewBox to fit the entire active board.",
+      title: "Fit",
+      sub: "Show the whole board",
       keywords: "fit zoom reset camera center frame",
       kbd: "0",
       badge: "FIT",
       run: () => fitViewportToBoard(),
     },
     {
-      group: "Studio Actions",
+      group: "Studio",
       tag: "CAPTURE",
       icon: "cam",
-      title: "Capture High-Res Render (.PNG)",
-      sub: "Download current 3D WebGPU studio viewport snapshot",
-      desc: "Captures the live WebGPU canvas immediately after frame presentation and downloads a high-resolution PNG render.",
+      title: "Save a picture",
+      sub: "What you see now, as a PNG",
       keywords: "png screenshot capture render image export photo",
       badge: "PNG",
       run: () => { state.pendingPngExport = true; },
     },
     {
-      group: "Studio Actions",
+      group: "Studio",
       tag: "LAYOUT",
       icon: "spark",
-      title: "Optimize PCB Placement",
-      sub: "Minimize HPWL wirelength & clear courtyard overlaps",
-      desc: "Runs force-directed spring placement + overlap legalizer and autoroutes copper traces.",
+      title: "Place parts again",
+      sub: "Shorter wires, no overlaps",
       keywords: "optimize placement auto layout hpwl wirelength route",
       badge: "OPT",
       run: () => el("btn-opt-run").click(),
     },
     {
-      group: "Studio Actions",
+      group: "Studio",
       tag: "PROTOTYPING",
       icon: "perfboard",
-      title: "Snap Components to 2.54mm Grid",
-      sub: "Align all parts onto 0.1\" breadboard/perfboard pitch",
-      desc: "Snaps every component position cleanly onto standard 2.54mm (100 mil) breadboard / perfboard grid holes.",
+      title: "Move to the 2.54 mm grid",
+      sub: "For breadboard and perfboard",
       keywords: "snap grid 2.54mm pitch align holes",
       badge: "GRID",
       run: () => el("btn-snap-pitch").click(),
     },
     {
-      group: "Studio Actions",
+      group: "Studio",
       tag: "STACKUP",
       icon: "xray",
-      title: "Toggle 4-Layer Stackup Explode",
-      sub: "Peel copper layers and components apart in 3D",
-      desc: "Separates top copper, FR4 substrate, bottom copper, and component bodies vertically in 3D to inspect internal planes.",
+      title: "Pull the layers apart",
+      sub: "See the inner copper",
       keywords: "explode stackup layers peel 3d z-axis",
       badge: "3D",
       run: () => state.setExplode?.(state.layerExplode > 0.1 ? 0.0 : 0.85),
     },
     {
-      group: "Studio Actions",
+      group: "Studio",
       tag: "COPPER",
       icon: "pcb",
-      title: "Toggle GND Polygon Copper Pour",
-      sub: "4-spoke thermal reliefs & ground plane",
-      desc: "Toggles the flooded GND copper plane with 4-spoke thermal relief ties and increased in-plane thermal conductivity.",
+      title: "Ground copper",
+      sub: "Fill the empty space with ground",
       keywords: "gnd ground pour polygon plane copper thermal relief",
       badge: "POUR",
       run: () => state.toggleLayerVisibility?.("pour"),
     },
     {
-      group: "Studio Actions",
+      group: "Studio",
       tag: "MECHANICAL",
       icon: "view3d",
-      title: "Toggle 3D Mechanical Enclosure Cage",
-      sub: "Check component ceiling headroom & collisions",
-      desc: "Overlays a wireframe mechanical enclosure box and flags tall components (TO-220 heatsinks, caps) colliding with the lid.",
+      title: "Fit in a case",
+      sub: "Shows any part that touches the lid",
       keywords: "enclosure case cage mechanical fit collision headroom height",
       badge: "ENC",
       run: () => state.toggleLayerVisibility?.("enc"),
     },
     {
-      group: "Studio Actions",
+      group: "Studio",
       tag: "ANALYZER",
       icon: "scope",
-      title: "Open SI & FEM Thermal / Eye Bench",
-      sub: "2D PDE thermal/PDN field, VNA S11/S21, TDR, PRBS-7 Eye",
-      desc: "Opens the Signal Integrity & 2D Finite-Element analyzer tab for thermal maps, PDN IR-drop, S-parameters, TDR, and Eye Diagrams.",
+      title: "Signals and heat",
+      sub: "Heat map, voltage drop, reflections and eye diagram",
       keywords: "si fem thermal pdn vna sparam tdr eye diagram sweep monte carlo",
       badge: "FEM",
       run: () => openBoardInspectorTab("nets"),
     },
     {
-      group: "Studio Actions",
+      group: "Studio",
       tag: "VERIFICATION",
       icon: "check",
-      title: "Open DRC / DFM Rules & Violations",
-      sub: "Constraint matrix, clearance & acid-trap check",
-      desc: "Inspects real-time Design Rule Check and Electrical Rule Check violations and editable manufacturing tolerances.",
+      title: "Rules",
+      sub: "What is broken, and the limits you set",
       keywords: "drc erc dfm violations rules clearance annular ring",
       badge: "DRC",
       run: () => openBoardInspectorTab("drc"),
     },
     {
-      group: "Studio Actions",
+      group: "Studio",
       tag: "MANUFACTURING",
       icon: "file",
-      title: "Download Fab Gerbers (.ZIP)",
-      sub: "9-layer RS-274X + Excellon drill + Pick-and-Place CPL",
-      desc: "Packages complete fab-ready RS-274X Gerber layers, Excellon drill file, and Pick-and-Place CPL CSV into a single PKZIP archive.",
+      title: "Save the fabrication pack",
+      sub: "Gerbers, drill file and placement list",
       keywords: "gerber zip fab cam manufacturing drill cpl jlcpcb pcbway",
       badge: "CAM",
       run: () => el("btn-export-fab-zip").click(),
     },
     {
-      group: "Studio Actions",
+      group: "Studio",
       tag: "MECHANICAL CAD",
       icon: "view3d",
-      title: "Export STEP AP214 Mechanical CAD (.step)",
-      sub: "ISO-10303-21 solid BREP board & component assembly",
-      desc: "Generates an ISO-10303-21 STEP AP214 3D CAD file for mechanical fit verification in SolidWorks, Fusion 360, or FreeCAD.",
+      title: "Save a STEP model",
+      sub: "For a mechanical drawing or an enclosure",
       keywords: "step ap214 mechanical cad 3d export solidworks fusion",
       badge: "STEP",
       run: () => el("btn-export-step").click(),
     },
     {
-      group: "Studio Actions",
+      group: "Studio",
       tag: "MANUFACTURING",
       icon: "file",
-      title: "Export IPC-2581 Rev B Unified XML",
-      sub: "Complete fabrication, netlist & BOM package",
-      desc: "Exports an industry-standard IPC-2581 Rev B XML manufacturing package combining stackup, copper geometry, and BOM.",
+      title: "Save IPC-2581",
+      sub: "The whole board in one XML file",
       keywords: "ipc2581 ipc xml unified manufacturing export",
       badge: "IPC",
       run: () => el("btn-export-ipc2581").click(),
     },
     {
-      group: "Studio Actions",
+      group: "Studio",
       tag: "CAD IMPORT",
       icon: "file",
-      title: "Load Sample KiCad 8 Board (.kicad_pcb)",
-      sub: "Import external S-expression PCB design",
-      desc: "Loads an example KiCad 8 S-expression PCB file through the native Rust parser and renders it in 3D.",
+      title: "Open the KiCad example",
+      sub: "A board made in KiCad 8",
       keywords: "kicad import sample pcb external",
       badge: "CAD",
       run: () => el("btn-kicad-sample").click(),
     },
     {
-      group: "Studio Actions",
+      group: "Studio",
       tag: "CAD IMPORT",
       icon: "file",
-      title: "Load Sample Altium Board (.PcbDoc)",
-      sub: "Import external Altium ASCII board design",
-      desc: "Loads an example Altium Designer ASCII PcbDoc board through the native Rust importer.",
+      title: "Open the Altium example",
+      sub: "A board made in Altium",
       keywords: "altium pcbdoc import sample external",
       badge: "CAD",
       run: () => el("btn-altium-sample").click(),
@@ -9699,7 +9614,7 @@ function buildCmdKCatalog() {
     items.push({
       group: "Circuit Library (01—10)",
       tag: p.category,
-      iconDot: MASK_CSS[p.solder_mask] || "#1b2029",
+      iconDot: MASK[p.solder_mask] || MASK.matte_obsidian,
       title: `${num} · ${p.name}`,
       sub: `${p.category} · ${p.component_count} parts · ${p.width_mm}×${p.height_mm}mm`,
       desc: p.description,
@@ -9721,7 +9636,7 @@ function updateCmdKPreview() {
     descEl.textContent = "No matching commands, components, or descriptions.";
     return;
   }
-  tagEl.textContent = active.tag || active.group;
+  tagEl.textContent = active.group;
   descEl.textContent = active.desc || active.sub || active.title;
 }
 
@@ -9767,7 +9682,7 @@ function scheduleSqliteCmdKSearch(rawQ) {
           } else {
             document.querySelector('#tools-tabs [data-tool="perf"]')?.click();
             refreshLabNotebookUi();
-            setWhisper(`Opened SQLite ${r.kind}: ${r.title || r.id}`);
+            setWhisper(`Opened ${r.title || r.id}`);
           }
         },
       }));
@@ -9850,7 +9765,7 @@ function renderCmdKList() {
       html += `<div class="cmdk-group-label">${it.group}</div>`;
       lastGroup = it.group;
     }
-    html += `<div class="cmdk-item ${idx === state.cmdkIdx ? "active" : ""}" data-cmdk-idx="${idx}" data-tip-tag="${escAttr(it.tag || it.group)}" data-tip-title="${escAttr(it.title)}" data-tip-body="${escAttr(it.desc || it.sub)}" ${it.kbd ? `data-tip-kbd="${escAttr(it.kbd)}"` : ""}>
+    html += `<div class="cmdk-item ${idx === state.cmdkIdx ? "active" : ""}" data-cmdk-idx="${idx}" data-tip-tag="${escAttr(it.group)}" data-tip-title="${escAttr(it.title)}" data-tip-body="${escAttr(it.desc || it.sub)}" ${it.kbd ? `data-tip-kbd="${escAttr(it.kbd)}"` : ""}>
       <div class="cmdk-item-left">
         ${renderCmdKIconHtml(it)}
         <div class="cmdk-item-text">
@@ -9860,7 +9775,7 @@ function renderCmdKList() {
       </div>
       <div class="cmdk-item-right">
         ${it.kbd ? `<span class="cmdk-item-kbd">${it.kbd}</span>` : ""}
-        <span class="cmdk-item-badge">${it.badge}</span>
+        ${/^(ON|OFF)$/.test(it.badge) ? `<span class="cmdk-item-badge">${it.badge.toLowerCase()}</span>` : ""}
       </div>
     </div>`;
   });
@@ -10054,7 +9969,7 @@ function runDatasheetAutoIngest() {
   if (!state.engine) return;
   const raw = (el("forge-raw-input")?.value || "").trim();
   if (!raw) {
-    setWhisper("Paste datasheet text or a vendor JSON/YAML dataspec first");
+    setWhisper("Paste some datasheet text first");
     return;
   }
   const res = JSON.parse(state.engine.auto_process_datasheet_json(raw));
@@ -10104,10 +10019,10 @@ function validateForgeEditorLive() {
 
 function drawParametricPackageSvg(spec) {
   if (!spec?.package) {
-    return `<div class="muted-xs mono" style="padding:48px 12px;text-align:center;color:#94a3b8">Enter or auto-process a valid component spec to preview its 3D parametric geometry.</div>`;
+    return `<div class="muted-xs mono" style="padding:48px 12px;text-align:center;color:var(--ink-3)">Enter or auto-process a valid component spec to preview its 3D parametric geometry.</div>`;
   }
   const [dx, dz, dy] = spec.package.dimensions_mm || [8, 8, 1.6];
-  const bodyHex = spec.package.body_color_hex || "#1e2430";
+  const bodyHex = spec.package.body_color_hex || tone("part");
   const hasShield = Boolean(spec.package.has_rf_shield || spec.package.body_style === "ic_module_rf");
   const style = spec.package.body_style || "ic_package";
   const pinN = Math.max(2, Math.min(24, (spec.pins || []).length));
@@ -10125,29 +10040,29 @@ function drawParametricPackageSvg(spec) {
   if (style === "radial_can" || style === "led_dome") {
     const r = Math.min(w, h) * 0.48;
     const fillCol = style === "led_dome" && spec.simulation?.emission_color ? spec.simulation.emission_color : bodyHex;
-    topGeom = `<circle cx="${cx}" cy="${cy}" r="${r.toFixed(1)}" fill="${escAttr(fillCol)}" stroke="#94a3b8" stroke-width="1.4"/>
-      <circle cx="${cx}" cy="${cy}" r="${(r * 0.42).toFixed(1)}" fill="rgba(255,255,255,0.22)"/>`;
+    topGeom = `<circle cx="${cx}" cy="${cy}" r="${r.toFixed(1)}" fill="${escAttr(fillCol)}" stroke="var(--ink-3)" stroke-width="1.4"/>
+      <circle cx="${cx}" cy="${cy}" r="${(r * 0.42).toFixed(1)}" fill="var(--wash-4)"/>`;
   } else {
-    topGeom = `<rect x="${x0.toFixed(1)}" y="${y0.toFixed(1)}" width="${w.toFixed(1)}" height="${h.toFixed(1)}" rx="3" fill="${escAttr(bodyHex)}" stroke="#64748b" stroke-width="1.3"/>`;
+    topGeom = `<rect x="${x0.toFixed(1)}" y="${y0.toFixed(1)}" width="${w.toFixed(1)}" height="${h.toFixed(1)}" rx="3" fill="${escAttr(bodyHex)}" stroke="var(--ink-3)" stroke-width="1.3"/>`;
     if (hasShield) {
       const shY = y0 + h * 0.30;
       const shH = h * 0.66;
       const shX = x0 + w * 0.08;
       const shW = w * 0.84;
       topGeom += `
-        <rect x="${shX.toFixed(1)}" y="${shY.toFixed(1)}" width="${shW.toFixed(1)}" height="${shH.toFixed(1)}" rx="2" fill="#cbd5e1" stroke="#f8fafc" stroke-width="1"/>
-        <text x="${cx}" y="${(shY + shH * 0.54).toFixed(1)}" text-anchor="middle" fill="#0f172a" font-size="8" font-family="monospace" font-weight="700">${escAttr((spec.mpn || "RF").slice(0, 14))}</text>
-        <path d="M ${(x0 + w * 0.14).toFixed(1)} ${(y0 + h * 0.22).toFixed(1)} V ${(y0 + h * 0.09).toFixed(1)} H ${(x0 + w * 0.38).toFixed(1)} V ${(y0 + h * 0.22).toFixed(1)} H ${(x0 + w * 0.62).toFixed(1)} V ${(y0 + h * 0.09).toFixed(1)} H ${(x0 + w * 0.86).toFixed(1)} V ${(y0 + h * 0.22).toFixed(1)}" fill="none" stroke="#eab308" stroke-width="2.1" stroke-linecap="square"/>
+        <rect x="${shX.toFixed(1)}" y="${shY.toFixed(1)}" width="${shW.toFixed(1)}" height="${shH.toFixed(1)}" rx="2" fill="var(--tin)" stroke="var(--ink)" stroke-width="1"/>
+        <text x="${cx}" y="${(shY + shH * 0.54).toFixed(1)}" text-anchor="middle" fill="var(--on-ink)" font-size="8" font-family="var(--figures)" font-stretch="75%" font-weight="700">${escAttr((spec.mpn || "RF").slice(0, 14))}</text>
+        <path d="M ${(x0 + w * 0.14).toFixed(1)} ${(y0 + h * 0.22).toFixed(1)} V ${(y0 + h * 0.09).toFixed(1)} H ${(x0 + w * 0.38).toFixed(1)} V ${(y0 + h * 0.22).toFixed(1)} H ${(x0 + w * 0.62).toFixed(1)} V ${(y0 + h * 0.09).toFixed(1)} H ${(x0 + w * 0.86).toFixed(1)} V ${(y0 + h * 0.22).toFixed(1)}" fill="none" stroke="var(--brass)" stroke-width="2.1" stroke-linecap="square"/>
       `;
     } else {
-      topGeom += `<circle cx="${(x0 + 8).toFixed(1)}" cy="${(y0 + 8).toFixed(1)}" r="2.6" fill="#cbd5e1"/>
-        <text x="${cx}" y="${cy + 3}" text-anchor="middle" fill="#e2e8f0" font-size="8" font-family="monospace" font-weight="600">${escAttr((spec.mpn || "").slice(0, 12))}</text>`;
+      topGeom += `<circle cx="${(x0 + 8).toFixed(1)}" cy="${(y0 + 8).toFixed(1)}" r="2.6" fill="var(--tin)"/>
+        <text x="${cx}" y="${cy + 3}" text-anchor="middle" fill="var(--ink)" font-size="8" font-family="var(--figures)" font-stretch="75%" font-weight="600">${escAttr((spec.mpn || "").slice(0, 12))}</text>`;
     }
     const perSide = Math.max(1, Math.min(8, Math.ceil(pinN / 2)));
     for (let i = 0; i < perSide; i++) {
       const py = y0 + (perSide === 1 ? h * 0.5 : (h * 0.18 + (i / (perSide - 1)) * h * 0.64));
-      topGeom += `<rect x="${(x0 - 6).toFixed(1)}" y="${(py - 2).toFixed(1)}" width="6" height="4" fill="#eab308" rx="0.8"/>`;
-      topGeom += `<rect x="${(x0 + w).toFixed(1)}" y="${(py - 2).toFixed(1)}" width="6" height="4" fill="#eab308" rx="0.8"/>`;
+      topGeom += `<rect x="${(x0 - 6).toFixed(1)}" y="${(py - 2).toFixed(1)}" width="6" height="4" fill="var(--brass)" rx="0.8"/>`;
+      topGeom += `<rect x="${(x0 + w).toFixed(1)}" y="${(py - 2).toFixed(1)}" width="6" height="4" fill="var(--brass)" rx="0.8"/>`;
     }
   }
 
@@ -10160,21 +10075,21 @@ function drawParametricPackageSvg(spec) {
   return `<svg class="forge-blueprint-svg" viewBox="0 0 390 162" aria-label="Parametric Package Blueprint">
     <defs>
       <pattern id="bpgrid" width="14" height="14" patternUnits="userSpaceOnUse">
-        <path d="M 14 0 L 0 0 0 14" fill="none" stroke="rgba(148,163,184,0.12)" stroke-width="0.7"/>
+        <path d="M 14 0 L 0 0 0 14" fill="none" stroke="var(--wash-3)" stroke-width="0.7"/>
       </pattern>
     </defs>
     <rect width="390" height="162" fill="url(#bpgrid)"/>
-    <line x1="226" y1="12" x2="226" y2="150" stroke="rgba(148,163,184,0.22)" stroke-dasharray="3 3"/>
-    <text x="12" y="18" fill="#94a3b8" font-size="8.5" font-family="monospace">TOP PLAN · ${escAttr(style.toUpperCase())}</text>
-    <text x="238" y="18" fill="#94a3b8" font-size="8.5" font-family="monospace">SIDE ELEVATION</text>
+    <line x1="226" y1="12" x2="226" y2="150" stroke="var(--wash-4)" stroke-dasharray="3 3"/>
+    <text x="12" y="18" fill="var(--ink-3)" font-size="8.5" font-family="var(--figures)" font-stretch="75%">TOP PLAN · ${escAttr(style.toUpperCase())}</text>
+    <text x="238" y="18" fill="var(--ink-3)" font-size="8.5" font-family="var(--figures)" font-stretch="75%">SIDE ELEVATION</text>
     ${topGeom}
-    <text x="${cx}" y="${(y0 + h + 16).toFixed(1)}" text-anchor="middle" fill="#38bdf8" font-size="8.5" font-family="monospace">X ${dx.toFixed(1)} mm</text>
-    <text x="${(x0 - 12).toFixed(1)}" y="${cy}" text-anchor="middle" fill="#38bdf8" font-size="8.5" font-family="monospace" transform="rotate(-90 ${(x0 - 12).toFixed(1)} ${cy})">Z ${dz.toFixed(1)} mm</text>
-    <line x1="242" y1="106" x2="378" y2="106" stroke="#334155" stroke-width="1.2"/>
-    <rect x="${sx.toFixed(1)}" y="${sy.toFixed(1)}" width="${sW.toFixed(1)}" height="${sH.toFixed(1)}" rx="2" fill="${hasShield ? "#cbd5e1" : escAttr(bodyHex)}" stroke="#94a3b8" stroke-width="1.2"/>
-    ${hasShield ? `<rect x="${(sx - 4).toFixed(1)}" y="100" width="${(sW + 8).toFixed(1)}" height="5.5" rx="1" fill="${escAttr(bodyHex)}" stroke="#64748b" stroke-width="0.8"/>` : ""}
-    <text x="310" y="126" text-anchor="middle" fill="#fbbf24" font-size="8.5" font-family="monospace">H ${dy.toFixed(1)} mm · ${pinN} pins</text>
-    <text x="310" y="142" text-anchor="middle" fill="#94a3b8" font-size="8" font-family="monospace">${hasShield ? "RF SHIELD + PCB ANT" : escAttr(spec.package.name || "")}</text>
+    <text x="${cx}" y="${(y0 + h + 16).toFixed(1)}" text-anchor="middle" fill="var(--ink)" font-size="8.5" font-family="var(--figures)" font-stretch="75%">X ${dx.toFixed(1)} mm</text>
+    <text x="${(x0 - 12).toFixed(1)}" y="${cy}" text-anchor="middle" fill="var(--ink)" font-size="8.5" font-family="var(--figures)" font-stretch="75%" transform="rotate(-90 ${(x0 - 12).toFixed(1)} ${cy})">Z ${dz.toFixed(1)} mm</text>
+    <line x1="242" y1="106" x2="378" y2="106" stroke="var(--edge)" stroke-width="1.2"/>
+    <rect x="${sx.toFixed(1)}" y="${sy.toFixed(1)}" width="${sW.toFixed(1)}" height="${sH.toFixed(1)}" rx="2" fill="${hasShield ? "var(--tin)" : escAttr(bodyHex)}" stroke="var(--ink-3)" stroke-width="1.2"/>
+    ${hasShield ? `<rect x="${(sx - 4).toFixed(1)}" y="100" width="${(sW + 8).toFixed(1)}" height="5.5" rx="1" fill="${escAttr(bodyHex)}" stroke="var(--ink-3)" stroke-width="0.8"/>` : ""}
+    <text x="310" y="126" text-anchor="middle" fill="var(--brass)" font-size="8.5" font-family="var(--figures)" font-stretch="75%">H ${dy.toFixed(1)} mm · ${pinN} pins</text>
+    <text x="310" y="142" text-anchor="middle" fill="var(--ink-3)" font-size="8" font-family="var(--figures)" font-stretch="75%">${hasShield ? "RF SHIELD + PCB ANT" : escAttr(spec.package.name || "")}</text>
   </svg>`;
 }
 
@@ -10252,15 +10167,15 @@ function commitForgeSpec(placeOnBoard) {
       openComponentDso(out.id);
       markBuilderEvent("forge_ingest", false);
       markBuilderEvent("forge_render", true);
-      setWhisper(`Validated & rendered ${out.id} (${out.mpn}) from ocspec/v1 spec onto 3D board!`);
+      setWhisper(`Placed ${out.id}, ${out.mpn}`);
     } else {
       state.catalogSelectedId = out.part_id;
       switchVaultTab("vault");
       markBuilderEvent("forge_ingest", true);
-      setWhisper(`Saved validated spec ${out.mpn} to Hardware Vault (${state.catalog.length} parts)`);
+      setWhisper(`Added ${out.mpn} to your parts`);
     }
   } catch (err) {
-    setWhisper(`Spec compliance rejected: ${err}`);
+    setWhisper(`That part didn't pass: ${err}`);
   }
 }
 
@@ -10292,7 +10207,7 @@ function placeCatalogPart(partId) {
     refreshCircuitState(false);
     openComponentDso(res.id);
     markBuilderEvent("vault_part", true);
-    setWhisper(`Placed ${res.id} (${res.mpn}) — drag on board to reposition or press W to wire`);
+    setWhisper(`Placed ${res.id}, ${res.mpn}. Drag to move it, W to wire it.`);
   } catch (err) {
     setWhisper(`Could not place part: ${err}`);
   }
@@ -10459,7 +10374,7 @@ function renderCatalogDetail(part) {
         </div>
         <div>
           <span class="ds-tol-k">Process Tolerance</span>
-          <span class="ds-tol-v" style="color:#fbbf24">±${tol}% (±3σ)</span>
+          <span class="ds-tol-v" style="color:var(--brass)">±${tol}% (±3σ)</span>
         </div>
         <div>
           <span class="ds-tol-k">Lot Envelope (Min / Max)</span>
@@ -10471,16 +10386,16 @@ function renderCatalogDetail(part) {
         </div>
       </div>
       <svg class="ds-tol-svg" viewBox="0 0 220 72" aria-label="Gaussian Process Tolerance Curve">
-        <line x1="12" y1="56" x2="208" y2="56" stroke="#334155" stroke-width="1"/>
-        <path d="M 16 56 C 46 56, 62 50, 78 32 C 92 16, 102 8, 110 8 C 118 8, 128 16, 142 32 C 158 50, 174 56, 204 56 Z" fill="rgba(56,189,248,0.16)"/>
-        <path d="M 64 56 C 74 44, 88 22, 110 8 C 132 22, 146 44, 156 56 Z" fill="rgba(251,191,36,0.22)"/>
-        <path d="M 16 56 C 46 56, 62 50, 78 32 C 92 16, 102 8, 110 8 C 118 8, 128 16, 142 32 C 158 50, 174 56, 204 56" fill="none" stroke="#38bdf8" stroke-width="1.8"/>
-        <line x1="110" y1="6" x2="110" y2="56" stroke="#f8fafc" stroke-width="1" stroke-dasharray="2 2"/>
-        <line x1="64" y1="24" x2="64" y2="56" stroke="#fbbf24" stroke-width="1" stroke-dasharray="2 2"/>
-        <line x1="156" y1="24" x2="156" y2="56" stroke="#fbbf24" stroke-width="1" stroke-dasharray="2 2"/>
-        <text x="16" y="68" fill="#94a3b8" font-size="8.5" font-family="monospace">-${tol}%</text>
-        <text x="97" y="68" fill="#f8fafc" font-size="8.5" font-family="monospace">NOM</text>
-        <text x="180" y="68" fill="#94a3b8" font-size="8.5" font-family="monospace">+${tol}%</text>
+        <line x1="12" y1="56" x2="208" y2="56" stroke="var(--edge)" stroke-width="1"/>
+        <path d="M 16 56 C 46 56, 62 50, 78 32 C 92 16, 102 8, 110 8 C 118 8, 128 16, 142 32 C 158 50, 174 56, 204 56 Z" fill="color-mix(in srgb, var(--brass) 16%, transparent)"/>
+        <path d="M 64 56 C 74 44, 88 22, 110 8 C 132 22, 146 44, 156 56 Z" fill="color-mix(in srgb, var(--caution) 22%, transparent)"/>
+        <path d="M 16 56 C 46 56, 62 50, 78 32 C 92 16, 102 8, 110 8 C 118 8, 128 16, 142 32 C 158 50, 174 56, 204 56" fill="none" stroke="var(--ink)" stroke-width="1.8"/>
+        <line x1="110" y1="6" x2="110" y2="56" stroke="var(--ink)" stroke-width="1" stroke-dasharray="2 2"/>
+        <line x1="64" y1="24" x2="64" y2="56" stroke="var(--brass)" stroke-width="1" stroke-dasharray="2 2"/>
+        <line x1="156" y1="24" x2="156" y2="56" stroke="var(--brass)" stroke-width="1" stroke-dasharray="2 2"/>
+        <text x="16" y="68" fill="var(--ink-3)" font-size="8.5" font-family="var(--figures)" font-stretch="75%">-${tol}%</text>
+        <text x="97" y="68" fill="var(--ink)" font-size="8.5" font-family="var(--figures)" font-stretch="75%">NOM</text>
+        <text x="180" y="68" fill="var(--ink-3)" font-size="8.5" font-family="var(--figures)" font-stretch="75%">+${tol}%</text>
       </svg>
     </div>
 
@@ -10528,7 +10443,7 @@ function renderCatalogDetail(part) {
     el("forge-spec-editor").value = state.dsSpecFormat === "json" ? specJson : specYaml;
     switchVaultTab("forge");
     switchForgeMode(state.dsSpecFormat === "json" ? "json" : "yaml", false);
-    setWhisper(`Forked ${part.mpn} into Spec Forge — edit YAML/JSON properties & render in 3D`);
+    setWhisper(`Made a copy of ${part.mpn} to edit`);
   };
   for (const b of pane.querySelectorAll("#ds-spec-fmt-seg button")) {
     b.onclick = () => {
@@ -10539,9 +10454,9 @@ function renderCatalogDetail(part) {
   el("btn-ds-copy-yaml").onclick = async () => {
     try {
       await navigator.clipboard.writeText(shownSpecSrc);
-      setWhisper(`Copied ${part.mpn} ocspec/v1 ${state.dsSpecFormat.toUpperCase()} to clipboard`);
+      setWhisper(`Copied ${part.mpn} as ${state.dsSpecFormat.toUpperCase()}`);
     } catch {
-      setWhisper(`Normalized ${part.mpn} spec ready`);
+      setWhisper(`${part.mpn} is ready`);
     }
   };
 }
@@ -10575,9 +10490,9 @@ const MCP_TOOLS_CATALOG = [
 ];
 
 function scoreToneColor(score) {
-  if (score >= 80) return "#10b981";
-  if (score >= 52) return "#f59e0b";
-  return "#dc3826";
+  if (score >= 80) return "var(--ink)";
+  if (score >= 52) return "var(--caution)";
+  return "var(--fault)";
 }
 
 function fmtFreqHz(hz) {
@@ -10623,7 +10538,7 @@ function renderPerformanceLab(rep) {
 
   if (el("perf-summary-strip")) {
     el("perf-summary-strip").textContent =
-      `Input ${rep.total_input_power_w.toFixed(2)}W · Load ${rep.useful_load_power_w.toFixed(2)}W · Peak ${rep.hottest_component_id} (${rep.peak_temp_c.toFixed(1)}°C, +${rep.min_thermal_headroom_c.toFixed(0)}°C margin) · ${rep.active_noise_emitters} noise spot${rep.active_noise_emitters === 1 ? "" : "s"}`;
+      `${rep.total_input_power_w.toFixed(2)} W in, ${rep.useful_load_power_w.toFixed(2)} W used. ${rep.hottest_component_id} is hottest at ${rep.peak_temp_c.toFixed(1)} °C, ${rep.min_thermal_headroom_c.toFixed(0)} °C under its limit.`;
   }
 
   // Power & Thermal Waterfall (clickable rows focus 3D component & open DSO!)
@@ -10665,7 +10580,7 @@ function renderPerformanceLab(rep) {
     if (rep.bode) {
       const b = rep.bode;
       el("bode-stats-line").textContent =
-        `Net ${b.target_net} · DC ${b.dc_gain_db.toFixed(1)}dB · Peak ${b.peak_gain_db.toFixed(1)}dB @ ${fmtFreqHz(b.resonant_freq_hz)} · -3dB BW: ${fmtFreqHz(b.bandwidth_3db_hz)} · PM ${b.phase_margin_deg.toFixed(0)}°`;
+        `${b.target_net}: ${b.dc_gain_db.toFixed(1)} dB at DC, peak ${b.peak_gain_db.toFixed(1)} dB at ${fmtFreqHz(b.resonant_freq_hz)}, down 3 dB at ${fmtFreqHz(b.bandwidth_3db_hz)}, phase margin ${b.phase_margin_deg.toFixed(0)}°`;
     } else {
       el("bode-stats-line").textContent = "Add a source and load to view AC Bode transfer response.";
     }
@@ -10691,7 +10606,7 @@ function renderPerformanceLab(rep) {
           state.highlightedNet = ins.target_net;
           state.engine.set_render_settings_json(JSON.stringify({ highlighted_net: ins.target_net }));
           renderNetTree();
-          setWhisper(`Highlighted net ${ins.target_net}`);
+          setWhisper(`Showing ${ins.target_net}`);
         }
       };
     }
@@ -10710,7 +10625,7 @@ function renderExperimentCompareCard() {
     btnRestore?.classList.add("hidden");
     btnClear?.classList.add("hidden");
     card.innerHTML =
-      "Pin <b>Baseline A</b>, then edit resistor values, toggle switches, or drag EMI spots to quantify exact A/B performance deltas.";
+      "Keep this board as A, then change something to see what it does.";
     return;
   }
   card.classList.add("has-baseline");
@@ -10734,7 +10649,7 @@ function renderExperimentCompareCard() {
     </div>`;
   };
   card.innerHTML = `
-    <div class="muted-xs">Baseline A pinned (${state.expBaseline.label}) vs Live B:</div>
+    <div class="muted-xs">A (${state.expBaseline.label}) against the board now:</div>
     <div class="exp-delta-grid">
       ${cell("Power", a.total_input_power_w, b.total_input_power_w, "W", true, 2)}
       ${cell("Peak Temp", a.peak_temp_c, b.peak_temp_c, "°C", true, 1)}
@@ -10832,7 +10747,7 @@ function toggleScopeBench(force = null) {
     if (state.benchChannels.length === 0) initBenchChannelsForCircuit();
     renderBenchChannelPills();
     requestAnimationFrame(() => drawMultiNetScopeBench(el("bench-scope-canvas"), state.benchChannels, getNetHistoryView()));
-    setWhisper(`Scope Bench open (${state.benchChannels.length} live net channels)`);
+    setWhisper(`Scope open with ${state.benchChannels.length} channels`);
   }
 }
 
@@ -10874,7 +10789,7 @@ function setCrossProbedNet(netName) {
   hud.classList.remove("hidden");
   if (el("net-probe-name")) el("net-probe-name").textContent = state.highlightedNet;
   updateNetProbeHudStats();
-  setWhisper(`Cross-probed net ${state.highlightedNet}`);
+  setWhisper(`Showing ${state.highlightedNet} everywhere`);
 }
 
 function updateNetProbeHudStats() {
@@ -10917,7 +10832,7 @@ function runDrcAutoFixUi() {
     banner.classList.remove("hidden");
     banner.innerHTML = `<strong>Auto-Fix Complete:</strong> Errors ${fix.errors_before} → ${fix.errors_after} · Warnings ${fix.warnings_before} → ${fix.warnings_after}<br/>${(fix.actions || []).join(" · ")}`;
   }
-  setWhisper(`DRC Auto-Fix: ${fix.errors_before} → ${fix.errors_after} errors`);
+  setWhisper(`Broken rules went from ${fix.errors_before} to ${fix.errors_after}`);
 }
 
 function runAltiumAlign(mode) {
@@ -10929,7 +10844,7 @@ function runAltiumAlign(mode) {
   renderOutliner();
   renderSpatialProbesList();
   renderSchematicSvg();
-  setWhisper(`Altium ${mode.replace("_", " ")} applied to ${ids.length} components`);
+  setWhisper(`${ids.length} parts lined up`);
 }
 
 // --- Shadcn Right-Click Component Context Menu ---
@@ -11061,7 +10976,7 @@ async function pingConnectGatewayMcp() {
       return;
     }
   } catch {}
-  pill.textContent = "Standalone WASM · `task up:web`";
+  pill.textContent = "No local server";
 }
 
 function runLiveMcpToolPreview() {
@@ -11165,7 +11080,7 @@ function wireProStudioFeatures() {
   // Performance & Experiment Lab
   el("btn-perf-refresh")?.addEventListener("click", () => {
     refreshPerformanceLab();
-    setWhisper("Updated Circuit Performance & AC Bode report");
+    setWhisper("Performance figures updated");
   });
   el("bode-net-select")?.addEventListener("change", (e) => {
     state.perfBodeNet = e.target.value;
@@ -11180,7 +11095,7 @@ function wireProStudioFeatures() {
       label: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" }),
     };
     renderExperimentCompareCard();
-    setWhisper("Pinned Baseline A — tweak parts or drop EMI noise to compare live A/B deltas");
+    setWhisper("Kept this as A. Change something to compare.");
   });
   el("btn-exp-restore")?.addEventListener("click", () => {
     if (!state.expBaseline || !state.engine) return;
@@ -11191,7 +11106,7 @@ function wireProStudioFeatures() {
     renderSpatialProbesList();
     renderSchematicSvg();
     refreshPerformanceLab();
-    setWhisper("Restored Baseline A circuit snapshot");
+    setWhisper("Back to A");
   });
   el("btn-exp-clear")?.addEventListener("click", () => {
     state.expBaseline = null;
@@ -11243,7 +11158,7 @@ function wireProStudioFeatures() {
     el("yaml-editor").value = state.engine.export_yaml();
     refreshEngineeringReports();
     updateNetProbeHudStats();
-    setWhisper(`Net ${net} → ${res.net_class} (${res.width_mm.toFixed(2)}mm copper)`);
+    setWhisper(`${net} is now ${res.net_class}, ${res.width_mm.toFixed(2)} mm wide`);
   });
   el("btn-open-review")?.addEventListener("click", openDesignReviewModal);
   el("btn-export-review")?.addEventListener("click", openDesignReviewModal);
@@ -11266,33 +11181,33 @@ function wireProStudioFeatures() {
     if (el("eco-compare-target")) el("eco-compare-target").value = "baseline";
     el("eco-custom-src-wrap")?.classList.add("hidden");
     runEcoDiffModalCompare();
-    setWhisper("Updated ECO baseline to active board revision");
+    setWhisper("This board is the baseline now");
   });
   el("btn-eco-copy-md")?.addEventListener("click", async () => {
     const md = ecoDiffModalState.lastReport?.markdown || el("eco-md-pre")?.textContent || "";
     try {
       await navigator.clipboard.writeText(md);
-      setWhisper("Copied Hardware ECO Diff PR Markdown to clipboard");
+      setWhisper("Summary copied");
     } catch {
-      setWhisper("PR Markdown ready in preview pane");
+      setWhisper("The browser didn't allow copying. Select the text in the window instead.");
     }
   });
   el("btn-eco-dl-md")?.addEventListener("click", () => {
     const md = ecoDiffModalState.lastReport?.markdown || el("eco-md-pre")?.textContent || "";
     downloadText(`${state.circuit?.id || "opencircuit"}_eco_diff.md`, md, "text/markdown");
-    setWhisper("Downloaded Hardware ECO Diff Markdown (.md)");
+    setWhisper("Summary saved as Markdown");
   });
   el("btn-eco-dl-json")?.addEventListener("click", () => {
     const rep = ecoDiffModalState.lastReport;
     if (!rep) return;
     downloadText(`${state.circuit?.id || "opencircuit"}_eco_diff.json`, JSON.stringify(rep, null, 2), "application/json");
-    setWhisper("Downloaded Hardware ECO Diff report (.json)");
+    setWhisper("Full report saved as JSON");
   });
   document.querySelectorAll("#eco-domain-filters [data-eco-filter]").forEach((btn) => {
     btn.addEventListener("click", () => {
       ecoDiffModalState.filter = btn.dataset.ecoFilter || "all";
       document.querySelectorAll("#eco-domain-filters [data-eco-filter]").forEach((b) =>
-        b.classList.toggle("active", b === btn),
+        b.setAttribute("aria-pressed", String(b === btn)),
       );
       renderEcoModalChangesList();
     });
@@ -11315,9 +11230,9 @@ function wireProStudioFeatures() {
     const txt = el("review-md-pre")?.textContent || "";
     try {
       await navigator.clipboard.writeText(txt);
-      setWhisper("Copied Markdown Engineering Design Review to clipboard");
+      setWhisper("Copied the design review");
     } catch {
-      setWhisper("Design Review Markdown ready");
+      setWhisper("The design review is ready");
     }
   });
   el("btn-review-download")?.addEventListener("click", () => {
@@ -11344,7 +11259,7 @@ function wireProStudioFeatures() {
     const snap = JSON.parse(state.engine.export_canonical_snapshot_json());
     const slug = (state.circuit?.id || "opencircuit").replace(/[^a-zA-Z0-9_-]/g, "_");
     downloadText(`${slug}.canonical.v2.json`, snap.canonical_json || JSON.stringify(snap, null, 2), "application/json");
-    setWhisper(`Exported RFC-8785 design/v2 snapshot (${snap.bytes}B · sim_sha ${snap.sim_semantic_sha256.slice(0, 10)}…)`);
+    setWhisper(`Saved the design record, fingerprint ${snap.sim_semantic_sha256.slice(0, 10)}`);
   });
   el("btn-add-cutout")?.addEventListener("click", () => {
     if (!state.engine?.add_board_cutout_json || !state.circuit) return;
@@ -11354,7 +11269,7 @@ function wireProStudioFeatures() {
     refreshEngineeringReports();
     renderSchematicSvg();
     scheduleLiveMcpPush("add_board_cutout");
-    setWhisper("Added 14×2.5mm internal milling cutout slot (checked by DRC-303 & plotted to .gko)");
+    setWhisper("Added a 14 × 2.5 mm slot. It goes out with the board outline.");
   });
   el("btn-add-zone")?.addEventListener("click", () => {
     if (!state.engine?.add_copper_zone_json || !state.circuit) return;
@@ -11367,7 +11282,7 @@ function wireProStudioFeatures() {
     refreshEngineeringReports();
     renderSchematicSvg();
     scheduleLiveMcpPush("add_copper_zone");
-    setWhisper("Added Inner1 GND polygon copper pour zone (checked by DRC-304 & plotted to .g1l)");
+    setWhisper("Added a ground plane on inner 1");
   });
   el("btn-add-testpoint")?.addEventListener("click", () => {
     if (!state.engine?.add_testpoint_json || !state.circuit) return;
@@ -11380,7 +11295,7 @@ function wireProStudioFeatures() {
     refreshEngineeringReports();
     renderSchematicSvg();
     scheduleLiveMcpPush("add_testpoint");
-    setWhisper(`Added ENIG gold DFT testpoint on net ${net} (checked by ERC-407 & DRC-305)`);
+    setWhisper(`Added a test point on ${net}`);
   });
   el("btn-add-harness")?.addEventListener("click", () => {
     if (!state.engine?.add_harness_connector_json || !state.circuit) return;
@@ -11390,18 +11305,18 @@ function wireProStudioFeatures() {
     refreshEngineeringReports();
     renderSchematicSvg();
     scheduleLiveMcpPush("add_harness");
-    setWhisper(`Added mated JST-XH connector pair & 250mm shielded harness on ${netA}/GND (ERC-408 & DRC-306 verified)`);
+    setWhisper(`Added two connectors and a 250 mm cable for ${netA} and GND`);
   });
   el("btn-export-wirelist")?.addEventListener("click", () => {
     if (!state.engine?.export_wirelist_csv) return;
     const csv = state.engine.export_wirelist_csv();
     if (!csv || csv.trim().split("\n").length <= 1) {
-      setWhisper("No harnesses declared yet — click + Harness Pair or load Mixed-Signal Schmitt Sensor + PVT/DFT Suite");
+      setWhisper("No cables yet. Add a pair of connectors first.");
       return;
     }
     const slug = (state.circuit?.id || "opencircuit").replace(/[^a-zA-Z0-9_-]/g, "_");
     downloadText(`${slug}.wirelist.csv`, csv, "text/csv");
-    setWhisper(`Exported ASTM B258 From-To harness wirelist (${csv.trim().split("\n").length - 1} conductors)`);
+    setWhisper(`Saved the wire list: ${csv.trim().split("\n").length - 1} wires`);
   });
   let lastSystemReport = null;
   function renderSystemReportBox(rep) {
@@ -11411,58 +11326,58 @@ function wireProStudioFeatures() {
     box.classList.remove("hidden");
     edWrap?.classList.remove("hidden");
     const status = rep.passed
-      ? `<strong style="color:#16a34a">✓ 3D SYSTEM PASS</strong>`
-      : `<strong style="color:#dc2626">✕ SYSTEM FAIL (${rep.error_count}E)</strong>`;
+      ? `<strong style="color:var(--ink)">✓ 3D SYSTEM PASS</strong>`
+      : `<strong style="color:var(--fault)">✕ SYSTEM FAIL (${rep.error_count}E)</strong>`;
     let html = `<div style="display:flex;justify-content:space-between;align-items:center;gap:6px;margin-bottom:5px;flex-wrap:wrap">` +
       `<span>${status} · ${rep.board_count} PCBs · ${rep.total_wires}W @ ${Number(rep.ambient_temp_c).toFixed(0)}°C</span>` +
       `<span style="opacity:.75">sha: <code>${escapeHtml(String(rep.system_sha256 || "").slice(0, 12))}…</code></span></div>`;
-    html += `<div style="font-size:9.5px;opacity:.85;margin-bottom:6px">Worst IR Drop: <strong>${Number(rep.worst_vdrop_mv).toFixed(2)}mV</strong> · Max Ampacity: <strong>${Number(rep.worst_ampacity_pct).toFixed(1)}%</strong> · Copper Loss: <strong>${Number(rep.total_harness_loss_mw).toFixed(1)}mW</strong> · BOM: <strong>${(rep.bom || []).length} SKUs</strong></div>`;
+    html += `<div style="font-size:11px;opacity:.85;margin-bottom:6px">Worst IR Drop: <strong>${Number(rep.worst_vdrop_mv).toFixed(2)}mV</strong> · Max Ampacity: <strong>${Number(rep.worst_ampacity_pct).toFixed(1)}%</strong> · Copper Loss: <strong>${Number(rep.total_harness_loss_mw).toFixed(1)}mW</strong> · BOM: <strong>${(rep.bom || []).length} SKUs</strong></div>`;
     if (rep.enclosure) {
       const enc = rep.enclosure;
-      const encCol = enc.passed ? "#0284c7" : "#dc2626";
+      const encCol = enc.passed ? "var(--ink)" : "var(--fault)";
       const encSt = enc.passed
         ? `✓ FIT (min margin ${Number(enc.min_margin_mm).toFixed(1)}mm)`
-        : `✕ COLLISION (${enc.collision_count} hit${enc.collision_count === 1 ? "" : "s"}, ${Number(enc.min_margin_mm).toFixed(1)}mm)`;
-      html += `<div class="sys-enclosure-badge" style="font-size:9.5px;margin-bottom:5px;padding:3px 6px;border-radius:3px;border:1px solid ${encCol}44;background:${encCol}11;color:${encCol}">` +
+        : `Doesn't fit: ${enc.collision_count} touching, by ${Math.abs(Number(enc.min_margin_mm)).toFixed(1)} mm`;
+      html += `<div class="sys-enclosure-badge" style="font-size:11px;margin-bottom:5px;padding:3px 6px;border-radius:3px;border:1px solid ${encCol}44;background:${encCol}11;color:${encCol}">` +
         `<strong>${escapeHtml(enc.name || "Enclosure")}</strong> (${enc.inner_mm.map((v) => Number(v).toFixed(0)).join("×")}mm): <strong>${encSt}</strong>` +
         `</div>`;
     }
     if (rep.thermal) {
       const th = rep.thermal;
-      const thCol = th.passed ? "#059669" : "#ea580c";
+      const thCol = th.passed ? "var(--ink)" : "var(--caution)";
       const thSt = th.passed ? "✓ OK" : "✕ OVERTEMP";
-      html += `<div class="sys-thermal-badge" style="font-size:9.5px;margin-bottom:6px;padding:3px 6px;border-radius:3px;border:1px solid ${thCol}44;background:${thCol}11;color:${thCol}">` +
+      html += `<div class="sys-thermal-badge" style="font-size:11px;margin-bottom:6px;padding:3px 6px;border-radius:3px;border:1px solid ${thCol}44;background:${thCol}11;color:${thCol}">` +
         `<strong>Thermal (${escapeHtml(th.enclosure_material)})</strong>: <strong>${thSt}</strong> · Cavity <strong>${Number(th.cavity_temp_c).toFixed(1)}°C</strong> (+${Number(th.cavity_rise_c).toFixed(1)}°C) · Tj <strong>${Number(th.peak_junction_c).toFixed(1)}°C</strong> · ${Number(th.total_power_w).toFixed(2)}W @ ${Number(th.airflow_cfm).toFixed(1)} CFM` +
         `</div>`;
     }
     if (rep.issues?.length) {
-      html += `<div style="font-size:9.5px;color:#dc2626;margin-bottom:5px">` +
+      html += `<div style="font-size:11px;color:var(--fault);margin-bottom:5px">` +
         rep.issues.slice(0, 4).map((i) => `<div><strong>[${escapeHtml(i.code)}]</strong> ${escapeHtml(i.message)}</div>`).join("") +
         `</div>`;
     }
     if (rep.wires?.length) {
-      html += `<table class="sys-ir-table" style="width:100%;border-collapse:collapse;font-size:9.5px;margin-bottom:6px">` +
-        `<thead><tr style="border-bottom:1px solid rgba(148,163,184,0.35);text-align:left;opacity:.75">` +
+      html += `<table class="sys-ir-table" style="width:100%;border-collapse:collapse;font-size:11px;margin-bottom:6px">` +
+        `<thead><tr style="border-bottom:1px solid var(--wash-5);text-align:left;opacity:.75">` +
         `<th style="padding:2px 3px">Wire</th><th style="padding:2px 3px">AWG</th><th style="padding:2px 3px">R(T)</th><th style="padding:2px 3px">I</th><th style="padding:2px 3px">ΔV</th><th style="padding:2px 3px">Amp%</th><th style="padding:2px 3px">St</th></tr></thead><tbody>`;
       for (const w of rep.wires) {
-        html += `<tr class="sys-wire-row" data-ic-id="${escapeHtml(w.interconnect_id)}" data-wire-id="${escapeHtml(w.wire_id)}" style="cursor:pointer;border-bottom:1px solid rgba(148,163,184,0.16)" title="Click to inspect ${escapeHtml(w.from_endpoint)} -> ${escapeHtml(w.to_endpoint)} (${escapeHtml(w.net)})">` +
+        html += `<tr class="sys-wire-row" data-ic-id="${escapeHtml(w.interconnect_id)}" data-wire-id="${escapeHtml(w.wire_id)}" style="cursor:pointer;border-bottom:1px solid var(--wash-3)" title="Click to inspect ${escapeHtml(w.from_endpoint)} -> ${escapeHtml(w.to_endpoint)} (${escapeHtml(w.net)})">` +
           `<td style="padding:2px 3px;font-weight:600">${escapeHtml(w.wire_id)}</td>` +
           `<td style="padding:2px 3px">${w.awg}</td>` +
           `<td style="padding:2px 3px">${Number(w.resistance_mohm).toFixed(1)}mΩ</td>` +
           `<td style="padding:2px 3px">${Number(w.estimated_current_a).toFixed(2)}A</td>` +
           `<td style="padding:2px 3px">${Number(w.vdrop_mv).toFixed(1)}mV</td>` +
           `<td style="padding:2px 3px">${Number(w.ampacity_utilization_pct).toFixed(0)}%</td>` +
-          `<td style="padding:2px 3px;color:${w.passed ? "#16a34a" : "#dc2626"};font-weight:700">${w.passed ? "✓" : "✕"}</td></tr>`;
+          `<td style="padding:2px 3px;color:${w.passed ? "var(--ink)" : "var(--fault)"};font-weight:600">${w.passed ? "✓" : "✕"}</td></tr>`;
       }
       html += `</tbody></table>`;
     }
-    html += `<div id="v2-system-pick-card" class="hidden" style="font-size:9.5px;padding:5px 7px;margin-bottom:6px;border-radius:4px;border:1px solid rgba(56,189,248,0.45);background:rgba(56,189,248,0.08)"></div>`;
+    html += `<div id="v2-system-pick-card" class="hidden" style="font-size:11px;padding:5px 7px;margin-bottom:6px;border-radius:4px;border:1px solid color-mix(in srgb, var(--brass) 45%, transparent);background:color-mix(in srgb, var(--brass) 8%, transparent)"></div>`;
     if (rep.boards?.length) {
-      html += `<div style="font-size:9.5px;opacity:.9;display:flex;gap:4px;flex-wrap:wrap;align-items:center"><span>Open PCB:</span>` +
+      html += `<div style="font-size:11px;opacity:.9;display:flex;gap:4px;flex-wrap:wrap;align-items:center"><span>Open PCB:</span>` +
         rep.boards
           .map(
             (b) =>
-              `<button type="button" class="mini-btn mono sys-open-board-btn" data-board-id="${escapeHtml(b.id)}" style="padding:1px 6px;font-size:9.5px" title="Exit 3D System and open '${escapeHtml(b.id)}' in full single-board Studio editor">${escapeHtml(b.id)} (${b.component_count}p/${b.connector_count}c) →</button>`,
+              `<button type="button" class="mini-btn mono sys-open-board-btn" data-board-id="${escapeHtml(b.id)}" style="padding:1px 6px;font-size:11px" title="Exit 3D System and open '${escapeHtml(b.id)}' in full single-board Studio editor">${escapeHtml(b.id)} (${b.component_count}p/${b.connector_count}c) →</button>`,
           )
           .join("") +
         `</div>`;
@@ -11479,9 +11394,9 @@ function wireProStudioFeatures() {
         renderNetTree();
         refreshEngineeringReports();
         renderSchematicSvg();
-        setWhisper(`Opened constituent system board '${boardId}' in full Studio editor`);
+        setWhisper(`Opened ${boardId}`);
       } catch (err) {
-        setWhisper(`Open system board error: ${err}`);
+        setWhisper(`Couldn't open that board: ${err}`);
       }
     };
 
@@ -11491,7 +11406,7 @@ function wireProStudioFeatures() {
       card.classList.remove("hidden");
       box.querySelectorAll(".sys-wire-row").forEach((r) => {
         const match = picked.kind === "wire" && r.dataset.wireId === picked.wire_id && r.dataset.icId === picked.interconnect_id;
-        r.style.background = match ? "rgba(56,189,248,0.16)" : "";
+        r.style.background = match ? "color-mix(in srgb, var(--brass) 16%, transparent)" : "";
       });
       if (picked.kind === "wire") {
         const w = (rep.wires || []).find((x) => x.wire_id === picked.wire_id && x.interconnect_id === picked.interconnect_id);
@@ -11501,7 +11416,7 @@ function wireProStudioFeatures() {
             `<div><strong>3D Cable Wire: ${escapeHtml(w.interconnect_id)}.${escapeHtml(w.wire_id)}</strong> (${escapeHtml(w.net)} · ${w.awg} AWG · ${escapeHtml(w.color)})</div>` +
             `<div style="opacity:.85;margin-top:2px">${escapeHtml(w.from_endpoint)} → ${escapeHtml(w.to_endpoint)} · R(T)=${Number(w.resistance_mohm).toFixed(2)}mΩ · I=${Number(w.estimated_current_a).toFixed(2)}A · ΔV=<strong>${Number(w.vdrop_mv).toFixed(2)}mV</strong> · Amp=${Number(w.ampacity_utilization_pct).toFixed(1)}%</div>` +
             (wIssues.length
-              ? `<div style="color:#dc2626;margin-top:2px">${wIssues.map((i) => `[${escapeHtml(i.code)}] ${escapeHtml(i.message)}`).join(" · ")}</div>`
+              ? `<div style="color:var(--fault);margin-top:2px">${wIssues.map((i) => `[${escapeHtml(i.code)}] ${escapeHtml(i.message)}`).join(" · ")}</div>`
               : "");
         }
       } else if (picked.board_id) {
@@ -11510,11 +11425,11 @@ function wireProStudioFeatures() {
         card.innerHTML =
           `<div style="display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap">` +
           `<span><strong>${kindLabel}: ${escapeHtml(picked.label || picked.id)}</strong>${b ? ` · ${b.component_count}p / ${b.connector_count}c · ${b.drc_errors} DRC` : ""}</span>` +
-          `<button type="button" class="btn-solid mono sys-pick-open-btn" style="padding:1px 6px;font-size:9.5px">Open ${escapeHtml(picked.board_id)} →</button>` +
+          `<button type="button" class="btn-solid mono sys-pick-open-btn" style="padding:1px 6px;font-size:11px">Open ${escapeHtml(picked.board_id)} →</button>` +
           `</div>`;
         card.querySelector(".sys-pick-open-btn")?.addEventListener("click", () => openSystemBoardInStudio(picked.board_id));
       }
-      setWhisper(`3D System Pick: ${picked.label || picked.id}`);
+      setWhisper(`Picked ${picked.label || picked.id}`);
     };
 
     window.__inspectSystemPick = showSystemPick;
@@ -11543,7 +11458,7 @@ function wireProStudioFeatures() {
       const rep = JSON.parse(state.engine.enter_system_3d_mode_json(src));
       lastSystemReport = rep;
       renderSystemReportBox(rep);
-      setWhisper(`3D System (${modeLabel}): ${rep.passed ? "PASS" : "FAIL"} · ${rep.board_count} PCBs · ΔVmax=${Number(rep.worst_vdrop_mv).toFixed(1)}mV · ${(rep.bom || []).length} BOM SKUs`);
+      setWhisper(`${rep.board_count} boards together ${rep.passed ? "pass" : "fail"}. The worst voltage drop is ${Number(rep.worst_vdrop_mv).toFixed(1)} mV.`);
     } catch (e) {
       if (box) {
         box.classList.remove("hidden");
@@ -11579,9 +11494,9 @@ function wireProStudioFeatures() {
       const slug = (lastSystemReport?.system_id || "opencircuit_system").replace(/[^a-zA-Z0-9_-]/g, "_");
       const solidCount = (step.match(/MANIFOLD_SOLID_BREP/g) || []).length;
       downloadText(`${slug}.assembly.step`, step, "application/step");
-      setWhisper(`Exported multi-board STEP AP214 mechanical assembly (${solidCount} solids · ${(step.length / 1024).toFixed(1)} KB)`);
+      setWhisper(`Saved the STEP model: ${solidCount} solids, ${(step.length / 1024).toFixed(1)} KB`);
     } catch (e) {
-      setWhisper(`System STEP export error: ${e}`);
+      setWhisper(`Couldn't save the model: ${e}`);
     }
   });
   el("btn-sys-export-spice")?.addEventListener("click", () => {
@@ -11592,9 +11507,9 @@ function wireProStudioFeatures() {
       const slug = (lastSystemReport?.system_id || "opencircuit_system").replace(/[^a-zA-Z0-9_-]/g, "_");
       const subckts = (cir.match(/^\.SUBCKT /gm) || []).length;
       downloadText(`${slug}.system.cir`, cir, "text/plain");
-      setWhisper(`Exported multi-board hierarchical SPICE .CIR (${subckts} board .SUBCKTs + ASTM B258 harnesses · ${(cir.length / 1024).toFixed(1)} KB)`);
+      setWhisper(`Saved the SPICE netlist for ${subckts} boards, ${(cir.length / 1024).toFixed(1)} KB`);
     } catch (e) {
-      setWhisper(`System SPICE export error: ${e}`);
+      setWhisper(`Couldn't save the netlist: ${e}`);
     }
   });
   el("btn-sys-export-dossier")?.addEventListener("click", () => {
@@ -11604,9 +11519,9 @@ function wireProStudioFeatures() {
       const md = state.engine.export_system_signoff_markdown(src);
       const slug = (lastSystemReport?.system_id || "opencircuit_system").replace(/[^a-zA-Z0-9_-]/g, "_");
       downloadText(`${slug}.signoff.md`, md, "text/markdown");
-      setWhisper(`Exported 5-gate Multi-Board System Sign-Off Dossier (${(md.length / 1024).toFixed(1)} KB · SYS-501..504)`);
+      setWhisper(`Saved the sign-off report, ${(md.length / 1024).toFixed(1)} KB`);
     } catch (e) {
-      setWhisper(`System Dossier export error: ${e}`);
+      setWhisper(`Couldn't save the sign-off report: ${e}`);
     }
   });
   el("btn-sys-export-zip")?.addEventListener("click", () => {
@@ -11622,15 +11537,15 @@ function wireProStudioFeatures() {
       a.download = `${slug}.release.zip`;
       a.click();
       setTimeout(() => URL.revokeObjectURL(url), 1000);
-      setWhisper(`Exported deterministic multi-board Release .ZIP (${(bytes.length / 1024).toFixed(1)} KB · CAM + STEP + Dossier + SHA256SUMS.txt)`);
+      setWhisper(`Saved the release pack, ${(bytes.length / 1024).toFixed(1)} KB`);
     } catch (e) {
-      setWhisper(`System Release ZIP error: ${e}`);
+      setWhisper(`Couldn't save the release pack: ${e}`);
     }
   });
   el("btn-sys-exit-3d")?.addEventListener("click", () => {
     state.engine?.exit_system_3d_mode?.();
     el("v2-system-editor-wrap")?.classList.add("hidden");
-    setWhisper("Returned to single-board 3D PCB viewport");
+    setWhisper("Back to one board");
   });
   el("btn-export-system-bom")?.addEventListener("click", () => {
     if (!state.engine?.verify_system_assembly_json) return;
@@ -11640,9 +11555,9 @@ function wireProStudioFeatures() {
       lastSystemReport = rep;
       const slug = (rep.system_id || "opencircuit_system").replace(/[^a-zA-Z0-9_-]/g, "_");
       downloadText(`${slug}.system_bom.csv`, rep.system_bom_csv || "", "text/csv");
-      setWhisper(`Exported consolidated multi-board System BOM (${(rep.bom || []).length} SKUs across ${rep.board_count} PCBs + harnesses)`);
+      setWhisper(`Saved one parts list for ${rep.board_count} boards: ${(rep.bom || []).length} different parts`);
     } catch (e) {
-      setWhisper(`System BOM export error: ${e}`);
+      setWhisper(`Couldn't save the parts list: ${e}`);
     }
   });
   el("btn-run-analyses")?.addEventListener("click", () => {
@@ -11657,19 +11572,19 @@ function wireProStudioFeatures() {
         return;
       }
       const status = rep.all_passed
-        ? `<strong style="color:#16a34a">✓ ${rep.passed_checks}/${rep.total_checks} PASSED</strong>`
-        : `<strong style="color:#dc2626">✕ ${rep.passed_checks}/${rep.total_checks} PASSED</strong>`;
+        ? `<strong style="color:var(--ink)">✓ ${rep.passed_checks}/${rep.total_checks} PASSED</strong>`
+        : `<strong style="color:var(--fault)">✕ ${rep.passed_checks}/${rep.total_checks} PASSED</strong>`;
 
       let html = `<div style="display:flex;justify-content:space-between;align-items:center;gap:6px;margin-bottom:6px;flex-wrap:wrap">` +
         `<span>${status} <span style="opacity:.7">(${Number(rep.wall_time_ms || 0).toFixed(1)}ms)</span></span>`;
       if (rep.monte_carlo) {
         const mc = rep.monte_carlo;
         const cpkVal = mc.cpk != null ? Number(mc.cpk) : null;
-        const cpkCol = cpkVal == null ? "#64748b" : cpkVal >= 1.67 ? "#16a34a" : cpkVal >= 1.33 ? "#d97706" : "#dc2626";
+        const cpkCol = cpkVal == null ? "var(--ink-3)" : cpkVal >= 1.67 ? "var(--ink)" : cpkVal >= 1.33 ? "var(--caution)" : "var(--fault)";
         const yld = Number(mc.yield_pct ?? 100).toFixed(1);
         html += `<span style="display:inline-flex;gap:4px">` +
-          `<span style="padding:1px 5px;border-radius:3px;background:rgba(16,185,129,.12);color:#059669;font-weight:700">Yield ${yld}%</span>` +
-          (cpkVal != null ? `<span style="padding:1px 5px;border-radius:3px;background:rgba(15,23,42,.08);color:${cpkCol};font-weight:700">Cpk ${cpkVal.toFixed(2)}</span>` : "") +
+          `<span style="padding:1px 5px;border-radius:3px;background:color-mix(in srgb, var(--verdigris) 12%, transparent);color:var(--ink);font-weight:600">Yield ${yld}%</span>` +
+          (cpkVal != null ? `<span style="padding:1px 5px;border-radius:3px;background:var(--wash-1);color:${cpkCol};font-weight:600">Cpk ${cpkVal.toFixed(2)}</span>` : "") +
           `</span>`;
       }
       html += `</div>`;
@@ -11693,7 +11608,7 @@ function wireProStudioFeatures() {
         const xSpan = Math.max(1e-4, dMax - dMin);
         const xOf = (v) => padL + ((v - dMin) / xSpan) * plotW;
 
-        let svg = `<svg class="mc-cpk-histogram" viewBox="0 0 ${W} ${H}" style="width:100%;height:auto;display:block;background:rgba(15,23,42,0.03);border:1px solid rgba(148,163,184,0.25);border-radius:4px;margin-bottom:6px">`;
+        let svg = `<svg class="mc-cpk-histogram" viewBox="0 0 ${W} ${H}" style="width:100%;height:auto;display:block;background:var(--wash-1);border:1px solid var(--wash-4);border-radius:4px;margin-bottom:6px">`;
         // Histogram bars
         for (const b of bins) {
           const x0 = xOf(b.lo);
@@ -11701,7 +11616,7 @@ function wireProStudioFeatures() {
           const bw = Math.max(2, x1 - x0 - 1.2);
           const bh = (b.count / maxCount) * plotH;
           const by = padT + (plotH - bh);
-          const fill = b.in_spec ? "#10b981" : "#ef4444";
+          const fill = b.in_spec ? "var(--ink)" : "var(--fault)";
           const pct = mc.trials ? ((b.count / mc.trials) * 100).toFixed(0) : "0";
           svg += `<rect x="${(x0 + 0.6).toFixed(2)}" y="${by.toFixed(2)}" width="${bw.toFixed(2)}" height="${bh.toFixed(2)}" rx="1" fill="${fill}" fill-opacity="0.78"><title>${b.lo.toFixed(4)}V – ${b.hi.toFixed(4)}V: ${b.count}/${mc.trials} trials (${pct}%)</title></rect>`;
         }
@@ -11717,22 +11632,22 @@ function wireProStudioFeatures() {
             const gy = padT + plotH - g * plotH * 0.92;
             pts.push(`${gx.toFixed(1)},${gy.toFixed(1)}`);
           }
-          svg += `<polyline points="${pts.join(" ")}" fill="none" stroke="#0f172a" stroke-width="1.2" opacity="0.65"/>`;
+          svg += `<polyline points="${pts.join(" ")}" fill="none" stroke="var(--ink-2)" stroke-width="1.2" opacity="0.65"/>`;
         }
         // LSL / USL spec limit dashed lines
         if (mc.min_v_limit != null) {
           const lx = xOf(mc.min_v_limit);
-          svg += `<line x1="${lx.toFixed(1)}" y1="${padT - 4}" x2="${lx.toFixed(1)}" y2="${padT + plotH}" stroke="#dc2626" stroke-width="1.1" stroke-dasharray="2.5,2"/>` +
-            `<text x="${(lx + 2).toFixed(1)}" y="10" font-size="7.5" fill="#dc2626" font-family="ui-monospace,monospace">LSL ${Number(mc.min_v_limit).toFixed(2)}V</text>`;
+          svg += `<line x1="${lx.toFixed(1)}" y1="${padT - 4}" x2="${lx.toFixed(1)}" y2="${padT + plotH}" stroke="var(--fault)" stroke-width="1.1" stroke-dasharray="2.5,2"/>` +
+            `<text x="${(lx + 2).toFixed(1)}" y="10" font-size="7.5" fill="var(--fault)" font-family="var(--figures)">LSL ${Number(mc.min_v_limit).toFixed(2)}V</text>`;
         }
         if (mc.max_v_limit != null) {
           const ux = xOf(mc.max_v_limit);
-          svg += `<line x1="${ux.toFixed(1)}" y1="${padT - 4}" x2="${ux.toFixed(1)}" y2="${padT + plotH}" stroke="#dc2626" stroke-width="1.1" stroke-dasharray="2.5,2"/>` +
-            `<text x="${Math.min(W - 44, ux - 34).toFixed(1)}" y="10" font-size="7.5" fill="#dc2626" font-family="ui-monospace,monospace">USL ${Number(mc.max_v_limit).toFixed(2)}V</text>`;
+          svg += `<line x1="${ux.toFixed(1)}" y1="${padT - 4}" x2="${ux.toFixed(1)}" y2="${padT + plotH}" stroke="var(--fault)" stroke-width="1.1" stroke-dasharray="2.5,2"/>` +
+            `<text x="${Math.min(W - 44, ux - 34).toFixed(1)}" y="10" font-size="7.5" fill="var(--fault)" font-family="var(--figures)">USL ${Number(mc.max_v_limit).toFixed(2)}V</text>`;
         }
         // Axis baseline & μ ± 3σ caption
-        svg += `<line x1="${padL}" y1="${padT + plotH}" x2="${W - padR}" y2="${padT + plotH}" stroke="#94a3b8" stroke-width="0.8"/>` +
-          `<text x="${padL}" y="${H - 4}" font-size="7.5" fill="#475569" font-family="ui-monospace,monospace">${escapeHtml(mc.target_net || "Net")} · μ=${Number(st.mean).toFixed(3)}V · σ=${(Number(st.std_dev) * 1000).toFixed(1)}mV (n=${mc.trials})</text></svg>`;
+        svg += `<line x1="${padL}" y1="${padT + plotH}" x2="${W - padR}" y2="${padT + plotH}" stroke="var(--edge)" stroke-width="0.8"/>` +
+          `<text x="${padL}" y="${H - 4}" font-size="7.5" fill="var(--ink-3)" font-family="var(--figures)">${escapeHtml(mc.target_net || "Net")} · μ=${Number(st.mean).toFixed(3)}V · σ=${(Number(st.std_dev) * 1000).toFixed(1)}mV (n=${mc.trials})</text></svg>`;
         html += svg;
       }
 
@@ -11741,8 +11656,8 @@ function wireProStudioFeatures() {
         const targetNet = rep.monte_carlo?.target_net || rep.ac_sweep?.target_net || Object.keys(rep.corners[0].node_voltages_v || {}).find((k) => k !== "GND") || "";
         const nomCorner = rep.corners.find((c) => /nom/i.test(c.name)) || rep.corners[Math.floor(rep.corners.length / 2)];
         const nomV = targetNet ? Number(nomCorner?.node_voltages_v?.[targetNet] ?? 0) : null;
-        html += `<table class="pvt-corner-table" style="width:100%;border-collapse:collapse;font-size:9.5px;margin-bottom:6px">` +
-          `<thead><tr style="border-bottom:1px solid rgba(148,163,184,0.35);text-align:left;opacity:.75">` +
+        html += `<table class="pvt-corner-table" style="width:100%;border-collapse:collapse;font-size:11px;margin-bottom:6px">` +
+          `<thead><tr style="border-bottom:1px solid var(--wash-5);text-align:left;opacity:.75">` +
           `<th style="padding:2px 3px">Corner</th><th style="padding:2px 3px">°C</th><th style="padding:2px 3px">Vdd</th>` +
           (targetNet ? `<th style="padding:2px 3px">${escapeHtml(targetNet.slice(0, 9))}</th>` : "") +
           `<th style="padding:2px 3px">Peak</th><th style="padding:2px 3px">St</th></tr></thead><tbody>`;
@@ -11750,15 +11665,15 @@ function wireProStudioFeatures() {
           const tv = targetNet ? Number(c.node_voltages_v?.[targetNet] ?? 0) : null;
           const dv = tv != null && nomV != null ? tv - nomV : null;
           const dvTxt = dv != null && Math.abs(dv) > 1e-4 ? ` (${dv >= 0 ? "+" : ""}${(dv * 1000).toFixed(0)}mV)` : "";
-          html += `<tr class="pvt-corner-row" data-corner-idx="${idx}" style="cursor:pointer;border-bottom:1px solid rgba(148,163,184,0.16)">` +
+          html += `<tr class="pvt-corner-row" data-corner-idx="${idx}" style="cursor:pointer;border-bottom:1px solid var(--wash-3)">` +
             `<td style="padding:2px 3px;font-weight:600">${escapeHtml(c.name)}</td>` +
             `<td style="padding:2px 3px">${Number(c.ambient_temp_c).toFixed(0)}°</td>` +
             `<td style="padding:2px 3px">${(Number(c.supply_scale) * 100).toFixed(0)}%</td>` +
             (tv != null ? `<td style="padding:2px 3px">${tv.toFixed(2)}V<span style="opacity:.65">${dvTxt}</span></td>` : "") +
             `<td style="padding:2px 3px">${Number(c.peak_temperature_c).toFixed(1)}°</td>` +
-            `<td style="padding:2px 3px;color:${c.passed ? "#16a34a" : "#dc2626"};font-weight:700">${c.passed ? "✓" : "✕"}</td></tr>`;
+            `<td style="padding:2px 3px;color:${c.passed ? "var(--ink)" : "var(--fault)"};font-weight:600">${c.passed ? "✓" : "✕"}</td></tr>`;
         });
-        html += `</tbody></table><div id="pvt-corner-detail" class="hidden" style="font-size:9.5px;padding:4px 6px;margin-bottom:5px;border-radius:3px;background:rgba(15,23,42,0.04);opacity:.9"></div>`;
+        html += `</tbody></table><div id="pvt-corner-detail" class="hidden" style="font-size:11px;padding:4px 6px;margin-bottom:5px;border-radius:3px;background:var(--wash-1);opacity:.9"></div>`;
       }
 
       // AC Bode + Parametric strip
@@ -11772,7 +11687,7 @@ function wireProStudioFeatures() {
         footerBits.push(`Sweep(${escapeHtml(p.component)}, ${p.steps}pts):${vr} · Imax=${Number(p.max_component_current_ma || 0).toFixed(1)}mA`);
       }
       if (footerBits.length) {
-        html += `<div style="font-size:9.5px;opacity:.82;line-height:1.4">${footerBits.join("<br>")}</div>`;
+        html += `<div style="font-size:11px;opacity:.82;line-height:1.4">${footerBits.join("<br>")}</div>`;
       }
 
       box.innerHTML = html;
@@ -11796,7 +11711,7 @@ function wireProStudioFeatures() {
           });
         });
       }
-      setWhisper(`Executed Pillar 8/9 verification plan: ${rep.passed_checks}/${rep.total_checks} checks passed`);
+      setWhisper(`${rep.passed_checks} of ${rep.total_checks} tests pass`);
     } catch (e) {
       if (box) {
         box.classList.remove("hidden");
@@ -11822,12 +11737,12 @@ function wireProStudioFeatures() {
       refreshLabNotebookUi();
       setWhisper(variant ? `Switched assembly SKU variant -> ${variant} (DNP footprints dimmed)` : "Switched to Default (All Populated) assembly SKU");
     } catch (err) {
-      setWhisper(`Variant switch error: ${err}`);
+      setWhisper(`Couldn't change variant: ${err}`);
     }
   });
   el("btn-storage-export-db")?.addEventListener("click", () => {
     window.open(`${WORKSPACE_API_BASE}/api/v1/storage/export.sqlite`, "_blank", "noopener");
-    setWhisper("Downloading portable opencircuit-workspace.sqlite snapshot");
+    setWhisper("Saving a copy of your workspace");
   });
   el("btn-record-sim-run")?.addEventListener("click", () => recordCurrentSimRunToSqlite());
   el("btn-refresh-lab-db")?.addEventListener("click", () => refreshLabNotebookUi());
@@ -11863,7 +11778,7 @@ function wireProStudioFeatures() {
     renderBoardMechanicsList();
     renderSchematicSvg();
     scheduleLiveMcpPush("clear_board_mechanics");
-    setWhisper("Cleared board keepout zones & mounting holes");
+    setWhisper("Keepouts and mounting holes removed");
   });
 
   el("btn-mcp-modal")?.addEventListener("click", openMcpModal);
@@ -11878,16 +11793,16 @@ function wireProStudioFeatures() {
   el("btn-copy-mcp-stdio")?.addEventListener("click", async () => {
     try {
       await navigator.clipboard.writeText(el("mcp-stdio-pre").textContent);
-      setWhisper("Copied OpenCircuit stdio MCP server config to clipboard");
+      setWhisper("Copied the agent setup");
     } catch {
-      setWhisper("MCP stdio config ready");
+      setWhisper("The agent setup is ready");
     }
   });
   el("btn-copy-mcp-curl")?.addEventListener("click", async () => {
     const cmd = `curl -s http://127.0.0.1:8080/mcp -H 'Content-Type: application/json' -d '{"jsonrpc":"2.0","id":1,"method":"tools/list"}'`;
     try {
       await navigator.clipboard.writeText(cmd);
-      setWhisper("Copied HTTP MCP cURL command to clipboard");
+      setWhisper("Copied the HTTP command");
     } catch {
       setWhisper("HTTP MCP endpoint: POST http://127.0.0.1:8080/mcp");
     }
@@ -11939,7 +11854,7 @@ function closeDesignReviewModal() {
   el("review-modal")?.classList.add("hidden");
 }
 
-// ===== INTERACTIVE RS-274X GERBER & EXCELLON DRILL 2D LAYER VIEWER =====
+// Gerber and drill viewer: reads the exported files back, so what you see is what the factory gets.
 const gerberViewState = {
   layers: [],
   cam: { cx: 0, cy: 0, zoom: 1.0, bw: 96, bh: 68 },
@@ -12029,7 +11944,7 @@ function parseRs274xToSvgParts(content, color, opacity = 0.82) {
   return { svg: parts.join(""), draws, flashes, apertures: apertures.size };
 }
 
-function parseExcellonToSvgParts(content, color = "#38bdf8") {
+function parseExcellonToSvgParts(content, color = "var(--ink)") {
   const parts = [];
   const tools = new Map();
   let curDiam = 0.8;
@@ -12055,26 +11970,28 @@ function parseExcellonToSvgParts(content, color = "#38bdf8") {
       if (Number.isFinite(x) && Number.isFinite(y)) {
         hits += 1;
         const r = Math.max(0.18, curDiam * 0.5);
-        parts.push(`<circle cx="${x.toFixed(3)}" cy="${y.toFixed(3)}" r="${r.toFixed(3)}" fill="#070b14" stroke="${color}" stroke-width="0.16"/>`);
+        parts.push(`<circle cx="${x.toFixed(3)}" cy="${y.toFixed(3)}" r="${r.toFixed(3)}" fill="var(--void)" stroke="${color}" stroke-width="0.16"/>`);
       }
     }
   }
   return { svg: parts.join(""), draws: 0, flashes: hits, apertures: tools.size };
 }
 
+// Copper wears its layer's metal, as everywhere else. The rest is told apart by lightness.
 function gerberLayerStyle(filename, role) {
   const low = `${filename} ${role}`.toLowerCase();
-  if (low.includes(".gtl") || low.includes("top copper")) return { color: "#ef4444", opacity: 0.86, side: "top" };
-  if (low.includes(".g1l") || low.includes("inner1") || low.includes("inner layer 1")) return { color: "#f59e0b", opacity: 0.72, side: "inner" };
-  if (low.includes(".g2l") || low.includes("inner2") || low.includes("inner layer 2")) return { color: "#a855f7", opacity: 0.72, side: "inner" };
-  if (low.includes(".gbl") || low.includes("bottom copper")) return { color: "#3b82f6", opacity: 0.82, side: "bottom" };
-  if (low.includes(".gts") || low.includes("top soldermask")) return { color: "#10b981", opacity: 0.45, side: "top" };
-  if (low.includes(".gbs") || low.includes("bottom soldermask")) return { color: "#14b8a6", opacity: 0.35, side: "bottom" };
-  if (low.includes(".gto") || low.includes("silkscreen")) return { color: "#f8fafc", opacity: 0.88, side: "top" };
-  if (low.includes(".gtp") || low.includes("paste")) return { color: "#94a3b8", opacity: 0.58, side: "top" };
-  if (low.includes(".gko") || low.includes("outline")) return { color: "#eab308", opacity: 0.98, side: "both" };
-  if (low.includes(".drl") || low.includes("drill")) return { color: "#38bdf8", opacity: 0.96, side: "both" };
-  return { color: "#cbd5e1", opacity: 0.65, side: "both" };
+  const is = (...words) => words.some((w) => low.includes(w));
+  if (is(".gtl", "top copper")) return { name: "Top copper", color: "var(--copper)", opacity: 0.9, side: "top" };
+  if (is(".g1l", "inner1", "inner layer 1")) return { name: "Inner 1", color: "var(--brass)", opacity: 0.6, side: "inner" };
+  if (is(".g2l", "inner2", "inner layer 2")) return { name: "Inner 2", color: "var(--verdigris)", opacity: 0.6, side: "inner" };
+  if (is(".gbl", "bottom copper")) return { name: "Bottom copper", color: "var(--cobalt)", opacity: 0.85, side: "bottom" };
+  if (is(".gts", "top soldermask")) return { name: "Top mask openings", color: "var(--ink-3)", opacity: 0.4, side: "top" };
+  if (is(".gbs", "bottom soldermask")) return { name: "Bottom mask openings", color: "var(--ink-3)", opacity: 0.3, side: "bottom" };
+  if (is(".gto", "silkscreen")) return { name: "Top print", color: "var(--ink)", opacity: 0.88, side: "top" };
+  if (is(".gtp", "paste")) return { name: "Solder paste", color: "var(--tin)", opacity: 0.55, side: "top" };
+  if (is(".gko", "outline")) return { name: "Outline", color: "var(--live)", opacity: 1, side: "both" };
+  if (is(".drl", "drill")) return { name: "Holes", color: "var(--ink)", opacity: 0.96, side: "both" };
+  return { name: role || filename, color: "var(--ink-2)", opacity: 0.65, side: "both" };
 }
 
 function applyGerberViewBox() {
@@ -12092,10 +12009,10 @@ function renderGerberViewerSvg() {
   const c = gerberViewState.cam;
   const hw = c.bw * 0.5;
   const hh = c.bh * 0.5;
-  let out = `<defs><pattern id="grb-grid" width="5" height="5" patternUnits="userSpaceOnUse"><path d="M 5 0 L 0 0 0 5" fill="none" stroke="rgba(148,163,184,0.09)" stroke-width="0.12"/></pattern></defs>`;
+  let out = `<defs><pattern id="grb-grid" width="5" height="5" patternUnits="userSpaceOnUse"><path d="M 5 0 L 0 0 0 5" fill="none" stroke="var(--panel)" stroke-width="0.12"/></pattern></defs>`;
   out += `<rect x="${(-hw - 40).toFixed(1)}" y="${(-hh - 40).toFixed(1)}" width="${(c.bw + 80).toFixed(1)}" height="${(c.bh + 80).toFixed(1)}" fill="url(#grb-grid)"/>`;
-  out += `<line x1="${(-hw - 8).toFixed(1)}" y1="0" x2="${(hw + 8).toFixed(1)}" y2="0" stroke="rgba(148,163,184,0.18)" stroke-width="0.14"/>`;
-  out += `<line x1="0" y1="${(-hh - 8).toFixed(1)}" x2="0" y2="${(hh + 8).toFixed(1)}" stroke="rgba(148,163,184,0.18)" stroke-width="0.14"/>`;
+  out += `<line x1="${(-hw - 8).toFixed(1)}" y1="0" x2="${(hw + 8).toFixed(1)}" y2="0" stroke="var(--line)" stroke-width="0.14"/>`;
+  out += `<line x1="0" y1="${(-hh - 8).toFixed(1)}" x2="0" y2="${(hh + 8).toFixed(1)}" stroke="var(--line)" stroke-width="0.14"/>`;
   for (const layer of gerberViewState.layers) {
     if (!layer.visible) continue;
     out += `<g data-gerber-layer="${escapeHtml(layer.filename)}">${layer.svg}</g>`;
@@ -12110,14 +12027,14 @@ function renderGerberViewerSvg() {
     const mx = (a.x + b.x) * 0.5;
     const my = (a.y + b.y) * 0.5;
     out += `<g id="gerber-caliper-overlay" pointer-events="none">
-      <line x1="${a.x.toFixed(3)}" y1="${a.y.toFixed(3)}" x2="${b.x.toFixed(3)}" y2="${b.y.toFixed(3)}" stroke="#22d3ee" stroke-width="0.35" stroke-dasharray="1.1,0.7"/>
-      <circle cx="${a.x.toFixed(3)}" cy="${a.y.toFixed(3)}" r="0.65" fill="#22d3ee"/>
-      <circle cx="${b.x.toFixed(3)}" cy="${b.y.toFixed(3)}" r="0.65" fill="#22d3ee"/>
-      <text x="${(mx + 1.2).toFixed(2)}" y="${(my - 1.2).toFixed(2)}" fill="#22d3ee" font-size="2.6" font-family="ui-monospace, monospace" font-weight="700">${dist.toFixed(2)}mm (${mil.toFixed(0)}mil)</text>
+      <line x1="${a.x.toFixed(3)}" y1="${a.y.toFixed(3)}" x2="${b.x.toFixed(3)}" y2="${b.y.toFixed(3)}" stroke="var(--live)" stroke-width="0.35"/>
+      <circle cx="${a.x.toFixed(3)}" cy="${a.y.toFixed(3)}" r="0.65" fill="var(--live)"/>
+      <circle cx="${b.x.toFixed(3)}" cy="${b.y.toFixed(3)}" r="0.65" fill="var(--live)"/>
+      <text x="${(mx + 1.2).toFixed(2)}" y="${(my - 1.2).toFixed(2)}" fill="var(--live)" stroke="var(--void)" stroke-width="0.8" paint-order="stroke" font-size="2.6" font-family="var(--figures)" font-stretch="75%">${dist.toFixed(2)} mm</text>
     </g>`;
     const ml = el("gerber-measure-lbl");
     if (ml) {
-      ml.textContent = `D=${dist.toFixed(2)}mm (${mil.toFixed(0)}mil) · ΔX=${Math.abs(dx).toFixed(2)} · ΔY=${Math.abs(dy).toFixed(2)}`;
+      ml.textContent = `${dist.toFixed(2)} mm, ${mil.toFixed(0)} mil. Across ${Math.abs(dx).toFixed(2)}, down ${Math.abs(dy).toFixed(2)}`;
       ml.classList.remove("hidden");
     }
   } else {
@@ -12132,11 +12049,11 @@ function renderGerberLayerToggles() {
   if (!list) return;
   list.innerHTML = gerberViewState.layers
     .map(
-      (l, idx) => `<label style="display:flex;align-items:center;gap:7px;padding:4px 6px;border-radius:4px;cursor:pointer;font-size:10.5px;background:${l.visible ? "rgba(148,163,184,0.08)" : "transparent"}" class="mono">
+      (l, idx) => `<label class="gerber-file" title="${escapeHtml(l.filename)}">
         <input type="checkbox" data-gerber-idx="${idx}" ${l.visible ? "checked" : ""} />
-        <span style="width:9px;height:9px;border-radius:2px;background:${l.color};flex-shrink:0"></span>
-        <span style="flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="${escapeHtml(l.role)}">${escapeHtml(l.filename)}</span>
-        <span class="muted-xs">${l.draws + l.flashes}</span>
+        <i style="--c:${l.color}"></i>
+        <span>${escapeHtml(l.name)}</span>
+        <b class="oc-num">${l.draws + l.flashes}</b>
       </label>`,
     )
     .join("");
@@ -12171,6 +12088,7 @@ function openGerberViewerModal() {
     return {
       filename: f.filename,
       role: f.layer_role || f.format,
+      name: st.name,
       color: st.color,
       side: st.side,
       visible: true,
@@ -12179,10 +12097,10 @@ function openGerberViewerModal() {
   });
 
   if (el("gerber-board-sub")) {
-    el("gerber-board-sub").textContent = `${state.circuit?.name || pkg.circuit_id} · ${bw.toFixed(1)}×${bh.toFixed(1)}mm (${pkg.layer_count}L) · ${pkg.total_pads} pads · ${pkg.total_vias} vias · ${pkg.total_drill_hits} drills`;
+    el("gerber-board-sub").textContent = `${state.circuit?.name || pkg.circuit_id}: ${bw.toFixed(1)} × ${bh.toFixed(1)} mm, ${pkg.layer_count} layers, ${pkg.total_pads} pads, ${pkg.total_vias} vias, ${pkg.total_drill_hits} holes`;
   }
   if (el("gerber-stats-lbl")) {
-    el("gerber-stats-lbl").textContent = `${gerberViewState.layers.length} layers`;
+    el("gerber-stats-lbl").textContent = String(gerberViewState.layers.length);
   }
 
   if (!gerberViewState.bound) {
@@ -12201,7 +12119,7 @@ function openGerberViewerModal() {
     };
     const setMeasureMode = (on) => {
       gerberViewState.measureMode = on;
-      el("btn-gerber-measure")?.classList.toggle("active", on);
+      el("btn-gerber-measure")?.setAttribute("aria-pressed", String(on));
       if (svg) svg.style.cursor = on ? "crosshair" : "grab";
       if (!on) {
         gerberViewState.measureActive = false;
@@ -12243,7 +12161,7 @@ function openGerberViewerModal() {
       const rect = svg?.getBoundingClientRect();
       if (rect && rect.width > 0 && (e.target === svg || svg?.contains(e.target))) {
         const pt = gerberClientToMm(e.clientX, e.clientY);
-        if (el("gerber-cursor-mm")) el("gerber-cursor-mm").textContent = `X: ${pt.x.toFixed(2)} · Y: ${pt.y.toFixed(2)} mm`;
+        if (el("gerber-cursor-mm")) el("gerber-cursor-mm").textContent = `x ${pt.x.toFixed(2)}  y ${pt.y.toFixed(2)} mm`;
         if (gerberViewState.measureActive && gerberViewState.measureStart) {
           gerberViewState.measureEnd = pt;
           renderGerberViewerSvg();
@@ -12274,6 +12192,7 @@ function openGerberViewerModal() {
       for (const l of gerberViewState.layers) {
         l.visible = mode === "all" || l.side === "both" || l.side === mode;
       }
+      for (const [id, m] of [["all", "all"], ["top", "top"], ["bot", "bottom"]]) el(`btn-gerber-preset-${id}`)?.setAttribute("aria-pressed", String(m === mode));
       renderGerberLayerToggles();
       renderGerberViewerSvg();
     };
@@ -12285,7 +12204,7 @@ function openGerberViewerModal() {
   renderGerberLayerToggles();
   renderGerberViewerSvg();
   modal.classList.remove("hidden");
-  setWhisper(`Opened RS-274X Gerber Viewer (${gerberViewState.layers.length} CAM layers parsed)`);
+  setWhisper(`Showing ${gerberViewState.layers.length} files as the factory would read them`);
 }
 
 function closeGerberViewerModal() {
@@ -12293,8 +12212,14 @@ function closeGerberViewerModal() {
 }
 
 // ============================================================================
-// HARDWARE ECO DIFF & REVISION COMPARE MODAL (DUAL RFC-8785 HASHES + PR MD)
+// COMPARE VERSIONS: what changed between two boards, and whether the circuit did
 // ============================================================================
+
+const ECO_IMPACT = {
+  IDENTICAL: ["The same", "ok"],
+  LAYOUT_OR_METADATA_ONLY: ["Layout only", ""],
+  ELECTRICAL_CHANGE: ["The circuit changed", "warn"],
+};
 
 const ecoDiffModalState = {
   filter: "all",
@@ -12305,25 +12230,25 @@ function populateEcoCompareTargetOptions() {
   const sel = el("eco-compare-target");
   if (!sel) return;
   const prev = sel.value || "baseline";
-  const opts = [`<option value="baseline">ECO Baseline Snapshot (current session)</option>`];
+  const opts = [`<option value="baseline">Baseline, set in this session</option>`];
   const entry = typeof getActiveCircuitEntry === "function" ? getActiveCircuitEntry() : null;
   if (entry?.snapshots?.length) {
-    opts.push(`<optgroup label="Saved Revision Snapshots">`);
+    opts.push(`<optgroup label="Saved versions">`);
     entry.snapshots.forEach((sn, idx) => {
       const ts = sn.createdAt ? new Date(sn.createdAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : "";
-      const lbl = escAttr(sn.label || sn.name || `Snapshot #${entry.snapshots.length - idx}`);
+      const lbl = escAttr(sn.label || sn.name || `Version ${entry.snapshots.length - idx}`);
       opts.push(`<option value="snap:${idx}">${lbl}${ts ? ` (${ts})` : ""}</option>`);
     });
     opts.push(`</optgroup>`);
   }
   if (Array.isArray(state.presets) && state.presets.length) {
-    opts.push(`<optgroup label="Built-in Reference Presets">`);
+    opts.push(`<optgroup label="Examples">`);
     state.presets.forEach((p) => {
       opts.push(`<option value="preset:${escAttr(p.id)}">${escAttr(p.name)} (${escAttr(p.id)})</option>`);
     });
     opts.push(`</optgroup>`);
   }
-  opts.push(`<option value="custom">Custom YAML / KiCad / SPICE Source…</option>`);
+  opts.push(`<option value="custom">A file you paste</option>`);
   sel.innerHTML = opts.join("");
   if ([...sel.options].some((o) => o.value === prev)) {
     sel.value = prev;
@@ -12339,7 +12264,7 @@ function renderEcoModalChangesList() {
   const all = rep.eco?.changes || [];
   const rows = ecoDiffModalState.filter === "all" ? all : all.filter((c) => c.domain === ecoDiffModalState.filter);
   if (!rows.length) {
-    list.innerHTML = `<div class="mono-box" style="margin:0;opacity:.75">No structural changes in this filter scope.</div>`;
+    list.innerHTML = `<div class="mono-box" style="margin:0">Nothing changed here.</div>`;
     return;
   }
   list.innerHTML = rows
@@ -12356,11 +12281,11 @@ function renderEcoModalChangesList() {
       if (domain === "component" && state.circuit?.components?.some((c) => c.id === target)) {
         closeEcoDiffModal();
         openComponentDso(target);
-        setWhisper(`Focused ECO component ${target}`);
+        setWhisper(`${target} picked`);
       } else if (domain === "net" && state.circuit?.nets?.some((n) => n.name === target)) {
         closeEcoDiffModal();
         setCrossProbedNet(target);
-        setWhisper(`Highlighted ECO net ${target}`);
+        setWhisper(`Net ${target} lit`);
       }
     });
   });
@@ -12379,7 +12304,7 @@ function runEcoDiffModalCompare() {
     const entry = typeof getActiveCircuitEntry === "function" ? getActiveCircuitEntry() : null;
     const snap = entry?.snapshots?.[idx];
     if (!snap?.yaml) {
-      setWhisper("Selected snapshot has no stored YAML source");
+      setWhisper("That version has no board file saved with it");
       return;
     }
     kind = "source";
@@ -12388,7 +12313,7 @@ function runEcoDiffModalCompare() {
     kind = "source";
     value = el("eco-custom-src")?.value || "";
     if (!value.trim()) {
-      setWhisper("Paste baseline YAML, KiCad, or SPICE source to compare");
+      setWhisper("Paste a board file to compare with");
       return;
     }
   }
@@ -12402,7 +12327,7 @@ function runEcoDiffModalCompare() {
     } else {
       const eco = JSON.parse(state.engine.get_eco_diff_json());
       report = {
-        base: { id: "baseline", name: "ECO Baseline", source_sha256: "0".repeat(64), sim_semantic_sha256: "0".repeat(64), drc_errors: 0 },
+        base: { id: "baseline", name: "Baseline", source_sha256: "0".repeat(64), sim_semantic_sha256: "0".repeat(64), drc_errors: 0 },
         head: { id: state.circuit?.id || "active", name: state.circuit?.name || "Active", source_sha256: "0".repeat(64), sim_semantic_sha256: "0".repeat(64), drc_errors: 0 },
         impact_class: eco.total_changes === 0 ? "IDENTICAL" : "ELECTRICAL_CHANGE",
         source_changed: eco.total_changes > 0,
@@ -12413,60 +12338,44 @@ function runEcoDiffModalCompare() {
       };
     }
   } catch (err) {
-    setWhisper(`ECO Diff failed: ${err}`);
+    setWhisper(`Couldn't compare: ${err}`);
     return;
   }
 
   ecoDiffModalState.lastReport = report;
   const badge = el("eco-impact-badge");
   if (badge) {
-    badge.textContent = report.impact_class;
-    if (report.impact_class === "IDENTICAL") {
-      badge.style.background = "rgba(16,185,129,0.16)";
-      badge.style.color = "#10b981";
-    } else if (report.impact_class === "LAYOUT_OR_METADATA_ONLY") {
-      badge.style.background = "rgba(6,182,212,0.16)";
-      badge.style.color = "#0891b2";
-    } else {
-      badge.style.background = "rgba(245,158,11,0.18)";
-      badge.style.color = "#d97706";
-    }
+    const [words, kind] = ECO_IMPACT[report.impact_class] || [report.impact_class, ""];
+    badge.textContent = words;
+    badge.className = `oc-chip ${kind === "warn" ? "near" : "lit"}`;
   }
 
   const hashStrip = el("eco-hash-strip");
   if (hashStrip) {
-    const bSrc = (report.base?.source_sha256 || "").slice(0, 14);
-    const hSrc = (report.head?.source_sha256 || "").slice(0, 14);
-    const bSim = (report.base?.sim_semantic_sha256 || "").slice(0, 14);
-    const hSim = (report.head?.sim_semantic_sha256 || "").slice(0, 14);
-    hashStrip.innerHTML = `
-      <div><strong>Base</strong>: ${escAttr(report.base?.name || report.base?.id || "—")} · <code>src:${bSrc}</code></div>
-      <div><strong>Head</strong>: ${escAttr(report.head?.name || report.head?.id || "—")} · <code>src:${hSrc}</code></div>
-      <div><strong>sim_semantic_sha256</strong>: <code>${bSim}</code> → <code>${hSim}</code> ${report.sim_semantic_changed ? '<span style="color:#d97706">(CHANGED)</span>' : '<span style="color:#10b981">(INVARIANT ✓)</span>'}</div>
-    `;
+    const side = (who, r) => `<div><span>${who}</span><b>${escAttr(r?.name || r?.id || "Unnamed")}</b><code title="File hash ${escAttr(r?.source_sha256 || "")}">${(r?.source_sha256 || "").slice(0, 14)}</code></div>`;
+    hashStrip.innerHTML = `${side("Before", report.base)}${side("Now", report.head)}<div><span>Simulates</span><b>${report.sim_semantic_changed ? "Differently" : "The same"}</b><code title="Circuit hash ${escAttr(report.head?.sim_semantic_sha256 || "")}">${(report.head?.sim_semantic_sha256 || "").slice(0, 14)}</code></div>`;
   }
 
   const kpiStrip = el("eco-kpi-strip");
   const eco = report.eco || {};
+  const signed = (v, digits = 0) => `${(v || 0) > 0 ? "+" : ""}${(v || 0).toFixed(digits)}`;
   if (kpiStrip) {
     const cards = [
-      ["Parts Δ", `+${eco.components_added || 0} / ~${eco.components_modified || 0} / -${eco.components_removed || 0}`],
-      ["Net Changes", String(eco.nets_changed || 0)],
-      ["Copper Δ", `${(eco.copper_delta_mm || 0) >= 0 ? "+" : ""}${(eco.copper_delta_mm || 0).toFixed(1)} mm`],
-      ["Vias Δ", `${(eco.via_delta || 0) >= 0 ? "+" : ""}${eco.via_delta || 0}`],
-      ["BOM Δ", `${(eco.bom_cost_delta_usd || 0) >= 0 ? "+" : ""}$${(eco.bom_cost_delta_usd || 0).toFixed(2)}`],
-      ["DRC Errors", `${report.base?.drc_errors ?? 0} → ${report.head?.drc_errors ?? 0} (${(report.drc_error_delta || 0) >= 0 ? "+" : ""}${report.drc_error_delta || 0})`],
+      ["Parts added", eco.components_added || 0],
+      ["Changed", eco.components_modified || 0],
+      ["Removed", eco.components_removed || 0],
+      ["Nets", eco.nets_changed || 0],
+      ["Copper, mm", signed(eco.copper_delta_mm, 1)],
+      ["Vias", signed(eco.via_delta)],
+      ["Cost, $", signed(eco.bom_cost_delta_usd, 2)],
+      ["Faults", `${report.base?.drc_errors ?? 0} to ${report.head?.drc_errors ?? 0}`],
     ];
-    kpiStrip.innerHTML = cards
-      .map(
-        ([k, v]) => `<div class="mcp-card" style="padding:8px 10px"><div class="muted-xs mono">${k}</div><div class="mono" style="font-weight:700;font-size:12px;margin-top:2px">${v}</div></div>`,
-      )
-      .join("");
+    kpiStrip.innerHTML = cards.map(([k, v]) => `<div><span>${k}</span><b>${v}</b></div>`).join("");
   }
 
   const md = report.markdown || "";
   if (el("eco-md-pre")) el("eco-md-pre").textContent = md;
-  if (el("eco-md-bytes")) el("eco-md-bytes").textContent = `${md.length} B`;
+  if (el("eco-md-bytes")) el("eco-md-bytes").textContent = `${md.length} characters`;
   renderEcoModalChangesList();
 }
 
@@ -12477,7 +12386,7 @@ function openEcoDiffModal() {
   el("eco-custom-src-wrap")?.classList.toggle("hidden", (el("eco-compare-target")?.value || "baseline") !== "custom");
   runEcoDiffModalCompare();
   modal.classList.remove("hidden");
-  setWhisper("Opened Hardware ECO Diff & Revision Compare");
+  setWhisper("Comparing versions");
 }
 
 function closeEcoDiffModal() {
@@ -12497,7 +12406,7 @@ function addBoardCornerMountingHolesUi(metric = "M3") {
   renderBoardMechanicsList();
   renderSchematicSvg();
   scheduleLiveMcpPush("add_mounting_holes");
-  setWhisper(`Added 4× ${metric} plated corner mounting holes (ENIG rings + DFM-302 check)`);
+  setWhisper(`Added four ${metric} mounting holes`);
 }
 
 function addBoardKeepoutZoneUi(kind = "rf_antenna") {
@@ -12518,7 +12427,7 @@ function addBoardKeepoutZoneUi(kind = "rf_antenna") {
   renderBoardMechanicsList();
   renderSchematicSvg();
   scheduleLiveMcpPush("add_keepout_zone");
-  setWhisper(`Added ${label} (${w}×${h}mm) — checking DRC-301 exclusions`);
+  setWhisper(`Added ${label}, ${w} × ${h} mm`);
 }
 
 function renderBoardMechanicsList() {
@@ -12533,7 +12442,7 @@ function renderBoardMechanicsList() {
   if (clearBtn) clearBtn.classList.toggle("hidden", total === 0);
 
   if (total === 0) {
-    list.innerHTML = `<div class="muted-xs" style="padding:2px 0">No explicit keepout zones or mounting holes.</div>`;
+    list.innerHTML = `<div class="muted-xs" style="padding:2px 0">No holes or keepouts yet.</div>`;
     return;
   }
 
@@ -12622,7 +12531,7 @@ function toggleMcpLiveSync(forceOn = null) {
 
   if (!next) {
     appendMcpSyncLog("Disconnected from :8080 Live Sync SSE stream");
-    setWhisper("MCP Live Sync paused");
+    setWhisper("Stopped following your agent");
     return;
   }
 
@@ -12633,7 +12542,7 @@ function toggleMcpLiveSync(forceOn = null) {
     state.mcpEventSource = es;
     es.onopen = () => {
       appendMcpSyncLog("Connected · listening for AI agent MCP edits in real time");
-      setWhisper("Live MCP ↔ 3D Studio Sync active (:8080)");
+      setWhisper("Following your agent on port 8080");
     };
     es.onmessage = (evt) => {
       if (!evt.data) return;
@@ -12681,7 +12590,7 @@ function applyRemoteMcpYaml(yamlSrc, actor = "MCP Agent", toolName = "mcp_sync")
     renderSchematicSvg();
     if (state.activeToolTab === "perf") refreshPerformanceLab();
     appendMcpSyncLog(`← ${actor} · ${toolName} (${state.circuit.components.length} parts, ${state.circuit.board.keepouts?.length || 0} KO, ${state.circuit.board.mounting_holes?.length || 0} MH)`);
-    setWhisper(`Live MCP Sync: ${actor} executed ${toolName}`);
+    setWhisper(`${actor} used ${toolName}`);
   } catch (err) {
     appendMcpSyncLog(`Failed applying synced YAML: ${err}`);
   } finally {
@@ -12712,12 +12621,12 @@ async function pushStudioBoardToMcp(reason = "studio_sync") {
     });
     if (r.ok) {
       appendMcpSyncLog(`→ Studio pushed board YAML to MCP gateway (${reason})`);
-      if (reason === "manual_push") setWhisper("Pushed active 3D Studio PCB into MCP agent workspace");
+      if (reason === "manual_push") setWhisper("Your agent has this board now");
     } else {
       appendMcpSyncLog(`Push returned HTTP ${r.status}`);
     }
   } catch (err) {
-    appendMcpSyncLog(`Gateway :8080 unreachable for push (${err.message || err})`);
+    appendMcpSyncLog(`Couldn't reach the local server (${err.message || err})`);
   }
 }
 
@@ -12897,7 +12806,7 @@ async function runBrowserLeakAndPerfAudit(soakFrames = 75) {
     state.perfLeakSummary =
       `${report.verdict} · DOM Δ${domDeltaSteady >= 0 ? "+" : ""}${domDeltaSteady} (cycle ${domDeltaCycle >= 0 ? "+" : ""}${domDeltaCycle}) · GPU alloc Δ${gpuAllocsSteady} · WASM Δ${wasmDeltaKb}KB · JS P95 ${jsP95}ms`;
     if (state.perfOpen) renderPerfHud();
-    setWhisper(`Browser Leak & Perf Audit: ${report.verdict} (JS P95 ${jsP95}ms · DOM Δ${domDeltaSteady} · GPU Δ${gpuAllocsSteady})`);
+    setWhisper(`Performance test: ${report.verdict}. 95% of frames took under ${jsP95} ms.`);
     return report;
   } finally {
     if (btn) {
@@ -12908,5 +12817,7 @@ async function runBrowserLeakAndPerfAudit(soakFrames = 75) {
 }
 
 window.__opencircuitProfile = runBrowserLeakAndPerfAudit;
+// The frame (design/studio.js) reads the open board from here. It never writes to it.
+window.__opencircuitState = state;
 
 boot();

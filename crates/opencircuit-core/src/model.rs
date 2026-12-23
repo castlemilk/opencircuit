@@ -397,6 +397,15 @@ pub struct Component {
 }
 
 impl Component {
+    /// Whether the auto-router would see the same part: same place, turn, package and pin nets. A changed
+    /// value, label or colour moves no copper, so there is nothing to route again.
+    pub fn routes_like(&self, other: &Self) -> bool {
+        self.position_mm == other.position_mm
+            && self.rotation_deg == other.rotation_deg
+            && self.footprint == other.footprint
+            && self.pins == other.pins
+    }
+
     pub fn pin_world_position(&self, pin_name: &str) -> Option<Vec2> {
         self.pins
             .iter()

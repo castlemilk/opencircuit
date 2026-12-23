@@ -1412,8 +1412,7 @@ bridges:
         })
         .unwrap();
         let md = std::fs::read_to_string(&dossier_path).unwrap();
-        // The sample boards short when their exported copper is checked net by net, so the dossier says so.
-        assert!(md.contains("Release Verdict") && md.contains("BLOCKED"));
+        assert!(md.contains("READY FOR SYSTEM RELEASE"));
         assert!(md.contains("SYS-504"));
 
         run_system_cli(SystemCommands::ReleaseZip {

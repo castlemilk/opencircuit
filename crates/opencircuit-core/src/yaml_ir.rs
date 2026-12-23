@@ -954,7 +954,10 @@ pub fn compile_yaml_with_variant(
     }
 
     crate::canonical::stamp_durable_entity_ids(&mut circuit);
-    autoroute_board(&mut circuit);
+    let routing = autoroute_board(&mut circuit);
+    if circuit.routing.auto_route {
+        diagnostics.extend(routing.open.iter().map(|o| format!("Not routed: {o}")));
+    }
     Ok((circuit, diagnostics))
 }
 

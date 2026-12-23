@@ -10,6 +10,16 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Fixed — The auto-router no longer shorts nets
+- **Clearance-aware maze router** (`opencircuit-core::autorouter`): the old router drew each connection by its shape alone and ran through other nets' pads, traces and vias. Every track, via and stub now keeps the board's clearance (or the net's own, if larger) from other nets, holes, keepouts, slots and the board edge, and changes layer through vias when it has to. The same board always routes the same way.
+- **Kept as drawn**: locked nets keep their vias as well as their traces, and re-routing no longer stacks a second copy of explicit traces.
+- **Connector pins and testpoints** are routed to, including nets that only connectors use.
+- **Breadboard and perfboard**: jumper wires are insulated, so they may cross. Perfboard's bottom tracks are bare copper and go through the router.
+- Routing a board now takes milliseconds to tenths of a second, instead of microseconds.
+
+### Added — Open connections are named
+- `autoroute_board` returns a `RoutingReport`, and `open_connections` lists every link the copper doesn't make, with its pins and the cause. The studio and desktop status lines, `compile_yaml` messages (`Not routed: …`) and the MCP tools show it.
+
 ### Fixed — Copper pours no longer short other nets
 - **Pours are resolved before export** (`opencircuit-core::copper`): `zones[]` and `gnd_copper_pour` used to be written as one solid region over the pads, vias, traces and holes of every other net. They now keep the board's clearance from other nets, drilled holes, cutouts, keepouts and the board edge, join their own pads with thermal spokes, follow zone priority, and leave out scraps that reach nothing.
 - **Clearance** is the largest of the zone's `clearance_mm`, `constraints.min_clearance_mm` and either net's `net_rules.clearance_mm`. The edge gap is `constraints.min_edge_clearance_mm`.

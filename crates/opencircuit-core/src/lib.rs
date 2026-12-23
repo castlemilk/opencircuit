@@ -31,7 +31,7 @@ pub mod system;
 pub mod yaml_ir;
 
 pub use altium::{import_altium_ascii, sample_altium_ascii};
-pub use autorouter::autoroute_board;
+pub use autorouter::{autoroute_board, open_connections, OpenConnection, RoutingReport};
 pub use copper::{
     audit_copper, resolve_pours, CopperAudit, CopperFinding, CopperFindingKind, PourPolygon, ResolvedCopper, ResolvedPour,
 };

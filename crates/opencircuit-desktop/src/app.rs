@@ -639,14 +639,10 @@ impl eframe::App for OpenCircuitApp {
                             );
                         }
                         if ui.button("⚡ Autoroute").clicked() {
-                            autoroute_board(&mut self.circuit);
+                            let routing = autoroute_board(&mut self.circuit);
                             self.simulator.update_circuit(self.circuit.clone());
                             self.mesh_dirty = true;
-                            self.status_toast = format!(
-                                "Autorouted {} traces & {} vias",
-                                self.circuit.traces.len(),
-                                self.circuit.vias.len()
-                            );
+                            self.status_toast = format!("Autoroute: {}", routing.summary());
                         }
 
                         // Live Telemetry Pill
@@ -814,11 +810,13 @@ impl eframe::App for OpenCircuitApp {
                     ui.add_space(4.0);
 
                     let mut edited_circuit = false;
+                    let mut needs_routing = false;
                     let mut delete_id: Option<String> = None;
 
                     if let Some(sel_id) = self.selected_component.clone() {
                         let st = self.simulator.last_frame().component_states.get(&sel_id).cloned();
                         if let Some(comp) = self.circuit.component_mut(&sel_id) {
+                            let before = comp.clone();
                             ui.horizontal(|ui| {
                                 ui.label(RichText::new(&comp.id).strong().size(15.0).color(Color32::from_rgb(34, 211, 238)));
                                 ui.label(RichText::new(comp.kind.display_name()).color(Color32::from_rgb(148, 163, 184)));
@@ -969,6 +967,7 @@ impl eframe::App for OpenCircuitApp {
                             if ui.button("🗑 Remove Component").clicked() {
                                 delete_id = Some(sel_id.clone());
                             }
+                            needs_routing = !comp.routes_like(&before);
                         }
                     } else {
                         ui.label("Click any component in the 3D viewport or Outliner to inspect.");
@@ -978,10 +977,13 @@ impl eframe::App for OpenCircuitApp {
                         self.circuit.components.retain(|c| c.id != del);
                         self.selected_component = None;
                         edited_circuit = true;
+                        needs_routing = true;
                     }
 
                     if edited_circuit {
-                        autoroute_board(&mut self.circuit);
+                        if needs_routing {
+                            autoroute_board(&mut self.circuit);
+                        }
                         self.simulator.update_circuit(self.circuit.clone());
                         self.yaml_buffer = export_yaml(&self.circuit).unwrap_or_default();
                         self.mesh_dirty = true;

@@ -247,6 +247,7 @@ impl McpServer {
                     "components": circuit.components.len(),
                     "nets": circuit.nets.len(),
                     "traces": circuit.traces.len(),
+                    "open_connections": core::open_connections(&circuit),
                     "diagnostics": diagnostics
                 });
                 self.active_circuit_id = circuit.id.clone();
@@ -388,8 +389,8 @@ impl McpServer {
                         }
                         let updated = comp.clone();
                         c.rebuild_nets_from_pins();
-                        core::autoroute_board(c);
-                        return Ok(json!({ "action": "updated", "circuit_id": cid, "component": updated }));
+                        let routing = core::autoroute_board(c);
+                        return Ok(json!({ "action": "updated", "circuit_id": cid, "component": updated, "routing": routing }));
                     }
                 }
 
@@ -430,8 +431,8 @@ impl McpServer {
                 let created = new_comp.clone();
                 c.components.push(new_comp);
                 c.rebuild_nets_from_pins();
-                core::autoroute_board(c);
-                Ok(json!({ "action": "added", "circuit_id": cid, "component": created }))
+                let routing = core::autoroute_board(c);
+                Ok(json!({ "action": "added", "circuit_id": cid, "component": created, "routing": routing }))
             }
             "add_noise_emitter" => {
                 let cid = self.resolve_circuit_id(args)?;
@@ -607,6 +608,7 @@ impl McpServer {
                 Ok(json!({
                     "circuit_id": cid,
                     "layout_metrics": metrics,
+                    "open_connections": core::open_connections(c),
                     "drc": drc
                 }))
             }
@@ -1027,7 +1029,15 @@ impl McpServer {
                     }
                 }
 
+                let open = core::open_connections(&circuit);
+                for o in &open {
+                    warnings.push(format!("Not routed, left open: {o}."));
+                }
+
                 let mut next_steps: Vec<String> = Vec::new();
+                if !open.is_empty() {
+                    next_steps.push("Move the parts named in `routing.open_connections` apart (or relax the rule that blocks them), then build again: the board isn't complete until that list is empty.".into());
+                }
                 if drc_final.error_count > 0 {
                     next_steps.push("Call `auto_fix_drc` (or pass `auto_fix_drc: true`) to automatically detour traces around keepouts and resolve clearances.".into());
                 }
@@ -1081,6 +1091,7 @@ impl McpServer {
                         "strategy": circuit.routing.strategy,
                         "traces_by_layer": traces_by_layer,
                         "total_copper_length_mm": (total_trace_mm * 10.0).round() / 10.0,
+                        "open_connections": open,
                     },
                     "diagnostics": diagnostics,
                     "warnings": warnings,

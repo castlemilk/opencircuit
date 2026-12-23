@@ -1,4 +1,6 @@
 // Files to start from, ways to break them, and what each part of the format is for.
+import { SHOW_BOARD } from "../data/specs.js";
+
 export const STARTERS = [
   ["lamp", "Lamp", `# A lamp, the resistor that protects it, and two tests.
 opencircuit: v1
@@ -89,6 +91,7 @@ assertions:
     component: Q1
     max_c: 70
 `],
+  ["six", "This page's board", SHOW_BOARD],
   ["empty", "Empty board", `opencircuit: v1
 id: my-board
 name: My board

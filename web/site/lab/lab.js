@@ -17,6 +17,7 @@ const tidy = (m) => String(m).replace(/ ?\((run|try|use) [^)]*\)/g, "").replace(
 const num = (v) => String(+(+v).toPrecision(3)), one = (m, r, f) => { const x = m.match(r); return x && f(...x.slice(1)); };
 /* The engine's findings in plain words. Its own sentence stays as the tooltip, and is shown whole when there is no plain one here. */
 const PLAIN = {
+  "DFM-202": (m) => { const x = m.match(/between (\S+) and (\S+) pads \(([\d.]+)mm/); return x ? (+x[3] ? `Pads of ${x[1]} and ${x[2]} are ${x[3]} mm apart, so solder can bridge them.` : `Pads of ${x[1]} and ${x[2]} touch.`) : null; },
   "THM-201": (m) => one(m, /^(\S+) exceeds.*?: ([\d.]+)°C \/ ([\d.]+)°C/, (p, t, max) => `${p} would reach ${Math.round(t)} °C. It's rated for ${num(max)} °C.`),
   "THM-202": (m) => one(m, /^(\S+) thermal.*?: ([\d.]+)°C \(([\d.]+)W vs ([\d.]+)W/, (p, t, w, max) => (+w > +max ? `${p} runs hot, at ${Math.round(t)} °C. It takes ${num(w)} W and is rated for ${num(max)} W.` : `${p} runs hot, at ${Math.round(t)} °C.`)),
   "DRC-101": (m) => one(m, /between (\S+) and (\S+)/, (a, b) => `${a} and ${b} are too close together.`),
@@ -47,7 +48,7 @@ const BREAKS = [
   ["Misspell a key", (t) => (/width_mm:/.test(t) ? t.replace("width_mm:", "widht_mm:") : null)],
   ["Put a part in backwards", (t) => { const a = t.match(/\b(\w+)\.A\b/), b = a && t.includes(`${a[1]}.K`); return b ? t.replaceAll(`${a[1]}.A`, "\u0001").replaceAll(`${a[1]}.K`, `${a[1]}.A`).replaceAll("\u0001", `${a[1]}.K`) : null; }],
   ["Use a 10 ohm resistor", (t) => (/value: 330R|value: 10k|value: 470R/.test(t) ? t.replace(/value: (330R|10k|470R)/, "value: 10R") : null)],
-  ["Cut a wire", (t) => { const m = t.match(/\[([\w.+-]+), (\w+\.[\w+-]+)\]/); return m ? t.replace(m[0], `[${m[2]}]`) : null; }],
+  ["Cut a wire", (t) => { const m = t.match(/\[([A-Za-z]\w*\.[\w+-]+), ([A-Za-z]\w*\.[\w+-]+)\]/); return m ? t.replace(m[0], `[${m[2]}]`) : null; }],
   ["Put two parts in one place", (t, c) => { const [a, b] = (c?.components || []).slice(-2); return a && b && read(t).has(["components", a.id]) && read(t).has(["components", b.id]) ? set(t, ["components", a.id, "position"], [b.position_mm.x + 1, b.position_mm.y + 1]) : null; }],
   ["Lose a bracket", (t) => { const i = t.lastIndexOf("]"); return i > 0 && /nets:/.test(t) ? t.replace(/(nets:\n[^\n]*?)\]/, "$1") : null; }],
 ];
@@ -103,8 +104,13 @@ export async function bench(box, { from = "lamp" } = {}) {
     const bad = items.some((i) => i.level === "bad");
     if (!R.ok) { const e = R.error, l = e.line || (e.component ? f.line([f.has(["components", e.component]) ? "components" : "sources", e.component]) : e.net ? f.line(["nets", e.net]) : 1); if (!items.some((i) => i.level === "bad" && Math.abs(i.line - l) < 2)) add("build", "bad", tidy(e.message), l, "", e.component || ""); }
     else {
-      for (const n of R.notes) if (!/^(Expanded|Normalized)/.test(n)) { const m = n.match(/^Net '([^']+)'/); add("build", "near", tidy(n).replace(/'/g, ""), m ? f.line(["nets", m[1]]) : 1); }
       const place = (id, net) => (id ? f.line(f.has(["components", id]) ? ["components", id] : f.has(["sources", id]) ? ["sources", id] : ["uses", id.split("_")[0]]) : net ? f.line(["nets", net]) : f.line(["board"]));
+      for (const n of R.notes) {
+        const gap = n.match(/^Not routed: (.+): (\S+) to (\S+) \((.+)\)$/); if (!gap) continue;
+        const id = gap[2].split(".")[0], net = f.has(["nets", gap[1]]);
+        items.push({ stage: "build", level: "near", message: /locked or drawn by hand/.test(gap[4]) ? `The trace drawn for ${gap[1]} doesn't join ${gap[2]} to ${gap[3]}.` : `${gap[2]} isn't joined to ${gap[3]}. ${gap[4][0].toUpperCase()}${gap[4].slice(1)}.`, line: net ? place("", gap[1]) : place(id), code: "", who: id, raw: n });
+      }
+      for (const n of R.notes) if (!/^(Expanded|Normalized|Not routed)/.test(n)) { const m = n.match(/^Net '([^']+)'/); add("build", "near", tidy(n).replace(/'/g, ""), m ? f.line(["nets", m[1]]) : 1); }
       for (const v of R.rules.violations) if (v.severity !== "info") items.push({ stage: "rules", level: v.severity === "error" ? "bad" : "near", message: PLAIN[v.code]?.(v.message) || tidy(v.message), line: place(v.component_id, v.net_name), code: v.code, who: v.component_id || "", raw: v.message });
       R.assertions.outcomes.forEach((o, i) => { const t = doc.assertions?.[i] || {}; items.push({ stage: "tests", level: o.passed ? "ok" : "bad", message: found(t, o), line: f.line(["assertions", i]), code: o.id, who: o.passed ? "" : t.component || "", raw: o.detail }); });
     }
@@ -133,10 +139,13 @@ export async function bench(box, { from = "lamp" } = {}) {
     const every = out.items.filter((i) => !S.stage || i.stage === S.stage), rank = { bad: 0, near: 1, ok: 2 }, items = [...every].sort((a, b) => rank[a.level] - rank[b.level]);
     const breaks = S.tab === "board" ? BREAKS : S.tab === "part" ? PARTBREAKS : [];
     const row = (i) => `<li class="${i.level}"><button type="button" data-line="${i.line || 1}" data-who="${esc(i.who || "")}" title="${esc(i.raw || "")}">${icon(i.level === "ok" ? "check" : i.level === "bad" ? "fault" : "spot")}<span>${esc(i.message)}</span><em class="oc-num">${i.code ? `${esc(i.code)}<br />` : ""}line ${i.line || 1}</em></button></li>`;
+    // One cause can say the same thing about every part. Past three, the rest fold away under the first.
+    const kinds = new Map(), said = new Set(); for (const i of items) { const once = `${i.stage} ${i.line} ${i.message}`; if (i.level !== "ok" && said.has(once)) continue; said.add(once); const k = i.level === "ok" ? i : `${i.stage} ${i.level} ${i.code || i.message.replace(/\S*[\d.]\S*/g, "")}`; kinds.set(k, [...(kinds.get(k) || []), i]); }
+    const rows = [...kinds.values()].map((g) => (g.length > 3 ? `${row(g[0])}<li class="rest"><details><summary>${g.length - 1} more like it</summary><ul>${g.slice(1).map(row).join("")}</ul></details></li>` : g.map(row).join(""))).join("");
     const h = out.good?.hash, was = S.moved;
     says.innerHTML = S.tab === "record"
       ? `<div class="proof"><p>Two hashes, so two people can prove they have the same design, or the same circuit on a different board.</p><dl>${[["Design", h?.source, was?.source], ["Circuit", h?.circuit, was?.circuit]].map(([n, now, old]) => `<div class="${old && old !== now ? "changed" : ""}"><dt>${n}</dt><dd class="oc-num">${esc(now || "")}</dd><dd class="how">${!old ? "" : old === now ? "The same" : "Changed"}</dd></div>`).join("")}</dl><div class="tries"><button type="button" class="oc-btn" data-act="shift">Move a part</button><button type="button" class="oc-btn" data-act="swap">Change a value</button></div></div>`
-      : `<ul>${items.map(row).join("") || `<li class="ok"><p>${icon("check")}<span>${S.stage ? "Nothing to say here." : S.tab === "part" ? "Every check passes. A board can use this part." : "Nothing wrong. This board is ready to go on."}</span></p></li>`}</ul>
+      : `<ul>${rows || `<li class="ok"><p>${icon("check")}<span>${S.stage ? "Nothing to say here." : S.tab === "part" ? "Every check passes. A board can use this part." : "Nothing wrong. This board is ready to go on."}</span></p></li>`}</ul>
          <div class="tries"><b>${S.broke ? "That broke it." : "Break it:"}</b>${S.broke ? `<button type="button" class="oc-btn" data-act="undo">${icon("undo")}Put it back</button>` : breaks.map(([n, fn], i) => { let can = null; try { can = fn(text(), out.good?.circuit); } catch { /* nothing to break */ } return can && can !== text() ? `<button type="button" class="oc-btn" data-break="${i}">${n}</button>` : ""; }).join("")}</div>`;
   };
 

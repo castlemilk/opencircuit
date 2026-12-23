@@ -37,7 +37,7 @@ for (const f of fs.readdirSync(path.join(WEB_DIR, "site/lab")).filter((n) => n.e
 {
   const { SPECS } = await import("../web/site/data/specs.js"), { check } = await import("../web/site/lab/schema.js"), { read, set, drop } = await import("../web/site/lab/file.js"), { STARTERS } = await import("../web/site/lab/starters.js");
   const faults = (text, strays = []) => { const f = read(text); assert.equal(f.fault, null); return check(SPECS.opencircuit.schema, f.value, { strays }).map((x) => [x.rule, f.line(x.path)]); };
-  const files = [...STARTERS.map(([id, , text]) => [id, text]), ["six channel example", fs.readFileSync(path.join(ROOT, "examples/boards/six-channel-sense-drive.oc.yaml"), "utf8")]];
+  const files = STARTERS.map(([id, , text]) => [id, text]);
   for (const [id, text] of files) { const strays = []; assert.deepEqual(faults(text, strays), [], `The ${id} file doesn't fit the published schema`); assert.deepEqual(strays, [], `The ${id} file has keys the schema doesn't name`); }
   const lamp = files[0][1], line = (word) => lamp.split("\n").findIndex((l) => l.includes(word)) + 1;
   assert.deepEqual(faults(lamp.replace("type: led", "type: lamp")), [["enum", line("D1:")]]);

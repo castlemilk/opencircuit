@@ -65,7 +65,9 @@ if [[ ! -x crates/target/release/opencircuit-engine ]]; then
   cargo build --manifest-path crates/Cargo.toml --release --bin opencircuit-engine
 fi
 node benchmarks/mcp_llm_bench.mjs
-echo "[6/6] 19-Brief MCP synthesis benchmark OK"
+./crates/target/release/opencircuit-engine system verify stacked --strict >/dev/null
+./crates/target/release/opencircuit-engine system verify dual --strict >/dev/null
+echo "[6/6] 19-Brief MCP synthesis benchmark & strict multi-board CLI gate OK"
 
 echo "────────────────────────────────────────────────────────────────────────"
 echo "✓ All OpenCircuit v${VER} release gates PASSED."

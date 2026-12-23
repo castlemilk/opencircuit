@@ -31,8 +31,46 @@ jobs:
         run: cargo check --manifest-path crates/Cargo.toml --target wasm32-unknown-unknown -p opencircuit-wasm
       - name: Run 22-benchmark release checkpoint & anomaly gate
         run: cargo run --manifest-path crates/Cargo.toml --release -p opencircuit-engine -- bench --label ci --fail-on-regression 100
-      - name: Run 16-brief MCP synthesis benchmark
+      - name: Run 19-brief MCP synthesis benchmark
         run: node benchmarks/mcp_llm_bench.mjs
+
+  system-hardware-gate:
+    name: Multi-Board System Gate (SYS-501..504 & Release ZIP)
+    if: >-
+      (github.event_name != 'pull_request' || (github.event.pull_request.head.repo.full_name == github.repository && !github.event.pull_request.head.repo.fork && contains(fromJSON('["OWNER","MEMBER","COLLABORATOR"]'), github.event.pull_request.author_association)))
+    runs-on: [self-hosted, cuttlefish, isolated, linux]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: crates
+      - name: Install system build dependencies
+        run: sudo apt-get update && sudo apt-get install -y protobuf-compiler unzip
+      - name: Build release opencircuit-engine CLI
+        run: cargo build --manifest-path crates/Cargo.toml --release --bin opencircuit-engine
+      - name: Verify multi-board system assemblies (SYS-501..504, strict DRC)
+        run: |
+          ./crates/target/release/opencircuit-engine system verify stacked --strict
+          ./crates/target/release/opencircuit-engine system verify dual --strict
+      - name: Generate 5-gate Sign-Off Dossier, AP214 STEP & deterministic Release ZIP
+        run: |
+          mkdir -p system-artifacts
+          ./crates/target/release/opencircuit-engine system dossier stacked -o system-artifacts/stacked.signoff.md
+          ./crates/target/release/opencircuit-engine system step stacked -o system-artifacts/stacked.assembly.step
+          ./crates/target/release/opencircuit-engine system release-zip stacked --require-pass -o system-artifacts/stacked.release.zip
+          cat system-artifacts/stacked.signoff.md >> "$GITHUB_STEP_SUMMARY"
+      - name: Verify Release ZIP integrity against embedded SHA256SUMS.txt
+        run: |
+          mkdir -p /tmp/verify-sys-zip
+          unzip -q system-artifacts/stacked.release.zip -d /tmp/verify-sys-zip
+          (cd /tmp/verify-sys-zip && sha256sum -c SHA256SUMS.txt)
+      - name: Upload verified multi-board hardware release artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: opencircuit-system-release
+          path: system-artifacts/
+          retention-days: 7
 
   go-gateway:
     name: Connect-Go Gateway & Go SDK

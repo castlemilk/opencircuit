@@ -1,0 +1,197 @@
+opencircuit: v1
+id: six_channel_sense_drive
+name: "Six Channel Sense and Drive"
+board:
+  width_mm: 144
+  height_mm: 80
+  layers: 4
+  style: pcb
+  solder_mask: matte_obsidian
+  mounting_holes:
+    - { id: MH1, position_mm: { x: -66, y: -34 }, drill_mm: 3.2, pad_mm: 6.0, plated: true }
+    - { id: MH2, position_mm: { x: 66, y: -34 }, drill_mm: 3.2, pad_mm: 6.0, plated: true }
+    - { id: MH3, position_mm: { x: -66, y: 34 }, drill_mm: 3.2, pad_mm: 6.0, plated: true }
+    - { id: MH4, position_mm: { x: 66, y: 34 }, drill_mm: 3.2, pad_mm: 6.0, plated: true }
+layers:
+  - { name: top, role: signal, copper_oz: 1.0 }
+  - { name: inner1, role: ground_plane, net: GND, copper_oz: 1.0 }
+  - { name: inner2, role: power_plane, net: VCC, copper_oz: 1.0 }
+  - { name: bottom, role: signal, copper_oz: 1.0 }
+
+modules:
+  channel:
+    description: "Divider and filter, gain of three, low-side driver, lamp"
+    ports: [VCC, SENSE, GND]
+    components:
+      RA:  { part_id: rc0603_10k, position: [-21.5, 0] }
+      RB:  { part_id: rc0603_4k7, position: [-16.6, 3], rotation: 90 }
+      CF:  { part_id: cl10b104kb8, position: [-12.6, 3], rotation: 90 }
+      U:   { part_id: mcp6002, position: [-5.6, 0] }
+      RF:  { part_id: rc0603_10k, position: [2.4, -3.2] }
+      RG:  { part_id: rc0603_4k7, position: [2.4, 3.2] }
+      RS:  { part_id: rc0603_100r, position: [7.8, 0] }
+      Q:   { part_id: ao3400a, position: [15.4, 0] }
+      RL:  { part_id: rc0603_220r, position: [23.0, -3.4] }
+      LED: { type: led, value: 2.1V, color: white, footprint: led_smd, position: [28.4, 0], rotation: 180 }
+    nets:
+      SENSE: [RA.1]
+      MID:   [RA.2, RB.1, CF.+, U.IN+]
+      FB:    [U.IN-, RF.1, RG.1]
+      OUT:   [U.OUT, RF.2, RS.1]
+      GATE:  [RS.2, Q.G]
+      DRAIN: [Q.D, LED.K]
+      LAMP:  [RL.2, LED.A]
+      VCC:    [RL.1]
+      GND:   [RB.2, CF.-, RG.2, Q.S]
+
+uses:
+  CH1: { module: channel, offset_mm: [32, -28.5], ports: { VCC: VCC, SENSE: S1, GND: GND } }
+  CH2: { module: channel, offset_mm: [32, -17.1], ports: { VCC: VCC, SENSE: S2, GND: GND } }
+  CH3: { module: channel, offset_mm: [32, -5.7], ports: { VCC: VCC, SENSE: S3, GND: GND } }
+  CH4: { module: channel, offset_mm: [32, 5.7], ports: { VCC: VCC, SENSE: S4, GND: GND } }
+  CH5: { module: channel, offset_mm: [32, 17.1], ports: { VCC: VCC, SENSE: S5, GND: GND } }
+  CH6: { module: channel, offset_mm: [32, 28.5], ports: { VCC: VCC, SENSE: S6, GND: GND } }
+
+sources:
+  V1: { kind: dc, voltage: 5V, position: [-64, -14] }
+
+components:
+  C1: { part_id: eeu_fr1e471, position: [-39.6, -32.6] }
+  L1: { part_id: srr1260_470m, position: [-28, -32.6] }
+  C2: { part_id: eeu_fr1e471, position: [-16, -32.6] }
+  X1: { type: clock, value: 5V, frequency: 2Hz, duty_cycle: 0.5, position: [-53.0, -24.5], rotation: 90 }
+  X2: { type: clock, value: 5V, frequency: 3Hz, duty_cycle: 0.5, position: [-45.0, -14.7], rotation: 90 }
+  X3: { type: clock, value: 5V, frequency: 5Hz, duty_cycle: 0.5, position: [-37.0, -4.9], rotation: 90 }
+  X4: { type: clock, value: 5V, frequency: 7Hz, duty_cycle: 0.5, position: [-37.0, 4.9], rotation: 90 }
+  X5: { type: clock, value: 5V, frequency: 11Hz, duty_cycle: 0.5, position: [-45.0, 14.7], rotation: 90 }
+  X6: { type: clock, value: 5V, frequency: 13Hz, duty_cycle: 0.5, position: [-53.0, 24.5], rotation: 90 }
+
+nets:
+  VIN: [V1.+, C1.+, L1.1]
+  VCC:  [L1.2, C2.+]
+  GND: [V1.-, C1.-, C2.-, X1.-, X2.-, X3.-, X4.-, X5.-, X6.-]
+  S1: [X1.+]
+  S2: [X2.+]
+  S3: [X3.+]
+  S4: [X4.+]
+  S5: [X5.+]
+  S6: [X6.+]
+
+routing:
+  strategy: octilinear
+  default_signal_width_mm: 0.3
+  default_power_width_mm: 0.9
+  locked_nets: [VIN, S1, S2, S3, S4, S5, S6, CH1__MID, CH1__FB, CH1__OUT, CH1__GATE, CH1__DRAIN, CH1__LAMP, CH2__MID, CH2__FB, CH2__OUT, CH2__GATE, CH2__DRAIN, CH2__LAMP, CH3__MID, CH3__FB, CH3__OUT, CH3__GATE, CH3__DRAIN, CH3__LAMP, CH4__MID, CH4__FB, CH4__OUT, CH4__GATE, CH4__DRAIN, CH4__LAMP, CH5__MID, CH5__FB, CH5__OUT, CH5__GATE, CH5__DRAIN, CH5__LAMP, CH6__MID, CH6__FB, CH6__OUT, CH6__GATE, CH6__DRAIN, CH6__LAMP]
+  explicit_traces:
+    - { net: CH1__GATE, layer: top, width_mm: 0.3, points: [[46.45, -27.5625], [46.5, -27.5], [41.5, -27.5], [40.75, -28.25], [40.625, -28.5]] }
+    - { net: CH2__GATE, layer: top, width_mm: 0.3, points: [[46.45, -16.1625], [46.5, -16.25], [41.5, -16.25], [40.75, -17], [40.625, -17.1]] }
+    - { net: CH3__GATE, layer: top, width_mm: 0.3, points: [[46.45, -4.7625], [46.5, -4.75], [41.5, -4.75], [40.75, -5.5], [40.625, -5.7]] }
+    - { net: CH4__GATE, layer: top, width_mm: 0.3, points: [[46.45, 6.6375], [46.5, 6.5], [41.5, 6.5], [40.75, 5.75], [40.625, 5.7]] }
+    - { net: CH5__GATE, layer: top, width_mm: 0.3, points: [[46.45, 18.0375], [46.5, 18], [41.5, 18], [40.75, 17.25], [40.625, 17.1]] }
+    - { net: CH6__GATE, layer: top, width_mm: 0.3, points: [[46.45, 29.4375], [46.5, 29.5], [41.5, 29.5], [40.75, 28.75], [40.625, 28.5]] }
+    - { net: CH1__LAMP, layer: top, width_mm: 0.3, points: [[61.9, -28.5], [61.75, -28.5], [58.5, -31.75], [56, -31.75], [55.825, -31.9]] }
+    - { net: CH2__LAMP, layer: top, width_mm: 0.3, points: [[61.9, -17.1], [61.75, -17.25], [61.25, -17.25], [58.25, -20.25], [56, -20.25], [55.825, -20.5]] }
+    - { net: CH6__LAMP, layer: top, width_mm: 0.3, points: [[61.9, 28.5], [61.75, 28.5], [58.5, 25.25], [56, 25.25], [55.825, 25.1]] }
+    - { net: CH3__LAMP, layer: top, width_mm: 0.3, points: [[61.9, -5.7], [61.75, -5.75], [58.5, -9], [56, -9], [55.825, -9.1]] }
+    - { net: CH4__LAMP, layer: top, width_mm: 0.3, points: [[61.9, 5.7], [61.75, 5.75], [58.5, 2.5], [56, 2.5], [55.825, 2.3]] }
+    - { net: CH5__LAMP, layer: top, width_mm: 0.3, points: [[61.9, 17.1], [61.75, 17], [61.25, 17], [58, 13.75], [56, 13.75], [55.825, 13.7]] }
+    - { net: CH4__MID, layer: top, width_mm: 0.3, points: [[19.4, 7.925], [19.25, 8], [15.5, 8], [15.4, 7.875]] }
+    - { net: CH4__MID, layer: top, width_mm: 0.3, points: [[15.4, 7.875], [15.5, 8], [13.75, 8], [11.5, 5.75], [11.325, 5.7]] }
+    - { net: CH4__MID, layer: top, width_mm: 0.3, points: [[19.4, 7.925], [19.25, 8], [21.75, 8], [23.25, 6.5], [23.75, 6.5], [23.925, 6.335]] }
+    - { net: CH1__MID, layer: top, width_mm: 0.3, points: [[19.4, -26.275], [19.25, -26.25], [15.5, -26.25], [15.4, -26.325]] }
+    - { net: CH1__MID, layer: top, width_mm: 0.3, points: [[15.4, -26.325], [15.5, -26.25], [13.5, -26.25], [11.5, -28.25], [11.325, -28.5]] }
+    - { net: CH1__MID, layer: top, width_mm: 0.3, points: [[19.4, -26.275], [19.25, -26.25], [21.75, -26.25], [23.25, -27.75], [23.75, -27.75], [23.925, -27.865]] }
+    - { net: CH2__MID, layer: top, width_mm: 0.3, points: [[19.4, -14.875], [19.25, -14.75], [15.5, -14.75], [15.4, -14.925]] }
+    - { net: CH2__MID, layer: top, width_mm: 0.3, points: [[15.4, -14.925], [15.5, -14.75], [13.75, -14.75], [11.5, -17], [11.325, -17.1]] }
+    - { net: CH2__MID, layer: top, width_mm: 0.3, points: [[19.4, -14.875], [19.25, -14.75], [21.75, -14.75], [23.25, -16.25], [23.75, -16.25], [23.925, -16.465]] }
+    - { net: CH3__MID, layer: top, width_mm: 0.3, points: [[19.4, -3.475], [19.25, -3.5], [15.5, -3.5], [15.4, -3.525]] }
+    - { net: CH3__MID, layer: top, width_mm: 0.3, points: [[15.4, -3.525], [15.5, -3.5], [13.5, -3.5], [11.5, -5.5], [11.325, -5.7]] }
+    - { net: CH3__MID, layer: top, width_mm: 0.3, points: [[19.4, -3.475], [19.25, -3.5], [21.75, -3.5], [23.25, -5], [23.75, -5], [23.925, -5.065]] }
+    - { net: CH5__MID, layer: top, width_mm: 0.3, points: [[19.4, 19.325], [19.25, 19.25], [15.5, 19.25], [15.4, 19.275]] }
+    - { net: CH5__MID, layer: top, width_mm: 0.3, points: [[15.4, 19.275], [15.5, 19.25], [13.5, 19.25], [11.5, 17.25], [11.325, 17.1]] }
+    - { net: CH5__MID, layer: top, width_mm: 0.3, points: [[19.4, 19.325], [19.25, 19.25], [21.75, 19.25], [23.25, 17.75], [23.75, 17.75], [23.925, 17.735]] }
+    - { net: CH6__MID, layer: top, width_mm: 0.3, points: [[19.4, 30.725], [19.25, 30.75], [15.5, 30.75], [15.4, 30.675]] }
+    - { net: CH6__MID, layer: top, width_mm: 0.3, points: [[15.4, 30.675], [15.5, 30.75], [13.5, 30.75], [11.5, 28.75], [11.325, 28.5]] }
+    - { net: CH6__MID, layer: top, width_mm: 0.3, points: [[19.4, 30.725], [19.25, 30.75], [21.75, 30.75], [23.25, 29.25], [23.75, 29.25], [23.925, 29.135]] }
+    - { net: CH1__FB, layer: top, width_mm: 0.3, points: [[33.575, -31.7], [33.5, -31.75], [33.5, -25.5], [33.575, -25.3]] }
+    - { net: CH1__FB, layer: top, width_mm: 0.3, points: [[33.5, -31.25], [26.5, -31.25], [24.5, -29.25], [24, -29.25], [23.925, -29.135]] }
+    - { net: CH2__FB, layer: top, width_mm: 0.3, points: [[33.575, -20.3], [33.5, -20.25], [33.5, -14], [33.575, -13.9]] }
+    - { net: CH2__FB, layer: top, width_mm: 0.3, points: [[33.5, -19.75], [26.5, -19.75], [24.5, -17.75], [24, -17.75], [23.925, -17.735]] }
+    - { net: CH5__FB, layer: top, width_mm: 0.3, points: [[33.575, 13.9], [33.5, 14], [33.5, 20.25], [33.575, 20.3]] }
+    - { net: CH5__FB, layer: top, width_mm: 0.3, points: [[33.5, 14.5], [26.5, 14.5], [24.75, 16.25], [24, 16.25], [23.925, 16.465]] }
+    - { net: CH6__FB, layer: top, width_mm: 0.3, points: [[33.575, 25.3], [33.5, 25.25], [33.5, 31.5], [33.575, 31.7]] }
+    - { net: CH6__FB, layer: top, width_mm: 0.3, points: [[33.5, 25.75], [26.5, 25.75], [24.5, 27.75], [24, 27.75], [23.925, 27.865]] }
+    - { net: CH3__FB, layer: top, width_mm: 0.3, points: [[33.575, -8.9], [33.5, -8.75], [33.5, -2.5], [33.575, -2.5]] }
+    - { net: CH3__FB, layer: top, width_mm: 0.3, points: [[33.5, -8.5], [26.75, -8.5], [24.75, -6.5], [24, -6.5], [23.925, -6.335]] }
+    - { net: CH4__FB, layer: top, width_mm: 0.3, points: [[33.575, 2.5], [33.5, 2.5], [33.5, 8.75], [33.575, 8.9]] }
+    - { net: CH4__FB, layer: top, width_mm: 0.3, points: [[33.5, 3], [26.5, 3], [24.5, 5], [24, 5], [23.925, 5.065]] }
+    - { net: CH1__OUT, layer: top, width_mm: 0.3, points: [[35.225, -31.7], [35.25, -31.75], [38.75, -28.25], [38.975, -28.5]] }
+    - { net: CH1__OUT, layer: top, width_mm: 0.3, points: [[35.225, -31.7], [35.25, -31.75], [35, -31.75], [34, -32.75], [26.25, -32.75], [24, -30.5], [23.925, -30.405]] }
+    - { net: CH2__OUT, layer: top, width_mm: 0.3, points: [[35.225, -20.3], [35.25, -20.25], [35.75, -20.25], [38.75, -17.25], [38.975, -17.1]] }
+    - { net: CH2__OUT, layer: top, width_mm: 0.3, points: [[35.225, -20.3], [35.25, -20.25], [35, -20.25], [34, -21.25], [26, -21.25], [24, -19.25], [23.925, -19.005]] }
+    - { net: CH3__OUT, layer: top, width_mm: 0.3, points: [[35.225, -8.9], [35.25, -9], [38.75, -5.5], [38.975, -5.7]] }
+    - { net: CH3__OUT, layer: top, width_mm: 0.3, points: [[35.225, -8.9], [35.25, -9], [35, -9], [34, -10], [26.25, -10], [24, -7.75], [23.925, -7.605]] }
+    - { net: CH4__OUT, layer: top, width_mm: 0.3, points: [[35.225, 2.5], [35.25, 2.5], [35.75, 2.5], [38.75, 5.5], [38.975, 5.7]] }
+    - { net: CH4__OUT, layer: top, width_mm: 0.3, points: [[35.225, 2.5], [35.25, 2.5], [35, 2.5], [34, 1.5], [26.25, 1.5], [24, 3.75], [23.925, 3.795]] }
+    - { net: CH5__OUT, layer: top, width_mm: 0.3, points: [[35.225, 13.9], [35.25, 14], [35.75, 14], [38.75, 17], [38.975, 17.1]] }
+    - { net: CH5__OUT, layer: top, width_mm: 0.3, points: [[35.225, 13.9], [35.25, 14], [35, 14], [34, 13], [26, 13], [24, 15], [23.925, 15.195]] }
+    - { net: CH6__OUT, layer: top, width_mm: 0.3, points: [[35.225, 25.3], [35.25, 25.25], [38.75, 28.75], [38.975, 28.5]] }
+    - { net: CH6__OUT, layer: top, width_mm: 0.3, points: [[35.225, 25.3], [35.25, 25.25], [35, 25.25], [34, 24.25], [26.25, 24.25], [24, 26.5], [23.925, 26.595]] }
+    - { net: CH1__DRAIN, layer: top, width_mm: 0.3, points: [[58.9, -28.5], [58.75, -28.5], [49, -28.5], [48.25, -29.25], [47.5, -29.25], [47.4, -29.4375]] }
+    - { net: CH2__DRAIN, layer: top, width_mm: 0.3, points: [[58.9, -17.1], [58.75, -17.25], [48.75, -17.25], [48, -18], [47.5, -18], [47.4, -18.0375]] }
+    - { net: CH3__DRAIN, layer: top, width_mm: 0.3, points: [[58.9, -5.7], [58.75, -5.75], [49, -5.75], [48.25, -6.5], [47.5, -6.5], [47.4, -6.6375]] }
+    - { net: CH4__DRAIN, layer: top, width_mm: 0.3, points: [[58.9, 5.7], [58.75, 5.75], [49, 5.75], [48.25, 5], [47.5, 5], [47.4, 4.7625]] }
+    - { net: CH5__DRAIN, layer: top, width_mm: 0.3, points: [[58.9, 17.1], [58.75, 17], [49, 17], [48.25, 16.25], [47.5, 16.25], [47.4, 16.1625]] }
+    - { net: CH6__DRAIN, layer: top, width_mm: 0.3, points: [[58.9, 28.5], [58.75, 28.5], [49, 28.5], [48.25, 27.75], [47.5, 27.75], [47.4, 27.5625]] }
+    - { net: S3, layer: top, width_mm: 0.3, points: [[9.675, -5.7], [9.75, -5.75], [9, -5], [-34.25, -5], [-34.46, -4.9]] }
+    - { net: S4, layer: top, width_mm: 0.3, points: [[9.675, 5.7], [9.75, 5.75], [-33.5, 5.75], [-34.25, 5], [-34.46, 4.9]] }
+    - { net: S2, layer: top, width_mm: 0.3, points: [[9.675, -17.1], [9.5, -17], [7.25, -14.75], [-42.25, -14.75], [-42.46, -14.7]] }
+    - { net: S5, layer: top, width_mm: 0.3, points: [[9.675, 17.1], [9.5, 17], [-40, 17], [-42.25, 14.75], [-42.46, 14.7]] }
+    - { net: S1, layer: top, width_mm: 0.3, points: [[9.675, -28.5], [9.75, -28.5], [5.75, -24.5], [-50.25, -24.5], [-50.46, -24.5]] }
+    - { net: S6, layer: top, width_mm: 0.3, points: [[9.675, 28.5], [9.75, 28.5], [-46.5, 28.5], [-50.25, 24.75], [-50.46, 24.5]] }
+    - { net: VIN, layer: top, width_mm: 0.9, points: [[-41.35, -32.6], [-41.25, -32.5], [-40, -32.5], [-38.5, -31], [-34.5, -31], [-33, -32.5], [-32.85, -32.6]] }
+    - { net: VIN, layer: top, width_mm: 0.9, points: [[-64, -16.54], [-64, -16.5], [-58.25, -22.25], [-54.5, -22.25], [-52.75, -24], [-52.75, -26], [-46.25, -32.5], [-41.5, -32.5], [-41.35, -32.6]] }
+    - { net: VCC, layer: inner2, width_mm: 0.9, points: [[-17.75, -32.6], [-17.75, -32.5], [-21, -32.5]] }
+    - { net: VCC, layer: top, width_mm: 0.9, points: [[-21, -32.5], [-23, -32.5], [-23.15, -32.6]] }
+    - { net: VCC, layer: top, width_mm: 0.6, points: [[28.875, 15.195], [28.75, 15.25], [27.5, 15.25], [27.25, 15.5]] }
+    - { net: VCC, layer: inner2, width_mm: 0.6, points: [[27.25, 15.5], [27.25, 26.75]] }
+    - { net: VCC, layer: top, width_mm: 0.6, points: [[27.25, 26.75], [28.75, 26.75], [28.875, 26.595]] }
+    - { net: VCC, layer: top, width_mm: 0.8, points: [[54.175, -31.9], [54.25, -31.75], [54.25, -30.75]] }
+    - { net: VCC, layer: inner2, width_mm: 0.8, points: [[54.25, -30.75], [54.25, -21.75]] }
+    - { net: VCC, layer: top, width_mm: 0.8, points: [[54.25, -21.75], [54.25, -20.5], [54.175, -20.5]] }
+    - { net: VCC, layer: top, width_mm: 0.6, points: [[28.875, -30.405], [29, -30.25], [30.5, -30.25]] }
+    - { net: VCC, layer: inner2, width_mm: 0.6, points: [[30.5, -30.25], [30.5, -18.75]] }
+    - { net: VCC, layer: top, width_mm: 0.6, points: [[30.5, -18.75], [29.25, -18.75], [29, -19], [28.875, -19.005]] }
+    - { net: VCC, layer: inner2, width_mm: 0.8, points: [[54.25, -21.75], [54.25, -10.25]] }
+    - { net: VCC, layer: top, width_mm: 0.8, points: [[54.25, -10.25], [54.25, -9.25], [54.175, -9.1]] }
+    - { net: VCC, layer: inner2, width_mm: 0.8, points: [[54.25, -10.25], [54.25, 1]] }
+    - { net: VCC, layer: top, width_mm: 0.8, points: [[54.25, 1], [54.25, 2.25], [54.175, 2.3]] }
+    - { net: VCC, layer: top, width_mm: 0.6, points: [[28.875, -7.605], [28.75, -7.5], [27.25, -7.5]] }
+    - { net: VCC, layer: inner2, width_mm: 0.6, points: [[27.25, -7.5], [27.25, 4]] }
+    - { net: VCC, layer: top, width_mm: 0.6, points: [[27.25, 4], [28.75, 4], [28.875, 3.795]] }
+    - { net: VCC, layer: inner2, width_mm: 0.8, points: [[54.25, 1], [54.25, 12.5]] }
+    - { net: VCC, layer: top, width_mm: 0.8, points: [[54.25, 12.5], [54.25, 13.5], [54.175, 13.7]] }
+    - { net: VCC, layer: inner2, width_mm: 0.8, points: [[54.25, 12.5], [54.25, 23.75]] }
+    - { net: VCC, layer: top, width_mm: 0.8, points: [[54.25, 23.75], [54.25, 25], [54.175, 25.1]] }
+    - { net: VCC, layer: inner2, width_mm: 0.6, points: [[30.5, -18.75], [30.5, -10.75], [27.25, -7.5]] }
+    - { net: VCC, layer: inner2, width_mm: 0.6, points: [[27.25, 4], [27.25, 15.5]] }
+    - { net: VCC, layer: inner2, width_mm: 0.6, points: [[30.5, -10.75], [54.25, -10.75]] }
+    - { net: VCC, layer: inner2, width_mm: 0.6, points: [[-17.75, -32.6], [-17.75, -32.5], [-15.5, -30.25], [30.5, -30.25]] }
+  explicit_vias:
+    - { net_name: VCC, position_mm: { x: -21, y: -32.5 }, outer_diameter_mm: 1.2, drill_diameter_mm: 0.6 }
+    - { net_name: VCC, position_mm: { x: 27.25, y: 15.5 }, outer_diameter_mm: 1.2, drill_diameter_mm: 0.6 }
+    - { net_name: VCC, position_mm: { x: 27.25, y: 26.75 }, outer_diameter_mm: 1.2, drill_diameter_mm: 0.6 }
+    - { net_name: VCC, position_mm: { x: 54.25, y: -30.75 }, outer_diameter_mm: 1.2, drill_diameter_mm: 0.6 }
+    - { net_name: VCC, position_mm: { x: 54.25, y: -21.75 }, outer_diameter_mm: 1.2, drill_diameter_mm: 0.6 }
+    - { net_name: VCC, position_mm: { x: 30.5, y: -30.25 }, outer_diameter_mm: 1.2, drill_diameter_mm: 0.6 }
+    - { net_name: VCC, position_mm: { x: 30.5, y: -18.75 }, outer_diameter_mm: 1.2, drill_diameter_mm: 0.6 }
+    - { net_name: VCC, position_mm: { x: 54.25, y: -10.25 }, outer_diameter_mm: 1.2, drill_diameter_mm: 0.6 }
+    - { net_name: VCC, position_mm: { x: 54.25, y: 1 }, outer_diameter_mm: 1.2, drill_diameter_mm: 0.6 }
+    - { net_name: VCC, position_mm: { x: 27.25, y: -7.5 }, outer_diameter_mm: 1.2, drill_diameter_mm: 0.6 }
+    - { net_name: VCC, position_mm: { x: 27.25, y: 4 }, outer_diameter_mm: 1.2, drill_diameter_mm: 0.6 }
+    - { net_name: VCC, position_mm: { x: 54.25, y: 12.5 }, outer_diameter_mm: 1.2, drill_diameter_mm: 0.6 }
+    - { net_name: VCC, position_mm: { x: 54.25, y: 23.75 }, outer_diameter_mm: 1.2, drill_diameter_mm: 0.6 }
+
+zones:
+  - { id: GND_PLANE, net: GND, layer: inner1, outline: [[-71, -39], [71, -39], [71, 39], [-71, 39]], clearance_mm: 0.3, thermal_spokes: false, priority: 1 }
+  - { id: VCC_PLANE, net: VCC, layer: inner2, outline: [[-71, -39], [71, -39], [71, 39], [-71, 39]], clearance_mm: 0.3, thermal_spokes: false, priority: 1 }

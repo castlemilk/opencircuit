@@ -2,7 +2,7 @@
 opencircuit: v1
 id: esp32_4layer_pwm_driver
 name: "ESP32-C3 4-Layer PWM Driver"
-description: "Canonical 4-layer opencircuit: v1 example declaring stackup planes, first-class sources, catalog part_ids, RF keepouts, M3 mounting holes, and per-net routing rules."
+description: "Canonical 4-layer opencircuit: v1 example: an ESP32-C3 module on its own 3.3 V supply drives an LED string from 12 V. Declares stackup planes, a first-class source, catalog part_ids, chip pins by name, an RF keepout, M3 mounting holes, and per-net routing rules."
 board:
   width_mm: 100
   height_mm: 68
@@ -15,9 +15,9 @@ board:
     - id: KO1
       label: "2.4GHz BLE Antenna Keepout"
       kind: rf_antenna
-      center_mm: { x: 38, y: -22 }
-      width_mm: 14
-      height_mm: 10
+      center_mm: { x: 20, y: -30 }
+      width_mm: 24
+      height_mm: 8
   mounting_holes:
     - { id: MH1, position_mm: { x: -45, y: -29 }, drill_mm: 3.2, pad_mm: 6.2, plated: true }
     - { id: MH2, position_mm: { x: 45, y: -29 }, drill_mm: 3.2, pad_mm: 6.2, plated: true }
@@ -33,21 +33,50 @@ sources:
     kind: dc
     voltage: 12V
     position: [-34, 14]
-  PWM1:
-    kind: pwm
-    amplitude: 3.3V
-    frequency: 15kHz
-    duty_cycle: 0.5
-    position: [-34, -14]
 components:
   U1:
+    # The antenna end of the module sits at the board edge, in the keepout.
     part_id: esp32_c3_mini_1
+    position: [20, -20.5]
+  U2:
+    part_id: ams1117_3v3
     position: [-14, -14]
+  C1:
+    type: capacitor
+    value: 22uF
+    footprint: smd1206
+    position: [-22, -14]
+    rotation: 90
+  C2:
+    type: capacitor
+    value: 22uF
+    footprint: smd1206
+    position: [-4, -14]
+    rotation: 90
+  C3:
+    type: capacitor
+    value: 100nF
+    footprint: smd0603
+    position: [10, -23.5]
+    rotation: 90
+  R3:
+    # Holds the module's enable pin high.
+    type: resistor
+    value: 10kohm
+    footprint: smd0603
+    position: [6, -20]
+    rotation: 90
+  C4:
+    type: capacitor
+    value: 1uF
+    footprint: smd0603
+    position: [10, -18.5]
+    rotation: 90
   R1:
     type: resistor
     value: 220ohm
     footprint: smd0603
-    position: [-2, -10]
+    position: [6, -6]
   Q1:
     part_id: ao3400a
     position: [12, 0]
@@ -63,20 +92,26 @@ components:
     footprint: led_smd
     position: [26, 16]
 nets:
-  V12: [V1.pos, R2.1]
-  GATE_SIG: [PWM1.+, R1.1]
+  V12: [V1.pos, U2.VIN, C1.+, R2.1]
+  VCC3V3: [U2.VOUT, C2.+, C3.+, R3.1, U1.3V3]
+  CHIP_EN: [R3.2, C4.+, U1.EN]
+  GATE_SIG: [U1.IO4, R1.1]
   MOS_GATE: [R1.2, Q1.gate]
   LED_A: [R2.2, LED1.anode]
   MOS_DRAIN: [LED1.cathode, Q1.drain]
-  GND: [V1.neg, PWM1.-, Q1.source, U1.-]
+  GND: [V1.neg, U2.GND, C1.-, C2.-, C3.-, C4.-, U1.GND, Q1.source]
 routing:
   strategy: octilinear
   auto_route: true
   avoid_keepouts: true
   net_rules:
     V12: { layer: inner2, width_mm: 1.15, class: power, via_stitch: true }
+    VCC3V3: { width_mm: 0.6, class: power }
     MOS_GATE: { layer: top, width_mm: 0.35, impedance_ohms: 50, clearance_mm: 0.4 }
   explicit_traces:
-    - { net: MOS_DRAIN, layer: top, width_mm: 1.05, points: [[26, 16], [18, 16], [12, 0]] }
+    - { net: MOS_DRAIN, layer: top, width_mm: 1.05, points: [[27.5, 16], [27.5, -0.94], [12, -0.94]] }
   explicit_vias:
     - { net_name: GND, position_mm: { x: 0, y: 0 }, outer_diameter_mm: 1.1, drill_diameter_mm: 0.5 }
+zones:
+  - { id: GND_PLANE, net: GND, layer: inner1, outline: [[-49, -33], [49, -33], [49, 33], [-49, 33]] }
+  - { id: V12_PLANE, net: V12, layer: inner2, outline: [[-49, -33], [49, -33], [49, 33], [-49, 33]] }

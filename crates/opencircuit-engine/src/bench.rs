@@ -366,7 +366,7 @@ pub fn run_benchmark_suite(
         "core",
         4,
         40,
-        "52 parts · 34 nets · MST + Manhattan/45° routing",
+        "52 parts · 34 nets · clearance-aware maze routing",
         || {
             let mut c = stress52.clone();
             core::autoroute_board(&mut c);

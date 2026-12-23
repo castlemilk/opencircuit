@@ -12,18 +12,23 @@ board:
   silkscreen: "OC-CMOS-LOGIC-DETECTOR"
 
 components:
+  V1:
+    type: voltage_source
+    value: 5V
+    label: "5V VCC"
+    position: [-34, 0]
   CLK1:
     type: clock
     value: 5V
     frequency: 2Hz
     waveform: square
-    position: [-34, -12]
+    position: [-34, -13]
   CLK2:
     type: clock
     value: 5V
     frequency: 6Hz
     waveform: square
-    position: [-34, 12]
+    position: [-34, 13]
   U1:
     type: logic_xor
     value: 5V
@@ -58,4 +63,5 @@ nets:
   AND_Y: [U2.Y, R2.1]
   L1: [R1.2, LED1.A]
   L2: [R2.2, LED2.A]
-  GND: [CLK1.-, CLK2.-, LED1.K, LED2.K]
+  VCC: [V1.+, U1.VCC, U2.VCC]
+  GND: [V1.-, CLK1.-, CLK2.-, LED1.K, LED2.K, U1.GND, U2.GND]

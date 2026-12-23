@@ -6,6 +6,7 @@
 //! into simulatable, routable, parametrically 3D-rendered OpenCircuit `Component` instances.
 
 use crate::catalog::{CatalogPart, CatalogPin, DatasheetSpecs};
+use crate::footprints::{fit_pins, Land, LANDS_KEY, PINOUT_KEY};
 use crate::library::{default_pins_for as footprint_pins_for, make_component};
 use crate::model::*;
 use serde::{Deserialize, Serialize};
@@ -188,6 +189,32 @@ pub struct SpecPadstack {
     pub paste_ratio: f64,
 }
 
+impl SpecPadstack {
+    fn land(&self) -> Land {
+        let [w, h] = self.size_mm;
+        let narrow = w.min(h);
+        Land {
+            number: self.pad_id.clone(),
+            at_mm: Vec2::new(self.pos_mm[0], self.pos_mm[1]),
+            size_mm: Vec2::new(w, h),
+            corner_mm: match self.shape {
+                SpecPadShape::Rect | SpecPadShape::ThermalExposed => 0.0,
+                SpecPadShape::Round | SpecPadShape::Oval => narrow * 0.5,
+                SpecPadShape::RoundRect => (narrow * 0.25).min(0.25),
+            },
+            drill_mm: self.drill_mm,
+            // Openings of about 1.5 mm where the pad under a chip gets less solder than its whole area.
+            paste_windows: match self.shape {
+                SpecPadShape::ThermalExposed if self.paste_ratio < 0.9 => {
+                    let count = |side: f64| (side / 1.5).ceil().clamp(1.0, 8.0) as u8;
+                    (count(w), count(h))
+                }
+                _ => (1, 1),
+            },
+        }
+    }
+}
+
 /// Complete declarative OpenCircuit Component Specification (`ocspec/v1` & `ocspec/v2`) serializable in YAML & JSON.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ComponentSpec {
@@ -351,7 +378,10 @@ impl ComponentSpec {
             .pins
             .iter()
             .map(|cp| {
-                let sim_pin = infer_sim_pin(&cp.name, p.kind);
+                let sim_pin = match crate::parts::part_pins(&p.mpn, p.kind) {
+                    Some(part) => part.model_pin(&cp.name).map(String::from),
+                    None => infer_sim_pin(&cp.name, p.kind),
+                };
                 SpecPin {
                     number: cp.number,
                     name: cp.name.clone(),
@@ -594,6 +624,31 @@ impl ComponentSpec {
             if self.package.has_rf_shield { "true" } else { "false" }.into(),
         );
         comp.metadata.insert("spec_pin_count".into(), self.pins.len().to_string());
+        if !self.padstacks.is_empty() {
+            let lands: Vec<Land> = self.padstacks.iter().map(SpecPadstack::land).collect();
+            if let Ok(json) = serde_json::to_string(&lands) {
+                comp.metadata.insert(LANDS_KEY.into(), json);
+            }
+            // A pin of the simulated part is the spec pin that names it, else the spec pin of the same name or role.
+            let role = |name: &str| match name.to_ascii_uppercase().as_str() {
+                "VCC" | "VDD" | "V+" | "VS+" => "supply",
+                "GND" | "VSS" | "V-" | "VEE" | "VS-" => "return",
+                _ => "",
+            };
+            let pinout: Vec<String> = comp
+                .pins
+                .iter()
+                .filter_map(|pin| {
+                    let named = |sp: &&SpecPin| sp.sim_pin.as_deref().is_some_and(|s| s.eq_ignore_ascii_case(&pin.name));
+                    let same = |sp: &&SpecPin| sp.name.eq_ignore_ascii_case(&pin.name);
+                    let alike = |sp: &&SpecPin| !role(&pin.name).is_empty() && role(&sp.name) == role(&pin.name);
+                    let sp = self.pins.iter().find(named).or_else(|| self.pins.iter().find(same)).or_else(|| self.pins.iter().find(alike))?;
+                    let pad = self.pin_to_pad.get(&sp.name).cloned().unwrap_or_else(|| sp.number.to_string());
+                    Some(format!("{}={pad}", pin.name))
+                })
+                .collect();
+            comp.metadata.insert(PINOUT_KEY.into(), pinout.join(", "));
+        }
         if !self.symbol_units.is_empty() {
             comp.metadata
                 .insert("spec_units_count".into(), self.symbol_units.len().to_string());
@@ -609,6 +664,7 @@ impl ComponentSpec {
                 comp.metadata.insert("spec_has_exposed_pad".into(), "true".into());
             }
         }
+        fit_pins(&mut comp);
         comp
     }
 

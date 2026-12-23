@@ -100,10 +100,10 @@ impl OpenCircuitApp {
                         self.go(Place::Make);
                     }
                     if theme::button(ui, Some(icons::ROUTE), "Route", Weight::Plain).on_hover_text("Draw every connection again").clicked() {
-                        autoroute_board(&mut self.circuit);
+                        let routing = autoroute_board(&mut self.circuit);
                         self.simulator.update_circuit(self.circuit.clone());
                         self.mesh_dirty = true;
-                        self.status_toast = format!("Routed: {} traces and {} vias. Check the board before you use them.", self.circuit.traces.len(), self.circuit.vias.len());
+                        self.status_toast = format!("Router: {}", routing.summary());
                     }
                     if theme::button(ui, Some(icons::ALIGN), "Place", Weight::Plain).on_hover_text("Move parts closer to what they connect to, then route again").clicked() {
                         self.place_parts();
@@ -356,6 +356,7 @@ impl OpenCircuitApp {
 
     fn part_editor(&mut self, ui: &mut Ui) {
         let mut edited = false;
+        let mut needs_routing = false;
         let mut remove = None;
         let Some(id) = self.selected_component.clone() else {
             ui.add_space(SPACE_5);
@@ -369,6 +370,7 @@ impl OpenCircuitApp {
         };
         let state = self.simulator.last_frame().component_states.get(&id).cloned();
         if let Some(c) = self.circuit.component_mut(&id) {
+            let before = c.clone();
             ui.add_space(SPACE_3);
             let of = c.metadata.get("module_instance").map(|m| format!(", in {m}")).unwrap_or_default();
             let (card, _) = ui.allocate_exact_size(vec2(ui.available_width(), 56.0), egui::Sense::hover());
@@ -476,14 +478,18 @@ impl OpenCircuitApp {
             if theme::button(ui, Some(icons::CLOSE), "Remove this part", Weight::Bare).clicked() {
                 remove = Some(id.clone());
             }
+            needs_routing = !c.routes_like(&before);
         }
         if let Some(gone) = remove {
             self.circuit.components.retain(|c| c.id != gone);
             self.selected_component = None;
             edited = true;
+            needs_routing = true;
         }
         if edited {
-            autoroute_board(&mut self.circuit);
+            if needs_routing {
+                autoroute_board(&mut self.circuit);
+            }
             self.simulator.update_circuit(self.circuit.clone());
             self.yaml_buffer = export_yaml(&self.circuit).unwrap_or_default();
             self.mesh_dirty = true;

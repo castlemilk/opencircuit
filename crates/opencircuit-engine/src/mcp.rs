@@ -247,6 +247,7 @@ impl McpServer {
                     "components": circuit.components.len(),
                     "nets": circuit.nets.len(),
                     "traces": circuit.traces.len(),
+                    "open_connections": core::open_connections(&circuit),
                     "diagnostics": diagnostics
                 });
                 self.active_circuit_id = circuit.id.clone();
@@ -304,6 +305,7 @@ impl McpServer {
                             "category": p.category,
                             "package": p.package,
                             "summary": p.summary,
+                            "pins": p.pins.iter().map(|pin| pin.name.as_str()).collect::<Vec<_>>(),
                             "unit_price_usd": p.unit_price_usd,
                             "datasheet_specs": p.specs
                         })
@@ -388,8 +390,8 @@ impl McpServer {
                         }
                         let updated = comp.clone();
                         c.rebuild_nets_from_pins();
-                        core::autoroute_board(c);
-                        return Ok(json!({ "action": "updated", "circuit_id": cid, "component": updated }));
+                        let routing = core::autoroute_board(c);
+                        return Ok(json!({ "action": "updated", "circuit_id": cid, "component": updated, "routing": routing }));
                     }
                 }
 
@@ -430,8 +432,8 @@ impl McpServer {
                 let created = new_comp.clone();
                 c.components.push(new_comp);
                 c.rebuild_nets_from_pins();
-                core::autoroute_board(c);
-                Ok(json!({ "action": "added", "circuit_id": cid, "component": created }))
+                let routing = core::autoroute_board(c);
+                Ok(json!({ "action": "added", "circuit_id": cid, "component": created, "routing": routing }))
             }
             "add_noise_emitter" => {
                 let cid = self.resolve_circuit_id(args)?;
@@ -607,6 +609,7 @@ impl McpServer {
                 Ok(json!({
                     "circuit_id": cid,
                     "layout_metrics": metrics,
+                    "open_connections": core::open_connections(c),
                     "drc": drc
                 }))
             }
@@ -718,8 +721,11 @@ impl McpServer {
                                 })
                             })
                             .collect();
+                        let copper = core::audit_copper(c);
                         Ok(json!({
                             "format": "cam_manifest",
+                            "safe_to_fabricate": !copper.blocks_fabrication(),
+                            "copper_check": copper,
                             "circuit_id": cid,
                             "file_count": files.len(),
                             "files": files
@@ -1033,7 +1039,15 @@ impl McpServer {
                     }
                 }
 
+                let open = core::open_connections(&circuit);
+                for o in &open {
+                    warnings.push(format!("Not routed, left open: {o}."));
+                }
+
                 let mut next_steps: Vec<String> = Vec::new();
+                if !open.is_empty() {
+                    next_steps.push("Move the parts named in `routing.open_connections` apart (or relax the rule that blocks them), then build again: the board isn't complete until that list is empty.".into());
+                }
                 if drc_final.error_count > 0 {
                     next_steps.push("Call `auto_fix_drc` (or pass `auto_fix_drc: true`) to automatically detour traces around keepouts and resolve clearances.".into());
                 }
@@ -1087,6 +1101,7 @@ impl McpServer {
                         "strategy": circuit.routing.strategy,
                         "traces_by_layer": traces_by_layer,
                         "total_copper_length_mm": (total_trace_mm * 10.0).round() / 10.0,
+                        "open_connections": open,
                     },
                     "diagnostics": diagnostics,
                     "warnings": warnings,
@@ -1859,6 +1874,7 @@ fn opencircuit_spec_payload() -> Value {
             "probe": ["IN"]
         },
         "pin_alias_support": "Common aliases (anode->A, cathode->K, gate->G, drain->D, source->S, pos->+, neg->-, base->B, collector->C, emitter->E) are automatically normalized with diagnostics.",
+        "catalog_chip_pins": "Chips from the catalog (microcontrollers, regulators, drivers, sensors) take the pin names in their data sheet, such as U1.IO18, U1.EN or U1.3V3. `search_component_catalog` lists them. A pin with several pads, such as GND, is named once. Sign-off refuses a chip whose supply, ground or must-have pins are not connected.",
         "canonical_example_yaml": "opencircuit: v1\nid: esp32_pwm_node\nname: \"ESP32-C3 4L PWM Driver\"\nboard:\n  width_mm: 96\n  height_mm: 64\n  layers: 4\n  style: pcb\n  solder_mask: matte_obsidian\n  gnd_copper_pour: true\n  keepouts:\n    - { id: KO1, label: \"2.4GHz BLE Antenna\", kind: rf_antenna, center_mm: { x: 36, y: -20 }, width_mm: 14, height_mm: 10 }\nlayers:\n  - { name: top, role: signal, copper_oz: 1.0 }\n  - { name: inner1, role: ground_plane, net: GND, copper_oz: 1.0 }\n  - { name: inner2, role: power_plane, net: V12, copper_oz: 1.0 }\n  - { name: bottom, role: signal, copper_oz: 1.0 }\nsources:\n  V1: { kind: dc, voltage: 12V, position: [-34, 14] }\n  PWM1: { kind: pwm, amplitude: 3.3V, frequency: 12kHz, duty_cycle: 0.5, position: [-34, -14] }\ncomponents:\n  R1: { type: resistor, value: 220ohm, position: [-6, -10] }\n  Q1: { part_id: ao3400a, position: [10, 0] }\n  R2: { type: resistor, value: 180ohm, position: [10, 16] }\n  LED1: { type: led, value: 2.1V, color: cyan, position: [24, 16] }\nnets:\n  V12: [V1.+, R2.1]\n  GATE_DRV: [PWM1.+, R1.1]\n  MOS_GATE: [R1.2, Q1.G]\n  LED_A: [R2.2, LED1.A]\n  MOS_DRAIN: [LED1.K, Q1.D]\n  GND: [V1.-, PWM1.-, Q1.S]\nrouting:\n  strategy: octilinear\n  avoid_keepouts: true\n  net_rules:\n    V12: { layer: inner2, width_mm: 1.1, class: power, via_stitch: true }\n    MOS_GATE: { layer: top, width_mm: 0.35, impedance_ohms: 50 }\n"
     })
 }

@@ -434,8 +434,9 @@ pub(crate) fn export_assembly_drawing_svg_with_snapshot(
             let cy = ty(conn.position_mm.y);
             let n = conn.pins.len().max(2) as f64;
             let pitch_px = (conn.family.pitch_mm() * scale).max(4.0);
-            let w = n * pitch_px + 6.0;
-            let h = (4.8 * scale).clamp(11.0, 26.0);
+            // The pins run along Y at rotation 0, as in the copper, drill and 3D exports.
+            let h = n * pitch_px + 6.0;
+            let w = (4.8 * scale).clamp(11.0, 26.0);
             let _ = writeln!(
                 svg,
                 r##"    <g transform="translate({cx:.2},{cy:.2}) rotate({rot:.1})">
@@ -445,10 +446,10 @@ pub(crate) fn export_assembly_drawing_svg_with_snapshot(
                 ny = -h * 0.5,
             );
             for (i, _pin) in conn.pins.iter().enumerate() {
-                let px_local = -((n - 1.0) * 0.5) * pitch_px + i as f64 * pitch_px;
+                let py_local = -((conn.pins.len() as f64 - 1.0) * 0.5) * pitch_px + i as f64 * pitch_px;
                 let _ = writeln!(
                     svg,
-                    r##"      <circle cx="{px_local:.2}" cy="0" r="1.9" fill="#0284c7" stroke="#0c4a6e" stroke-width="0.5"/>"##
+                    r##"      <circle cx="0" cy="{py_local:.2}" r="1.9" fill="#0284c7" stroke="#0c4a6e" stroke-width="0.5"/>"##
                 );
             }
             svg.push_str("    </g>\n");

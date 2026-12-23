@@ -263,9 +263,10 @@ func (b *CircuitBuilder) AddResistor(id string, ohms, x, y float64, footprint v1
 	if footprint == v1.PackageFootprint_PACKAGE_FOOTPRINT_UNSPECIFIED {
 		footprint = v1.PackageFootprint_PACKAGE_FOOTPRINT_SMD_1206
 	}
-	span := 2.2
+	// The engine puts the pins on the pads of the real package; these are where they end up.
+	span := 1.4625
 	if footprint == v1.PackageFootprint_PACKAGE_FOOTPRINT_AXIAL_THT {
-		span = 5.0
+		span = 5.08
 	}
 	b.circuit.Components = append(b.circuit.Components, &v1.Component{
 		Id:         id,
@@ -302,8 +303,8 @@ func (b *CircuitBuilder) AddCapacitor(id string, farads, x, y float64) *CircuitB
 			Parasitics:   &v1.ParasiticSpec{EsrOhms: 0.15},
 		},
 		Pins: []*v1.Pin{
-			{Name: "+", LocalPositionMm: &v1.Vec2{X: -1.8, Y: 0}},
-			{Name: "-", LocalPositionMm: &v1.Vec2{X: 1.8, Y: 0}},
+			{Name: "+", LocalPositionMm: &v1.Vec2{X: -1.75, Y: 0}},
+			{Name: "-", LocalPositionMm: &v1.Vec2{X: 1.75, Y: 0}},
 		},
 	})
 	return b
@@ -322,8 +323,8 @@ func (b *CircuitBuilder) AddLED(id string, vf float64, r, g, bl float32, x, y fl
 			EmissionColor:  &v1.ColorRgba{R: r, G: g, B: bl, A: 1.0},
 		},
 		Pins: []*v1.Pin{
-			{Name: "A", LocalPositionMm: &v1.Vec2{X: -1.6, Y: 0}},
-			{Name: "K", LocalPositionMm: &v1.Vec2{X: 1.6, Y: 0}},
+			{Name: "A", LocalPositionMm: &v1.Vec2{X: -1.27, Y: 0}},
+			{Name: "K", LocalPositionMm: &v1.Vec2{X: 1.27, Y: 0}},
 		},
 	})
 	return b
@@ -342,9 +343,9 @@ func (b *CircuitBuilder) AddMosfetN(id string, vth, gain, x, y float64) *Circuit
 			Gain:           gain,
 		},
 		Pins: []*v1.Pin{
-			{Name: "G", LocalPositionMm: &v1.Vec2{X: -2.54, Y: 1.8}},
-			{Name: "D", LocalPositionMm: &v1.Vec2{X: 0, Y: -1.8}},
-			{Name: "S", LocalPositionMm: &v1.Vec2{X: 2.54, Y: 1.8}},
+			{Name: "G", LocalPositionMm: &v1.Vec2{X: -2.54, Y: 0}},
+			{Name: "D", LocalPositionMm: &v1.Vec2{X: 0, Y: 0}},
+			{Name: "S", LocalPositionMm: &v1.Vec2{X: 2.54, Y: 0}},
 		},
 	})
 	return b

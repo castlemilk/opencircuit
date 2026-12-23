@@ -177,7 +177,7 @@ pub fn build_mosfet_led_driver() -> Circuit {
     bind_pin(&mut q1, "S", "SHUNT");
 
     // Current sense shunt resistor (2.2 Ohm) on MOSFET source
-    let mut rshunt = make_component("R3", ComponentKind::Resistor, Vec2::new(-4.0, 22.0));
+    let mut rshunt = make_component("R3", ComponentKind::Resistor, Vec2::new(-1.0, 22.0));
     rshunt.label = "2.2Ω SHUNT".into();
     rshunt.footprint = PackageFootprint::AxialTht;
     rshunt.params.primary_value = 2.2;
@@ -193,25 +193,26 @@ pub fn build_mosfet_led_driver() -> Circuit {
     bind_pin(&mut d1, "A", "DRAIN");
     bind_pin(&mut d1, "K", "VCC_12V");
 
-    // 4-Channel Multi-Spectral LED Bank (Amber, Cyan, Emerald, Crimson)
+    // 4-Channel Multi-Spectral LED Bank (Amber, Cyan, Emerald, Crimson).
+    // R5 and R7 sit a row below: in line with the LEDs there is no room for them.
     let led_specs = [
-        ("LED1", "R4", "ANODE_1", 12.0, -18.0, 220.0, 2.1, ColorRgba::rgb(1.0, 0.58, 0.06), "AMBER"),
-        ("LED2", "R5", "ANODE_2", 24.0, -18.0, 200.0, 3.0, ColorRgba::rgb(0.06, 0.88, 1.0), "CYAN"),
-        ("LED3", "R6", "ANODE_3", 12.0, 14.0, 180.0, 2.8, ColorRgba::rgb(0.12, 0.98, 0.42), "EMERALD"),
-        ("LED4", "R7", "ANODE_4", 24.0, 14.0, 150.0, 2.0, ColorRgba::rgb(1.0, 0.16, 0.14), "CRIMSON"),
+        ("LED1", "R4", "ANODE_1", (12.0, -18.0), (24.0, -18.0), 220.0, 2.1, ColorRgba::rgb(1.0, 0.58, 0.06), "AMBER"),
+        ("LED2", "R5", "ANODE_2", (31.0, -11.0), (36.0, -18.0), 200.0, 3.0, ColorRgba::rgb(0.06, 0.88, 1.0), "CYAN"),
+        ("LED3", "R6", "ANODE_3", (12.0, 14.0), (24.0, 14.0), 180.0, 2.8, ColorRgba::rgb(0.12, 0.98, 0.42), "EMERALD"),
+        ("LED4", "R7", "ANODE_4", (31.0, 21.0), (36.0, 14.0), 150.0, 2.0, ColorRgba::rgb(1.0, 0.16, 0.14), "CRIMSON"),
     ];
 
     let mut comps = vec![v1, c1, clk, rg, rpd, q1, rshunt, d1];
 
-    for (led_id, res_id, mid_net, x, y, r_val, vf, col, tag) in led_specs {
-        let mut r = make_component(res_id, ComponentKind::Resistor, Vec2::new(x, y));
+    for (led_id, res_id, mid_net, res_at, led_at, r_val, vf, col, tag) in led_specs {
+        let mut r = make_component(res_id, ComponentKind::Resistor, Vec2::new(res_at.0, res_at.1));
         r.label = format!("{r_val:.0}Ω");
         r.params.primary_value = r_val;
         r.params.thermal.r_theta_ja = 140.0;
         bind_pin(&mut r, "1", "VCC_12V");
         bind_pin(&mut r, "2", mid_net);
 
-        let mut led = make_component(led_id, ComponentKind::Led, Vec2::new(x + 12.0, y));
+        let mut led = make_component(led_id, ComponentKind::Led, Vec2::new(led_at.0, led_at.1));
         led.label = tag.into();
         led.params.primary_value = vf;
         led.params.emission_color = col;
@@ -300,6 +301,13 @@ pub fn build_rlc_opamp_filter() -> Circuit {
     bind_pin(&mut u1, "V+", "VCC");
     bind_pin(&mut u1, "V-", "GND");
 
+    // The LM358 takes its power from here; the signal path doesn't use it.
+    let mut vcc = make_component("V2", ComponentKind::VoltageSource, Vec2::new(-36.0, 16.0));
+    vcc.label = "12V VCC".into();
+    vcc.params.primary_value = 12.0;
+    bind_pin(&mut vcc, "+", "VCC");
+    bind_pin(&mut vcc, "-", "GND");
+
     let mut r_fb = make_component("R2", ComponentKind::Resistor, Vec2::new(10.0, 18.0));
     r_fb.label = "2.2kΩ".into();
     r_fb.params.primary_value = 2200.0;
@@ -331,7 +339,7 @@ pub fn build_rlc_opamp_filter() -> Circuit {
     bind_pin(&mut r_term, "1", "VOUT");
     bind_pin(&mut r_term, "2", "GND");
 
-    c.components = vec![vin, r_in, l1, c1, u1, r_fb, r_g, r_load, led, r_term];
+    c.components = vec![vin, r_in, l1, c1, u1, r_fb, r_g, r_load, led, r_term, vcc];
     autoroute_board(&mut c);
     c
 }
@@ -389,7 +397,14 @@ pub fn build_cmos_logic_clock() -> Circuit {
     bind_pin(&mut u_nand, "B", "CLK_B");
     bind_pin(&mut u_nand, "Y", "OUT_NAND");
 
-    let mut comps = vec![clk_a, clk_b, u_xor, u_and, u_nand];
+    // Supply for the three gate chips, whose VCC pins start on this net.
+    let mut v5 = make_component("V1", ComponentKind::VoltageSource, Vec2::new(-38.0, 0.0));
+    v5.label = "5V VCC".into();
+    v5.params.primary_value = 5.0;
+    bind_pin(&mut v5, "+", "VCC");
+    bind_pin(&mut v5, "-", "GND");
+
+    let mut comps = vec![clk_a, clk_b, u_xor, u_and, u_nand, v5];
 
     let outs = [
         ("R1", "LED1", "OUT_XOR", "L1_A", -16.0, ColorRgba::rgb(0.08, 0.88, 1.0), "XOR"),
@@ -1029,7 +1044,7 @@ pub fn build_breadboard_logic_switches() -> Circuit {
     bind_pin(&mut r_pdo, "2", "GND");
 
     // CMOS Logic Gates straddling/mounted cleanly on the 2.54mm breadboard matrix
-    let mut u_xor = make_component("U1", ComponentKind::LogicXor, Vec2::new(-5.08, -10.16));
+    let mut u_xor = make_component("U1", ComponentKind::LogicXor, Vec2::new(-5.08, -17.78));
     u_xor.label = "74HC86 XOR".into();
     bind_pin(&mut u_xor, "A", "SIG_A");
     bind_pin(&mut u_xor, "B", "SIG_B");
@@ -1041,11 +1056,20 @@ pub fn build_breadboard_logic_switches() -> Circuit {
     bind_pin(&mut u_and, "B", "SIG_B");
     bind_pin(&mut u_and, "Y", "OUT_AND");
 
-    let mut u_or = make_component("U3", ComponentKind::LogicOr, Vec2::new(-5.08, 10.16));
+    let mut u_or = make_component("U3", ComponentKind::LogicOr, Vec2::new(-5.08, 17.78));
     u_or.label = "74HC32 OR".into();
     bind_pin(&mut u_or, "A", "OUT_AND");
     bind_pin(&mut u_or, "B", "SIG_OVR");
     bind_pin(&mut u_or, "Y", "OUT_ALARM");
+
+    // Only packages with leads go into a breadboard.
+    for gate in [&mut u_xor, &mut u_and, &mut u_or] {
+        gate.footprint = PackageFootprint::Dip8;
+        bind_pin(gate, "VCC", "VDD_5V");
+    }
+    for r in [&mut r_pda, &mut r_pdb, &mut r_pdo] {
+        r.footprint = PackageFootprint::AxialTht;
+    }
 
     let mut comps = vec![v5, sw1, r_pda, sw2, r_pdb, sw3, r_pdo, u_xor, u_and, u_or];
 
@@ -1058,6 +1082,7 @@ pub fn build_breadboard_logic_switches() -> Circuit {
     for (rid, lid, src, mid, y, col, tag) in outs {
         let mut r = make_component(rid, ComponentKind::Resistor, Vec2::new(15.24, y));
         r.label = "180Ω".into();
+        r.footprint = PackageFootprint::AxialTht;
         r.params.primary_value = 180.0;
         bind_pin(&mut r, "1", src);
         bind_pin(&mut r, "2", mid);

@@ -386,7 +386,7 @@ impl From<pb::Component> for Component {
                 .collect()
         };
 
-        Self {
+        let mut comp = Self {
             id: c.id,
             label: c.label,
             kind,
@@ -397,7 +397,10 @@ impl From<pb::Component> for Component {
             pins,
             part_number: c.part_number,
             metadata: c.metadata.into_iter().collect(),
-        }
+        };
+        // A client may send positions from before a footprint change.
+        crate::footprints::fit_pins(&mut comp);
+        comp
     }
 }
 

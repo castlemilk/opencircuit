@@ -45,7 +45,7 @@ fn gerber_copper_layers_plot_strictly_without_inner_layer_bleed() {
     assert!(gbl.contains("NET_BOT") && !gbl.contains("NET_TOP"));
 
     let pkg = generate_cam_package(&c);
-    assert_eq!(pkg.files.len(), 11);
+    assert_eq!(pkg.files.len(), 12);
     assert!(pkg.files.iter().any(|f| f.filename.ends_with(".g1l")));
     assert!(pkg.files.iter().any(|f| f.filename.ends_with(".g2l")));
 }

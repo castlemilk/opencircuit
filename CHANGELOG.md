@@ -8,6 +8,68 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ---
 
+## [Unreleased]
+
+### Fixed — Parts get the pads of their real package
+- **Land patterns** (`opencircuit-core::footprints`): pads used to be round and spread around made-up pin positions, so a 0603's two pads sat 4 mm apart. Each package now has its real pads, with place, size, corner radius, drill and pad number taken from the KiCad 7 footprint library. This covers 0603, 0805, 1206 and 2512 chips, SOD-123, SMA, SMB, PLCC-2, SRR1260 inductors, SOT-23, SOIC-8/14/16, LQFP-32, DIP-8/14/16, TO-220, DO-41, axial and radial leads, 5 mm LEDs, 6 mm push buttons, 5.08 mm terminals and test pads.
+- **Every export draws them**: Gerber copper, mask and paste, Excellon, IPC-2581, KiCad (with KiCad's own footprint names and pad numbers) and the 3D board, all from one list. The router, thermal spokes, copper check and pad rules (`DRC-106`, `DFM-202`) measure from the real pad edges.
+- **Placement file**: angles count anticlockwise from the package's KiCad orientation, as assembly houses expect. They used to run the other way.
+- **Pin to pad**: op-amps, logic gates, transistors, diodes and other parts with a usual pinout connect to the right pad number. Metadata `package`, `pinout` and `lands` override the choice for one part. KiCad and `ocspec` imports keep their own pads where these differ.
+
+### Added — Chips have their real pads and pin names
+- **Pin tables** (`opencircuit-core::parts`) for 45 catalogue parts that had only placeholder pads, the ESP32 modules first, then the RP2040, STM32, AVR, PIC and nRF52840 microcontrollers, regulators, chargers, sensors, drivers and small transistors. Pads come from the KiCad footprint library or the maker's data sheet.
+- **Pins by name**: a design writes `U1.IO18` or `U1.VBAT`, as in the data sheet. `GPIO18` and `IO18` are the same pin, a pin with several pads is named once, and a name the chip doesn't have is reported with the ones it does. The catalogue and the MCP tools list the real names and pad numbers.
+- **Large pads under chips** get their solder paste through several openings, and vias to the ground plane may go through them.
+- **Lead-outs**: the router reaches pads as close as 0.4 mm with a short track no wider than the pad, then carries on at the net's own width. `DFM-204` and `DRC-401` allow for that stretch, and the automatic fix no longer widens a track into its neighbour.
+- **KiCad**: chips keep their pins, pad numbers and part numbers both ways, with a symbol of their own.
+- The 3D view draws these chips at their real size, with leads on their pads.
+
+### Changed — Sign-off knows what a chip needs
+- A chip whose supply, ground or must-have pins (enable, feedback, boot) are left open blocks fabrication.
+- An antenna keepout may hold the antenna end of a radio module, but not its pads or any other part.
+- Pads of one part may be as close as 0.127 mm, unless the design sets its own `min_clearance_mm`.
+- The ESP32 example has a 3.3 V supply, drives its output from the module and passes sign-off.
+- Four catalogue parts still block: `TPS63020DSJR` and `BH1750FVI-TR` (no confirmed pad sizes), `2N2222A` (makers number its leads in opposite orders) and `USB4105-GF-A` (needs slotted holes).
+
+### Changed — Chips need power, and unknown packages block sign-off
+- Logic gates have `VCC` and `GND` pins, and op-amps use their supply pins. `audit_copper` reports a chip whose supply pin has no source.
+- A part whose package or pinout isn't in the library keeps placeholder pads for viewing, and blocks fabrication until its `lands` are given.
+- The example boards and presets were moved, powered and re-routed to fit.
+
+### Fixed — The auto-router no longer shorts nets
+- **Clearance-aware maze router** (`opencircuit-core::autorouter`): the old router drew each connection by its shape alone and ran through other nets' pads, traces and vias. Every track, via and stub now keeps the board's clearance (or the net's own, if larger) from other nets, holes, keepouts, slots and the board edge, and changes layer through vias when it has to. The same board always routes the same way.
+- **Kept as drawn**: locked nets keep their vias as well as their traces, and re-routing no longer stacks a second copy of explicit traces.
+- **Connector pins and testpoints** are routed to, including nets that only connectors use.
+- **Breadboard and perfboard**: jumper wires are insulated, so they may cross. Perfboard's bottom tracks are bare copper and go through the router.
+- Routing a board now takes milliseconds to tenths of a second, instead of microseconds.
+
+### Added — Open connections are named
+- `autoroute_board` returns a `RoutingReport`, and `open_connections` lists every link the copper doesn't make, with its pins and the cause. The studio and desktop status lines, `compile_yaml` messages (`Not routed: …`) and the MCP tools show it.
+
+### Fixed — Copper pours no longer short other nets
+- **Pours are resolved before export** (`opencircuit-core::copper`): `zones[]` and `gnd_copper_pour` used to be written as one solid region over the pads, vias, traces and holes of every other net. They now keep the board's clearance from other nets, drilled holes, cutouts, keepouts and the board edge, join their own pads with thermal spokes, follow zone priority, and leave out scraps that reach nothing.
+- **Clearance** is the largest of the zone's `clearance_mm`, `constraints.min_clearance_mm` and either net's `net_rules.clearance_mm`. The edge gap is `constraints.min_edge_clearance_mm`.
+- **IPC-2581**: inner-layer traces were written onto the top copper. Every copper layer now has its own feature set, with planes, pads and vias.
+- **KiCad**: `zones[]` were dropped on export, and any imported zone became a ground pour on the bottom layer. Zones now keep their net, layer, clearance, spokes and priority both ways, and inner-layer tracks import onto their own layer.
+
+### Added — Net-by-net copper check
+- `audit_copper` reports shorts, open nets, holes drilled through copper, unresolved copper and gaps below the rules. Design sign-off, the system dossier, the MCP `cam_manifest` and `preflight_cam_export_strict` use it, and a fab archive for an unsafe board carries `*.DO_NOT_FABRICATE.txt`.
+
+### Fixed — Every hole and pad reaches the fabrication files at its real size
+- **One list of pads and holes** (`opencircuit-core::pads`): Gerber copper, mask, paste, Excellon, IPC-2581, KiCad and the copper check all read it.
+- **Drills**: every via was drilled at 0.30 mm, every lead at 0.90 mm, and every mounting hole at the size of the first one. The drill file now has one tool for each diameter in the design. TO-220 leads get 1.10 mm and two-pin terminals 1.50 mm.
+- **Unplated holes** have their own file, `*.npth.drl`, which holds `plated: false` mounting holes and the four default corner holes. They used to be in the plated file.
+- **Connectors**: JST-XH, 2.54 mm headers and 5.08 mm screw terminals now get pads, mask openings and holes. Micro-Fit, USB-C, XT60, SMA and custom connectors depend on the exact part, so they get none and block sign-off. JST-XH pitch is 2.50 mm (was 2.54).
+- **Mask and rings**: testpoints and plated mounting holes get their mask openings, and plated mounting holes their copper ring. Pads over 5 mm are no longer cut down to 5 mm.
+- **KiCad**: rotated parts were turned the wrong way in both directions, pads and drills had one fixed size, and testpoints, corner holes and nets used only by a connector were missing. Mounting holes and testpoints now import as such, not as resistors.
+- **IPC-2581** lists every hole, plated and unplated, instead of vias alone.
+- The assembly drawing and PDF show connector rows along the axis the holes use.
+
+### Added — Drill check
+- `audit_copper` reads the drill files back and compares every hole with the design: place, diameter, plating, none missing and none extra. It also reports plated holes without a ring and holes that cut into each other. Any of these blocks fabrication (`hole_faults`).
+
+---
+
 ## [0.10.0-alpha.1] — 2026-12-22 (Pre-Release)
 
 First structured pre-release establishing the **versioned specification registry (`specs/`)**, shipping all **7 Spec Evolution Pillars** across the Rust core engine, MNA physics solver, 3D `wgpu` renderer, WASM Browser Studio, Native Desktop CAD, 22-tool MCP server, and polyglot YAML / TypeScript / Python / Go SDKs.

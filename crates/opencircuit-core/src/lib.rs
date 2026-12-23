@@ -1,6 +1,7 @@
 pub mod altium;
 pub mod autorouter;
 pub mod cam;
+pub mod copper;
 pub mod canonical;
 pub mod catalog;
 pub mod component_spec;
@@ -10,6 +11,8 @@ pub mod drawing;
 pub mod eco;
 pub mod enclosure;
 pub mod export;
+pub mod footprints;
+mod parts;
 pub mod hierarchy;
 pub mod ibom;
 pub mod ipc2581;
@@ -18,6 +21,7 @@ pub mod kicad;
 pub mod layout;
 pub mod library;
 pub mod model;
+pub mod pads;
 pub mod pdf_export;
 pub mod perf;
 pub mod presets;
@@ -30,10 +34,13 @@ pub mod system;
 pub mod yaml_ir;
 
 pub use altium::{import_altium_ascii, sample_altium_ascii};
-pub use autorouter::autoroute_board;
+pub use autorouter::{autoroute_board, open_connections, OpenConnection, RoutingReport};
+pub use copper::{
+    audit_copper, resolve_pours, CopperAudit, CopperFinding, CopperFindingKind, PourPolygon, ResolvedCopper, ResolvedPour,
+};
 pub use cam::{
     build_fab_zip_bytes, build_zip_from_entries, export_board_obj, export_excellon_drill,
-    export_gerber_copper,
+    export_excellon_drill_unplated, export_gerber_copper,
     export_gerber_outline, export_gerber_paste, export_gerber_silkscreen,
     export_gerber_soldermask, export_harness_wirelist_csv, export_pick_and_place_csv,
     export_testpoints_csv,
@@ -74,6 +81,7 @@ pub use export::{
     export_spice_netlist, export_spice_subckt, export_system_spice_netlist, generate_bom, BomLine,
     BomSummary,
 };
+pub use footprints::{chip_outline, fit_pins, land_pattern, package_name, pad_fault, placement_angle_deg, ChipOutline, Land, LandPattern};
 pub use hierarchy::{
     instantiate_subcircuit_block, list_subcircuit_blocks, InstantiateBlockReport,
     SubCircuitBlockMeta,
@@ -90,6 +98,7 @@ pub use layout::{
 };
 pub use library::{default_footprint_for, default_pins_for, format_si, make_component, parse_si_value};
 pub use model::*;
+pub use pads::{board_holes, board_pads, check_drill_files, component_pads, connector_without_pads, BoardHole, BoardPad, HoleKind, PadOwner};
 pub use pdf_export::export_print_pack_pdf;
 pub use perf::{
     build_stress_circuit, compare_benchmarks, compare_benchmarks_with_threshold,
@@ -235,7 +244,7 @@ nets:
         let mut c = load_preset("mosfet_led_driver").unwrap();
         c.board.gnd_copper_pour = true;
         let pkg = generate_cam_package(&c);
-        assert_eq!(pkg.files.len(), 11); // 4L board: .gtl, .g1l, .g2l, .gbl + mask/silk/paste/outline/drl/cpl
+        assert_eq!(pkg.files.len(), 12); // 4L board: .gtl, .g1l, .g2l, .gbl + mask/silk/paste/outline/drl/npth.drl/cpl
         assert!(pkg.files.iter().any(|f| f.filename.ends_with(".g1l")));
         assert!(pkg.files.iter().any(|f| f.filename.ends_with(".g2l")));
         let gtl = pkg.files.iter().find(|f| f.filename.ends_with(".gtl")).unwrap();
@@ -272,7 +281,7 @@ nets:
         let circuit = import_kicad_pcb(sample_kicad_pcb()).expect("sample kicad_pcb must import");
         assert_eq!(circuit.name, "KiCad 8 · 5V Dual LED Status Board");
         assert_eq!(circuit.components.len(), 5);
-        assert_eq!(circuit.traces.len(), 7);
+        assert_eq!(circuit.traces.len(), 9);
         assert_eq!(circuit.vias.len(), 1);
         assert!(circuit.board.gnd_copper_pour);
         assert!((circuit.board.width_mm - 80.0).abs() < 0.1);
@@ -385,7 +394,7 @@ nets:
         // 3. Altium ASCII .PcbDoc Importer
         let alt = import_altium_ascii(sample_altium_ascii()).expect("altium sample must import");
         assert_eq!(alt.components.len(), 5);
-        assert_eq!(alt.traces.len(), 5);
+        assert_eq!(alt.traces.len(), 7);
         assert_eq!(alt.vias.len(), 1);
         assert!(alt.board.gnd_copper_pour);
     }

@@ -62,9 +62,10 @@ fn infer_kind(des: &str, comment: &str, fp: &str) -> ComponentKind {
     }
 }
 
-fn infer_fp(pattern: &str, kind: ComponentKind) -> PackageFootprint {
+/// Footprint an Altium pattern name points to, or `None` when it names none of ours.
+fn infer_fp(pattern: &str) -> Option<PackageFootprint> {
     let p = pattern.to_ascii_uppercase();
-    if p.contains("0603") {
+    let fp = if p.contains("0603") {
         PackageFootprint::Smd0603
     } else if p.contains("0805") {
         PackageFootprint::Smd0805
@@ -83,8 +84,9 @@ fn infer_fp(pattern: &str, kind: ComponentKind) -> PackageFootprint {
     } else if p.contains("TERM") || p.contains("HDR") {
         PackageFootprint::Terminal2P
     } else {
-        default_footprint_for(kind)
-    }
+        return None;
+    };
+    Some(fp)
 }
 
 /// Imports an Altium Designer ASCII PCB/Schematic file (`|RECORD=...|`) into an OpenCircuit `Circuit`.
@@ -155,7 +157,15 @@ pub fn import_altium_ascii(src: &str) -> Result<Circuit, String> {
                 let kind = infer_kind(&des, &comment, &pattern);
                 let mut comp = make_component(&des, kind, Vec2::new(x, y));
                 comp.rotation_deg = rot;
-                comp.footprint = infer_fp(&pattern, kind);
+                match infer_fp(&pattern) {
+                    Some(fp) => comp.footprint = fp,
+                    None => {
+                        comp.footprint = default_footprint_for(kind);
+                        if !pattern.is_empty() {
+                            comp.metadata.insert("package".into(), pattern.clone());
+                        }
+                    }
+                }
                 if !comment.is_empty() {
                     comp.label = comment.clone();
                     if let Ok(val) = parse_si_value(&comment) {
@@ -258,11 +268,13 @@ pub fn sample_altium_ascii() -> &'static str {
 |RECORD=Pad|COMPONENT=R1|NAME=2|NET=LED_A|
 |RECORD=Pad|COMPONENT=LED1|NAME=1|NET=LED_A|
 |RECORD=Pad|COMPONENT=LED1|NAME=2|NET=GND|
-|RECORD=Track|NET=VIN_12V|LAYER=TOP|WIDTH=0.9mm|X1=-28mm|Y1=-3mm|X2=-14mm|Y2=-10mm|
-|RECORD=Track|NET=VIN_12V|LAYER=TOP|WIDTH=0.9mm|X1=-14mm|Y1=-10mm|X2=0mm|Y2=-10mm|
-|RECORD=Track|NET=VOUT_FILT|LAYER=TOP|WIDTH=0.7mm|X1=8mm|Y1=-10mm|X2=15mm|Y2=6mm|
-|RECORD=Track|NET=LED_A|LAYER=TOP|WIDTH=0.6mm|X1=21mm|Y1=6mm|X2=30mm|Y2=6mm|
-|RECORD=Track|NET=GND|LAYER=BOTTOM|WIDTH=0.9mm|X1=34mm|Y1=6mm|X2=-28mm|Y2=3mm|
-|RECORD=Via|NET=GND|X=34mm|Y=6mm|DIAMETER=0.9mm|HOLESIZE=0.35mm|
+|RECORD=Track|NET=VIN_12V|LAYER=TOP|WIDTH=0.9mm|X1=-30mm|Y1=-2.54mm|X2=-15.75mm|Y2=-10mm|
+|RECORD=Track|NET=VIN_12V|LAYER=TOP|WIDTH=0.9mm|X1=-15.75mm|Y1=-10mm|X2=-15.75mm|Y2=-14mm|
+|RECORD=Track|NET=VIN_12V|LAYER=TOP|WIDTH=0.9mm|X1=-15.75mm|Y1=-14mm|X2=-0.85mm|Y2=-14mm|
+|RECORD=Track|NET=VIN_12V|LAYER=TOP|WIDTH=0.9mm|X1=-0.85mm|Y1=-14mm|X2=-0.85mm|Y2=-10mm|
+|RECORD=Track|NET=VOUT_FILT|LAYER=TOP|WIDTH=0.7mm|X1=8.85mm|Y1=-10mm|X2=17.0875mm|Y2=6mm|
+|RECORD=Track|NET=LED_A|LAYER=TOP|WIDTH=0.6mm|X1=18.9125mm|Y1=6mm|X2=30.73mm|Y2=6mm|
+|RECORD=Track|NET=GND|LAYER=BOTTOM|WIDTH=0.9mm|X1=33.27mm|Y1=6mm|X2=-30mm|Y2=2.54mm|
+|RECORD=Via|NET=GND|X=34mm|Y=2mm|DIAMETER=0.9mm|HOLESIZE=0.35mm|
 |RECORD=Polygon|NET=GND|LAYER=BOTTOM|"#
 }

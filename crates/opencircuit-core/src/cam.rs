@@ -1,9 +1,11 @@
 //! Manufacturing CAM Export Engine:
 //! - RS-274X Gerber layers (Top Copper .gtl, Bottom Copper .gbl, Board Outline .gko)
-//! - Excellon NC Drill (.drl) for vias, THT pins, and corner mounting standoffs
+//! - Excellon NC Drill (.drl plated, .npth.drl unplated) for vias, component leads, connector pins and mounting holes
 //! - SMT Pick-and-Place Centroid (.cpl.csv) ready for JLCPCB / PCBWay / Eurocircuits
 
+use crate::copper::{audit_resolved_copper, exported_aperture_mm, resolve_pours, resolve_pours_on, ResolvedCopper, ResolvedPour};
 use crate::model::*;
+use crate::pads::{board_holes, board_pads, BoardHole, BoardPad, HoleKind, PadOwner};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::fmt::Write;
@@ -38,8 +40,10 @@ pub enum CamPreflightError {
     UnsupportedStackup(u32),
     #[error("Via {0} needs a positive drill diameter (>= 0.001 mm) strictly smaller than its outer copper pad.")]
     InvalidDrill(usize),
-    #[error("The GND copper pour is a visual preview without clearance/thermal-relief subtraction.")]
+    #[error("A copper pour could not be resolved into copper with clearance to other nets.")]
     UnresolvedPour,
+    #[error("The copper is not safe to fabricate: {0}.")]
+    UnsafeCopper(String),
 }
 
 /// Runs core geometric and stackup preflight checks on a board before CAM export.
@@ -62,11 +66,17 @@ pub fn preflight_cam_export(circuit: &Circuit) -> Result<(), CamPreflightError> 
     Ok(())
 }
 
-/// Strict fabrication preflight that also refuses unresolved visual-preview GND pours.
+/// Strict fabrication preflight: also refuses pours that could not be resolved, and copper that is shorted,
+/// open or incomplete when checked net by net.
 pub fn preflight_cam_export_strict(circuit: &Circuit) -> Result<(), CamPreflightError> {
     preflight_cam_export(circuit)?;
-    if circuit.board.gnd_copper_pour {
+    let copper = resolve_pours(circuit);
+    if !copper.unresolved.is_empty() {
         return Err(CamPreflightError::UnresolvedPour);
+    }
+    let audit = audit_resolved_copper(circuit, &copper);
+    if audit.blocks_fabrication() {
+        return Err(CamPreflightError::UnsafeCopper(audit.summary()));
     }
     Ok(())
 }
@@ -76,36 +86,118 @@ fn gerber_coord(mm: f64) -> i64 {
     (mm * 10_000.0).round() as i64
 }
 
-fn pad_size_for_footprint(fp: PackageFootprint) -> (f64, bool) {
-    // Returns (diameter_mm, is_through_hole)
-    match fp {
-        PackageFootprint::Smd0603 => (0.95, false),
-        PackageFootprint::Smd0805 => (1.25, false),
-        PackageFootprint::Smd1206 => (1.55, false),
-        PackageFootprint::LedSmd => (1.30, false),
-        PackageFootprint::Sot23 => (0.90, false),
-        PackageFootprint::Soic8 => (0.85, false),
-        PackageFootprint::Qfp32 => (0.60, false),
-        PackageFootprint::InductorShielded => (2.40, false),
-        PackageFootprint::AxialTht => (1.80, true),
-        PackageFootprint::ElectrolyticRadial => (1.90, true),
-        PackageFootprint::Led5mm => (1.80, true),
-        PackageFootprint::To220 => (1.95, true),
-        PackageFootprint::Dip8 => (1.60, true),
-        PackageFootprint::Terminal2P => (2.40, true),
-    }
+/// Apertures of one Gerber file: circles in steps of 0.01 mm, and one macro aperture for each other pad shape.
+#[derive(Default)]
+struct Apertures {
+    /// Definition to D-code.
+    codes: BTreeMap<String, usize>,
+    active: usize,
 }
 
-fn component_pin_world_mm(comp: &Component, pin: &Pin) -> (f64, f64) {
-    let wp = pin
-        .local_position_mm
-        .rotate_deg(comp.rotation_deg)
-        .add(comp.position_mm);
-    (wp.x, wp.y)
+/// A pad with straight sides as KiCad writes one: the filled core, then a round line along each side of it.
+/// A pad turned to an odd angle needs a macro anyway, and this one form covers every pad.
+const PAD_MACRO: &str = "%AMRoundRect*\n\
+0 Corner radius, then the four corners of the core*\n\
+4,1,4,$2,$3,$4,$5,$6,$7,$8,$9,$2,$3,0*\n\
+20,1,$1+$1,$2,$3,$4,$5,0*\n\
+20,1,$1+$1,$4,$5,$6,$7,0*\n\
+20,1,$1+$1,$6,$7,$8,$9,0*\n\
+20,1,$1+$1,$8,$9,$2,$3,0*\n\
+1,1,$1+$1,$2,$3*\n\
+1,1,$1+$1,$4,$5*\n\
+1,1,$1+$1,$6,$7*\n\
+1,1,$1+$1,$8,$9*%";
+/// The same for an oval, whose core is a line.
+const OVAL_MACRO: &str = "%AMOval*\n\
+0 End radius, then the two ends of the core*\n\
+20,1,$1+$1,$2,$3,$4,$5,0*\n\
+1,1,$1+$1,$2,$3*\n\
+1,1,$1+$1,$4,$5*%";
+
+fn circle_aperture(diam_mm: f64) -> String {
+    format!("C,{:.4}", exported_aperture_mm(diam_mm))
+}
+
+/// Aperture for a pad's copper grown by `grow_mm` on every side.
+fn pad_aperture(pad: &BoardPad, grow_mm: f64) -> String {
+    if pad.is_round() {
+        return circle_aperture(exported_aperture_mm(pad.size_mm.x) + grow_mm * 2.0);
+    }
+    let copper = pad.copper();
+    let mut def = format!("{},{:.4}", if copper.core.len() == 2 { "Oval" } else { "RoundRect" }, copper.radius + grow_mm);
+    for p in &copper.core {
+        // Adding zero turns -0 into 0.
+        let on_file = |v: f64| gerber_coord(v) as f64 / 10_000.0 + 0.0;
+        let _ = write!(def, "X{:.4}X{:.4}", on_file(p.x - pad.position_mm.x), on_file(pad.position_mm.y - p.y));
+    }
+    def
+}
+
+impl Apertures {
+    fn add(&mut self, definition: String) {
+        let next = self.codes.len() + 10;
+        self.codes.entry(definition).or_insert(next);
+    }
+
+    fn write_table(&self, out: &mut String) {
+        for (name, text) in [("Oval,", OVAL_MACRO), ("RoundRect,", PAD_MACRO)] {
+            if self.codes.keys().any(|k| k.starts_with(name)) {
+                let _ = writeln!(out, "{text}");
+            }
+        }
+        let mut table: Vec<(usize, &String)> = self.codes.iter().map(|(k, &d)| (d, k)).collect();
+        table.sort_unstable();
+        for (code, definition) in table {
+            let _ = writeln!(out, "%ADD{code}{definition}*%");
+        }
+    }
+
+    /// Switches to an aperture that `add` must have seen before the table was written.
+    fn select(&mut self, out: &mut String, definition: &str) {
+        let code = self.codes[definition];
+        if code != self.active {
+            let _ = writeln!(out, "D{code}*");
+            self.active = code;
+        }
+    }
+
+    fn flash(&mut self, out: &mut String, definition: &str, at: Vec2) {
+        self.select(out, definition);
+        let _ = writeln!(out, "X{}Y{}D03*", gerber_coord(at.x), gerber_coord(-at.y));
+    }
 }
 
 /// Generates a standards-compliant RS-274X Gerber copper layer (.gtl or .gbl).
 pub fn export_gerber_copper(circuit: &Circuit, layer: CopperLayer) -> String {
+    export_gerber_copper_resolved(circuit, layer, &resolve_pours_on(circuit, &[layer]))
+}
+
+/// Writes the pours of one layer as Gerber regions: each solid piece dark, then its openings clear.
+/// Larger pieces go first, so a piece that sits inside an opening is drawn after that opening is cleared.
+fn write_pour_regions(out: &mut String, pours: &[&ResolvedPour]) {
+    fn region(out: &mut String, ring: &[[f64; 2]]) {
+        let _ = writeln!(out, "G36*");
+        for (i, p) in ring.iter().chain(ring.first()).enumerate() {
+            let d = if i == 0 { "D02" } else { "D01" };
+            let _ = writeln!(out, "X{}Y{}{d}*", gerber_coord(p[0]), gerber_coord(-p[1]));
+        }
+        let _ = writeln!(out, "G37*");
+    }
+    let mut pieces: Vec<_> = pours.iter().flat_map(|p| p.polygons.iter()).collect();
+    pieces.sort_by(|a, b| b.outer_area_mm2().total_cmp(&a.outer_area_mm2()));
+    for piece in pieces {
+        region(out, &piece.outer);
+        if !piece.holes.is_empty() {
+            let _ = writeln!(out, "%LPC*%");
+            for hole in &piece.holes {
+                region(out, hole);
+            }
+            let _ = writeln!(out, "%LPD*%");
+        }
+    }
+}
+
+pub(crate) fn export_gerber_copper_resolved(circuit: &Circuit, layer: CopperLayer, copper: &ResolvedCopper) -> String {
     let mut out = String::with_capacity(4096);
     let layer_tag = match layer {
         CopperLayer::Top => "Top Copper (GTL)",
@@ -120,68 +212,42 @@ pub fn export_gerber_copper(circuit: &Circuit, layer: CopperLayer) -> String {
     let _ = writeln!(out, "%MOMM*%");
     let _ = writeln!(out, "%LPD*%");
 
-    // Collect distinct aperture diameters (rounded to 0.01 mm)
-    let mut apertures: BTreeMap<i32, usize> = BTreeMap::new();
-    let mut next_d = 10usize;
-    let mut register_ap = |diam_mm: f64| -> usize {
-        let key = (diam_mm.clamp(0.15, 5.0) * 100.0).round() as i32;
-        *apertures.entry(key).or_insert_with(|| {
-            let code = next_d;
-            next_d += 1;
-            code
-        })
-    };
-
-    // Register trace widths, via annular rings, and pad diameters (strict per-layer separation!)
-    for tr in &circuit.traces {
-        if tr.layer == layer {
-            register_ap(tr.width_mm);
-        }
+    let pads = board_pads(circuit);
+    let on_layer = |p: &&BoardPad| p.layers.contains(&layer);
+    let mut apertures = Apertures::default();
+    for tr in circuit.traces.iter().filter(|t| t.layer == layer) {
+        apertures.add(circle_aperture(tr.width_mm));
     }
     for via in &circuit.vias {
-        register_ap(via.outer_diameter_mm);
+        apertures.add(circle_aperture(via.outer_diameter_mm));
     }
-    for comp in &circuit.components {
-        let (pad_d, is_tht) = pad_size_for_footprint(comp.footprint);
-        if layer == CopperLayer::Top || is_tht {
-            register_ap(pad_d);
-        }
+    for pad in pads.iter().filter(on_layer) {
+        apertures.add(pad_aperture(pad, 0.0));
     }
-    for tp in &circuit.board.testpoints {
-        let on_layer = (layer == CopperLayer::Top && tp.side == TestpointSide::Top)
-            || (layer == CopperLayer::Bottom && tp.side == TestpointSide::Bottom);
-        if on_layer {
-            register_ap(tp.diameter_mm);
-        }
-    }
+    apertures.write_table(&mut out);
 
-    // Emit aperture table
-    let mut sorted_aps: Vec<(usize, f64)> = apertures
-        .iter()
-        .map(|(k, &d)| (d, *k as f64 / 100.0))
-        .collect();
-    sorted_aps.sort_by_key(|(d, _)| *d);
-    for (code, diam) in sorted_aps {
-        let _ = writeln!(out, "%ADD{}C,{:.4}*%", code, diam);
-    }
+    let _ = writeln!(out, "G01*");
 
-    let lookup_ap = |diam_mm: f64| -> usize {
-        let key = (diam_mm.clamp(0.15, 5.0) * 100.0).round() as i32;
-        *apertures.get(&key).unwrap_or(&10)
-    };
+    // Pours come first: their openings are drawn clear, and must not erase the pads and traces inside them.
+    let pours: Vec<&ResolvedPour> = copper.on_layer(layer).collect();
+    for pour in &pours {
+        let _ = writeln!(
+            out,
+            "G04 Copper Zone {} (Net: {}, Clearance: {:.2}mm, Thermal: {})*",
+            pour.id,
+            pour.net,
+            pour.clearance_mm,
+            if pour.thermal_spokes { "spokes" } else { "solid" }
+        );
+    }
+    write_pour_regions(&mut out, &pours);
 
     // Draw traces strictly belonging to `layer`
-    let mut active_d = 0usize;
-    let _ = writeln!(out, "G01*");
     for tr in &circuit.traces {
         if tr.layer != layer || tr.points_mm.len() < 2 {
             continue;
         }
-        let d = lookup_ap(tr.width_mm);
-        if d != active_d {
-            let _ = writeln!(out, "D{}*", d);
-            active_d = d;
-        }
+        apertures.select(&mut out, &circle_aperture(tr.width_mm));
         let _ = writeln!(out, "G04 Net {}*", tr.net_name);
         let p0 = tr.points_mm[0];
         let _ = writeln!(out, "X{}Y{}D02*", gerber_coord(p0.x), gerber_coord(-p0.y));
@@ -190,208 +256,78 @@ pub fn export_gerber_copper(circuit: &Circuit, layer: CopperLayer) -> String {
         }
     }
 
-    // Flash component pads
-    let _ = writeln!(out, "G04 Component Pads*");
-    for comp in &circuit.components {
-        let (pad_d, is_tht) = pad_size_for_footprint(comp.footprint);
-        if layer != CopperLayer::Top && !is_tht {
-            continue;
+    // Flash the pads, each group under its own heading
+    let mut flash_pads = |out: &mut String, owner: PadOwner, title: &str| {
+        let mut group = pads.iter().filter(on_layer).filter(|p| p.owner == owner).peekable();
+        if group.peek().is_some() || owner == PadOwner::Component {
+            let _ = writeln!(out, "G04 {title}*");
         }
-        let d = lookup_ap(pad_d);
-        if d != active_d {
-            let _ = writeln!(out, "D{}*", d);
-            active_d = d;
+        for pad in group {
+            apertures.flash(out, &pad_aperture(pad, 0.0), pad.position_mm);
         }
-        for pin in &comp.pins {
-            let (wx, wy) = component_pin_world_mm(comp, pin);
-            let _ = writeln!(out, "X{}Y{}D03*", gerber_coord(wx), gerber_coord(-wy));
-        }
-    }
-
-    // Flash via annular rings
+    };
+    flash_pads(&mut out, PadOwner::Component, "Component Pads");
+    flash_pads(&mut out, PadOwner::Connector, "Connector Pads");
+    flash_pads(&mut out, PadOwner::MountingHole, "Mounting Hole Rings");
+    flash_pads(&mut out, PadOwner::Testpoint, "DFT / ICT Testpoint Copper Pads");
     if !circuit.vias.is_empty() {
         let _ = writeln!(out, "G04 Via Annular Rings*");
         for via in &circuit.vias {
-            let d = lookup_ap(via.outer_diameter_mm);
-            if d != active_d {
-                let _ = writeln!(out, "D{}*", d);
-                active_d = d;
-            }
-            let _ = writeln!(
-                out,
-                "X{}Y{}D03*",
-                gerber_coord(via.position_mm.x),
-                gerber_coord(-via.position_mm.y)
-            );
+            apertures.flash(&mut out, &circle_aperture(via.outer_diameter_mm), via.position_mm);
         }
-    }
-
-    // Flash DFT / ICT testpoint copper pads on Top / Bottom layers
-    let layer_tps: Vec<&TestpointSpec> = circuit
-        .board
-        .testpoints
-        .iter()
-        .filter(|tp| {
-            (layer == CopperLayer::Top && tp.side == TestpointSide::Top)
-                || (layer == CopperLayer::Bottom && tp.side == TestpointSide::Bottom)
-        })
-        .collect();
-    if !layer_tps.is_empty() {
-        let _ = writeln!(out, "G04 DFT / ICT Testpoint Copper Pads*");
-        for tp in layer_tps {
-            let d = lookup_ap(tp.diameter_mm);
-            if d != active_d {
-                let _ = writeln!(out, "D{}*", d);
-                active_d = d;
-            }
-            let _ = writeln!(
-                out,
-                "X{}Y{}D03*",
-                gerber_coord(tp.position_mm.x),
-                gerber_coord(-tp.position_mm.y)
-            );
-        }
-    }
-
-    // Optional GND Polygon Copper Pour Region (RS-274X G36/G37 solid fill inset 1.0mm inside Edge.Cuts)
-    if layer == CopperLayer::Bottom && circuit.board.gnd_copper_pour {
-        let hw = (circuit.board.width_mm * 0.5 - 1.0).max(5.0);
-        let hh = (circuit.board.height_mm * 0.5 - 1.0).max(5.0);
-        let _ = writeln!(out, "G04 Bottom GND Polygon Copper Pour (Thermal Relief Enabled)*");
-        let _ = writeln!(out, "G36*");
-        let _ = writeln!(out, "X{}Y{}D02*", gerber_coord(-hw), gerber_coord(-hh));
-        let _ = writeln!(out, "X{}Y{}D01*", gerber_coord(hw), gerber_coord(-hh));
-        let _ = writeln!(out, "X{}Y{}D01*", gerber_coord(hw), gerber_coord(hh));
-        let _ = writeln!(out, "X{}Y{}D01*", gerber_coord(-hw), gerber_coord(hh));
-        let _ = writeln!(out, "X{}Y{}D01*", gerber_coord(-hw), gerber_coord(-hh));
-        let _ = writeln!(out, "G37*");
-    }
-
-    // Explicit Net-Bound Copper Pour Zones on this layer (`board.zones[]`)
-    let mut layer_zones: Vec<&CopperZone> = circuit
-        .board
-        .zones
-        .iter()
-        .filter(|z| z.layer == layer && z.outline.len() >= 3)
-        .collect();
-    layer_zones.sort_by_key(|z| z.priority);
-    for zone in layer_zones {
-        let _ = writeln!(
-            out,
-            "G04 Copper Zone {} (Net: {}, Clearance: {:.2}mm, Thermal: {})*",
-            zone.id,
-            zone.net,
-            zone.clearance_mm,
-            if zone.thermal_spokes { "spokes" } else { "solid" }
-        );
-        let _ = writeln!(out, "G36*");
-        let first = zone.outline[0];
-        let _ = writeln!(out, "X{}Y{}D02*", gerber_coord(first[0]), gerber_coord(-first[1]));
-        for pt in &zone.outline[1..] {
-            let _ = writeln!(out, "X{}Y{}D01*", gerber_coord(pt[0]), gerber_coord(-pt[1]));
-        }
-        let _ = writeln!(out, "X{}Y{}D01*", gerber_coord(first[0]), gerber_coord(-first[1]));
-        let _ = writeln!(out, "G37*");
     }
 
     let _ = writeln!(out, "M02*");
     out
 }
 
-/// Generates RS-274X Solder Mask opening layer (.gts Top or .gbs Bottom, +0.10mm mask expansion).
+/// A Gerber file that holds nothing but flashes.
+fn flash_layer(circuit: &Circuit, title: &str, flashes: &[(String, Vec2)]) -> String {
+    let mut out = String::with_capacity(2048);
+    let _ = writeln!(out, "G04 OpenCircuit RS-274X {title} — {}*", circuit.name);
+    let _ = writeln!(out, "%FSLAX34Y34*%");
+    let _ = writeln!(out, "%MOMM*%");
+    let _ = writeln!(out, "%LPD*%");
+    let mut apertures = Apertures::default();
+    for (aperture, _) in flashes {
+        apertures.add(aperture.clone());
+    }
+    apertures.write_table(&mut out);
+    for (aperture, at) in flashes {
+        apertures.flash(&mut out, aperture, *at);
+    }
+    let _ = writeln!(out, "M02*");
+    out
+}
+
+/// Generates RS-274X Solder Mask opening layer (.gts Top or .gbs Bottom, 0.05 mm wider than the copper on every side).
+/// Opens every pad on that side and every unplated hole. Vias stay covered.
 pub fn export_gerber_soldermask(circuit: &Circuit, layer: CopperLayer) -> String {
-    let mut out = String::with_capacity(2048);
+    const MARGIN_MM: f64 = 0.05;
     let tag = if layer == CopperLayer::Bottom { "Bottom Solder Mask (GBS)" } else { "Top Solder Mask (GTS)" };
-    let _ = writeln!(out, "G04 OpenCircuit RS-274X {} — {}*", tag, circuit.name);
-    let _ = writeln!(out, "%FSLAX34Y34*%");
-    let _ = writeln!(out, "%MOMM*%");
-    let _ = writeln!(out, "%LPD*%");
-    let mut apertures: BTreeMap<i32, usize> = BTreeMap::new();
-    let mut next_d = 10usize;
-    let mut reg = |diam: f64| {
-        let key = ((diam + 0.10).clamp(0.25, 5.2) * 100.0).round() as i32;
-        *apertures.entry(key).or_insert_with(|| {
-            let c = next_d;
-            next_d += 1;
-            c
-        })
-    };
-    for comp in &circuit.components {
-        let (d, tht) = pad_size_for_footprint(comp.footprint);
-        if layer == CopperLayer::Top || tht {
-            reg(d);
-        }
-    }
-    let mut sorted: Vec<(usize, f64)> = apertures.iter().map(|(k, &d)| (d, *k as f64 / 100.0)).collect();
-    sorted.sort_by_key(|(d, _)| *d);
-    for (c, diam) in sorted {
-        let _ = writeln!(out, "%ADD{}C,{:.4}*%", c, diam);
-    }
-    let mut active_d = 0usize;
-    for comp in &circuit.components {
-        let (d, tht) = pad_size_for_footprint(comp.footprint);
-        if layer != CopperLayer::Top && !tht {
-            continue;
-        }
-        let key = ((d + 0.10).clamp(0.25, 5.2) * 100.0).round() as i32;
-        let code = *apertures.get(&key).unwrap_or(&10);
-        if code != active_d {
-            let _ = writeln!(out, "D{}*", code);
-            active_d = code;
-        }
-        for pin in &comp.pins {
-            let (wx, wy) = component_pin_world_mm(comp, pin);
-            let _ = writeln!(out, "X{}Y{}D03*", gerber_coord(wx), gerber_coord(-wy));
-        }
-    }
-    let _ = writeln!(out, "M02*");
-    out
+    let mut openings: Vec<(String, Vec2)> = board_pads(circuit)
+        .iter()
+        .filter(|p| p.layers.contains(&layer))
+        .map(|p| (pad_aperture(p, MARGIN_MM), p.position_mm))
+        .collect();
+    openings.extend(
+        board_holes(circuit)
+            .iter()
+            .filter(|h| !h.plated)
+            .map(|h| (circle_aperture(h.drill_mm + MARGIN_MM * 2.0), h.position_mm)),
+    );
+    flash_layer(circuit, tag, &openings)
 }
 
-/// Generates RS-274X Top SMT Solder Paste Stencil layer (.gtp — SMD pads only).
+/// Generates RS-274X Top SMT Solder Paste Stencil layer (.gtp — surface-mount component pads only), each opening
+/// the size of its pad: the assembler reduces it to suit the stencil. The large pad under a chip gets several.
 pub fn export_gerber_paste(circuit: &Circuit) -> String {
-    let mut out = String::with_capacity(2048);
-    let _ = writeln!(out, "G04 OpenCircuit RS-274X Top Solder Paste (GTP) — {}*", circuit.name);
-    let _ = writeln!(out, "%FSLAX34Y34*%");
-    let _ = writeln!(out, "%MOMM*%");
-    let _ = writeln!(out, "%LPD*%");
-    let mut apertures: BTreeMap<i32, usize> = BTreeMap::new();
-    let mut next_d = 10usize;
-    for comp in &circuit.components {
-        let (d, tht) = pad_size_for_footprint(comp.footprint);
-        if !tht {
-            let key = ((d * 0.92).clamp(0.20, 4.5) * 100.0).round() as i32;
-            apertures.entry(key).or_insert_with(|| {
-                let c = next_d;
-                next_d += 1;
-                c
-            });
-        }
-    }
-    let mut sorted: Vec<(usize, f64)> = apertures.iter().map(|(k, &d)| (d, *k as f64 / 100.0)).collect();
-    sorted.sort_by_key(|(d, _)| *d);
-    for (c, diam) in sorted {
-        let _ = writeln!(out, "%ADD{}C,{:.4}*%", c, diam);
-    }
-    let mut active_d = 0usize;
-    for comp in &circuit.components {
-        let (d, tht) = pad_size_for_footprint(comp.footprint);
-        if tht {
-            continue;
-        }
-        let key = ((d * 0.92).clamp(0.20, 4.5) * 100.0).round() as i32;
-        let code = *apertures.get(&key).unwrap_or(&10);
-        if code != active_d {
-            let _ = writeln!(out, "D{}*", code);
-            active_d = code;
-        }
-        for pin in &comp.pins {
-            let (wx, wy) = component_pin_world_mm(comp, pin);
-            let _ = writeln!(out, "X{}Y{}D03*", gerber_coord(wx), gerber_coord(-wy));
-        }
-    }
-    let _ = writeln!(out, "M02*");
-    out
+    let openings: Vec<(String, Vec2)> = board_pads(circuit)
+        .iter()
+        .flat_map(|p| p.stencil())
+        .map(|p| (pad_aperture(&p, 0.0), p.position_mm))
+        .collect();
+    flash_layer(circuit, "Top Solder Paste (GTP)", &openings)
 }
 
 /// Generates RS-274X Top Silkscreen Legend layer (.gto — board frame & component courtyard outlines).
@@ -470,70 +406,52 @@ pub fn export_gerber_outline(circuit: &Circuit) -> String {
     out
 }
 
-/// Generates an Excellon NC Drill (.drl) file for vias, THT pins, and 4 corner mounting holes.
+/// Generates the Excellon NC Drill file for every plated hole (.drl): vias, component leads, connector pins and
+/// plated mounting holes, with one tool for each diameter the design uses.
 pub fn export_excellon_drill(circuit: &Circuit) -> String {
+    let holes = board_holes(circuit);
+    write_excellon(circuit, true, &holes.iter().filter(|h| h.plated).collect::<Vec<_>>())
+}
+
+/// Generates the Excellon NC Drill file for unplated mounting holes (.npth.drl), or `None` when there are none.
+pub fn export_excellon_drill_unplated(circuit: &Circuit) -> Option<String> {
+    let holes = board_holes(circuit);
+    let unplated: Vec<&BoardHole> = holes.iter().filter(|h| !h.plated).collect();
+    (!unplated.is_empty()).then(|| write_excellon(circuit, false, &unplated))
+}
+
+fn write_excellon(circuit: &Circuit, plated: bool, holes: &[&BoardHole]) -> String {
+    let mut tools: BTreeMap<i64, BTreeMap<HoleKind, Vec<Vec2>>> = BTreeMap::new();
+    for h in holes {
+        tools.entry(crate::pads::micrometres(h.drill_mm)).or_default().entry(h.kind).or_default().push(h.position_mm);
+    }
     let mut out = String::with_capacity(1024);
     let _ = writeln!(out, "; OpenCircuit Excellon NC Drill — {}", circuit.name);
     let _ = writeln!(out, "M48");
+    let _ = writeln!(out, ";TYPE={}", if plated { "PLATED" } else { "NON_PLATED" });
     let _ = writeln!(out, "METRIC,TZ");
-    let mount_drill_mm = circuit
-        .board
-        .mounting_holes
-        .first()
-        .map(|h| h.drill_mm)
-        .unwrap_or(2.5);
-    let _ = writeln!(out, "T1C0.300"); // Standard 0.30mm plated via drill
-    let _ = writeln!(out, "T2C0.900"); // Standard 0.90mm THT component lead drill
-    let _ = writeln!(out, "T3C{mount_drill_mm:.3}"); // Mounting holes
+    for (i, um) in tools.keys().enumerate() {
+        let _ = writeln!(out, "T{}C{:.3}", i + 1, *um as f64 / 1000.0);
+    }
     let _ = writeln!(out, "%");
     let _ = writeln!(out, "G90");
     let _ = writeln!(out, "G05");
-
-    // T1: Vias
-    if !circuit.vias.is_empty() {
-        let _ = writeln!(out, "T1");
-        for via in &circuit.vias {
-            let _ = writeln!(out, "X{:.3}Y{:.3}", via.position_mm.x, -via.position_mm.y);
-        }
-    }
-
-    // T2: Through-hole component leads
-    let mut tht_hits = Vec::new();
-    for comp in &circuit.components {
-        let (_, is_tht) = pad_size_for_footprint(comp.footprint);
-        if is_tht {
-            for pin in &comp.pins {
-                tht_hits.push(component_pin_world_mm(comp, pin));
+    for (i, groups) in tools.values().enumerate() {
+        let _ = writeln!(out, "T{}", i + 1);
+        for (kind, at) in groups {
+            let _ = writeln!(out, "; {}", kind.label());
+            for p in at {
+                let _ = writeln!(out, "X{:.3}Y{:.3}", p.x, -p.y);
             }
         }
     }
-    if !tht_hits.is_empty() {
-        let _ = writeln!(out, "T2");
-        for (wx, wy) in tht_hits {
-            let _ = writeln!(out, "X{:.3}Y{:.3}", wx, -wy);
-        }
-    }
-
-    // T3: Explicit mounting holes (or 4 default corner holes)
-    let _ = writeln!(out, "T3");
-    if !circuit.board.mounting_holes.is_empty() {
-        for mh in &circuit.board.mounting_holes {
-            let _ = writeln!(out, "X{:.3}Y{:.3}", mh.position_mm.x, -mh.position_mm.y);
-        }
-    } else {
-        let mx = circuit.board.width_mm * 0.5 - 4.2;
-        let mz = circuit.board.height_mm * 0.5 - 4.2;
-        for (sx, sy) in [(-mx, -mz), (mx, -mz), (mx, mz), (-mx, mz)] {
-            let _ = writeln!(out, "X{:.3}Y{:.3}", sx, -sy);
-        }
-    }
-
     let _ = writeln!(out, "T0");
     let _ = writeln!(out, "M30");
     out
 }
 
 /// Generates an SMT Pick-and-Place Centroid file (.cpl.csv) compatible with JLCPCB / Altium assembly.
+/// Rotation is anticlockwise from the KiCad footprint named by [`crate::footprints::land_pattern`].
 /// Excludes declared Do-Not-Populate (`metadata.dnp == "true"`) variant components while preserving copper pads.
 pub fn export_pick_and_place_csv(circuit: &Circuit) -> String {
     let mut out = String::from("Designator,Val,Package,Mid X(mm),Mid Y(mm),Rotation,Layer\n");
@@ -541,7 +459,7 @@ pub fn export_pick_and_place_csv(circuit: &Circuit) -> String {
         if comp.metadata.get("dnp").map(|v| v == "true").unwrap_or(false) {
             continue;
         }
-        let pkg = format!("{:?}", comp.footprint);
+        let pkg = crate::footprints::package_name(comp);
         let _ = writeln!(
             out,
             "{},\"{}\",{},{:.3},{:.3},{:.1},Top",
@@ -550,7 +468,7 @@ pub fn export_pick_and_place_csv(circuit: &Circuit) -> String {
             pkg,
             comp.position_mm.x,
             -comp.position_mm.y,
-            comp.rotation_deg.rem_euclid(360.0)
+            crate::footprints::placement_angle_deg(comp)
         );
     }
     out
@@ -627,10 +545,39 @@ pub fn export_testpoints_csv(circuit: &Circuit) -> String {
     out
 }
 
-/// Builds the complete 9-file manufacturing CAM package (Full Gerbers + Mask + Silk + Paste + Drill + CPL + optional ICT Testpoints CSV).
+/// Builds the complete manufacturing CAM package (Full Gerbers + Mask + Silk + Paste + Drill + CPL + optional ICT Testpoints CSV).
 pub fn generate_cam_package(circuit: &Circuit) -> CamPackage {
-    let gtl = export_gerber_copper(circuit, CopperLayer::Top);
-    let gbl = export_gerber_copper(circuit, CopperLayer::Bottom);
+    generate_cam_package_resolved(circuit, &resolve_pours(circuit))
+}
+
+/// The CAM package plus, for a board whose copper must not be ordered, a plain-text warning file saying why.
+pub(crate) fn generate_cam_package_for_release(circuit: &Circuit) -> CamPackage {
+    let copper = resolve_pours(circuit);
+    let mut pkg = generate_cam_package_resolved(circuit, &copper);
+    let audit = audit_resolved_copper(circuit, &copper);
+    if audit.blocks_fabrication() {
+        let mut text = format!(
+            "DO NOT FABRICATE: {}\n\nThe copper in these files is not safe to order: {}.\n\n",
+            circuit.name,
+            audit.summary()
+        );
+        for f in &audit.findings {
+            let _ = writeln!(text, "- {}", f.detail);
+        }
+        pkg.files.push(CamFile {
+            filename: format!("{}.DO_NOT_FABRICATE.txt", circuit.id.replace(' ', "_")),
+            format: "Text".into(),
+            layer_role: "Copper Check".into(),
+            line_count: text.lines().count(),
+            content: text,
+        });
+    }
+    pkg
+}
+
+fn generate_cam_package_resolved(circuit: &Circuit, copper: &ResolvedCopper) -> CamPackage {
+    let gtl = export_gerber_copper_resolved(circuit, CopperLayer::Top, copper);
+    let gbl = export_gerber_copper_resolved(circuit, CopperLayer::Bottom, copper);
     let gts = export_gerber_soldermask(circuit, CopperLayer::Top);
     let gbs = export_gerber_soldermask(circuit, CopperLayer::Bottom);
     let gto = export_gerber_silkscreen(circuit);
@@ -639,14 +586,11 @@ pub fn generate_cam_package(circuit: &Circuit) -> CamPackage {
     let drl = export_excellon_drill(circuit);
     let cpl = export_pick_and_place_csv(circuit);
 
-    let total_pads: usize = circuit.components.iter().map(|c| c.pins.len()).sum();
-    let tht_pins: usize = circuit
-        .components
+    let total_pads = board_pads(circuit)
         .iter()
-        .filter(|c| pad_size_for_footprint(c.footprint).1)
-        .map(|c| c.pins.len())
-        .sum();
-    let total_drill_hits = circuit.vias.len() + tht_pins + 4;
+        .filter(|p| matches!(p.owner, PadOwner::Component | PadOwner::Connector))
+        .count();
+    let total_drill_hits = board_holes(circuit).len();
 
     let base = circuit.id.replace(' ', "_");
     let make_file = |ext: &str, format: &str, role: &str, content: String| CamFile {
@@ -664,10 +608,11 @@ pub fn generate_cam_package(circuit: &Circuit) -> CamPackage {
         || circuit
             .traces
             .iter()
-            .any(|t| matches!(t.layer, CopperLayer::Inner1 | CopperLayer::Inner2));
+            .any(|t| matches!(t.layer, CopperLayer::Inner1 | CopperLayer::Inner2))
+        || !copper.pours.iter().all(|p| matches!(p.layer, CopperLayer::Top | CopperLayer::Bottom));
     if has_inner {
-        let g1l = export_gerber_copper(circuit, CopperLayer::Inner1);
-        let g2l = export_gerber_copper(circuit, CopperLayer::Inner2);
+        let g1l = export_gerber_copper_resolved(circuit, CopperLayer::Inner1, copper);
+        let g2l = export_gerber_copper_resolved(circuit, CopperLayer::Inner2, copper);
         files.push(make_file("g1l", "RS-274X", "Inner 1 Copper", g1l));
         files.push(make_file("g2l", "RS-274X", "Inner 2 Copper", g2l));
     }
@@ -679,8 +624,11 @@ pub fn generate_cam_package(circuit: &Circuit) -> CamPackage {
         make_file("gtp", "RS-274X", "Top Solder Paste", gtp),
         make_file("gko", "RS-274X", "Board Outline", gko),
         make_file("drl", "Excellon NC", "Plated Drill Holes", drl),
-        make_file("cpl.csv", "SMT Centroid CSV", "Pick & Place Assembly", cpl),
     ]);
+    if let Some(npth) = export_excellon_drill_unplated(circuit) {
+        files.push(make_file("npth.drl", "Excellon NC", "Unplated Drill Holes", npth));
+    }
+    files.push(make_file("cpl.csv", "SMT Centroid CSV", "Pick & Place Assembly", cpl));
     if !circuit.board.testpoints.is_empty() {
         let tp_csv = export_testpoints_csv(circuit);
         files.push(make_file("testpoints.csv", "ICT Fixture CSV", "DFT Testpoints", tp_csv));
@@ -798,8 +746,10 @@ pub fn build_zip_from_entries(entries: &[(&str, &[u8])]) -> Vec<u8> {
 
 /// Pure-Rust zero-dependency PKZIP (Store mode) archive builder bundling all manufacturing CAM files
 /// ready for direct upload to JLCPCB / PCBWay / OSH Park.
+///
+/// When the copper audit finds the board unsafe to order, the archive also carries `*.DO_NOT_FABRICATE.txt`.
 pub fn build_fab_zip_bytes(circuit: &Circuit) -> Vec<u8> {
-    let pkg = generate_cam_package(circuit);
+    let pkg = generate_cam_package_for_release(circuit);
     let entries: Vec<(&str, &[u8])> = pkg
         .files
         .iter()

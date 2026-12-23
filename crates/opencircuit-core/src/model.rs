@@ -397,6 +397,17 @@ pub struct Component {
 }
 
 impl Component {
+    /// Whether the auto-router would see the same part: same place, turn, package and pin nets. A changed
+    /// value, label or colour moves no copper, so there is nothing to route again.
+    pub fn routes_like(&self, other: &Self) -> bool {
+        self.position_mm == other.position_mm
+            && self.rotation_deg == other.rotation_deg
+            && self.footprint == other.footprint
+            && self.pins == other.pins
+            && (self.part_number == other.part_number && self.metadata == other.metadata
+                || crate::footprints::land_pattern(self) == crate::footprints::land_pattern(other))
+    }
+
     pub fn pin_world_position(&self, pin_name: &str) -> Option<Vec2> {
         self.pins
             .iter()
@@ -1175,7 +1186,8 @@ impl ConnectorFamily {
 
     pub fn pitch_mm(&self) -> f64 {
         match self {
-            Self::JstXh | Self::PinHeader => 2.54,
+            Self::JstXh => 2.50,
+            Self::PinHeader => 2.54,
             Self::MolexMicroFit => 3.0,
             Self::TerminalBlock => 5.08,
             Self::Xt60 => 7.2,
@@ -1367,8 +1379,10 @@ impl Circuit {
         self.components.iter_mut().find(|c| c.id == id)
     }
 
-    /// Synchronizes `Net.connections` from `Component.pins[*].net_name`.
+    /// Synchronizes `Net.connections` from `Component.pins[*].net_name`, after putting every part's pins on the
+    /// pads of its package: a changed footprint moves them, and a design saved by an older version has them elsewhere.
     pub fn rebuild_nets_from_pins(&mut self) {
+        self.components.iter_mut().for_each(crate::footprints::fit_pins);
         let mut net_map: BTreeMap<String, Vec<String>> = BTreeMap::new();
         for comp in &self.components {
             for pin in &comp.pins {
@@ -1419,12 +1433,9 @@ impl Circuit {
             for conn in &net.connections {
                 if let Some((comp_id, pin_name)) = conn.split_once('.') {
                     if let Some(comp) = self.component_mut(comp_id) {
-                        if let Some(pin) = comp
-                            .pins
-                            .iter_mut()
-                            .find(|p| p.name.eq_ignore_ascii_case(pin_name))
-                        {
-                            pin.net_name = net.name.clone();
+                        let have = comp.pins.iter().position(|p| p.name.eq_ignore_ascii_case(pin_name));
+                        if let Some(i) = have.or_else(|| crate::footprints::pin_for_name(comp, pin_name)) {
+                            comp.pins[i].net_name = net.name.clone();
                         }
                     }
                 }

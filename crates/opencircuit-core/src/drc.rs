@@ -1,5 +1,6 @@
 use crate::layout::{component_courtyard_half, estimate_trace_resistance_ohms};
 use crate::model::*;
+use crate::pads::{board_pads, component_pads, BoardPad, Rounded};
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
 
@@ -283,6 +284,9 @@ pub fn evaluate_circuit_assertions(
     }
 }
 
+/// Two parts' pads closer than this leave less than 0.1 mm of solder mask between their openings.
+const MIN_PAD_GAP_MM: f64 = 0.2;
+
 fn point_to_segment_dist(p: Vec2, a: Vec2, b: Vec2) -> f64 {
     let vx = b.x - a.x;
     let vy = b.y - a.y;
@@ -475,7 +479,7 @@ pub fn run_drc_erc_with_rules(
         for kz in &circuit.board.keepouts {
             let dx = (comp.position_mm.x - kz.center_mm.x).abs();
             let dy = (comp.position_mm.y - kz.center_mm.y).abs();
-            if dx < (cw + kz.width_mm * 0.5 - 0.1) && dy < (ch + kz.height_mm * 0.5 - 0.1) {
+            if dx < (cw + kz.width_mm * 0.5 - 0.1) && dy < (ch + kz.height_mm * 0.5 - 0.1) && !only_its_antenna_is_in(comp, kz) {
                 violations.push(RuleViolation {
                     code: "DRC-301".into(),
                     category: RuleCategory::Drc,
@@ -515,16 +519,17 @@ pub fn run_drc_erc_with_rules(
     }
 
     // --- DRC / DFM: Minimum trace width, Power Net-Class width & Acid-Trap Acute Angle checks ---
-    let mut pad_world: Vec<(&str, &str, Vec2)> = Vec::new();
-    for comp in &circuit.components {
-        for pin in &comp.pins {
-            let wp = pin
-                .local_position_mm
-                .rotate_deg(comp.rotation_deg)
-                .add(comp.position_mm);
-            pad_world.push((comp.id.as_str(), pin.net_name.as_str(), wp));
-        }
-    }
+    // Every pad as it is etched, with how far it reaches from its middle.
+    let pad_world: Vec<(&str, BoardPad, Rounded, f64)> = circuit
+        .components
+        .iter()
+        .flat_map(|comp| component_pads(comp).into_iter().map(move |pad| (comp.id.as_str(), pad)))
+        .map(|(id, pad)| {
+            let copper = pad.copper();
+            let reach = pad.size_mm.x.hypot(pad.size_mm.y) * 0.5;
+            (id, pad, copper, reach)
+        })
+        .collect();
 
     for trace in &circuit.traces {
         if trace.width_mm < rules.min_trace_width_mm {
@@ -549,7 +554,8 @@ pub fn run_drc_erc_with_rules(
             || upper_net.contains("PWR")
             || upper_net.contains("12V")
             || upper_net.contains("24V");
-        if is_power && trace.width_mm + 1e-4 < rules.power_net_min_width_mm {
+        let leads_out = || pad_world.iter().any(|(_, pad, _, _)| is_lead_out(trace, pad, rules.power_net_min_width_mm));
+        if is_power && trace.width_mm + 1e-4 < rules.power_net_min_width_mm && !leads_out() {
             violations.push(RuleViolation {
                 code: "DFM-204".into(),
                 category: RuleCategory::Dfm,
@@ -592,15 +598,19 @@ pub fn run_drc_erc_with_rules(
         }
 
         // Trace-to-pad clearance violation against non-net pads on Top Copper (DRC-106)
-        if trace.layer == CopperLayer::Top {
-            let min_center_dist = 0.65 + trace.width_mm * 0.5 + rules.min_clearance_mm;
+        if trace.layer == CopperLayer::Top && !crate::autorouter::is_jumper_wire(circuit.board.style, trace.layer) {
+            let half_width = trace.width_mm * 0.5;
             'seg_check: for seg in trace.points_mm.windows(2) {
-                for &(cid, pnet, ppos) in &pad_world {
-                    if pnet == trace.net_name {
+                for (cid, pad, copper, reach) in &pad_world {
+                    let near = half_width + rules.min_clearance_mm;
+                    if pad.net == trace.net_name
+                        || !pad.layers.contains(&CopperLayer::Top)
+                        || point_to_segment_dist(pad.position_mm, seg[0], seg[1]) > reach + near
+                    {
                         continue;
                     }
-                    let d = point_to_segment_dist(ppos, seg[0], seg[1]);
-                    if d < min_center_dist {
+                    let gap = copper.distance_to_line(seg[0], seg[1]) - half_width;
+                    if gap < rules.min_clearance_mm - 1e-6 {
                         violations.push(RuleViolation {
                             code: "DRC-106".into(),
                             category: RuleCategory::Drc,
@@ -608,7 +618,7 @@ pub fn run_drc_erc_with_rules(
                             message: format!(
                                 "Trace '{}' passes within {:.2}mm of {} pad (rule {:.2}mm — try Shove Clear)",
                                 trace.net_name,
-                                (d - 0.65 - trace.width_mm * 0.5).max(0.0),
+                                gap.max(0.0),
                                 cid,
                                 rules.min_clearance_mm
                             ),
@@ -1262,7 +1272,7 @@ pub fn run_drc_erc_with_rules(
         for tr in &matching_traces {
             // DRC-401: Declared per-net minimum width check
             if let Some(req_w) = net_rule.width_mm {
-                if tr.width_mm + 1e-4 < req_w {
+                if tr.width_mm + 1e-4 < req_w && !pad_world.iter().any(|(_, pad, _, _)| is_lead_out(tr, pad, req_w)) {
                     violations.push(RuleViolation {
                         code: "DRC-401".into(),
                         category: RuleCategory::Drc,
@@ -1441,20 +1451,24 @@ pub fn run_drc_erc_with_rules(
         let mut sliver_hits = 0usize;
         for i in 0..pad_world.len() {
             for j in (i + 1)..pad_world.len() {
-                if pad_world[i].0 == pad_world[j].0 || pad_world[i].1 == pad_world[j].1 {
+                let ((id_a, pad_a, copper_a, reach_a), (id_b, pad_b, copper_b, reach_b)) = (&pad_world[i], &pad_world[j]);
+                if id_a == id_b
+                    || pad_a.net == pad_b.net
+                    || pad_a.position_mm.dist(pad_b.position_mm) > reach_a + reach_b + MIN_PAD_GAP_MM
+                {
                     continue;
                 }
-                let center_d = pad_world[i].2.dist(pad_world[j].2);
-                if center_d < 1.35 {
+                let gap = copper_a.gap_to(copper_b);
+                if gap < MIN_PAD_GAP_MM {
                     violations.push(RuleViolation {
                         code: "DFM-202".into(),
                         category: RuleCategory::Dfm,
                         severity: RuleSeverity::Warning,
                         message: format!(
-                            "Solder-mask bridge risk between {} and {} pads ({:.2}mm pitch)",
-                            pad_world[i].0, pad_world[j].0, center_d
+                            "Solder-mask bridge risk between {} and {} pads ({:.2}mm apart)",
+                            id_a, id_b, gap.max(0.0)
                         ),
-                        component_id: Some(pad_world[i].0.to_string()),
+                        component_id: Some(id_a.to_string()),
                         net_name: None,
                     });
                     sliver_hits += 1;
@@ -1578,6 +1592,45 @@ pub struct DrcAutoFixReport {
     pub report_after: DrcErcReport,
 }
 
+/// Whether `comp` is a radio module that reaches into an antenna keepout with nothing but its antenna, which is what
+/// the keepout is there for.
+fn only_its_antenna_is_in(comp: &Component, zone: &KeepoutZone) -> bool {
+    let inside = |p: &BoardPad| {
+        let reach = p.size_mm.x.hypot(p.size_mm.y) * 0.5;
+        (p.position_mm.x - zone.center_mm.x).abs() < zone.width_mm * 0.5 + reach
+            && (p.position_mm.y - zone.center_mm.y).abs() < zone.height_mm * 0.5 + reach
+    };
+    zone.kind == KeepoutKind::RfAntenna && crate::parts::has_own_antenna(&comp.part_number) && !component_pads(comp).iter().any(inside)
+}
+
+/// Whether `trace` is the short way out of `pad`, a pad narrower than the width its net should have.
+fn is_lead_out(trace: &TraceSegment, pad: &BoardPad, full_width_mm: f64) -> bool {
+    let ends = [trace.points_mm.first(), trace.points_mm.last()];
+    pad.net == trace.net_name
+        && pad.narrow_mm() < full_width_mm
+        && pad.layers.contains(&trace.layer)
+        && ends.into_iter().flatten().any(|p| p.dist(pad.position_mm) < 0.01)
+        && trace.points_mm.windows(2).map(|s| s[0].dist(s[1])).sum::<f64>()
+            <= pad.size_mm.x.max(pad.size_mm.y) * 0.5 + crate::autorouter::LONGEST_LEAD_OUT_MM + 0.01
+}
+
+/// Whether `trace` could be `width_mm` wide without coming too close to other copper.
+fn has_room(circuit: &Circuit, pads: &[BoardPad], trace: &TraceSegment, width_mm: f64, clearance_mm: f64) -> bool {
+    let need = width_mm * 0.5 + clearance_mm - 1e-6;
+    let line = |a: Vec2, b: Vec2| Rounded { core: vec![a, b], radius: 0.0 };
+    let clear_of = |copper: &Rounded| trace.points_mm.windows(2).all(|s| copper.distance_to_line(s[0], s[1]) >= need);
+    if crate::autorouter::is_jumper_wire(circuit.board.style, trace.layer) {
+        return true;
+    }
+    pads.iter().filter(|p| p.net != trace.net_name && p.layers.contains(&trace.layer)).all(|p| clear_of(&p.copper()))
+        && circuit.vias.iter().filter(|v| v.net_name != trace.net_name).all(|v| {
+            clear_of(&Rounded { core: vec![v.position_mm], radius: v.outer_diameter_mm * 0.5 })
+        })
+        && circuit.traces.iter().filter(|t| t.net_name != trace.net_name && t.layer == trace.layer).all(|t| {
+            t.points_mm.windows(2).all(|s| clear_of(&Rounded { radius: t.width_mm * 0.5, ..line(s[0], s[1]) }))
+        })
+}
+
 /// Automatically repairs mechanical & copper DRC/DFM violations on `circuit`:
 /// 1. Pulls board-edge-violating components cleanly inside `min_edge_clearance_mm`.
 /// 2. Separates overlapping component courtyards (via iterative repulsion & placement polish).
@@ -1629,7 +1682,7 @@ pub fn auto_fix_drc_with_rules(
                 let req_y = hy + kz.height_mm * 0.5 + 0.8;
                 let dx = comp.position_mm.x - kz.center_mm.x;
                 let dy = comp.position_mm.y - kz.center_mm.y;
-                if dx.abs() < req_x && dy.abs() < req_y {
+                if dx.abs() < req_x && dy.abs() < req_y && !only_its_antenna_is_in(comp, kz) {
                     let ox = req_x - dx.abs();
                     let oy = req_y - dy.abs();
                     if ox < oy {
@@ -1769,14 +1822,18 @@ pub fn auto_fix_drc_with_rules(
         .map(|n| n.name.clone())
         .collect();
 
-    for tr in &mut circuit.traces {
-        let req_w = if power_nets.contains(&tr.net_name) {
+    let pads = board_pads(circuit);
+    for i in 0..circuit.traces.len() {
+        let tr = &circuit.traces[i];
+        let req_w = if power_nets.contains(&tr.net_name) && !pads.iter().any(|p| is_lead_out(tr, p, rules.power_net_min_width_mm)) {
             rules.power_net_min_width_mm.max(rules.min_trace_width_mm)
         } else {
             rules.min_trace_width_mm
         };
-        if tr.width_mm < req_w {
-            tr.width_mm = (req_w * 100.0).ceil() / 100.0;
+        let wide = (req_w * 100.0).ceil() / 100.0;
+        // Never at the price of a gap: a track that has no room stays as it is, and the report says so.
+        if tr.width_mm < req_w && has_room(circuit, &pads, tr, wide, rules.min_clearance_mm) {
+            circuit.traces[i].width_mm = wide;
             widened += 1;
         }
     }

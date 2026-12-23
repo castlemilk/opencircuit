@@ -855,8 +855,10 @@ fn render_pdf_assembly_page(
         let cy = ty(conn.position_mm.y);
         let n = conn.pins.len().max(2) as f64;
         let pitch_pt = (conn.family.pitch_mm() * scale).max(3.2);
-        let w = n * pitch_pt + 4.0;
-        let h = (4.5 * scale).clamp(8.0, 20.0);
+        // The pins run along Y at rotation 0, as in the copper, drill and 3D exports.
+        let (row, across) = (n * pitch_pt + 4.0, (4.5 * scale).clamp(8.0, 20.0));
+        let quarter_turn = (conn.rotation_deg.rem_euclid(180.0) - 90.0).abs() < 45.0;
+        let (w, h) = if quarter_turn { (row, across) } else { (across, row) };
         cv.set_fill_rgb(0.88, 0.95, 0.99);
         cv.set_stroke_rgb(0.01, 0.41, 0.63);
         cv.set_line_width(1.1);

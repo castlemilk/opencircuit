@@ -1,0 +1,92 @@
+name: Release Binaries (Cuttlefish)
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Existing release tag to build and attach binaries to (e.g. v0.10.0-beta.1)"
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  build-linux-and-windows:
+    name: Build & Package Linux (arm64, x64) + Windows (x64)
+    runs-on: [self-hosted, cuttlefish, isolated, linux]
+    steps:
+      - name: Resolve release tag
+        id: rel
+        run: |
+          TAG="${{ github.event.inputs.tag || github.ref_name }}"
+          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+          echo "Building release binaries for ${TAG}"
+
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event_name == 'workflow_dispatch' && 'main' || steps.rel.outputs.tag }}
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-unknown-linux-gnu,x86_64-unknown-linux-gnu,x86_64-pc-windows-gnu
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.24"
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: crates
+
+      - name: Install native & cross-compilation toolchains
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            protobuf-compiler \
+            pkg-config \
+            libxkbcommon-dev \
+            libwayland-dev \
+            gcc-x86-64-linux-gnu \
+            g++-x86-64-linux-gnu \
+            gcc-mingw-w64-x86-64 \
+            g++-mingw-w64-x86-64 \
+            zip
+
+      - name: Package Linux ARM64 (native)
+        run: |
+          chmod +x scripts/package-release.sh
+          ./scripts/package-release.sh linux-arm64 aarch64-unknown-linux-gnu linux arm64 dist/releases
+
+      - name: Package Linux x86_64 (cross)
+        env:
+          CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_LINKER: x86_64-linux-gnu-gcc
+          CC_x86_64_unknown_linux_gnu: x86_64-linux-gnu-gcc
+          CXX_x86_64_unknown_linux_gnu: x86_64-linux-gnu-g++
+          PKG_CONFIG_ALLOW_CROSS: "1"
+        run: |
+          ./scripts/package-release.sh linux-x64 x86_64-unknown-linux-gnu linux amd64 dist/releases
+
+      - name: Package Windows x86_64 (cross)
+        env:
+          CARGO_TARGET_X86_64_PC_WINDOWS_GNU_LINKER: x86_64-w64-mingw32-gcc
+          CC_x86_64_pc_windows_gnu: x86_64-w64-mingw32-gcc
+          CXX_x86_64_pc_windows_gnu: x86_64-w64-mingw32-g++
+        run: |
+          ./scripts/package-release.sh windows-x64 x86_64-pc-windows-gnu windows amd64 dist/releases
+
+      - name: Upload Linux & Windows binaries to GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="${{ steps.rel.outputs.tag }}"
+          gh release upload "$TAG" dist/releases/*.tar.gz dist/releases/*.zip --clobber
+          # Refresh combined SHA256SUMS.txt across all uploaded assets on this release
+          mkdir -p /tmp/sums
+          gh release download "$TAG" --dir /tmp/sums --pattern '*.dmg' --pattern '*.tar.gz' --pattern '*.zip' || true
+          (cd /tmp/sums && sha256sum * > SHA256SUMS.txt)
+          cat /tmp/sums/SHA256SUMS.txt
+          gh release upload "$TAG" /tmp/sums/SHA256SUMS.txt --clobber

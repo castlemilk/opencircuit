@@ -7,47 +7,70 @@
   const cmdCode = document.getElementById("st-cmd-code");
   const gpuTag = document.getElementById("dl-gpu-tag");
   const copyBtn = document.getElementById("btn-st-copy");
+  const dlPrimary = document.getElementById("st-dl-primary");
+  const dlSecondary = document.getElementById("st-dl-secondary");
+  const dlExtras = document.getElementById("st-dl-extras");
   const stageImg = document.getElementById("st-stage-img");
   const stageTitle = document.getElementById("st-stage-title");
   const stageNote = document.getElementById("st-stage-note");
 
+  const VERSION = "0.10.0-beta.1";
+  const REL_BASE = `https://github.com/castlemilk/opencircuit/releases/download/v${VERSION}`;
+
   const OS_CONFIGS = {
     macos: {
-      meta: "macOS (Apple Silicon & Intel) · wgpu Metal backend",
-      tag: "Metal · arm64 & x86_64",
-      cmd: `# Clone and bootstrap Rust + WASM + Connect-Go toolchains
-git clone https://github.com/castlemilk/opencircuit.git
-cd opencircuit
+      meta: `macOS (Apple Silicon & Intel) · v${VERSION} · Metal`,
+      tag: "Metal · arm64 & x64",
+      primary: {
+        label: "Download macOS Apple Silicon (.dmg)",
+        href: `${REL_BASE}/opencircuit-v${VERSION}-macos-arm64.dmg`,
+      },
+      secondary: {
+        label: "macOS Intel (.dmg)",
+        href: `${REL_BASE}/opencircuit-v${VERSION}-macos-x64.dmg`,
+      },
+      extrasHtml: `CLI + Server archives: <a href="${REL_BASE}/opencircuit-v${VERSION}-macos-arm64.tar.gz">arm64.tar.gz</a> · <a href="${REL_BASE}/opencircuit-v${VERSION}-macos-x64.tar.gz">x64.tar.gz</a> · <a href="${REL_BASE}/SHA256SUMS.txt">SHA256SUMS.txt</a>`,
+      cmd: `# Download, verify SHA-256, and install Studio + CLI + MCP server
+curl -fsSL https://raw.githubusercontent.com/castlemilk/opencircuit/main/scripts/install.sh | sh
 
-# Launch Native Rust Desktop Studio (release build, Metal GPU)
-task rust:desktop:release
-
-# Or run the full stack (Rust Engine + Gateway + Desktop UI)
-task up:release`,
+# Launch native Desktop Studio or register with Claude Code
+opencircuit-desktop
+claude mcp add opencircuit -- opencircuit-engine mcp`,
     },
     linux: {
-      meta: "Linux (x86_64 & arm64 · Wayland / X11) · wgpu Vulkan backend",
+      meta: `Linux (x86_64 & ARM64 · Wayland / X11) · v${VERSION} · Vulkan`,
       tag: "Vulkan · Wayland & X11",
-      cmd: `# Clone and build native Rust Desktop Studio (Vulkan / OpenGL)
-git clone https://github.com/castlemilk/opencircuit.git
-cd opencircuit
+      primary: {
+        label: "Download Linux x86_64 (.tar.gz)",
+        href: `${REL_BASE}/opencircuit-v${VERSION}-linux-x64.tar.gz`,
+      },
+      secondary: {
+        label: "Linux ARM64 (.tar.gz)",
+        href: `${REL_BASE}/opencircuit-v${VERSION}-linux-arm64.tar.gz`,
+      },
+      extrasHtml: `Includes desktop binary, CLI/MCP, gateway &amp; <code>install-local.sh</code> · <a href="${REL_BASE}/SHA256SUMS.txt">SHA256SUMS.txt</a>`,
+      cmd: `# Download, verify SHA-256, install into ~/.local/bin & register desktop launcher
+curl -fsSL https://raw.githubusercontent.com/castlemilk/opencircuit/main/scripts/install.sh | sh
 
-cargo run --release --manifest-path crates/Cargo.toml -p opencircuit-desktop
-
-# Or launch Browser WebGPU Studio + MCP gateway locally
-task up:web`,
+# Launch native Desktop Studio or register with Claude Code
+opencircuit-desktop
+claude mcp add opencircuit -- opencircuit-engine mcp`,
     },
     windows: {
-      meta: "Windows 10 / 11 (x86_64) · wgpu DirectX 12 & Vulkan backend",
-      tag: "DX12 / Vulkan · x86_64",
-      cmd: `# Clone and build native Rust Desktop Studio (DX12 / Vulkan)
-git clone https://github.com/castlemilk/opencircuit.git
-cd opencircuit
+      meta: `Windows 10 / 11 (x86_64) · v${VERSION} · DX12 / Vulkan`,
+      tag: "DX12 / Vulkan · x64",
+      primary: {
+        label: "Download Windows x86_64 (.zip)",
+        href: `${REL_BASE}/opencircuit-v${VERSION}-windows-x64.zip`,
+      },
+      secondary: null,
+      extrasHtml: `Portable zip with <code>opencircuit-desktop.exe</code>, CLI/MCP &amp; gateway · <a href="${REL_BASE}/SHA256SUMS.txt">SHA256SUMS.txt</a>`,
+      cmd: `# PowerShell: download, verify SHA-256, add to PATH & create Start Menu shortcut
+irm https://raw.githubusercontent.com/castlemilk/opencircuit/main/scripts/install.ps1 | iex
 
-cargo run --release --manifest-path crates/Cargo.toml -p opencircuit-desktop
-
-# Or run the Browser Studio & Connect-Go MCP gateway
-task up:web`,
+# Launch native Desktop Studio or register with Claude Code
+opencircuit-desktop.exe
+claude mcp add opencircuit -- opencircuit-engine.exe mcp`,
     },
   };
 
@@ -64,6 +87,20 @@ task up:web`,
     if (cmdMeta) cmdMeta.textContent = cfg.meta;
     if (cmdCode) cmdCode.textContent = cfg.cmd;
     if (gpuTag) gpuTag.textContent = cfg.tag;
+    if (dlPrimary && cfg.primary) {
+      dlPrimary.textContent = cfg.primary.label;
+      dlPrimary.href = cfg.primary.href;
+    }
+    if (dlSecondary) {
+      if (cfg.secondary) {
+        dlSecondary.hidden = false;
+        dlSecondary.textContent = cfg.secondary.label;
+        dlSecondary.href = cfg.secondary.href;
+      } else {
+        dlSecondary.hidden = true;
+      }
+    }
+    if (dlExtras) dlExtras.innerHTML = cfg.extrasHtml;
     if (copyBtn) copyBtn.textContent = "Copy commands";
     if (osTabs) {
       for (const btn of osTabs.querySelectorAll(".st-os-btn")) {

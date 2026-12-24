@@ -312,6 +312,49 @@ body {
   color: var(--on-ink);
 }
 
+.st-bin-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.6rem;
+  align-items: center;
+}
+
+.st-btn-outline {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 46px;
+  padding: 0.65rem 1.15rem;
+  border: 1px solid var(--wash-4);
+  background: var(--raised);
+  color: var(--ink);
+  text-decoration: none;
+  font-weight: 540;
+  font-size: 0.9rem;
+  transition: border-color 150ms ease, background-color 150ms ease;
+}
+
+.st-btn-outline:hover {
+  border-color: var(--ink);
+  background: var(--hover);
+}
+
+.st-bin-meta {
+  margin: -0.4rem 0 0;
+  font-size: 0.82rem;
+  color: var(--ink-3);
+}
+
+.st-bin-meta a {
+  color: var(--ink-2);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.st-bin-meta a:hover {
+  color: var(--ink);
+}
+
 .st-cmd-box {
   background: var(--panel);
   color: var(--ink);

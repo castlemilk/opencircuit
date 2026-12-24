@@ -171,7 +171,7 @@ body {
 
 /* Filter Toolbar */
 .lib-toolbar-wrap {
-  scroll-margin-top: 82px;
+  scroll-margin-top: 8px;
   background: var(--panel);
   border-bottom: 1px solid var(--line);
   padding: 1.35rem clamp(1.25rem, 4vw, 3.5rem) 1.1rem;
@@ -532,7 +532,7 @@ body {
 /* Sticky Datasheet & ocspec/v1 Inspector */
 .lib-detail-col {
   position: sticky;
-  top: 84px;
+  top: 92px;
 }
 
 .lib-detail-backdrop {

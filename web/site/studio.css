@@ -125,7 +125,7 @@ body {
   overflow: hidden;
 }
 
-.st-hero-media video {
+.st-hero-media :is(img, video) {
   display: block;
   width: 100%;
   height: auto;
@@ -164,7 +164,7 @@ body {
 
 /* Sections */
 .st-section {
-  scroll-margin-top: 86px;
+  scroll-margin-top: 8px;
   padding: clamp(3rem, 6vw, 4.75rem) clamp(1.25rem, 4vw, 4rem);
 }
 

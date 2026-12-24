@@ -21,7 +21,7 @@
       if (client === "claude") {
         return {
           title: "Claude Code · Local stdio",
-          code: `# Add OpenCircuit's 22 native Rust EDA tools to Claude Code
+          code: `# Add OpenCircuit's 26 tools to Claude Code
 claude mcp add opencircuit -- ${val} mcp`,
         };
       }

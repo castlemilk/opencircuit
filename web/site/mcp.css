@@ -135,7 +135,7 @@ body {
 
 /* Sections */
 .mcp-section {
-  scroll-margin-top: 86px;
+  scroll-margin-top: 8px;
   padding: clamp(3.25rem, 6.5vw, 5.25rem) clamp(1.25rem, 4vw, 4.5rem);
 }
 
@@ -472,6 +472,10 @@ html:not([data-motion="off"]) .tabs.m-has-ind .mcp-seg[aria-selected="true"],
   border-bottom: none;
 }
 
+.mcp-table td:first-child {
+  min-width: 19rem;
+}
+
 .mcp-table td:nth-child(2) {
   color: var(--ink-3);
   white-space: nowrap;
@@ -741,6 +745,10 @@ html:not([data-motion="off"]) .tabs.m-has-ind .mcp-seg[aria-selected="true"],
   .mcp-table td {
     display: block;
     width: 100%;
+  }
+
+  .mcp-table td:first-child {
+    min-width: 0;
   }
 
   .mcp-table thead {

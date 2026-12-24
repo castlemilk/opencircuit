@@ -173,7 +173,7 @@ body {
 
 .spec-toc {
   position: sticky;
-  top: 86px;
+  top: 96px;
 }
 
 .spec-toc-title {
@@ -243,7 +243,7 @@ body {
 }
 
 .spec-sec {
-  scroll-margin-top: 90px;
+  scroll-margin-top: 8px;
   padding-bottom: 2.75rem;
   margin-bottom: 2.75rem;
   border-bottom: 1px solid var(--line);
@@ -295,7 +295,6 @@ body {
   border: 1px solid var(--line);
   display: flex;
   flex-direction: column;
-  justify-content: space-between;
 }
 
 .spec-card h3 {
@@ -309,7 +308,7 @@ body {
 }
 
 .spec-card-foot {
-  margin: 0 !important;
+  margin: auto 0 0 !important;
   font-size: 0.8rem !important;
   color: var(--ink-3) !important;
 }

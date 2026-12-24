@@ -105,7 +105,7 @@ export function ring(box, { calm }) {
   const canvas = box.querySelector("canvas");
   let kit, gl, me = { close: 0, want: 0 }, W = 0, H = 0, q = 1, t = 9, rot = -0.5, spark = 0, next = 2.5, seed = 1;
   const start = () => {
-    kit = gl1(canvas); if (!kit) return;
+    kit = gl1(canvas); if (!kit) { box.classList.add("still"); return; }
     gl = kit.gl;
     const A = [["p", 3], ["d", 2], ["q", 4]], back = kit.program(`attribute vec2 a;varying vec2 v;void main(){v=a*.5+.5;gl_Position=vec4(a,0.,1.);}`, BF, [["a", 2]]);
     const lines = kit.program(RV, RF, A), solid = kit.program(GV, GF, A), dust = kit.program(DV, DF, A), S = solids(), r = random(7);
@@ -140,6 +140,6 @@ export function ring(box, { calm }) {
     me.draw = draw;
   };
   let begun = false;
-  new IntersectionObserver((es) => { if (!begun && es.some((e) => e.isIntersecting)) { begun = true; try { start(); } catch (e) { console.warn("The footer picture stays still.", e); } } }, { rootMargin: "800px" }).observe(box);
+  new IntersectionObserver((es) => { if (!begun && es.some((e) => e.isIntersecting)) { begun = true; try { start(); } catch (e) { box.classList.add("still"); console.warn("The footer picture stays still.", e); } } }, { rootMargin: "800px" }).observe(box);
   return { close(yes) { me.want = yes ? 1 : 0; if (calm.matches) { me.close = me.want; me.draw?.(); } } };
 }

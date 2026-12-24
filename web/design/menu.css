@@ -1,0 +1,64 @@
+/* The site's menu: a solid bar that floats over every page, panels that open under it, and the same list as a sheet on a phone.
+   Needs tokens.css. The markup is at the top of every page, web/landing.html for one, and the behaviour is in menu.js. A trace runs along the foot of the bar from
+   the mark to a via under the place you are, or the one you are pointing at, the way the rail works in the studio. */
+.menubar { --bar-h: 60px; --bar-in: 22px; --bar-gap: 12px; --cut: 14px;
+  position: sticky; top: var(--bar-gap); z-index: 50; height: var(--bar-h); margin: var(--bar-gap) auto calc(-1*var(--bar-h) - var(--bar-gap));
+  width: min(100% - 2*max(10px, var(--pad, 24px) - var(--bar-in)), var(--wide, 1480px) + 2*var(--bar-in)); color: var(--ink); font: 500 15.5px/1 var(--face); }
+.menubar::before { content: ""; position: fixed; inset: 0; z-index: -2; background: color-mix(in srgb, var(--void) 62%, transparent); opacity: 0; pointer-events: none; transition: opacity var(--settle); } .menubar.open::before { opacity: 1; }
+/* What scrolls past fades out before it reaches the gap over the bar. */
+.menubar::after { content: ""; position: fixed; inset: 0 0 auto; z-index: -2; height: calc(var(--bar-h) + 2*var(--bar-gap)); background: linear-gradient(180deg, var(--void) 24%, transparent); pointer-events: none; }
+:where(.menubar) :is(a, button) { color: inherit; text-decoration: none; } :where(.menubar) button { font: inherit; } .menubar button { border: 0; background: none; cursor: pointer; } .menubar ul { margin: 0; padding: 0; list-style: none; }
+.menubar .mb-i { flex: none; width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.5; }
+/* A plate with a lit edge and the pin 1 corner. It sits behind, so nothing it holds is cut off with it. */
+.menubar .mb-plate { position: absolute; inset: 0; z-index: -1; background: var(--rim); clip-path: polygon(var(--cut) 0, 100% 0, 100% 100%, 0 100%, 0 var(--cut)); }
+.menubar .mb-plate::before { content: ""; position: absolute; inset: 1px; background: linear-gradient(180deg, var(--raised), var(--panel)); clip-path: inherit; }
+.menubar .mb-in { display: flex; align-items: center; height: 100%; padding-left: var(--bar-in); }
+.menubar .brand { height: 100%; margin-right: auto; }
+
+.menubar nav > ul { display: flex; height: var(--bar-h); }
+.menubar nav > ul > li > :is(a, button) { position: relative; display: flex; align-items: center; gap: 7px; height: 100%; padding: 0 15px; color: var(--ink-2); white-space: nowrap; transition: color var(--quick); }
+.menubar nav > ul > li > :is(:hover, [aria-current], [aria-expanded=true]) { color: var(--ink); }
+.menubar nav > ul > li > .mb-away { color: var(--ink-3); } .menubar .mb-turn { transition: transform var(--settle) var(--ease-settle); } .menubar [aria-expanded=true] > .mb-turn { transform: rotate(180deg); }
+.menubar .mb-go { display: flex; align-items: center; gap: 10px; align-self: stretch; margin: 1px 1px 1px 12px; padding: 0 20px 0 26px; background: var(--ink); color: var(--on-ink); font-weight: 600; font-stretch: 108%; letter-spacing: -.01em; white-space: nowrap; clip-path: polygon(var(--cut) 0, 100% 0, 100% 100%, 0 100%, 0 var(--cut)); transition: background var(--quick); }
+.menubar .mb-go .mb-i { transition: transform var(--settle) var(--ease-settle); } .menubar .mb-go:hover { background: var(--light); } .menubar .mb-go:hover .mb-i { transform: translate(2px, -2px); }
+.menubar :focus-visible { outline: 2px solid var(--ink); outline-offset: -6px; } .menubar .mb-go:focus-visible { outline-color: var(--on-ink); }
+
+/* The trace, and the via at the end of it. menu.js sets --to, how far along the bar it goes, and --part, the same as a share of it. */
+.menubar .mb-run { position: absolute; left: 0; bottom: 0; width: 100%; height: 2px; pointer-events: none; opacity: 0; transition: opacity var(--settle); } .menubar .mb-run.on { opacity: 1; }
+.menubar .mb-run::before { content: ""; position: absolute; inset: 0; background: linear-gradient(90deg, transparent, var(--ink-3) 60%, var(--ink)); transform: scaleX(var(--part, 0)); transform-origin: 0 50%; transition: transform var(--travel) var(--ease-settle); }
+.menubar .mb-run i { position: absolute; left: -5px; bottom: -4px; width: 10px; height: 10px; background: var(--ink); clip-path: polygon(30% 0, 70% 0, 100% 30%, 100% 70%, 70% 100%, 30% 100%, 0 70%, 0 30%); transform: translateX(var(--to, 0px)); transition: transform var(--travel) var(--ease-settle); } .menubar .mb-run i::after { content: ""; position: absolute; inset: 3px; border-radius: 50%; background: var(--void); }
+.menubar .mb-run b { position: absolute; left: -1px; top: 2px; width: 2px; height: 12px; background: var(--ink); transform: translateX(var(--to, 0px)) scaleY(0); transform-origin: 50% 0; transition: transform var(--settle) var(--ease-settle); } .menubar.open .mb-run b { transform: translateX(var(--to, 0px)) scaleY(1); }
+
+/* ---------- a panel ---------- */
+.menubar .mb-drop { position: absolute; top: calc(100% + 12px); left: var(--left, 0); width: min(900px, 100%); visibility: hidden; opacity: 0; transform: translateY(-8px); transition: opacity var(--quick), transform var(--settle) var(--ease-settle), visibility 0s var(--settle); }
+.menubar .mb-shown > .mb-drop { visibility: visible; opacity: 1; transform: none; transition: opacity var(--settle), transform var(--settle) var(--ease-settle); }
+.menubar .mb-drop::before { content: ""; position: absolute; inset: -14px 0 auto; height: 14px; } /* so a pointer can cross the gap */
+.menubar .mb-body { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.04fr); gap: 14px; padding: 14px; }
+.menubar .mb-rows { display: flex; flex-direction: column; gap: 4px; }
+.menubar .mb-row { --cut: 10px; display: grid; grid-template-columns: 112px minmax(0, 1fr); align-items: center; gap: 18px; padding: 10px; clip-path: polygon(var(--cut) 0, 100% 0, 100% 100%, 0 100%, 0 var(--cut)); transition: background var(--quick); }
+.menubar .mb-row:is(:hover, :focus-visible, .mb-lit) { background: var(--wash-2); }
+.menubar .mb-row img { display: block; width: 112px; height: 83px; object-fit: cover; background: var(--void); clip-path: polygon(8px 0, 100% 0, 100% 100%, 0 100%, 0 8px); }
+.menubar .mb-row b { display: block; margin-bottom: 6px; font-size: 17px; font-weight: 600; font-stretch: 108%; letter-spacing: -.012em; } .menubar .mb-row span { display: block; font-size: 14.5px; font-weight: 440; line-height: 1.35; color: var(--ink-2); }
+.menubar .mb-all { display: inline-flex; align-items: center; gap: 8px; margin-top: auto; padding: 14px 10px 8px; font-size: 14.5px; font-weight: 560; } .menubar .mb-all .mb-i, .menubar .mb-big .mb-i { transition: transform var(--settle) var(--ease-settle); } .menubar .mb-all:hover .mb-i { transform: translateX(4px); }
+.menubar .mb-big { position: relative; display: block; overflow: hidden; background: var(--void); clip-path: polygon(16px 0, 100% 0, 100% 100%, 0 100%, 0 16px); }
+.menubar .mb-big .mb-pics { position: relative; aspect-ratio: 16/11; } .menubar .mb-big img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; opacity: 0; transform: scale(1.04); transition: opacity var(--settle), transform var(--travel) var(--ease-settle); } .menubar .mb-big img.on { opacity: 1; transform: none; }
+.menubar .mb-big .mb-say { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 16px 18px 18px; font-size: 20px; font-weight: 580; font-stretch: 116%; letter-spacing: -.02em; line-height: 1.15; } .menubar .mb-big:hover .mb-i { transform: translate(2px, -2px); }
+.menubar .mb-toggle { display: none; }
+
+/* ---------- a phone ---------- */
+@media (max-width: 1040px) {
+  .menubar { --bar-h: 56px; --bar-in: 16px; --bar-gap: 10px; --cut: 12px; } .menubar.open::before { background: var(--void); }
+  .menubar .mb-toggle { display: grid; place-items: center; width: 56px; height: 100%; padding: 0; } .menubar .mb-toggle i, .menubar .mb-toggle i::before { display: block; width: 20px; height: 2px; background: var(--ink); transition: transform var(--settle) var(--ease-settle); } .menubar .mb-toggle i { transform: translateY(-3.5px); } .menubar .mb-toggle i::before { content: ""; transform: translateY(7px); }
+  .menubar.open .mb-toggle i { transform: rotate(45deg); } .menubar.open .mb-toggle i::before { transform: rotate(-90deg); }
+  .menubar .mb-go { order: 0; margin-block: 10px; margin-right: 0; padding: 0 14px 0 18px; font-size: 14.5px; --cut: 8px; } .menubar .mb-go .mb-i, .menubar .mb-run { display: none; }
+  .menubar nav { position: fixed; inset: calc(var(--bar-h) + 2*var(--bar-gap)) 0 0; z-index: -1; overflow: auto; overscroll-behavior: contain; padding: 0 max(10px, var(--pad, 24px) - var(--bar-in)) 40px; visibility: hidden; opacity: 0; transition: opacity var(--quick), visibility 0s var(--settle); }
+  .menubar.open nav { visibility: visible; opacity: 1; transition: opacity var(--settle); }
+  .menubar nav > ul { display: block; height: auto; } .menubar nav > ul > li { border-bottom: 1px solid var(--line); }
+  .menubar nav > ul > li > :is(a, button) { justify-content: space-between; width: 100%; height: 68px; padding: 0 var(--bar-in); color: var(--ink); font-size: 25px; font-weight: 580; font-stretch: 118%; letter-spacing: -.028em; } .menubar nav > ul > li > .mb-away { color: var(--ink-2); } .menubar nav .mb-i { width: 20px; height: 20px; color: var(--ink-3); }
+  .menubar nav > ul > li > [aria-current]::after { content: ""; order: -1; width: 9px; height: 9px; margin-right: 12px; background: var(--ink); clip-path: polygon(30% 0, 70% 0, 100% 30%, 100% 70%, 70% 100%, 30% 100%, 0 70%, 0 30%); } .menubar nav > ul > li > [aria-current] > .mb-word { margin-right: auto; }
+  .menubar .mb-drop { position: static; display: grid; grid-template-rows: 0fr; width: auto; transform: none !important; transition: grid-template-rows var(--settle) var(--ease-settle), opacity var(--settle), visibility 0s var(--settle); } .menubar .mb-shown > .mb-drop { grid-template-rows: 1fr; transition: grid-template-rows var(--settle) var(--ease-settle), opacity var(--settle); }
+  .menubar .mb-drop::before, .menubar .mb-drop > .mb-plate, .menubar .mb-big { display: none; } .menubar .mb-body { display: block; overflow: hidden; min-height: 0; padding: 0; } .menubar .mb-row { grid-template-columns: 92px minmax(0, 1fr); gap: 16px; padding: 8px var(--bar-in); } .menubar .mb-row img { width: 92px; height: 68px; } .menubar .mb-all { padding: 14px var(--bar-in) 22px; font-size: 15.5px; }
+}
+@media (max-width: 340px) { .menubar .brand span { display: none; } }
+@media (max-width: 420px) { .menubar .mb-long { display: none; } .menubar .mb-toggle { width: 50px; } .menubar .mb-go { padding: 0 12px 0 16px; } .menubar .brand span { font-size: 18px; } .menubar .mb-row { grid-template-columns: 78px minmax(0, 1fr); gap: 14px; } .menubar .mb-row img { width: 78px; height: 58px; } }
+@media (prefers-reduced-motion: reduce) { .menubar *, .menubar::before { transition: none !important; } }

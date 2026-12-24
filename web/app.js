@@ -276,7 +276,11 @@ const state = {
   measureMode: false,
   measureSpan: null, // { a: {x,y,pin}, b: {x,y,pin}, locked: bool }
   activeRoute: null, // { net, layer, segs: [{layer, width_mm, points}], vias: [{x,y}], cursorPt }
-  wiringPin: null,   // { compId, pinName } for 2D schematic pin-to-pin wiring
+  wiringPin: null,       // { compId, pinName } for 2D schematic pin-to-pin wiring
+  wiringBends: [],       // [[x, y], ...] placed wire bend waypoints in mm
+  selectedTraceIdx: null,// index into state.circuit.traces for picked trace editing
+  schVtxDrag: null,      // { traceIdx, vtxIdx, startX, startY, moved } live trace vertex drag
+  editingZoneId: null,   // selected CopperZone ID in Copper Pour controls
   draggingCompId: null,
   pendingCompDrag: null, // { id, startX, startY, offsetX, offsetY }
   panVel: { x: 0, y: 0 },
@@ -3246,6 +3250,7 @@ function refreshEngineeringReports() {
   renderCamPanel();
   renderBomPanel();
   renderStackupAndNetsPanel();
+  renderCopperZonesPanel();
   renderEcoDiffPanel();
   renderEnclosureFitPanel();
   syncHistoryButtons();
@@ -4106,6 +4111,19 @@ function bindEvents(canvas) {
         if (moved) setWhisper(`${sel} is at (${moved.position_mm.x.toFixed(1)}, ${moved.position_mm.y.toFixed(1)})mm`);
         return;
       }
+      if (e.key === "Backspace" && state.wiringPin && state.wiringBends.length > 0) {
+        e.preventDefault();
+        state.wiringBends.pop();
+        updateSchWireHud();
+        renderSchematicSvg();
+        setWhisper(`Removed bend (${state.wiringBends.length} left)`);
+        return;
+      }
+      if (!sel && state.selectedTraceIdx !== null && (e.key === "Backspace" || e.key === "Delete")) {
+        e.preventDefault();
+        el("btn-net-ripup")?.click();
+        return;
+      }
       if (sel && (e.key === "Backspace" || e.key === "Delete")) {
         e.preventDefault();
         state.engine.remove_component(sel);
@@ -4141,6 +4159,8 @@ function bindEvents(canvas) {
         setWhisper("Measurement cleared");
       } else if (state.wiringPin) {
         state.wiringPin = null;
+        state.wiringBends = [];
+        updateSchWireHud();
         el("schematic-svg")?.querySelector("#sch-wire-rubberband")?.remove();
         renderSchematicSvg();
         setWhisper("Wire dropped");
@@ -5992,6 +6012,18 @@ function bindEvents(canvas) {
 
   schSvg.addEventListener("pointerdown", (e) => {
     if (e.target.closest("circle[data-pin-comp]")) return;
+    // Left-click drag on a picked trace vertex reshapes the copper trace live
+    const vtxEl = e.button === 0 ? e.target.closest("circle.sch-trace-vtx") : null;
+    if (vtxEl && state.circuit) {
+      const trIdx = Number(vtxEl.dataset.traceIdx);
+      const vIdx = Number(vtxEl.dataset.vtxIdx);
+      if (Number.isInteger(trIdx) && Number.isInteger(vIdx) && state.circuit.traces[trIdx]) {
+        state.schVtxDrag = { traceIdx: trIdx, vtxIdx: vIdx, startX: e.clientX, startY: e.clientY, moved: false };
+        e.preventDefault();
+        e.stopPropagation();
+        return;
+      }
+    }
     // Left-click drag directly on a 2D symbol moves the component live (synced with 3D PCB!)
     const compG = e.button === 0 && !e.shiftKey ? e.target.closest("g[data-comp]") : null;
     if (compG && state.circuit && state.engine?.move_component_live) {
@@ -6018,16 +6050,46 @@ function bindEvents(canvas) {
     }
   });
   window.addEventListener("pointermove", (e) => {
-    // 1. Live rubber-band orthogonal wire preview when wiring from a pin in 2D schematic
+    // 0. Live picked-trace vertex dragging in 2D schematic
+    if (state.schVtxDrag && state.circuit) {
+      const d = state.schVtxDrag;
+      if (Math.abs(e.clientX - d.startX) + Math.abs(e.clientY - d.startY) > 3) d.moved = true;
+      if (!d.moved) return;
+      const tr = state.circuit.traces[d.traceIdx];
+      if (!tr || !tr.points_mm[d.vtxIdx]) return;
+      const pt = clientToSchMm(e.clientX, e.clientY);
+      const step = state.circuit.board?.style === "breadboard" ? 2.54 : 0.5;
+      const nx = Math.round(pt.x / step) * step;
+      const ny = Math.round(pt.y / step) * step;
+      const cur = tr.points_mm[d.vtxIdx];
+      if (cur.x !== nx || cur.y !== ny) {
+        cur.x = nx;
+        cur.y = ny;
+        renderSchematicSvg();
+      }
+      return;
+    }
+    // 1. Live rubber-band orthogonal wire preview through placed bends when wiring in 2D schematic
     if (state.wiringPin && state.circuit && schSvg) {
       const srcDot = schSvg.querySelector(
         `circle[data-pin-comp="${CSS.escape(state.wiringPin.compId)}"][data-pin-name="${CSS.escape(state.wiringPin.pinName)}"]`,
       );
       if (srcDot) {
-        const x1 = parseFloat(srcDot.getAttribute("cx")) || 0;
-        const y1 = parseFloat(srcDot.getAttribute("cy")) || 0;
+        const x0 = parseFloat(srcDot.getAttribute("cx")) || 0;
+        const y0 = parseFloat(srcDot.getAttribute("cy")) || 0;
         const pt = clientToSchMm(e.clientX, e.clientY);
-        const mx = (x1 + pt.x) * 0.5;
+        const step = state.circuit.board?.style === "breadboard" ? 2.54 : 0.5;
+        const px = Math.round(pt.x / step) * step;
+        const py = Math.round(pt.y / step) * step;
+        const chain = [[x0, y0], ...state.wiringBends];
+        const last = chain[chain.length - 1];
+        const mx = (last[0] + px) * 0.5;
+        const ptsStr = [
+          ...chain.map((p) => `${p[0].toFixed(2)},${p[1].toFixed(2)}`),
+          `${mx.toFixed(2)},${last[1].toFixed(2)}`,
+          `${mx.toFixed(2)},${py.toFixed(2)}`,
+          `${px.toFixed(2)},${py.toFixed(2)}`,
+        ].join(" ");
         let preview = schSvg.querySelector("#sch-wire-rubberband");
         if (!preview) {
           preview = document.createElementNS("http://www.w3.org/2000/svg", "polyline");
@@ -6039,7 +6101,7 @@ function bindEvents(canvas) {
           preview.setAttribute("pointer-events", "none");
           schSvg.appendChild(preview);
         }
-        preview.setAttribute("points", `${x1.toFixed(2)},${y1.toFixed(2)} ${mx.toFixed(2)},${y1.toFixed(2)} ${mx.toFixed(2)},${pt.y.toFixed(2)} ${pt.x.toFixed(2)},${pt.y.toFixed(2)}`);
+        preview.setAttribute("points", ptsStr);
       }
     }
     // 2. Direct 2D schematic symbol drag (synced live with 3D PCB)
@@ -6076,6 +6138,24 @@ function bindEvents(canvas) {
     applySchematicViewBox();
   });
   window.addEventListener("pointerup", () => {
+    if (state.schVtxDrag) {
+      const d = state.schVtxDrag;
+      state.schVtxDrag = null;
+      if (d.moved && state.engine?.edit_trace_json && state.circuit?.traces?.[d.traceIdx]) {
+        state.schDidDrag = true;
+        setTimeout(() => { state.schDidDrag = false; }, 0);
+        const tr = state.circuit.traces[d.traceIdx];
+        const pts = tr.points_mm.map((p) => [p.x, p.y]);
+        state.circuit = JSON.parse(state.engine.edit_trace_json(d.traceIdx, "", JSON.stringify(pts), false));
+        if (el("yaml-editor")) el("yaml-editor").value = state.engine.export_yaml();
+        refreshEngineeringReports();
+        renderSchematicSvg();
+        updateNetProbeHudStats();
+        scheduleLiveMcpPush("edit_trace");
+        setWhisper(`Reshaped ${tr.net_name} trace and locked its copper`);
+      }
+      return;
+    }
     if (state.schCompDrag) {
       const d = state.schCompDrag;
       state.schCompDrag = null;
@@ -8009,18 +8089,146 @@ function drawSParamCanvas() {
     `${sp.net_name}: Z₀=${sp.z0_ohms.toFixed(1)}Ω · L=${sp.length_mm.toFixed(0)}mm · S21@1GHz=${sp.insertion_loss_1ghz_db.toFixed(2)}dB · Worst S11=${sp.worst_s11_db.toFixed(1)}dB`;
 }
 
+function parseEngineeringValue(raw) {
+  const s = String(raw || "").trim().replace(/[ΩohmVFHzA\s]+$/i, "");
+  const m = s.match(/^([+-]?\d*\.?\d+(?:e[+-]?\d+)?)\s*([pnuµmkMG]?)$/i);
+  if (!m) return null;
+  const num = parseFloat(m[1]);
+  if (!Number.isFinite(num)) return null;
+  const pfx = m[2];
+  const scale =
+    pfx === "p" ? 1e-12 :
+    pfx === "n" ? 1e-9 :
+    pfx === "u" || pfx === "µ" ? 1e-6 :
+    pfx === "m" ? 1e-3 :
+    pfx === "k" || pfx === "K" ? 1e3 :
+    pfx === "M" ? 1e6 :
+    pfx === "G" ? 1e9 : 1;
+  return num * scale;
+}
+
 function renderBomPanel() {
   const bom = state.bom;
   if (!bom) return;
+  const dnpComps = (state.circuit?.components || []).filter(
+    (c) => String(c.metadata?.dnp || "").toLowerCase() === "true",
+  );
+  const dnpSuffix = dnpComps.length ? ` · ${dnpComps.length} DNP` : "";
   el("bom-summary-line").innerHTML =
-    `${bom.total_components} parts, ${bom.unique_lines} different. Five bare boards: about $${bom.pcb_fab_5pc_usd.toFixed(2)}<br/>` +
+    `${bom.total_components} fitted${dnpSuffix}, ${bom.unique_lines} lines. Five bare boards: about $${bom.pcb_fab_5pc_usd.toFixed(2)}<br/>` +
     `Parts for one: <strong>$${bom.estimated_bom_cost_usd.toFixed(2)}</strong>, each of 10: $${bom.estimated_10pc_unit_usd.toFixed(2)}, each of 100: $${bom.estimated_100pc_unit_usd.toFixed(2)}`;
   const rows = bom.lines
-    .map(
-      (l) => `<tr><td>${l.quantity}</td><td><strong>${l.designators.join(", ")}</strong></td><td>${l.part_number}<br/><span class="muted-sm">${l.lcsc_part} · ${(l.stock_qty / 1000).toFixed(0)}k</span></td><td>${l.value}</td><td>$${l.extended_cost_usd.toFixed(2)}</td></tr>`,
-    )
+    .map((l) => {
+      const refsAttr = escAttr(l.designators.join(","));
+      return `<tr>` +
+        `<td>${l.quantity}</td>` +
+        `<td><strong>${escapeHtml(l.designators.join(", "))}</strong></td>` +
+        `<td>${escapeHtml(l.part_number)}<br/><span class="muted-sm">${escapeHtml(l.lcsc_part)} · ${(l.stock_qty / 1000).toFixed(0)}k</span></td>` +
+        `<td><input type="text" class="swiss-input mono bom-edit-input" data-bom-val-refs="${refsAttr}" value="${escAttr(l.value)}" title="Edit value in place (e.g. 4.7k, 100n, 3.3V)" aria-label="Value for ${escAttr(l.designators.join(", "))}"/></td>` +
+        `<td>$${l.extended_cost_usd.toFixed(2)} <button type="button" class="mini-btn mono bom-dnp-btn" data-bom-dnp-refs="${refsAttr}" data-bom-next-dnp="true" title="Mark Do-Not-Populate">DNP</button></td>` +
+        `</tr>`;
+    })
     .join("");
-  el("bom-content").innerHTML = `<table class="eng-table"><thead><tr><th>Qty</th><th>Ref</th><th>MPN / LCSC</th><th>Val</th><th>Ext</th></tr></thead><tbody>${rows}</tbody></table>`;
+  const dnpRows = dnpComps
+    .map((c) => {
+      const refsAttr = escAttr(c.id);
+      return `<tr class="bom-row-dnp">` +
+        `<td>0</td>` +
+        `<td><strong>${escapeHtml(c.id)}</strong></td>` +
+        `<td>${escapeHtml(c.part_number || c.kind)}<br/><span class="muted-sm">Do not populate</span></td>` +
+        `<td>${escapeHtml(c.label || "")}</td>` +
+        `<td><button type="button" class="mini-btn mono bom-dnp-btn" data-bom-dnp-refs="${refsAttr}" data-bom-next-dnp="false" title="Restore fitted part">Fit</button></td>` +
+        `</tr>`;
+    })
+    .join("");
+  const wrap = el("bom-content");
+  wrap.innerHTML = `<table class="eng-table"><thead><tr><th>Qty</th><th>Ref</th><th>MPN / LCSC</th><th>Val</th><th>Ext / Fit</th></tr></thead><tbody>${rows}${dnpRows}</tbody></table>`;
+
+  if (!state.bomDelegated) {
+    state.bomDelegated = true;
+    wrap.addEventListener("change", (e) => {
+      const inp = e.target.closest("input[data-bom-val-refs]");
+      if (!inp || !state.engine) return;
+      const refs = String(inp.dataset.bomValRefs || "").split(",").map((s) => s.trim()).filter(Boolean);
+      const raw = inp.value.trim();
+      if (!refs.length || !raw) return;
+      const parsed = parseEngineeringValue(raw);
+      const patch = parsed !== null ? { primary_value: parsed } : { label: raw };
+      for (const id of refs) {
+        state.circuit = JSON.parse(state.engine.update_component_json(id, JSON.stringify(patch)));
+      }
+      el("yaml-editor").value = state.engine.export_yaml();
+      refreshEngineeringReports();
+      renderOutliner();
+      renderSchematicSvg();
+      scheduleLiveMcpPush("bom_inline_edit");
+      setWhisper(`Updated ${refs.join(", ")} to ${raw}`);
+    });
+    wrap.addEventListener("click", (e) => {
+      const btn = e.target.closest("button[data-bom-dnp-refs]");
+      if (!btn || !state.engine) return;
+      const refs = String(btn.dataset.bomDnpRefs || "").split(",").map((s) => s.trim()).filter(Boolean);
+      const nextDnp = btn.dataset.bomNextDnp === "true";
+      for (const id of refs) {
+        state.circuit = JSON.parse(state.engine.update_component_json(id, JSON.stringify({ dnp: nextDnp })));
+      }
+      el("yaml-editor").value = state.engine.export_yaml();
+      refreshEngineeringReports();
+      renderOutliner();
+      renderSchematicSvg();
+      scheduleLiveMcpPush("bom_dnp_toggle");
+      setWhisper(nextDnp ? `Marked ${refs.join(", ")} DNP` : `Restored ${refs.join(", ")} as fitted`);
+    });
+  }
+}
+
+function updateSchWireHud() {
+  const hud = el("sch-wire-hud");
+  if (!hud) return;
+  if (!state.wiringPin) {
+    hud.classList.add("hidden");
+    return;
+  }
+  hud.classList.remove("hidden");
+  if (el("sch-wire-from")) {
+    el("sch-wire-from").textContent = `${state.wiringPin.compId}.${state.wiringPin.pinName}`;
+  }
+  const n = state.wiringBends.length;
+  if (el("sch-wire-bends")) {
+    el("sch-wire-bends").textContent = `${n} bend${n === 1 ? "" : "s"}`;
+  }
+  if (el("btn-sch-wire-undo")) {
+    el("btn-sch-wire-undo").disabled = n === 0;
+  }
+}
+
+function renderCopperZonesPanel() {
+  const listEl = el("copper-zones-list");
+  if (!listEl || !state.circuit) return;
+  const zones = state.circuit.board?.zones || [];
+  if (state.editingZoneId && !zones.some((z) => z.id === state.editingZoneId)) {
+    state.editingZoneId = null;
+  }
+  const applyBtn = el("btn-zone-apply");
+  if (applyBtn) {
+    applyBtn.textContent = state.editingZoneId ? `Update ${state.editingZoneId}` : "Add pour";
+  }
+  if (!zones.length) {
+    listEl.innerHTML = "";
+    return;
+  }
+  listEl.innerHTML = zones
+    .map((z) => {
+      const lyr = String(z.layer || "top").toLowerCase();
+      const gap = Number(z.clearance_mm ?? 0.3).toFixed(2);
+      const spk = z.thermal_spokes !== false ? "spokes" : "solid";
+      const act = state.editingZoneId === z.id ? " active" : "";
+      return `<div class="zone-item${act}" data-zone-id="${escAttr(z.id)}">` +
+        `<span><strong>${escapeHtml(z.id)}</strong> · ${escapeHtml(z.net)} · ${escapeHtml(lyr.toUpperCase())} · ${gap}mm · ${spk}</span>` +
+        `<button type="button" class="zone-item-del" data-zone-del="${escAttr(z.id)}" title="Remove ${escAttr(z.id)}">×</button>` +
+        `</div>`;
+    })
+    .join("");
 }
 
 function renderMonteCarloTable() {
@@ -8327,14 +8535,15 @@ function renderSchematicSvg() {
     </g>`;
   }
 
-  for (const tr of state.circuit.traces) {
+  state.circuit.traces.forEach((tr, trIdx) => {
     const lyr = String(tr.layer || "top").toLowerCase();
     const lyrVis =
       lyr === "inner1" ? state.layers.inner1 :
       lyr === "inner2" ? state.layers.inner2 :
       lyr === "bottom" ? state.layers.bot : state.layers.top;
-    if (!lyrVis) continue;
-    const isHl = Boolean(hlNet && tr.net_name === hlNet);
+    if (!lyrVis) return;
+    const isPicked = state.selectedTraceIdx === trIdx;
+    const isHl = isPicked || Boolean(hlNet && tr.net_name === hlNet);
     const ecoNetKind = ecoDiffModalState.overlayActive ? ecoDiffModalState.overlayNets.get(tr.net_name) : null;
     const dimOp = hlNet && !isHl ? 0.22 : 0.92;
     const col = wireColor(tr.net_name, lyr);
@@ -8345,7 +8554,7 @@ function renderSchematicSvg() {
       const mx = (p0.x + p1.x) * 0.5;
       const my = (p0.y + p1.y) * 0.5 - Math.min(8, Math.hypot(p1.x - p0.x, p1.y - p0.y) * 0.16);
       const d = `M ${p0.x.toFixed(2)} ${p0.y.toFixed(2)} Q ${mx.toFixed(2)} ${my.toFixed(2)} ${p1.x.toFixed(2)} ${p1.y.toFixed(2)}`;
-      out += `<path class="sch-trace-hit" data-net="${escAttr(tr.net_name)}" d="${d}" fill="none" stroke="transparent" stroke-width="3.0"><title>${escapeHtml(tr.net_name)}</title></path>`;
+      out += `<path class="sch-trace-hit" data-net="${escAttr(tr.net_name)}" data-trace-idx="${trIdx}" d="${d}" fill="none" stroke="transparent" stroke-width="3.0"><title>${escapeHtml(tr.net_name)}</title></path>`;
       if (ecoNetKind) {
         const ecoCol = ecoNetKind === "added" ? "var(--verdigris)" : "var(--caution)";
         out += `<path d="${d}" fill="none" stroke="${ecoCol}" stroke-width="2.6" stroke-linecap="round" opacity="0.34" style="pointer-events:none"/>`;
@@ -8353,11 +8562,11 @@ function renderSchematicSvg() {
       if (isHl) {
         out += `<path d="${d}" fill="none" stroke="var(--live)" stroke-width="2.4" stroke-linecap="round" opacity="0.24" style="pointer-events:none"/>`;
       }
-      out += `<path class="sch-trace" data-net="${escAttr(tr.net_name)}" data-layer="${escAttr(lyr)}" d="${d}" fill="none" stroke="${col}" stroke-width="${isHl ? 1.25 : 0.85}" stroke-linecap="round" opacity="${dimOp}"/>`;
+      out += `<path class="sch-trace" data-net="${escAttr(tr.net_name)}" data-layer="${escAttr(lyr)}" data-trace-idx="${trIdx}" d="${d}" fill="none" stroke="${col}" stroke-width="${isHl ? 1.25 : 0.85}" stroke-linecap="round" opacity="${dimOp}"/>`;
     } else {
       const pts = tr.points_mm.map((p) => `${p.x.toFixed(2)},${p.y.toFixed(2)}`).join(" ");
       const baseW = lyr === "bottom" ? 0.5 : lyr === "inner1" || lyr === "inner2" ? 0.85 : 0.75;
-      out += `<polyline class="sch-trace-hit" data-net="${escAttr(tr.net_name)}" points="${pts}" fill="none" stroke="transparent" stroke-width="3.0"><title>${escapeHtml(tr.net_name)}, ${escapeHtml(lyr)} copper</title></polyline>`;
+      out += `<polyline class="sch-trace-hit" data-net="${escAttr(tr.net_name)}" data-trace-idx="${trIdx}" points="${pts}" fill="none" stroke="transparent" stroke-width="3.0"><title>${escapeHtml(tr.net_name)}, ${escapeHtml(lyr)} copper — click to pick up</title></polyline>`;
       if (ecoNetKind) {
         const ecoCol = ecoNetKind === "added" ? "var(--verdigris)" : "var(--caution)";
         out += `<polyline points="${pts}" fill="none" stroke="${ecoCol}" stroke-width="2.7" stroke-linecap="round" stroke-linejoin="round" opacity="0.34" style="pointer-events:none"/>`;
@@ -8365,7 +8574,12 @@ function renderSchematicSvg() {
       if (isHl) {
         out += `<polyline points="${pts}" fill="none" stroke="var(--live)" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" opacity="0.25" style="pointer-events:none"/>`;
       }
-      out += `<polyline class="sch-trace" data-net="${escAttr(tr.net_name)}" data-layer="${escAttr(lyr)}" points="${pts}" fill="none" stroke="${col}" stroke-width="${isHl ? 1.25 : baseW}" stroke-dasharray="${isHl ? "none" : layerDash(lyr)}" stroke-linecap="round" stroke-linejoin="round" opacity="${dimOp}" />`;
+      out += `<polyline class="sch-trace" data-net="${escAttr(tr.net_name)}" data-layer="${escAttr(lyr)}" data-trace-idx="${trIdx}" points="${pts}" fill="none" stroke="${col}" stroke-width="${isHl ? 1.25 : baseW}" stroke-dasharray="${isHl ? "none" : layerDash(lyr)}" stroke-linecap="round" stroke-linejoin="round" opacity="${dimOp}" />`;
+      if (isPicked && tr.points_mm.length >= 2) {
+        tr.points_mm.forEach((p, vIdx) => {
+          out += `<circle class="sch-trace-vtx" data-trace-idx="${trIdx}" data-vtx-idx="${vIdx}" cx="${p.x.toFixed(2)}" cy="${p.y.toFixed(2)}" r="1.25" fill="var(--ground)" stroke="var(--live)" stroke-width="0.45"><title>Drag vertex ${vIdx + 1} of ${escapeHtml(tr.net_name)}</title></circle>`;
+        });
+      }
       if (isHl && tr.points_mm.length >= 2) {
         const mid = tr.points_mm[Math.floor(tr.points_mm.length / 2)];
         const vVal = volts[tr.net_name] ?? 0;
@@ -8374,7 +8588,7 @@ function renderSchematicSvg() {
         out += `<g style="pointer-events:none"><rect x="${(mid.x - tw / 2).toFixed(2)}" y="${(mid.y - 3.6).toFixed(2)}" width="${tw.toFixed(2)}" height="3.0" rx="0.9" fill="var(--live)"/><text x="${mid.x.toFixed(2)}" y="${(mid.y - 1.5).toFixed(2)}" text-anchor="middle" font-size="1.8" font-family="var(--figures)" font-weight="700" fill="var(--ground)">${escapeHtml(tag)}</text></g>`;
       }
     }
-  }
+  });
 
   // Localized Spatial Noise / EMI Emitter Components on 2D Schematic (Clickable & Selectable!)
   for (const sp of state.circuit.spatial_noise_probes || []) {
@@ -8490,6 +8704,24 @@ function renderSchematicSvg() {
     out += `<g data-comp="${c.id}" style="cursor:pointer" opacity="${isDnp ? "0.38" : "1"}">${selRing}${sym}${dnpOverlay}<text x="${cx}" y="${cy - 4.0}" text-anchor="middle" fill="${isSel ? "var(--live)" : "var(--ink-2)"}" font-size="2.05" font-family="var(--figures)" font-stretch="75%">${c.id}${isDnp ? " [DNP]" : ""}</text><text class="sch-cur-lbl" data-cur-id="${c.id}" x="${cx}" y="${cy + 5.2}" text-anchor="middle" fill="${isDnp ? "var(--fault)" : "var(--ink-3)"}" font-size="1.7" font-family="var(--figures)" font-stretch="75%">${currTxt}</text></g>${pinDots}`;
   }
 
+  // Placed wire bend waypoints while actively drawing a wire in 2D schematic
+  if (state.wiringPin && state.wiringBends.length > 0) {
+    const srcComp = state.circuit.components.find((c) => c.id === state.wiringPin.compId);
+    const srcPin = srcComp?.pins?.find((p) => p.name === state.wiringPin.pinName);
+    if (srcComp && srcPin) {
+      const rad = (srcComp.rotation_deg * Math.PI) / 180;
+      const cs = Math.cos(rad), sn = Math.sin(rad);
+      const sx = srcComp.position_mm.x + srcPin.local_position_mm.x * cs - srcPin.local_position_mm.y * sn;
+      const sy = srcComp.position_mm.y + srcPin.local_position_mm.x * sn + srcPin.local_position_mm.y * cs;
+      const chain = [[sx, sy], ...state.wiringBends];
+      const pts = chain.map((p) => `${p[0].toFixed(2)},${p[1].toFixed(2)}`).join(" ");
+      out += `<polyline id="sch-wire-placed" points="${pts}" fill="none" stroke="var(--live)" stroke-width="0.95" stroke-linecap="round" stroke-linejoin="round" style="pointer-events:none"/>`;
+      for (const b of state.wiringBends) {
+        out += `<circle cx="${b[0].toFixed(2)}" cy="${b[1].toFixed(2)}" r="0.85" fill="var(--live)" stroke="var(--ground)" stroke-width="0.25" style="pointer-events:none"/>`;
+      }
+    }
+  }
+
   svg.innerHTML = out;
   state.schTraceEls = Array.from(svg.querySelectorAll(".sch-trace"));
   state.schLedEls = Array.from(svg.querySelectorAll(".sch-led-tri"));
@@ -8499,6 +8731,7 @@ function renderSchematicSvg() {
   if (!state.schDelegated) {
     state.schDelegated = true;
     svg.addEventListener("click", (e) => {
+      if (e.target.closest("circle.sch-trace-vtx")) return;
       const dot = e.target.closest("circle[data-pin-comp]");
       if (dot) {
         e.stopPropagation();
@@ -8506,21 +8739,70 @@ function renderSchematicSvg() {
         const pname = dot.dataset.pinName;
         if (!state.wiringPin) {
           state.wiringPin = { compId: cid, pinName: pname };
+          state.wiringBends = [];
+          const netInput = el("sch-wire-net-input");
+          if (netInput) {
+            const comp = state.circuit?.components?.find((c) => c.id === cid);
+            const pin = comp?.pins?.find((p) => p.name === pname);
+            const curNet = pin?.net_name && !pin.net_name.startsWith("NC_") ? pin.net_name : "";
+            netInput.value = curNet;
+          }
+          updateSchWireHud();
           renderSchematicSvg();
-          setWhisper(`Wiring from ${cid}.${pname}. Click the pin it should join.`);
+          setWhisper(`Wiring from ${cid}.${pname}. Click empty space to place bends, or click the destination pin.`);
         } else {
           const src = state.wiringPin;
+          const bends = state.wiringBends.slice();
+          const customNet = el("sch-wire-net-input")?.value?.trim() || "";
+          const wireLayer = el("sch-wire-layer-sel")?.value || "top";
           state.wiringPin = null;
+          state.wiringBends = [];
+          updateSchWireHud();
           if (src.compId !== cid || src.pinName !== pname) {
-            state.circuit = JSON.parse(state.engine.connect_pins_json(src.compId, src.pinName, cid, pname));
+            if (state.engine?.connect_pins_routed_json) {
+              state.circuit = JSON.parse(
+                state.engine.connect_pins_routed_json(
+                  src.compId,
+                  src.pinName,
+                  cid,
+                  pname,
+                  customNet,
+                  JSON.stringify(bends),
+                  wireLayer,
+                ),
+              );
+            } else {
+              state.circuit = JSON.parse(state.engine.connect_pins_json(src.compId, src.pinName, cid, pname));
+            }
             el("yaml-editor").value = state.engine.export_yaml();
             refreshEngineeringReports();
             renderSchematicSvg();
-            setWhisper(`Wired ${src.compId}.${src.pinName} ↔ ${cid}.${pname}. ${routedNote()}`);
+            scheduleLiveMcpPush("connect_pins");
+            const bendNote = bends.length ? ` with ${bends.length} bend${bends.length === 1 ? "" : "s"}` : "";
+            const netNote = customNet ? ` on ${customNet}` : "";
+            setWhisper(`Wired ${src.compId}.${src.pinName} ↔ ${cid}.${pname}${netNote}${bendNote}. ${routedNote()}`);
           } else {
             renderSchematicSvg();
           }
         }
+        return;
+      }
+      // Clicking empty schematic canvas while wiring places a grid-snapped bend waypoint
+      if (state.wiringPin && !state.schDidDrag && !e.target.closest("g[data-comp]")) {
+        const rect = svg.getBoundingClientRect();
+        const bw2 = (state.circuit?.board?.width_mm || 92) + 24;
+        const bh2 = (state.circuit?.board?.height_mm || 64) + 24;
+        const vw = bw2 / state.schCam.zoom;
+        const vh = bh2 / state.schCam.zoom;
+        const u = (e.clientX - rect.left) / Math.max(1, rect.width);
+        const v = (e.clientY - rect.top) / Math.max(1, rect.height);
+        const step = state.circuit?.board?.style === "breadboard" ? 2.54 : 0.5;
+        const bx = Math.round((state.schCam.cx + (u - 0.5) * vw) / step) * step;
+        const by = Math.round((state.schCam.cy + (v - 0.5) * vh) / step) * step;
+        state.wiringBends.push([bx, by]);
+        updateSchWireHud();
+        renderSchematicSvg();
+        setWhisper(`Placed bend at ${bx.toFixed(1)}, ${by.toFixed(1)} mm (${state.wiringBends.length} total)`);
         return;
       }
       const g = e.target.closest("g[data-comp]");
@@ -8531,13 +8813,35 @@ function renderSchematicSvg() {
       const trHit = e.target.closest(".sch-trace-hit[data-net]");
       if (trHit && !state.schDidDrag) {
         const net = trHit.dataset.net;
-        setCrossProbedNet(state.highlightedNet === net ? null : net);
+        const trIdx = Number(trHit.dataset.traceIdx);
+        const sameTrace = Number.isInteger(trIdx) && state.selectedTraceIdx === trIdx && state.highlightedNet === net;
+        state.selectedTraceIdx = sameTrace ? null : (Number.isInteger(trIdx) ? trIdx : null);
+        setCrossProbedNet(sameTrace ? null : net);
         return;
       }
-      if (!state.schDidDrag && state.highlightedNet) {
+      if (!state.schDidDrag && (state.highlightedNet || state.selectedTraceIdx !== null)) {
+        state.selectedTraceIdx = null;
         setCrossProbedNet(null);
       }
     });
+    if (el("btn-sch-wire-undo")) {
+      el("btn-sch-wire-undo").onclick = () => {
+        if (!state.wiringBends.length) return;
+        state.wiringBends.pop();
+        updateSchWireHud();
+        renderSchematicSvg();
+      };
+    }
+    if (el("btn-sch-wire-cancel")) {
+      el("btn-sch-wire-cancel").onclick = () => {
+        state.wiringPin = null;
+        state.wiringBends = [];
+        updateSchWireHud();
+        svg.querySelector("#sch-wire-rubberband")?.remove();
+        renderSchematicSvg();
+        setWhisper("Wire dropped");
+      };
+    }
     // Wire 2D Schematic toolbar buttons once
     const setSchMode = (mode) => {
       state.schColorMode = mode;
@@ -10833,6 +11137,9 @@ function syncAlignBarUi() {
 
 function setCrossProbedNet(netName) {
   state.highlightedNet = netName || null;
+  if (!state.highlightedNet) {
+    state.selectedTraceIdx = null;
+  }
   if (state.engine) {
     state.engine.set_render_settings_json(JSON.stringify({ highlighted_net: state.highlightedNet || "" }));
   }
@@ -10847,8 +11154,29 @@ function setCrossProbedNet(netName) {
   }
   hud.classList.remove("hidden");
   if (el("net-probe-name")) el("net-probe-name").textContent = state.highlightedNet;
+  const pickedTr =
+    state.selectedTraceIdx !== null && state.circuit?.traces?.[state.selectedTraceIdx]
+      ? state.circuit.traces[state.selectedTraceIdx]
+      : null;
+  const layerSel = el("net-layer-sel");
+  const ripBtn = el("btn-net-ripup");
+  const lockBtn = el("btn-net-lock");
+  if (layerSel) {
+    layerSel.classList.toggle("hidden", !pickedTr);
+    if (pickedTr) layerSel.value = String(pickedTr.layer || "top").toLowerCase();
+  }
+  if (ripBtn) {
+    ripBtn.classList.toggle("hidden", !pickedTr);
+  }
+  if (lockBtn) {
+    const locked = (state.circuit?.routing?.locked_nets || []).some(
+      (n) => n.toUpperCase() === state.highlightedNet.toUpperCase(),
+    );
+    lockBtn.textContent = locked ? "Locked" : "Lock";
+    lockBtn.classList.toggle("active", locked);
+  }
   updateNetProbeHudStats();
-  setWhisper(`Showing ${state.highlightedNet} everywhere`);
+  setWhisper(pickedTr ? `Picked ${state.highlightedNet} trace — drag vertices, switch layer or rip up` : `Showing ${state.highlightedNet} everywhere`);
 }
 
 function updateNetProbeHudStats() {
@@ -11281,7 +11609,39 @@ function wireProStudioFeatures() {
   });
 
   // Floating Altium Cross-Probe Net HUD + DRC Smart Auto-Fix + Net Class + Design Sign-Off Dossier
-  el("btn-net-clear")?.addEventListener("click", () => setCrossProbedNet(null));
+  el("btn-net-clear")?.addEventListener("click", () => {
+    state.selectedTraceIdx = null;
+    setCrossProbedNet(null);
+  });
+  el("net-layer-sel")?.addEventListener("change", (e) => {
+    if (state.selectedTraceIdx === null || !state.engine?.edit_trace_json) return;
+    const layer = e.target.value;
+    state.circuit = JSON.parse(state.engine.edit_trace_json(state.selectedTraceIdx, layer, "", false));
+    el("yaml-editor").value = state.engine.export_yaml();
+    refreshEngineeringReports();
+    renderSchematicSvg();
+    updateNetProbeHudStats();
+    scheduleLiveMcpPush("edit_trace_layer");
+    setWhisper(`Moved ${state.highlightedNet || "trace"} to ${layer} copper`);
+  });
+  el("btn-net-lock")?.addEventListener("click", () => {
+    if (!state.highlightedNet || !state.engine?.toggle_locked_net_json) return;
+    state.circuit = JSON.parse(state.engine.toggle_locked_net_json(state.highlightedNet));
+    el("yaml-editor").value = state.engine.export_yaml();
+    refreshEngineeringReports();
+    setCrossProbedNet(state.highlightedNet);
+  });
+  el("btn-net-ripup")?.addEventListener("click", () => {
+    if (state.selectedTraceIdx === null || !state.engine?.edit_trace_json) return;
+    const net = state.highlightedNet;
+    state.circuit = JSON.parse(state.engine.edit_trace_json(state.selectedTraceIdx, "", "", true));
+    state.selectedTraceIdx = null;
+    el("yaml-editor").value = state.engine.export_yaml();
+    refreshEngineeringReports();
+    setCrossProbedNet(null);
+    scheduleLiveMcpPush("ripup_trace");
+    setWhisper(`Ripped up ${net || "trace"} segment`);
+  });
   el("net-class-sel")?.addEventListener("change", (e) => {
     const net = state.highlightedNet;
     if (!net || !state.engine) return;
@@ -11404,18 +11764,66 @@ function wireProStudioFeatures() {
     scheduleLiveMcpPush("add_board_cutout");
     setWhisper("Added a 14 × 2.5 mm slot. It goes out with the board outline.");
   });
-  el("btn-add-zone")?.addEventListener("click", () => {
-    if (!state.engine?.add_copper_zone_json || !state.circuit) return;
-    const bw = state.circuit.board.width_mm || 92;
-    const bh = state.circuit.board.height_mm || 64;
-    state.circuit = JSON.parse(
-      state.engine.add_copper_zone_json("GND", "inner1", -bw * 0.42, -bh * 0.36, -4, bh * 0.36, 0.3),
-    );
+  const applyPourFromControls = (forceNew = false) => {
+    if (!state.circuit) return;
+    const net = el("zone-net-input")?.value?.trim() || "GND";
+    const layer = el("zone-layer-select")?.value || "inner1";
+    const gap = Math.max(0.15, Math.min(2.0, parseFloat(el("zone-clearance-input")?.value || "0.30") || 0.3));
+    const spokes = (el("zone-spokes-select")?.value || "spokes") !== "solid";
+    const targetId = forceNew ? "" : (state.editingZoneId || "");
+    if (state.engine?.set_copper_zone_json) {
+      state.circuit = JSON.parse(state.engine.set_copper_zone_json(targetId, net, layer, gap, spokes));
+    } else if (state.engine?.add_copper_zone_json) {
+      const bw = state.circuit.board.width_mm || 92;
+      const bh = state.circuit.board.height_mm || 64;
+      state.circuit = JSON.parse(
+        state.engine.add_copper_zone_json(net, layer, -bw * 0.44, -bh * 0.44, bw * 0.44, bh * 0.44, gap),
+      );
+    } else {
+      return;
+    }
     el("yaml-editor").value = state.engine.export_yaml();
     refreshEngineeringReports();
     renderSchematicSvg();
-    scheduleLiveMcpPush("add_copper_zone");
-    setWhisper("Added a ground plane on inner 1");
+    scheduleLiveMcpPush("set_copper_zone");
+    setWhisper(
+      `${targetId ? `Updated ${targetId}` : `Added ${net} pour`} on ${layer} (${gap.toFixed(2)} mm gap, ${spokes ? "thermal spokes" : "solid"})`,
+    );
+  };
+  el("btn-add-zone")?.addEventListener("click", () => applyPourFromControls(true));
+  el("btn-zone-apply")?.addEventListener("click", () => applyPourFromControls(false));
+  el("btn-zone-new")?.addEventListener("click", () => {
+    state.editingZoneId = null;
+    if (el("zone-net-input")) el("zone-net-input").value = "GND";
+    if (el("zone-layer-select")) el("zone-layer-select").value = "inner1";
+    if (el("zone-clearance-input")) el("zone-clearance-input").value = "0.30";
+    if (el("zone-spokes-select")) el("zone-spokes-select").value = "spokes";
+    renderCopperZonesPanel();
+  });
+  el("copper-zones-list")?.addEventListener("click", (e) => {
+    const delBtn = e.target.closest("button[data-zone-del]");
+    if (delBtn && state.engine?.remove_copper_zone_json) {
+      e.stopPropagation();
+      const zid = delBtn.dataset.zoneDel;
+      state.circuit = JSON.parse(state.engine.remove_copper_zone_json(zid));
+      if (state.editingZoneId === zid) state.editingZoneId = null;
+      el("yaml-editor").value = state.engine.export_yaml();
+      refreshEngineeringReports();
+      renderSchematicSvg();
+      scheduleLiveMcpPush("remove_copper_zone");
+      setWhisper(`Removed copper pour ${zid}`);
+      return;
+    }
+    const row = e.target.closest(".zone-item[data-zone-id]");
+    if (!row || !state.circuit) return;
+    const z = (state.circuit.board?.zones || []).find((it) => it.id === row.dataset.zoneId);
+    if (!z) return;
+    state.editingZoneId = z.id;
+    if (el("zone-net-input")) el("zone-net-input").value = z.net || "GND";
+    if (el("zone-layer-select")) el("zone-layer-select").value = String(z.layer || "inner1").toLowerCase();
+    if (el("zone-clearance-input")) el("zone-clearance-input").value = Number(z.clearance_mm ?? 0.3).toFixed(2);
+    if (el("zone-spokes-select")) el("zone-spokes-select").value = z.thermal_spokes === false ? "solid" : "spokes";
+    renderCopperZonesPanel();
   });
   el("btn-add-testpoint")?.addEventListener("click", () => {
     if (!state.engine?.add_testpoint_json || !state.circuit) return;

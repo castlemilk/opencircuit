@@ -146,7 +146,7 @@ put(
 - [Browser Studio](${SITE_ORIGIN}/studio): Zero-install 3D WebGPU and 2D schematic CAD running locally via WebAssembly.
 - [Desktop Studio & Downloads](${SITE_ORIGIN}/studio-features): Native Rust/wgpu binaries for macOS (Apple Silicon & Intel .dmg), Linux (x64 & arm64), and Windows (x64).
 - [Specification](${SITE_ORIGIN}/spec): Live WASM schema checker for opencircuit: v1, opencircuit.design/v2 (RFC-8785 dual-hash IR), and ocspec: v2.
-- [Parts Library](${SITE_ORIGIN}/components): 100 electronic components (96/100 measured KiCad 7 land patterns & datasheet pin tables).
+- [Parts Library](${SITE_ORIGIN}/components): 100 electronic components (100/100 measured KiCad 7 land patterns & datasheet pin tables).
 - [Agent Tools (MCP)](${SITE_ORIGIN}/mcp): 26 native Rust EDA tools over Model Context Protocol 2025-03-26 for Claude Code & Cursor.
 - [Documentation](${SITE_ORIGIN}/docs): Engine internals, CLI, REST/gRPC API, TypeScript/Python/Go SDKs, DRC/CAM, and profiling.
 - [Engineering Blog](${SITE_ORIGIN}/blog): Architecture, specification, portability, design principles, and fabrication deep dives.
@@ -174,7 +174,7 @@ License: MIT OR Apache-2.0
 OpenCircuit compiles one readable YAML circuit file (opencircuit: v1) into:
 1. Interactive 3D hardware (wgpu Metal/Vulkan/DX12/WebGPU) & 2D schematic CAD.
 2. Real-time nonlinear Newton-Raphson MNA simulation (6.8 us/step for 12 parts, 66 us/step for 102 parts), AC Bode, PVT corners, 12-bin Monte Carlo Cpk histograms, 2D thermal/PDN FEM, S-parameter VNA, TDR/Eye SI, and spatial EMI/ESD fault injection.
-3. Clearance-aware maze autorouting, geometrically clipped copper pours with thermal spokes, real KiCad 7 land patterns (96/100 measured catalog parts), split PTH/NPTH Excellon drills, and net-by-net copper/drill readback audits (audit_copper).
+3. Clearance-aware maze autorouting, geometrically clipped copper pours with thermal spokes, real KiCad 7 land patterns (100/100 measured catalog parts), split PTH/NPTH Excellon drills including G85 routed slots, and net-by-net copper/drill readback audits (audit_copper).
 4. 13 open export formats from one unified pad/hole model: RS-274X Gerber + Excellon CAM ZIP, IPC-2581 Rev B, bidirectional KiCad 8/9 (.kicad_sch & .kicad_pcb), SPICE .cir & .SUBCKT, STEP AP214, 3-page zero-dependency ISO-32000 PDF Print Pack, standalone offline Interactive HTML BOM, ISO-7200 Schematic/Assembly SVGs, BOM CSV, CPL, RFC-8785 Canonical v2 JSON, and 47-file multi-board System Release ZIP.
 5. Structural Hardware ECO Diff with dual RFC-8785 SHA-256 hashes (source_sha256 vs cosmetic-rename-invariant sim_semantic_sha256).
 6. 26 native Rust MCP tools (opencircuit-engine mcp) benchmarked across 20 end-to-end hardware synthesis briefs (20/20 pass, 97.8 ms/brief average).

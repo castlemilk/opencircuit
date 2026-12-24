@@ -635,6 +635,19 @@
             <button type="button" id="btn-sch-quick-svg" class="sch-fit-btn" title="Save the schematic as an SVG sheet">Save SVG</button>
             <button type="button" id="btn-sch-quick-pdf" class="sch-fit-btn" title="Save the schematic, assembly drawing and parts list as one PDF">Save PDF</button>
           </div>
+          <div id="sch-wire-hud" class="sch-wire-hud hidden" role="region" aria-label="Wire drawing">
+            <span id="sch-wire-from" class="mono">R1.1</span>
+            <input id="sch-wire-net-input" class="swiss-input mono sch-wire-net" list="circuit-nets-datalist" placeholder="Net name (auto)" aria-label="Wire net name" />
+            <select id="sch-wire-layer-sel" class="mini-select mono" aria-label="Wire copper layer">
+              <option value="top">Top</option>
+              <option value="inner1">Inner 1</option>
+              <option value="inner2">Inner 2</option>
+              <option value="bottom">Bottom</option>
+            </select>
+            <span id="sch-wire-bends" class="muted-xs mono">0 bends</span>
+            <button type="button" id="btn-sch-wire-undo" class="mini-btn mono" title="Remove last placed bend (Backspace)">Undo bend</button>
+            <button type="button" id="btn-sch-wire-cancel" class="mini-ghost mono" title="Cancel wiring (Esc)">Cancel</button>
+          </div>
           <svg id="schematic-svg" class="schematic-svg"></svg>
         </div>
 
@@ -649,6 +662,14 @@
             <option value="high_speed_50">50 Ω 0.36 mm</option>
             <option value="diff_90">90 Ω pair 0.24 mm</option>
           </select>
+          <select id="net-layer-sel" class="mini-select mono net-layer-sel hidden" title="Move picked trace to copper layer">
+            <option value="top">Top</option>
+            <option value="inner1">Inner 1</option>
+            <option value="inner2">Inner 2</option>
+            <option value="bottom">Bottom</option>
+          </select>
+          <button type="button" id="btn-net-lock" class="mini-btn mono" title="Lock copper on this net so autoroute keeps it">Lock</button>
+          <button type="button" id="btn-net-ripup" class="mini-ghost mono hidden" title="Remove the picked trace segment">Rip up</button>
           <button type="button" id="btn-net-to-bench" class="mini-btn mono" title="Add net to Multi-Channel Scope Bench">Add to scope</button>
           <button type="button" id="btn-net-clear" class="net-probe-close" title="Clear Net Cross-Probe">×</button>
         </div>
@@ -1167,6 +1188,34 @@
                 <div class="action-row-2" style="margin-top:0;margin-bottom:6px">
                   <button id="btn-add-cutout" class="btn-hairline mono" style="font-size:12px">Cutout</button>
                   <button id="btn-add-zone" class="btn-hairline mono" style="font-size:12px">Ground zone</button>
+                </div>
+                <div id="copper-zone-controls" class="zone-controls">
+                  <div class="prop-head" style="margin-bottom:4px">
+                    <span class="muted-xs mono">Copper pour gap &amp; spokes</span>
+                    <button type="button" id="btn-zone-new" class="mini-ghost mono" title="Start a new pour zone">New</button>
+                  </div>
+                  <div class="zone-form-grid">
+                    <input id="zone-net-input" class="swiss-input mono" list="circuit-nets-datalist" value="GND" placeholder="Net" aria-label="Pour net" />
+                    <select id="zone-layer-select" class="mini-select mono" aria-label="Pour layer">
+                      <option value="inner1" selected>Inner 1</option>
+                      <option value="bottom">Bottom</option>
+                      <option value="top">Top</option>
+                      <option value="inner2">Inner 2</option>
+                    </select>
+                    <label class="zone-field mono" title="Copper pour clearance gap in millimetres">
+                      <span>Gap</span>
+                      <input id="zone-clearance-input" type="number" class="swiss-input mono" min="0.15" max="2.0" step="0.05" value="0.30" />
+                      <span>mm</span>
+                    </label>
+                    <select id="zone-spokes-select" class="mini-select mono" aria-label="Pad connection style">
+                      <option value="spokes" selected>Thermal spokes</option>
+                      <option value="solid">Solid pour</option>
+                    </select>
+                  </div>
+                  <div style="display:flex;gap:6px;margin-top:6px">
+                    <button type="button" id="btn-zone-apply" class="btn-hairline mono" style="flex:1;font-size:12px">Add pour</button>
+                  </div>
+                  <div id="copper-zones-list" class="zone-list mono"></div>
                 </div>
                 <div class="action-row-2" style="margin-top:0;margin-bottom:6px">
                   <button id="btn-add-testpoint" class="btn-hairline mono" style="font-size:12px">Test point</button>

@@ -88,6 +88,8 @@ mod browser {
         tolerance_ratio: Option<f64>,
         r_theta_ja: Option<f64>,
         rated_power_w: Option<f64>,
+        part_number: Option<String>,
+        dnp: Option<bool>,
     }
 
     #[wasm_bindgen]
@@ -832,6 +834,19 @@ mod browser {
             if let Some(rp) = patch.rated_power_w {
                 comp.params.thermal.rated_power_w = rp.max(0.01);
             }
+            if let Some(pn) = patch.part_number {
+                let trimmed = pn.trim();
+                if !trimmed.is_empty() {
+                    comp.part_number = trimmed.to_string();
+                }
+            }
+            if let Some(is_dnp) = patch.dnp {
+                if is_dnp {
+                    comp.metadata.insert("dnp".into(), "true".into());
+                } else {
+                    comp.metadata.remove("dnp");
+                }
+            }
 
             if comp.routes_like(&before) {
                 self.circuit.revision += 1;
@@ -1291,6 +1306,159 @@ mod browser {
             self.circuit.rebuild_nets_from_pins();
             autoroute_board(&mut self.circuit);
             self.simulator.update_circuit(self.circuit.clone());
+            self.mesh_dirty = true;
+            Ok(self.get_circuit_json())
+        }
+
+        /// Connects two pins onto an optional custom net name and optionally commits explicit
+        /// user-placed bend waypoints onto the chosen copper layer, locking that net's copper.
+        pub fn connect_pins_routed_json(
+            &mut self,
+            comp_a: &str,
+            pin_a: &str,
+            comp_b: &str,
+            pin_b: &str,
+            custom_net: &str,
+            waypoints_json: &str,
+            layer_str: &str,
+        ) -> Result<String, JsValue> {
+            if comp_a == comp_b && pin_a == pin_b {
+                return Ok(self.get_circuit_json());
+            }
+            let (net_a, pos_a) = self
+                .circuit
+                .component(comp_a)
+                .and_then(|c| {
+                    let p = c.pins.iter().find(|p| p.name == pin_a)?;
+                    let wp = c.pin_world_position(pin_a)?;
+                    Some((p.net_name.clone(), wp))
+                })
+                .ok_or_else(|| JsValue::from_str("pin A not found"))?;
+            let (net_b, pos_b) = self
+                .circuit
+                .component(comp_b)
+                .and_then(|c| {
+                    let p = c.pins.iter().find(|p| p.name == pin_b)?;
+                    let wp = c.pin_world_position(pin_b)?;
+                    Some((p.net_name.clone(), wp))
+                })
+                .ok_or_else(|| JsValue::from_str("pin B not found"))?;
+
+            let trimmed_custom = custom_net.trim();
+            let target_net = if !trimmed_custom.is_empty() {
+                trimmed_custom.to_string()
+            } else if !net_a.is_empty() && !net_a.starts_with("NC_") {
+                net_a
+            } else if !net_b.is_empty() && !net_b.starts_with("NC_") {
+                net_b
+            } else {
+                format!("NET_{}", self.circuit.nets.len() + 1)
+            };
+
+            let bends: Vec<[f64; 2]> = if waypoints_json.trim().is_empty() {
+                Vec::new()
+            } else {
+                serde_json::from_str(waypoints_json)
+                    .map_err(|e| JsValue::from_str(&e.to_string()))?
+            };
+
+            self.push_undo_internal();
+            if let Some(c) = self.circuit.component_mut(comp_a) {
+                if let Some(p) = c.pins.iter_mut().find(|p| p.name == pin_a) {
+                    p.net_name = target_net.clone();
+                }
+            }
+            if let Some(c) = self.circuit.component_mut(comp_b) {
+                if let Some(p) = c.pins.iter_mut().find(|p| p.name == pin_b) {
+                    p.net_name = target_net.clone();
+                }
+            }
+            self.circuit.rebuild_nets_from_pins();
+
+            if !bends.is_empty() {
+                let layer = match layer_str.trim().to_ascii_lowercase().as_str() {
+                    "inner1" | "l2" => CopperLayer::Inner1,
+                    "inner2" | "l3" => CopperLayer::Inner2,
+                    "bottom" | "l4" => CopperLayer::Bottom,
+                    _ => CopperLayer::Top,
+                };
+                let mut pts = Vec::with_capacity(bends.len() + 2);
+                pts.push(pos_a);
+                for b in bends {
+                    pts.push(Vec2::new(b[0], b[1]));
+                }
+                pts.push(pos_b);
+                self.circuit.traces.push(TraceSegment {
+                    net_name: target_net.clone(),
+                    layer,
+                    width_mm: 0.42,
+                    points_mm: pts,
+                });
+                if !self
+                    .circuit
+                    .routing
+                    .locked_nets
+                    .iter()
+                    .any(|n| n.eq_ignore_ascii_case(&target_net))
+                {
+                    self.circuit.routing.locked_nets.push(target_net);
+                }
+            } else {
+                autoroute_board(&mut self.circuit);
+            }
+            self.circuit.revision += 1;
+            self.simulator.update_circuit(self.circuit.clone());
+            self.mesh_dirty = true;
+            Ok(self.get_circuit_json())
+        }
+
+        /// Edits or rips up an existing trace segment by index (layer move, vertex reshape, or delete).
+        /// Editing geometry or layer locks the trace's net so autoroute preserves the hand-edited copper.
+        pub fn edit_trace_json(
+            &mut self,
+            trace_index: usize,
+            layer_str: &str,
+            points_json: &str,
+            delete_trace: bool,
+        ) -> Result<String, JsValue> {
+            if trace_index >= self.circuit.traces.len() {
+                return Err(JsValue::from_str("trace index out of bounds"));
+            }
+            self.push_undo_internal();
+            if delete_trace {
+                self.circuit.traces.remove(trace_index);
+                self.circuit.revision += 1;
+                self.mesh_dirty = true;
+                return Ok(self.get_circuit_json());
+            }
+            let net_name = self.circuit.traces[trace_index].net_name.clone();
+            if !layer_str.trim().is_empty() {
+                self.circuit.traces[trace_index].layer =
+                    match layer_str.trim().to_ascii_lowercase().as_str() {
+                        "inner1" | "l2" => CopperLayer::Inner1,
+                        "inner2" | "l3" => CopperLayer::Inner2,
+                        "bottom" | "l4" => CopperLayer::Bottom,
+                        _ => CopperLayer::Top,
+                    };
+            }
+            if !points_json.trim().is_empty() {
+                let pts: Vec<[f64; 2]> = serde_json::from_str(points_json)
+                    .map_err(|e| JsValue::from_str(&e.to_string()))?;
+                if pts.len() >= 2 {
+                    self.circuit.traces[trace_index].points_mm =
+                        pts.into_iter().map(|p| Vec2::new(p[0], p[1])).collect();
+                }
+            }
+            if !self
+                .circuit
+                .routing
+                .locked_nets
+                .iter()
+                .any(|n| n.eq_ignore_ascii_case(&net_name))
+            {
+                self.circuit.routing.locked_nets.push(net_name);
+            }
+            self.circuit.revision += 1;
             self.mesh_dirty = true;
             Ok(self.get_circuit_json())
         }
@@ -2905,6 +3073,74 @@ mod browser {
                 thermal_spokes: true,
                 priority: self.circuit.board.zones.len() as u32 + 1,
             });
+            self.mesh_dirty = true;
+            self.get_circuit_json()
+        }
+
+        /// Creates or updates a copper pour zone with configurable net, layer, gap clearance and thermal spokes.
+        pub fn set_copper_zone_json(
+            &mut self,
+            zone_id: &str,
+            net: &str,
+            layer_str: &str,
+            clearance_mm: f64,
+            thermal_spokes: bool,
+        ) -> String {
+            self.push_undo_internal();
+            let layer = match layer_str.trim().to_ascii_lowercase().as_str() {
+                "inner1" | "l2" => CopperLayer::Inner1,
+                "inner2" | "l3" => CopperLayer::Inner2,
+                "bottom" | "l4" => CopperLayer::Bottom,
+                _ => CopperLayer::Top,
+            };
+            let clean_net = if net.trim().is_empty() {
+                "GND".to_string()
+            } else {
+                net.trim().to_string()
+            };
+            let gap = clearance_mm.clamp(0.15, 2.0);
+            if let Some(existing) = self
+                .circuit
+                .board
+                .zones
+                .iter_mut()
+                .find(|z| !zone_id.is_empty() && z.id == zone_id)
+            {
+                existing.net = clean_net;
+                existing.layer = layer;
+                existing.clearance_mm = gap;
+                existing.thermal_spokes = thermal_spokes;
+            } else {
+                let mut idx = 1usize;
+                let id = loop {
+                    let cand = format!("ZONE{idx}");
+                    if !self.circuit.board.zones.iter().any(|z| z.id == cand) {
+                        break cand;
+                    }
+                    idx += 1;
+                };
+                let hw = (self.circuit.board.width_mm * 0.5 - 3.0).max(8.0);
+                let hh = (self.circuit.board.height_mm * 0.5 - 3.0).max(8.0);
+                self.circuit.board.zones.push(CopperZone {
+                    id,
+                    net: clean_net,
+                    layer,
+                    outline: vec![[-hw, -hh], [hw, -hh], [hw, hh], [-hw, hh]],
+                    clearance_mm: gap,
+                    thermal_spokes,
+                    priority: self.circuit.board.zones.len() as u32 + 1,
+                });
+            }
+            self.circuit.revision += 1;
+            self.mesh_dirty = true;
+            self.get_circuit_json()
+        }
+
+        /// Removes a copper pour zone by ID.
+        pub fn remove_copper_zone_json(&mut self, zone_id: &str) -> String {
+            self.push_undo_internal();
+            self.circuit.board.zones.retain(|z| z.id != zone_id);
+            self.circuit.revision += 1;
             self.mesh_dirty = true;
             self.get_circuit_json()
         }

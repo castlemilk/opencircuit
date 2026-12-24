@@ -59,7 +59,7 @@ const missingIds = [...new Set([...appJs.matchAll(/getElementById\("([^"]+)"\)/g
 assert.deepEqual(missingIds, [], `Missing DOM IDs referenced in web/app.js: ${missingIds.join(", ")}`);
 
 // 3. Static HTML local asset link check
-const routePrefixes = ["/api/", "/studio", "/landing", "/docs", "/mcp", "/spec", "/components", "/download", "/library", "/product", "/blog", "/rss.xml"];
+const routePrefixes = ["/api/", "/studio", "/landing", "/docs", "/mcp", "/spec", "/components", "/download", "/library", "/product", "/blog", "/rss.xml", "/manifest.webmanifest"];
 for (const htmlFile of fs.readdirSync(WEB_DIR).filter((f) => f.endsWith(".html"))) {
   const html = fs.readFileSync(path.join(WEB_DIR, htmlFile), "utf8");
   for (const m of html.matchAll(/(?:src|href)="(\.?\/[^"#?]+)"/g)) {

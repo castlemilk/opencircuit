@@ -1,6 +1,6 @@
 ---
 title: "Portability without lock-in: 13 open formats from one pad list."
-seo_title: "PCB Portability Without Lock-In: KiCad 8/9, SPICE, Gerber, STEP & IPC-2581 | OpenCircuit"
+seo_title: "PCB Portability: KiCad 8/9, SPICE, Gerber & STEP | OpenCircuit"
 slug: "portability-without-lock-in-kicad-spice-gerber-step-and-ipc-2581"
 date: "2026-12-24"
 category: "Fabrication"

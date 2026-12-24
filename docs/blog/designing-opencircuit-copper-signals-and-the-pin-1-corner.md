@@ -1,6 +1,6 @@
 ---
 title: "Designing OpenCircuit: copper signals and the pin 1 corner."
-seo_title: "Designing OpenCircuit: Single-Source Tokens for Web & Native Rust egui | OpenCircuit"
+seo_title: "Designing OpenCircuit: Tokens for Web & Rust egui | OpenCircuit"
 slug: "designing-opencircuit-copper-signals-and-the-pin-1-corner"
 date: "2026-12-24"
 category: "Design"

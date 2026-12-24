@@ -1,6 +1,6 @@
 ---
 title: "Inside the OpenCircuit spec: three schemas, one board."
-seo_title: "Inside the OpenCircuit Spec: YAML DSL, RFC-8785 Canonical IR & ocspec v2 | OpenCircuit"
+seo_title: "OpenCircuit Spec: YAML DSL, Canonical IR & ocspec v2 | OpenCircuit"
 slug: "inside-the-opencircuit-spec-three-schemas-one-board"
 date: "2026-12-24"
 category: "Spec"

@@ -6,17 +6,24 @@
   <title>OpenCircuit — Circuit Boards Written Down</title>
   <meta name="claude:search" content="Landing page for OpenCircuit, an open source tool for designing circuit boards from one text file. Shows a ray traced board whose traces and lamps run live, the board coming apart into its layers, a live scope, Gerber plots, agent tools and export formats. Near black and white with metal colours for copper layers." />
   <meta name="description" content="OpenCircuit is an open source tool to define, edit, simulate and export circuit boards from one text file, in the browser, on the desktop, in code or through an agent." />
+  <meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1" />
   <link rel="canonical" href="https://opencircuit.beneb.systems/" />
+  <link rel="manifest" href="/manifest.webmanifest" />
   <link rel="alternate" type="application/rss+xml" title="OpenCircuit Engineering Blog" href="/rss.xml" />
   <meta property="og:type" content="website" />
   <meta property="og:site_name" content="OpenCircuit" />
   <meta property="og:title" content="OpenCircuit — Circuit Boards Written Down" />
   <meta property="og:description" content="Define, edit, simulate, and export circuit boards from one text file — in the browser, on the desktop, in code, or through an AI agent." />
   <meta property="og:url" content="https://opencircuit.beneb.systems/" />
+  <meta property="og:image" content="https://opencircuit.beneb.systems/og/cover-why-written-down.webp" />
+  <meta property="og:image:width" content="1280" />
+  <meta property="og:image:height" content="720" />
+  <meta property="og:image:alt" content="Six-channel sense and drive PCB rendered in OpenCircuit Studio PBR mode" />
   <meta name="twitter:card" content="summary_large_image" />
   <meta name="twitter:title" content="OpenCircuit — Circuit Boards Written Down" />
   <meta name="twitter:description" content="Open source Rust/WebGPU PCB studio, MNA simulator, 13-format exporter, and 26-tool MCP server." />
-  <script type="application/ld+json">{"@context":"https://schema.org","@type":"SoftwareApplication","name":"OpenCircuit","applicationCategory":"DesignApplication","operatingSystem":"macOS, Linux, Windows, Web","softwareVersion":"0.10.0","url":"https://opencircuit.beneb.systems/","license":"https://opensource.org/licenses/MIT","offers":{"@type":"Offer","price":"0","priceCurrency":"USD"}}</script>
+  <meta name="twitter:image" content="https://opencircuit.beneb.systems/og/cover-why-written-down.webp" />
+  <script type="application/ld+json">{"@context":"https://schema.org","@graph":[{"@type":"Organization","@id":"https://opencircuit.beneb.systems/#org","name":"OpenCircuit","url":"https://opencircuit.beneb.systems/","sameAs":["https://github.com/castlemilk/opencircuit"]},{"@type":"WebSite","@id":"https://opencircuit.beneb.systems/#website","name":"OpenCircuit","url":"https://opencircuit.beneb.systems/","publisher":{"@id":"https://opencircuit.beneb.systems/#org"}},{"@type":"SoftwareApplication","name":"OpenCircuit","applicationCategory":"DesignApplication","operatingSystem":"macOS, Linux, Windows, Web","softwareVersion":"0.10.0","url":"https://opencircuit.beneb.systems/","downloadUrl":"https://opencircuit.beneb.systems/studio-features","image":"https://opencircuit.beneb.systems/og/cover-why-written-down.webp","license":"https://opensource.org/licenses/MIT","offers":{"@type":"Offer","price":"0","priceCurrency":"USD"}},{"@type":"FAQPage","mainEntity":[{"@type":"Question","name":"What is OpenCircuit?","acceptedAnswer":{"@type":"Answer","text":"OpenCircuit is an open-source, text-first PCB design and MNA circuit simulation platform built in Rust and WebGPU. One .oc.yaml file compiles into a live 3D/2D studio, nonlinear simulator, copper/drill audits, and 13 fabrication and CAD export formats."}},{"@type":"Question","name":"Which formats can OpenCircuit import and export?","acceptedAnswer":{"@type":"Answer","text":"OpenCircuit exports 13 open formats from one canonical pad and copper model: RS-274X Gerber + split PTH/NPTH Excellon drills, IPC-2581 Rev B, KiCad 8/9 (.kicad_sch and .kicad_pcb), SPICE .cir and .SUBCKT, STEP AP214, 3-page PDF print packs, offline Interactive HTML BOM, ISO-7200 SVGs, BOM CSV, CPL, and RFC-8785 Canonical v2 JSON."}},{"@type":"Question","name":"Does OpenCircuit support AI agents via MCP?","acceptedAnswer":{"@type":"Answer","text":"Yes. opencircuit-engine mcp implements Model Context Protocol 2025-03-26 with 26 native Rust EDA tools for Claude Code, Cursor, and Streamable HTTP agents with real MNA physics, clearance-aware autorouting, copper audits, and structural ECO diffs."}}]}]}</script>
   <meta name="theme-color" content="#060607" />
   <link rel="icon" href="./assets/brand/opencircuit-mark.svg" type="image/svg+xml" />
   <link rel="preload" href="./design/fonts/hubot-sans.woff2" as="font" type="font/woff2" crossorigin />

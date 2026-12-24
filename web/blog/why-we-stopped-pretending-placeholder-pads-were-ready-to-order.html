@@ -3,15 +3,18 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Real KiCad 7 Land Patterns, Maze Autorouting &amp; Copper Audits in Rust | OpenCircuit</title>
-  <meta name="description" content="A look inside the hardest engineering upgrade before v0.10.0: replacing synthetic pads, naive routing, and unclipped pours with real KiCad 7 footprints, a clearance-aware maze router, and net-by-net copper and drill verification." />
+  <title>KiCad 7 Land Patterns, Maze Routing &amp; Copper Audits | OpenCircuit</title>
+  <meta name="description" content="How we replaced placeholder pads, naive routing, and unclipped pours with real KiCad 7 land patterns, a clearance-aware maze router, and net-by-net copper audits." />
   <meta name="keywords" content="PCB DRC copper audit, KiCad 7 footprint geometry, maze autorouter Rust, Excellon PTH NPTH drills, Gerber fabrication verification, thermal spokes copper pour" />
+  <meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1" />
+  <meta name="theme-color" content="#060607" />
   <link rel="canonical" href="https://opencircuit.beneb.systems/blog/why-we-stopped-pretending-placeholder-pads-were-ready-to-order" />
+  <link rel="manifest" href="/manifest.webmanifest" />
   <link rel="alternate" type="application/rss+xml" title="OpenCircuit Engineering Blog" href="/rss.xml" />
   <meta property="og:type" content="article" />
   <meta property="og:site_name" content="OpenCircuit" />
-  <meta property="og:title" content="Real KiCad 7 Land Patterns, Maze Autorouting &amp; Copper Audits in Rust | OpenCircuit" />
-  <meta property="og:description" content="A look inside the hardest engineering upgrade before v0.10.0: replacing synthetic pads, naive routing, and unclipped pours with real KiCad 7 footprints, a clearance-aware maze router, and net-by-net copper and drill verification." />
+  <meta property="og:title" content="KiCad 7 Land Patterns, Maze Routing &amp; Copper Audits | OpenCircuit" />
+  <meta property="og:description" content="How we replaced placeholder pads, naive routing, and unclipped pours with real KiCad 7 land patterns, a clearance-aware maze router, and net-by-net copper audits." />
   <meta property="og:url" content="https://opencircuit.beneb.systems/blog/why-we-stopped-pretending-placeholder-pads-were-ready-to-order" />
   <meta property="og:image" content="https://opencircuit.beneb.systems/og/cover-fabrication-pads.webp" />
   <meta property="og:image:alt" content="Six-channel sense and drive PCB in X-Ray Copper view showing bare pads, drill vias, and clearance-checked traces" />
@@ -19,14 +22,15 @@
   <meta property="article:published_time" content="2026-12-24" />
   <meta property="article:section" content="Fabrication" />
   <meta name="twitter:card" content="summary_large_image" />
-  <meta name="twitter:title" content="Real KiCad 7 Land Patterns, Maze Autorouting &amp; Copper Audits in Rust | OpenCircuit" />
-  <meta name="twitter:description" content="A look inside the hardest engineering upgrade before v0.10.0: replacing synthetic pads, naive routing, and unclipped pours with real KiCad 7 footprints, a clearance-aware maze router, and net-by-net copper and drill verification." />
+  <meta name="twitter:title" content="KiCad 7 Land Patterns, Maze Routing &amp; Copper Audits | OpenCircuit" />
+  <meta name="twitter:description" content="How we replaced placeholder pads, naive routing, and unclipped pours with real KiCad 7 land patterns, a clearance-aware maze router, and net-by-net copper audits." />
   <link rel="icon" type="image/svg+xml" href="../assets/brand/opencircuit-mark.svg" />
+  <link rel="preload" href="../design/fonts/hubot-sans.woff2" as="font" type="font/woff2" crossorigin />
   <link rel="stylesheet" href="../site/site.css" />
   <link rel="stylesheet" href="../site/pages.css" />
   <link rel="stylesheet" href="../site/blog.css" />
   <link rel="stylesheet" href="../site/mdx.css" />
-  <script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","headline":"Why we stopped pretending placeholder pads were ready to order.","description":"A look inside the hardest engineering upgrade before v0.10.0: replacing synthetic pads, naive routing, and unclipped pours with real KiCad 7 footprints, a clearance-aware maze router, and net-by-net copper and drill verification.","datePublished":"2026-12-24","dateModified":"2026-12-24","keywords":"PCB DRC copper audit, KiCad 7 footprint geometry, maze autorouter Rust, Excellon PTH NPTH drills, Gerber fabrication verification, thermal spokes copper pour","mainEntityOfPage":"https://opencircuit.beneb.systems/blog/why-we-stopped-pretending-placeholder-pads-were-ready-to-order","image":"https://opencircuit.beneb.systems/og/cover-fabrication-pads.webp","author":{"@type":"Organization","name":"OpenCircuit"},"publisher":{"@type":"Organization","name":"OpenCircuit","url":"https://opencircuit.beneb.systems"}}</script>
+  <script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","headline":"Why we stopped pretending placeholder pads were ready to order.","description":"How we replaced placeholder pads, naive routing, and unclipped pours with real KiCad 7 land patterns, a clearance-aware maze router, and net-by-net copper audits.","datePublished":"2026-12-24","dateModified":"2026-12-24","keywords":"PCB DRC copper audit, KiCad 7 footprint geometry, maze autorouter Rust, Excellon PTH NPTH drills, Gerber fabrication verification, thermal spokes copper pour","mainEntityOfPage":"https://opencircuit.beneb.systems/blog/why-we-stopped-pretending-placeholder-pads-were-ready-to-order","image":"https://opencircuit.beneb.systems/og/cover-fabrication-pads.webp","author":{"@type":"Organization","name":"OpenCircuit"},"publisher":{"@type":"Organization","name":"OpenCircuit","url":"https://opencircuit.beneb.systems"}}</script>
   <script type="application/ld+json">{"@context":"https://schema.org","@type":"BreadcrumbList","itemListElement":[{"@type":"ListItem","position":1,"name":"Home","item":"https://opencircuit.beneb.systems/"},{"@type":"ListItem","position":2,"name":"Blog","item":"https://opencircuit.beneb.systems/blog"},{"@type":"ListItem","position":3,"name":"Why we stopped pretending placeholder pads were ready to order.","item":"https://opencircuit.beneb.systems/blog/why-we-stopped-pretending-placeholder-pads-were-ready-to-order"}]}</script>
 </head>
 <body>
@@ -51,7 +55,7 @@
     <header class="post-head">
       <div class="blog-meta"><span class="blog-cat">Fabrication</span><time datetime="2026-12-24">2026-12-24</time><span>6 min read</span></div>
       <h1>Why we stopped pretending placeholder pads were ready to order.</h1>
-      <p class="lead">A look inside the hardest engineering upgrade before v0.10.0: replacing synthetic pads, naive routing, and unclipped pours with real KiCad 7 footprints, a clearance-aware maze router, and net-by-net copper and drill verification.</p>
+      <p class="lead">How we replaced placeholder pads, naive routing, and unclipped pours with real KiCad 7 land patterns, a clearance-aware maze router, and net-by-net copper audits.</p>
       <figure class="post-hero-media">
         <img src="../site/blog-media/cover-fabrication-pads.webp" alt="Six-channel sense and drive PCB in X-Ray Copper view showing bare pads, drill vias, and clearance-checked traces" width="1280" height="720" loading="eager" decoding="async" />
         <figcaption class="post-hero-caption"><span>X-Ray Copper view of six-channel-sense-drive.oc.yaml: real KiCad 7 land patterns, per-tool drill rings, and obstacle-aware traces.</span><span>Rendered by opencircuit-engine (XrayCopper)</span></figcaption>

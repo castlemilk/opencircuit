@@ -1,6 +1,6 @@
 ---
 title: "Giving AI agents a real physics and DRC loop with MCP."
-seo_title: "AI PCB Design with MCP: 26 Native Rust EDA Tools for Claude Code & Cursor | OpenCircuit"
+seo_title: "AI PCB Design with MCP: 26 Rust EDA Tools | OpenCircuit"
 slug: "giving-ai-agents-a-real-physics-and-drc-loop-with-mcp"
 date: "2026-12-24"
 category: "Agents"

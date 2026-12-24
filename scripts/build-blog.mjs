@@ -331,17 +331,23 @@ export function buildBlog() {
   <title>Engineering Blog — Circuits as Code, Spec, Portability &amp; Design | OpenCircuit</title>
   <meta name="description" content="Technical essays from the OpenCircuit team: why circuit boards should be written down, the journey to v0.10.0, three versioned schemas, 13-format portability, design tokens, and 26-tool MCP agents." />
   <meta name="keywords" content="OpenCircuit blog, circuits as code, open source EDA, Rust PCB engine, KiCad interchange, hardware design IR, MCP server PCB" />
+  <meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1" />
+  <meta name="theme-color" content="#060607" />
   <link rel="canonical" href="${SITE_ORIGIN}/blog" />
+  <link rel="manifest" href="/manifest.webmanifest" />
   <link rel="alternate" type="application/rss+xml" title="OpenCircuit Engineering Blog" href="/rss.xml" />
   <meta property="og:type" content="website" />
   <meta property="og:site_name" content="OpenCircuit" />
   <meta property="og:title" content="OpenCircuit Engineering Blog" />
   <meta property="og:description" content="Technical essays on circuits as code, real KiCad 7 land patterns, open hardware specs, CAD design systems, and closed-loop MCP agents." />
   <meta property="og:url" content="${SITE_ORIGIN}/blog" />
+  <meta property="og:image" content="${SITE_ORIGIN}/og/cover-why-written-down.webp" />
   <meta name="twitter:card" content="summary_large_image" />
   <meta name="twitter:title" content="OpenCircuit Engineering Blog" />
   <meta name="twitter:description" content="Technical essays on circuits as code, Rust MNA simulation, portability, design principles, and MCP hardware agents." />
+  <meta name="twitter:image" content="${SITE_ORIGIN}/og/cover-why-written-down.webp" />
   <link rel="icon" type="image/svg+xml" href="./assets/brand/opencircuit-mark.svg" />
+  <link rel="preload" href="./design/fonts/hubot-sans.woff2" as="font" type="font/woff2" crossorigin />
   <link rel="stylesheet" href="./site/site.css" />
   <link rel="stylesheet" href="./site/pages.css" />
   <link rel="stylesheet" href="./site/blog.css" />
@@ -435,7 +441,10 @@ ${renderFooter("./")}
   <title>${esc(p.seoTitle)}</title>
   <meta name="description" content="${esc(p.summary)}" />
   <meta name="keywords" content="${esc(p.keywords)}" />
+  <meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1" />
+  <meta name="theme-color" content="#060607" />
   <link rel="canonical" href="${SITE_ORIGIN}/blog/${p.slug}" />
+  <link rel="manifest" href="/manifest.webmanifest" />
   <link rel="alternate" type="application/rss+xml" title="OpenCircuit Engineering Blog" href="/rss.xml" />
   <meta property="og:type" content="article" />
   <meta property="og:site_name" content="OpenCircuit" />
@@ -449,6 +458,7 @@ ${renderFooter("./")}
   <meta name="twitter:title" content="${esc(p.seoTitle)}" />
   <meta name="twitter:description" content="${esc(p.summary)}" />
   <link rel="icon" type="image/svg+xml" href="../assets/brand/opencircuit-mark.svg" />
+  <link rel="preload" href="../design/fonts/hubot-sans.woff2" as="font" type="font/woff2" crossorigin />
   <link rel="stylesheet" href="../site/site.css" />
   <link rel="stylesheet" href="../site/pages.css" />
   <link rel="stylesheet" href="../site/blog.css" />

@@ -1,11 +1,11 @@
 ---
 title: "Why we stopped pretending placeholder pads were ready to order."
-seo_title: "Real KiCad 7 Land Patterns, Maze Autorouting & Copper Audits in Rust | OpenCircuit"
+seo_title: "KiCad 7 Land Patterns, Maze Routing & Copper Audits | OpenCircuit"
 slug: "why-we-stopped-pretending-placeholder-pads-were-ready-to-order"
 date: "2026-12-24"
 category: "Fabrication"
 reading_time: "6 min read"
-summary: "A look inside the hardest engineering upgrade before v0.10.0: replacing synthetic pads, naive routing, and unclipped pours with real KiCad 7 footprints, a clearance-aware maze router, and net-by-net copper and drill verification."
+summary: "How we replaced placeholder pads, naive routing, and unclipped pours with real KiCad 7 land patterns, a clearance-aware maze router, and net-by-net copper audits."
 keywords: "PCB DRC copper audit, KiCad 7 footprint geometry, maze autorouter Rust, Excellon PTH NPTH drills, Gerber fabrication verification, thermal spokes copper pour"
 cover: "cover-fabrication-pads.webp"
 cover_alt: "Six-channel sense and drive PCB in X-Ray Copper view showing bare pads, drill vias, and clearance-checked traces"

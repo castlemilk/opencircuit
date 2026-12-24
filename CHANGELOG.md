@@ -12,6 +12,25 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ---
 
+## [0.10.0] — 2026-12-24
+
+First full **`v0.10.0`** minor release graduating the `0.10.0-beta.1` fabrication-geometry, multi-board system, 13-format export, Hardware ECO Diff, and unified design-system milestone with cross-platform native installers and CLI/Desktop polish.
+
+### Added — Cross-Platform Native Packaging & Verified Installers
+- **Native installers & reproducible packager (`scripts/package-release.sh`, `scripts/install.sh`, `scripts/install.ps1`)**:
+  - **macOS Apple Silicon (`arm64`) & Intel (`x64`)**: drag-and-drop `OpenCircuit.app` `.dmg` disk images (with `.icns` app icon, `/Applications` symlink, and ad-hoc codesign) plus portable CLI/server `.tar.gz` archives.
+  - **Linux `x86_64` & `arm64`**: zero-dependency `.tar.gz` bundles including `opencircuit.desktop` launcher and `install-local.sh`.
+  - **Windows `x86_64`**: portable `.zip` bundle (`opencircuit-desktop.exe`, `opencircuit-engine.exe`, `opencircuit-server.exe`) plus SHA-256-verifying PowerShell installer (`PATH` + Start Menu shortcut).
+- **Cuttlefish-only cross-platform release workflow (`.github/workflows/release.yml`)**: builds Linux ARM64, Linux x86_64, and Windows x86_64 packages on `[self-hosted, cuttlefish, isolated, linux]` rigs and attaches unified `SHA256SUMS.txt`.
+- **CLI & Gateway version introspection**: added `--version` to `opencircuit-engine` (`clap`), `-version` and `/healthz` `"version"` reporting to `opencircuit-server` (stamped via `-ldflags` during release packaging).
+
+### Polished — Unified Design System Across Web Studio, Public Site & Native Desktop
+- Aligned the Desktop Studio `Compare` (`EcoDiff`) state badges with the `web/design/tokens.json` signal-color rules (`INK` / `INK_2` / `CAUTION` instead of layer metals), keeping `node scripts/design-tokens.mjs --check` at zero stray colors across all 67 web files and the native Rust Desktop app.
+- Upgraded `/studio-features` (`web/studio.html`, `web/site/studio.js`) with OS auto-detection, direct download links for macOS/Linux/Windows, copyable SHA-256-verified one-liner install commands, and `SHA256SUMS.txt`.
+- Ignored local `.wrangler/` deploy cache in `.gitignore`.
+
+---
+
 ## [0.10.0-beta.1] — 2026-12-24 (Pre-Release)
 
 Major stabilization, fabrication-grade geometry, interchange, multi-board systems, ECO diffing, and unified design-system milestone across the Rust core, Browser & Desktop Studios, 26-tool MCP server, Connect-Go gateway, and TypeScript / Python / Go SDKs.

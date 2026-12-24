@@ -14,7 +14,7 @@
   const stageTitle = document.getElementById("st-stage-title");
   const stageNote = document.getElementById("st-stage-note");
 
-  const VERSION = "0.10.0-beta.1";
+  const VERSION = "0.10.0";
   const REL_BASE = `https://github.com/castlemilk/opencircuit/releases/download/v${VERSION}`;
 
   const OS_CONFIGS = {

@@ -1,6 +1,6 @@
 {
-  "release_version": "0.10.0-beta.1",
-  "channel": "prerelease",
+  "release_version": "0.10.0",
+  "channel": "pre-1.0",
   "generated_at": "2026-12-24",
   "policy": "specs/VERSIONING.md",
   "specs": {

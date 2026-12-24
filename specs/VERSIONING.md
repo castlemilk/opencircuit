@@ -6,7 +6,7 @@ OpenCircuit maintains **three independently versioned, machine-verifiable specif
 
 ---
 
-## Current Published Spec Channels (`v0.10.0-beta.1`)
+## Current Published Spec Channels (`v0.10.0`)
 
 | Specification | Identifier | Current Channel | Status | Purpose | Schema |
 |---|---|---|---|---|---|

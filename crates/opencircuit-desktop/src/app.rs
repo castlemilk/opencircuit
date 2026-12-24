@@ -652,8 +652,8 @@ impl OpenCircuitApp {
         };
         let full = compute_full_eco_diff(&base_ref, &self.circuit);
         let (badge_txt, badge_col) = match full.impact_class.as_str() {
-            "IDENTICAL" => ("The same", VERDIGRIS),
-            "LAYOUT_OR_METADATA_ONLY" => ("Layout only", COBALT),
+            "IDENTICAL" => ("The same", INK),
+            "LAYOUT_OR_METADATA_ONLY" => ("Layout only", INK_2),
             _ => ("Circuit changed", CAUTION),
         };
         ui.horizontal_wrapped(|ui| {
@@ -705,7 +705,7 @@ impl OpenCircuitApp {
                     ui.label(
                         RichText::new("No differences against the chosen baseline.")
                             .size(TEXT_SMALL)
-                            .color(VERDIGRIS),
+                            .color(INK_2),
                     );
                 }
                 for ch in &full.eco.changes {

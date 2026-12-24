@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"flag"
+	"fmt"
 	"log"
 	"net/http"
 	"os"
@@ -19,7 +20,10 @@ import (
 	"golang.org/x/net/http2/h2c"
 )
 
+var serverVersion = "0.10.0"
+
 func main() {
+	showVersion := flag.Bool("version", false, "Print opencircuit-server version and exit")
 	listenAddr := flag.String("addr", envOr("OPENCIRCUIT_ADDR", "127.0.0.1:8080"), "Connect-Go HTTP/2 listen address")
 	engineURL := flag.String("engine", envOr("OPENCIRCUIT_ENGINE_URL", "http://127.0.0.1:50051"), "Rust opencircuit-engine gRPC address")
 	storageDriver := flag.String("storage-driver", envOr("OPENCIRCUIT_STORAGE_DRIVER", "sqlite"), "Project storage backend driver: sqlite | disk | cloud")
@@ -28,6 +32,10 @@ func main() {
 	cloudToken := flag.String("cloud-token", envOr("OPENCIRCUIT_CLOUD_TOKEN", ""), "Optional Bearer token for cloud storage sync")
 	cloudNamespace := flag.String("cloud-namespace", envOr("OPENCIRCUIT_CLOUD_NAMESPACE", ""), "Optional workspace / team namespace header for cloud storage")
 	flag.Parse()
+	if *showVersion {
+		fmt.Printf("opencircuit-server %s\n", serverVersion)
+		return
+	}
 
 	bridge := api.NewEngineBridge(*engineURL)
 
@@ -76,6 +84,7 @@ func main() {
 		_ = json.NewEncoder(w).Encode(map[string]any{
 			"status":     "ok",
 			"service":    "opencircuit-connect-gateway",
+			"version":    serverVersion,
 			"engine_url": *engineURL,
 			"projects":   "/api/v1/projects",
 			"storage":    storageCaps,

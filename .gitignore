@@ -42,3 +42,6 @@ skills-lock.json
 
 # Local persisted Studio workspace projects
 .opencircuit/
+
+# Local Cloudflare Wrangler deploy cache
+.wrangler/

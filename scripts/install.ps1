@@ -4,7 +4,7 @@
 $ErrorActionPreference = "Stop"
 
 $Repo = "castlemilk/opencircuit"
-$Version = if ($env:OPENCIRCUIT_VERSION) { $env:OPENCIRCUIT_VERSION.TrimStart("v") } else { "0.10.0-beta.1" }
+$Version = if ($env:OPENCIRCUIT_VERSION) { $env:OPENCIRCUIT_VERSION.TrimStart("v") } else { "0.10.0" }
 $Tag = "v$Version"
 $Archive = "opencircuit-v$Version-windows-x64.zip"
 $BaseUrl = "https://github.com/$Repo/releases/download/$Tag"

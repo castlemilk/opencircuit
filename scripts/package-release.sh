@@ -54,7 +54,7 @@ fi
 # 2. Build Connect-Go gateway binary (pure Go, CGO_ENABLED=0)
 SERVER_BIN="${STAGE}/opencircuit-server${EXE}"
 (cd server && CGO_ENABLED=0 GOOS="$GOOS_VAL" GOARCH="$GOARCH_VAL" \
-  go build -trimpath -ldflags="-s -w" -o "$SERVER_BIN" ./cmd/opencircuit-server)
+  go build -trimpath -ldflags="-s -w -X main.serverVersion=${VER}" -o "$SERVER_BIN" ./cmd/opencircuit-server)
 
 # 3. Assemble portable archive directory
 PKG_DIR="${STAGE}/${PREFIX}"

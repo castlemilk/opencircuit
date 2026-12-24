@@ -23,6 +23,7 @@ use tracing::info;
 #[derive(Parser)]
 #[command(
     name = "opencircuit-engine",
+    version,
     about = "OpenCircuit Rust Core Engine Daemon & CLI (Simulation + Stylized wgpu Renderer)"
 )]
 struct Cli {

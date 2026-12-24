@@ -1,0 +1,222 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Hardware CI for PCBs: Automated MNA, DRC &amp; ECO Diffs | OpenCircuit</title>
+  <meta name="description" content="How to run deterministic PCB continuous integration on every pull request: nonlinear MNA assertions, copper/drill readback audits, dual-hash ECO diff summaries, and 47-file release ZIPs." />
+  <meta name="keywords" content="hardware CI PCB, automated DRC CI, PCB git diff pull request, Cuttlefish CI hardware, deterministic Gerber build, OpenCircuit CLI" />
+  <meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1" />
+  <meta name="theme-color" content="#060607" />
+  <link rel="canonical" href="https://opencircuit.beneb.systems/blog/hardware-ci-mna-drc-copper-audits-and-eco-diffs" />
+  <link rel="manifest" href="/manifest.webmanifest" />
+  <link rel="alternate" type="application/rss+xml" title="OpenCircuit Engineering Blog" href="/rss.xml" />
+  <meta property="og:type" content="article" />
+  <meta property="og:site_name" content="OpenCircuit" />
+  <meta property="og:title" content="Hardware CI for PCBs: Automated MNA, DRC &amp; ECO Diffs | OpenCircuit" />
+  <meta property="og:description" content="How to run deterministic PCB continuous integration on every pull request: nonlinear MNA assertions, copper/drill readback audits, dual-hash ECO diff summaries, and 47-file release ZIPs." />
+  <meta property="og:url" content="https://opencircuit.beneb.systems/blog/hardware-ci-mna-drc-copper-audits-and-eco-diffs" />
+  <meta property="og:image" content="https://opencircuit.beneb.systems/og/cover-mcp-agents.webp" />
+  <meta property="og:image:alt" content="Four spring-loaded test probes contacting gold ENIG testpoints on a matte-black 4-layer PCB" />
+  <meta name="twitter:image" content="https://opencircuit.beneb.systems/og/cover-mcp-agents.webp" />
+  <meta property="article:published_time" content="2026-12-24" />
+  <meta property="article:section" content="Guide" />
+  <meta name="twitter:card" content="summary_large_image" />
+  <meta name="twitter:title" content="Hardware CI for PCBs: Automated MNA, DRC &amp; ECO Diffs | OpenCircuit" />
+  <meta name="twitter:description" content="How to run deterministic PCB continuous integration on every pull request: nonlinear MNA assertions, copper/drill readback audits, dual-hash ECO diff summaries, and 47-file release ZIPs." />
+  <link rel="icon" type="image/svg+xml" href="../assets/brand/opencircuit-mark.svg" />
+  <link rel="preload" href="../design/fonts/hubot-sans.woff2" as="font" type="font/woff2" crossorigin />
+  <link rel="stylesheet" href="../site/site.css" />
+  <link rel="stylesheet" href="../site/pages.css" />
+  <link rel="stylesheet" href="../site/blog.css" />
+  <link rel="stylesheet" href="../site/mdx.css" />
+  <script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","headline":"Hardware CI in 60 seconds: MNA, DRC, copper audits & ECO diffs.","description":"How to run deterministic PCB continuous integration on every pull request: nonlinear MNA assertions, copper/drill readback audits, dual-hash ECO diff summaries, and 47-file release ZIPs.","datePublished":"2026-12-24","dateModified":"2026-12-24","keywords":"hardware CI PCB, automated DRC CI, PCB git diff pull request, Cuttlefish CI hardware, deterministic Gerber build, OpenCircuit CLI","mainEntityOfPage":"https://opencircuit.beneb.systems/blog/hardware-ci-mna-drc-copper-audits-and-eco-diffs","image":"https://opencircuit.beneb.systems/og/cover-mcp-agents.webp","author":{"@type":"Organization","name":"OpenCircuit"},"publisher":{"@type":"Organization","name":"OpenCircuit","url":"https://opencircuit.beneb.systems"}}</script>
+  <script type="application/ld+json">{"@context":"https://schema.org","@type":"BreadcrumbList","itemListElement":[{"@type":"ListItem","position":1,"name":"Home","item":"https://opencircuit.beneb.systems/"},{"@type":"ListItem","position":2,"name":"Blog","item":"https://opencircuit.beneb.systems/blog"},{"@type":"ListItem","position":3,"name":"Hardware CI in 60 seconds: MNA, DRC, copper audits & ECO diffs.","item":"https://opencircuit.beneb.systems/blog/hardware-ci-mna-drc-copper-audits-and-eco-diffs"}]}</script>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
+  <symbol id="mark" viewBox="3 4 60 56"><path fill="currentColor" d="M58 24.5V21.2L42.8 6H21.2L6 21.2v21.6L21.2 58h21.6L58 42.8v-3.3h-8L39.5 50h-15L14 39.5v-15L24.5 14h15L50 24.5z"/><circle class="dot" fill="currentColor" cx="54" cy="32" r="5.6"/><path class="bar" fill="currentColor" d="M50 24h8v16h-8z"/></symbol>
+</defs></svg>
+<header class="menubar" id="top"><i class="mb-plate"></i><div class="mb-run" aria-hidden="true"><i></i><b></b></div>
+  <div class="mb-in">
+    <a class="brand" href="../landing.html" aria-label="OpenCircuit home"><svg class="mark" viewBox="3 4 60 56" aria-hidden="true"><path fill="currentColor" d="M58 24.5V21.2L42.8 6H21.2L6 21.2v21.6L21.2 58h21.6L58 42.8v-3.3h-8L39.5 50h-15L14 39.5v-15L24.5 14h15L50 24.5z"/><circle class="dot" fill="currentColor" cx="54" cy="32" r="5.6"/><path class="bar" fill="currentColor" d="M50 24h8v16h-8z"/></svg><span>opencircuit</span></a>
+    <nav aria-label="Main"><ul>
+      <li><a href="../studio.html" data-panel="studio"><span class="mb-word">Studio</span><svg class="mb-i mb-turn" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 6l4 4 4-4"/></svg></a></li><li><a href="../spec.html" data-panel="spec"><span class="mb-word">Spec</span><svg class="mb-i mb-turn" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 6l4 4 4-4"/></svg></a></li><li><a href="../components.html"><span class="mb-word">Parts</span></a></li><li><a href="../mcp.html"><span class="mb-word">Agents</span></a></li><li><a href="../docs.html" data-panel="docs"><span class="mb-word">Docs</span><svg class="mb-i mb-turn" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 6l4 4 4-4"/></svg></a></li><li><a href="../blog.html" aria-current="page"><span class="mb-word">Blog</span></a></li><li><a class="mb-away" href="https://github.com/castlemilk/opencircuit"><span class="mb-word">GitHub</span><svg class="mb-i" viewBox="0 0 16 16" aria-hidden="true"><path d="M4.5 11.5l7-7M6 4.5h5.5V10"/></svg></a></li>
+    </ul></nav>
+    <a class="mb-go" href="../index.html"><span>Open <span class="mb-long">the </span>studio</span><svg class="mb-i" viewBox="0 0 16 16" aria-hidden="true"><path d="M4.5 11.5l7-7M6 4.5h5.5V10"/></svg></a>
+    <button class="mb-toggle" type="button" aria-label="Menu" aria-expanded="false"><i></i></button>
+  </div>
+</header>
+<main class="blog-main">
+  <div class="wrap">
+    <nav class="post-crumb" aria-label="Breadcrumb">
+      <a href="../landing.html">Home</a><span>/</span><a href="../blog.html">Blog</a><span>/</span><span>Guide</span>
+    </nav>
+    <header class="post-head">
+      <div class="blog-meta"><span class="blog-cat">Guide</span><time datetime="2026-12-24">2026-12-24</time><span>5 min read</span></div>
+      <h1>Hardware CI in 60 seconds: MNA, DRC, copper audits &amp; ECO diffs.</h1>
+      <p class="lead">How to run deterministic PCB continuous integration on every pull request: nonlinear MNA assertions, copper/drill readback audits, dual-hash ECO diff summaries, and 47-file release ZIPs.</p>
+      <figure class="post-hero-media">
+        <img src="../site/blog-media/cover-mcp-agents.webp" alt="Four spring-loaded test probes contacting gold ENIG testpoints on a matte-black 4-layer PCB" width="1280" height="720" loading="eager" decoding="async" />
+        <figcaption class="post-hero-caption"><span>Every commit runs MNA simulation, clearance DRC, copper/drill readback, and structural ECO diff.</span><span>OpenCircuit editorial plate</span></figcaption>
+      </figure>
+    </header>
+
+    <details class="oc-mobile-toc">
+      <summary>On this page (2 sections)</summary>
+      <nav aria-label="Mobile table of contents">
+        <a href="#what-every-hardware-pull-request-should-gate">What every hardware pull request should gate.</a>
+        <a href="#drop-in-cuttlefish-ci-pipeline">Drop-in Cuttlefish CI pipeline.</a>
+      </nav>
+    </details>
+
+    <div class="post-shell">
+      <article class="post-body">
+        <aside class="mdx-brief" aria-label="Practical guide brief">
+      <div class="mdx-kicker">Practical guide</div>
+      <div class="mdx-brief-body"><p>Turn PCB reviews into fast, repeatable pull-request checks. One standalone <code>opencircuit-engine</code> binary verifies physics assertions, checks copper and Excellon drills net-by-net, posts a Markdown ECO diff, and builds deterministic release archives.</p></div>
+      <div class="mdx-brief-meta">
+        <span><strong>Written for</strong>Hardware teams setting up automated Git &amp; CI pipelines</span>
+        <div class="mdx-prereqs"><strong>Covers</strong><span class="mdx-pill">Git</span><span class="mdx-pill">OpenCircuit CLI (v0.10.0+)</span></div>
+      </div>
+    </aside>
+        <p>Most hardware repositories treat CI as an afterthought because desktop EDA suites require a GUI session, gigabytes of dependencies, or paid floating licenses. <code>opencircuit-engine</code> is a single static binary that runs in isolated Linux containers in milliseconds.</p>
+        <h2 id="what-every-hardware-pull-request-should-gate" data-plain="What every hardware pull request should gate.">What every hardware pull request should gate.</h2>
+        <section class="mdx-steps" aria-label="4-gate hardware CI pipeline">
+      <div class="mdx-steps-title">4-gate hardware CI pipeline</div>
+      <ol><li>
+        <span class="mdx-step-num" aria-hidden="true">01</span>
+        <div class="mdx-step-body">
+          <h4>Simulate &amp; check Hardware TDD assertions</h4>
+          <p>Run <code>opencircuit-engine review board.oc.yaml</code> to compile the board, solve the nonlinear MNA operating point, and fail if any <code>assertions:</code> (<code>net_voltage</code>, <code>max_temp_c</code>, <code>component_current_ma</code>, <code>drc_clean</code>) break.</p>
+        </div>
+      </li>
+<li>
+        <span class="mdx-step-num" aria-hidden="true">02</span>
+        <div class="mdx-step-body">
+          <h4>Audit copper &amp; read back Excellon drills</h4>
+          <p>Verify resolved pours, inter-net clearances, plated (<code>*.drl</code>) vs unplated (<code>*.npth.drl</code>) drill tools, and routed <code>G85</code> slots before allowing a fab ZIP to pass.</p>
+        </div>
+      </li>
+<li>
+        <span class="mdx-step-num" aria-hidden="true">03</span>
+        <div class="mdx-step-body">
+          <h4>Generate a PR-ready structural ECO diff</h4>
+          <p>Run <code>opencircuit-engine diff base.oc.yaml head.oc.yaml --markdown</code> to classify the PR as <code>IDENTICAL</code>, <code>LAYOUT_OR_METADATA_ONLY</code>, or <code>ELECTRICAL_CHANGE</code> using dual RFC-8785 SHA-256 hashes.</p>
+        </div>
+      </li>
+<li>
+        <span class="mdx-step-num" aria-hidden="true">04</span>
+        <div class="mdx-step-body">
+          <h4>Archive deterministic manufacturing outputs</h4>
+          <p>Export the 3-page PDF print pack, offline iBOM HTML, STEP AP214 mechanical model, and SHA-256-audited <code>.release.zip</code> as build artifacts.</p>
+        </div>
+      </li></ol>
+    </section>
+        <h2 id="drop-in-cuttlefish-ci-pipeline" data-plain="Drop-in Cuttlefish CI pipeline.">Drop-in Cuttlefish CI pipeline.</h2>
+        <div class="mdx-codetabs" data-group="6">
+      <div class="mdx-codetabs-bar">
+        <div class="mdx-codetabs-list" role="tablist">
+          <button type="button" class="mdx-codetab-btn" role="tab" data-tab="0" aria-selected="true">cuttlefish.yaml</button><button type="button" class="mdx-codetab-btn" role="tab" data-tab="1" aria-selected="false">Local shell check</button>
+        </div>
+        <button type="button" class="mdx-copy-btn" style="position:static">Copy</button>
+      </div>
+      <div class="mdx-codetab-panel" role="tabpanel" data-tab="0"><pre><code class="language-yaml">version: 1
+project: my-hardware-board
+stages:
+  - name: hardware-verify
+    steps:
+      - name: Run sign-off review &amp; strict multi-board checks
+        run: |
+          opencircuit-engine review boards/main.oc.yaml
+          opencircuit-engine diff origin-main.oc.yaml boards/main.oc.yaml --markdown &gt; eco.md
+      - name: Export factory &amp; review artifacts
+        run: |
+          opencircuit-engine export boards/main.oc.yaml --format cam_zip        --out out/cam.zip
+          opencircuit-engine export boards/main.oc.yaml --format print_pack_pdf --out out/printpack.pdf
+          opencircuit-engine export boards/main.oc.yaml --format ibom_html      --out out/ibom.html</code></pre></div><div class="mdx-codetab-panel" role="tabpanel" data-tab="1" hidden><pre><code class="language-sh"># Install standalone binary (SHA-256 verified)
+curl -fsSL https://raw.githubusercontent.com/castlemilk/opencircuit/main/scripts/install.sh | sh
+
+# Verify version &amp; run a strict multi-board system check
+opencircuit-engine --version
+opencircuit-engine system verify stacked --strict</code></pre></div>
+    </div>
+        <dl class="mdx-stats"><div class="mdx-stat">
+        <dt>47-file Release ZIP</dt>
+        <dd class="mdx-stat-val">12.56<i>ms</i></dd>
+        <dd class="mdx-stat-ctx">Deterministic archive + SHA256SUMS.txt P50.</dd>
+      </div>
+<div class="mdx-stat">
+        <dt>52-part full DRC</dt>
+        <dd class="mdx-stat-val">196<i>µs</i></dd>
+        <dd class="mdx-stat-ctx">Keepouts, clearances, rings, and ampacity.</dd>
+      </div>
+<div class="mdx-stat">
+        <dt>Runtime deps</dt>
+        <dd class="mdx-stat-val">0</dd>
+        <dd class="mdx-stat-ctx">Single static binary on Linux, macOS, Windows.</dd>
+      </div></dl>
+        <aside class="mdx-takeaways" aria-label="Key takeaways">
+      <h2>Key takeaways.</h2>
+      <ul><li>A single static Rust binary makes hardware CI as fast and boring as running <code>cargo test</code>.</li>
+<li>Dual-hash ECO diffs let reviewers distinguish cosmetic layout tweaks from electrical changes in seconds.</li>
+<li>Strict preflight guards stamp <code>*.DO_NOT_FABRICATE.txt</code> if any copper or drill fault remains.</li></ul>
+    </aside>
+        <aside class="mdx-studio-cta">
+      <div class="mdx-studio-cta-copy"><b>Read the full CLI &amp; CI documentation.</b><span>Explore all 13 export formats, REST endpoints, and SDKs.</span></div>
+      <a class="btn small" href="../docs.html">Open Docs</a>
+    </aside>
+      </article>
+      <aside class="post-toc" aria-label="On this page">
+        <div class="post-toc-title">On this page</div>
+        <ul>
+          <li><a href="#what-every-hardware-pull-request-should-gate">What every hardware pull request should gate.</a></li>
+          <li><a href="#drop-in-cuttlefish-ci-pipeline">Drop-in Cuttlefish CI pipeline.</a></li>
+        </ul>
+        <div class="post-toc-cta">
+          <a class="btn small" href="../index.html">Open the studio</a>
+          <a class="btn small quiet" href="../studio.html">Download v0.10.0</a>
+        </div>
+      </aside>
+    </div>
+
+    <section class="post-related" aria-label="Keep reading">
+      <h2>Keep reading.</h2>
+      <div class="post-related-grid">
+        <a class="blog-card" href="./why-circuit-boards-should-be-written-down.html">
+          <div class="blog-card-media"><img src="../site/blog-media/cover-why-written-down.webp" alt="Six-channel sense and drive circuit board rendered in OpenCircuit Studio PBR mode on an obsidian stage" width="1280" height="720" loading="lazy" decoding="async" /></div>
+          <div class="blog-meta"><span class="blog-cat">Story</span><span>6 min read</span></div>
+          <h2>Why circuit boards should be written down.</h2>
+          <p>Hardware teams still pass around opaque binary project folders, screenshot diffs in Slack, and re-check rules by hand. Putting a board into one plain text file changes how humans, Git, CI, and AI agents work on hardware.</p>
+          <div class="blog-card-foot"><span>Read article</span><span>→</span></div>
+        </a>
+        <a class="blog-card" href="./giving-ai-agents-a-real-physics-and-drc-loop-with-mcp.html">
+          <div class="blog-card-media"><img src="../site/blog-media/cover-mcp-agents.webp" alt="Macro photograph of a matte-black 4-layer PCB with RF module and four metallic spring-loaded pogo test probes contacting gold ENIG testpoints" width="1280" height="720" loading="lazy" decoding="async" /></div>
+          <div class="blog-meta"><span class="blog-cat">Agents</span><span>7 min read</span></div>
+          <h2>Giving AI agents a real physics and DRC loop with MCP.</h2>
+          <p>Why ungrounded LLM hardware generation fails on real boards, and how OpenCircuit's 26-tool native Rust MCP server turns Claude Code and Cursor into closed-loop hardware engineers verified in 97.8 ms per brief.</p>
+          <div class="blog-card-foot"><span>Read article</span><span>→</span></div>
+        </a>
+      </div>
+    </section>
+  </div>
+</main>
+<footer class="foot">
+  <div class="scene" aria-hidden="true"><canvas></canvas></div>
+  <div class="wrap">
+    <div><p class="big say">Close the circuit.</p><p>Free, open source and yours to change, under the MIT licence.</p><a class="btn" id="closer" href="../index.html">Open the studio</a></div>
+    <div class="cols">
+      <div><h3>Make</h3><ul><li><a href="../index.html">Browser studio</a></li><li><a href="../studio.html">Desktop app</a></li><li><a href="../components.html">Parts library</a></li></ul></div>
+      <div><h3>Connect</h3><ul><li><a href="../mcp.html">Agent tools</a></li><li><a href="../docs.html#sdks-gateway">Libraries</a></li><li><a href="../docs.html">REST and gRPC</a></li></ul></div>
+      <div><h3>Read</h3><ul><li><a href="../docs.html">Docs</a></li><li><a href="../spec.html">Spec</a></li><li><a href="../blog.html">Blog</a></li><li><a href="https://github.com/castlemilk/opencircuit/blob/main/CHANGELOG.md">Changelog</a></li></ul></div>
+      <div><h3>Take part</h3><ul><li><a href="https://github.com/castlemilk/opencircuit">GitHub</a></li><li><a href="https://github.com/castlemilk/opencircuit/issues">Issues</a></li><li><a href="https://github.com/castlemilk/opencircuit/tree/main/docs/backlog">Backlog</a></li></ul></div>
+    </div>
+    <p class="fine"><span>MIT licence</span><span>v0.10.0</span><span>Set in Hubot Sans and Martian Mono</span></p>
+  </div>
+  <div class="room"></div>
+</footer>
+<script src="../site/mdx.js" defer></script>
+<script src="../site/article-scroll.js" defer></script>
+<script type="module" src="../site/chrome.js"></script>
+</body>
+</html>

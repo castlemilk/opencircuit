@@ -41,6 +41,8 @@ pub struct BoardPad {
     /// Clockwise on the board as drawn, like a part's own rotation.
     pub rotation_deg: f64,
     pub drill_mm: Option<f64>,
+    /// Center-to-center stroke vector for a routed plated slot (`G85`), before `rotation_deg`.
+    pub slot_mm: Option<Vec2>,
     pub layers: Vec<CopperLayer>,
     /// Label of the pad this one is joined to inside the part, as the two leads on each side of a push button are.
     pub joined_inside: Option<String>,
@@ -68,6 +70,7 @@ impl BoardPad {
             corner_mm: diameter_mm * 0.5,
             rotation_deg: 0.0,
             drill_mm: None,
+            slot_mm: None,
             layers: Vec::new(),
             joined_inside: None,
             paste: false,
@@ -155,6 +158,8 @@ pub struct BoardHole {
     pub net: String,
     pub kind: HoleKind,
     pub position_mm: Vec2,
+    /// When `Some(end)`, this is an Excellon `G85` routed slot from `position_mm` to `end`.
+    pub slot_end_mm: Option<Vec2>,
     pub drill_mm: f64,
     /// Diameter of the copper around it; 0 when it has none.
     pub ring_mm: f64,
@@ -325,6 +330,7 @@ pub fn component_pads(comp: &Component) -> Vec<BoardPad> {
                 corner_mm: land.corner_mm,
                 rotation_deg: comp.rotation_deg + pattern.turn_deg,
                 drill_mm: land.drill_mm,
+                slot_mm: land.slot_mm,
                 layers: layers(land.drill_mm),
                 joined_inside,
                 paste: land.drill_mm.is_none() && !pattern.bare,
@@ -368,6 +374,7 @@ pub(crate) fn mounting_holes(board: &BoardConfig) -> Vec<BoardHole> {
                 net: String::new(),
                 kind: HoleKind::Mounting,
                 position_mm: h.position_mm,
+                slot_end_mm: None,
                 drill_mm: h.drill_mm,
                 ring_mm: if h.plated { h.pad_mm } else { 0.0 },
                 keepout_mm: h.pad_mm.max(h.drill_mm),
@@ -385,6 +392,7 @@ pub(crate) fn mounting_holes(board: &BoardConfig) -> Vec<BoardHole> {
             net: String::new(),
             kind: HoleKind::Mounting,
             position_mm: Vec2::new(x, y),
+            slot_end_mm: None,
             drill_mm: DEFAULT_CORNER_DRILL_MM,
             ring_mm: 0.0,
             keepout_mm: DEFAULT_CORNER_DRILL_MM,
@@ -404,6 +412,7 @@ pub fn board_holes(circuit: &Circuit) -> Vec<BoardHole> {
             net: v.net_name.clone(),
             kind: HoleKind::Via,
             position_mm: v.position_mm,
+            slot_end_mm: None,
             drill_mm: v.drill_diameter_mm,
             ring_mm: v.outer_diameter_mm,
             keepout_mm: v.outer_diameter_mm,
@@ -417,11 +426,22 @@ pub fn board_holes(circuit: &Circuit) -> Vec<BoardHole> {
             PadOwner::MountingHole | PadOwner::Testpoint => continue,
         };
         if let Some(drill_mm) = pad.drill_mm {
+            let (position_mm, slot_end_mm) = match pad.slot_mm {
+                Some(stroke) if stroke.x.hypot(stroke.y) > 1e-4 => {
+                    let half = Vec2::new(stroke.x * 0.5, stroke.y * 0.5).rotate_deg(pad.rotation_deg);
+                    (
+                        Vec2::new(pad.position_mm.x - half.x, pad.position_mm.y - half.y),
+                        Some(pad.position_mm.add(half)),
+                    )
+                }
+                _ => (pad.position_mm, None),
+            };
             holes.push(BoardHole {
                 label: pad.label,
                 net: pad.net,
                 kind,
-                position_mm: pad.position_mm,
+                position_mm,
+                slot_end_mm,
                 drill_mm,
                 ring_mm: pad.size_mm.x.min(pad.size_mm.y),
                 keepout_mm: pad.size_mm.x.max(pad.size_mm.y),
@@ -440,11 +460,16 @@ pub(crate) fn micrometres(mm: f64) -> i64 {
     (mm * 1000.0).round() as i64
 }
 
-/// Reads an Excellon file the way a drilling machine does: position (Y up) and tool diameter of each hit, in mm.
-fn read_excellon(text: &str) -> Result<Vec<(Vec2, f64)>, String> {
+/// Reads an Excellon file the way a drilling machine does: position (Y up), optional G85 slot end, and tool diameter, in mm.
+fn read_excellon(text: &str) -> Result<Vec<(Vec2, Option<Vec2>, f64)>, String> {
     let mut tools: BTreeMap<u32, f64> = BTreeMap::new();
     let mut active = None;
     let mut hits = Vec::new();
+    let parse_xy = |s: &str, bad: &dyn Fn() -> String| -> Result<Vec2, String> {
+        let rest = s.strip_prefix('X').ok_or_else(bad)?;
+        let (x, y) = rest.split_once('Y').ok_or_else(bad)?;
+        Ok(Vec2::new(x.parse().map_err(|_| bad())?, y.parse().map_err(|_| bad())?))
+    };
     for line in text.lines().map(str::trim).filter(|l| !l.is_empty() && !l.starts_with(';')) {
         let bad = || format!("the drill file has a line that can't be read: {line}");
         if let Some(rest) = line.strip_prefix('T') {
@@ -460,10 +485,13 @@ fn read_excellon(text: &str) -> Result<Vec<(Vec2, f64)>, String> {
                     }
                 }
             }
-        } else if let Some(rest) = line.strip_prefix('X') {
-            let (x, y) = rest.split_once('Y').ok_or_else(bad)?;
-            let at = Vec2::new(x.parse().map_err(|_| bad())?, y.parse().map_err(|_| bad())?);
-            hits.push((at, active.ok_or("the drill file drills before it picks a tool")?));
+        } else if line.starts_with('X') {
+            let tool = active.ok_or("the drill file drills before it picks a tool")?;
+            if let Some((a, b)) = line.split_once("G85") {
+                hits.push((parse_xy(a, &bad)?, Some(parse_xy(b, &bad)?), tool));
+            } else {
+                hits.push((parse_xy(line, &bad)?, None, tool));
+            }
         } else if !matches!(line, "M48" | "METRIC,TZ" | "%" | "G90" | "G05" | "M30") {
             return Err(bad());
         }
@@ -479,6 +507,7 @@ fn read_excellon(text: &str) -> Result<Vec<(Vec2, f64)>, String> {
 pub fn check_drill_files(circuit: &Circuit, plated: &str, unplated: Option<&str>) -> Vec<String> {
     struct Hit {
         drill_um: i64,
+        slot_end_um: Option<(i64, i64)>,
         plated: bool,
         wanted: bool,
     }
@@ -487,24 +516,31 @@ pub fn check_drill_files(circuit: &Circuit, plated: &str, unplated: Option<&str>
     for (text, plated) in [(Some(plated), true), (unplated, false)] {
         match text.map_or(Ok(Vec::new()), read_excellon) {
             Ok(found) => {
-                for (at, d) in found {
+                for (at, end, d) in found {
+                    let slot_end_um = end.map(|e| (micrometres(e.x), micrometres(-e.y)));
                     hits.entry((micrometres(at.x), micrometres(-at.y)))
                         .or_default()
-                        .push(Hit { drill_um: micrometres(d), plated, wanted: false });
+                        .push(Hit { drill_um: micrometres(d), slot_end_um, plated, wanted: false });
                 }
             }
             Err(e) => faults.push(e),
         }
     }
 
-    let mut want = |label: &str, at: Vec2, drill_mm: f64, plated: bool| {
+    let mut want = |label: &str, at: Vec2, slot_end: Option<Vec2>, drill_mm: f64, plated: bool| {
         let (x, y, um) = (micrometres(at.x), micrometres(at.y), micrometres(drill_mm));
+        let want_end = slot_end.map(|e| (micrometres(e.x), micrometres(e.y)));
         let finish = |plated: bool| if plated { "plated" } else { "unplated" };
         let mut other = None;
         // The file rounds to 1 µm, so the next micrometre over is the same hole.
         for key in (x - 1..=x + 1).flat_map(|i| (y - 1..=y + 1).map(move |j| (i, j))) {
             for hit in hits.get_mut(&key).into_iter().flatten() {
-                if hit.plated == plated && (hit.drill_um - um).abs() <= 1 {
+                let end_ok = match (hit.slot_end_um, want_end) {
+                    (None, None) => true,
+                    (Some((hx, hy)), Some((wx, wy))) => (hx - wx).abs() <= 1 && (hy - wy).abs() <= 1,
+                    _ => false,
+                };
+                if hit.plated == plated && (hit.drill_um - um).abs() <= 1 && end_ok {
                     hit.wanted = true;
                     return;
                 }
@@ -518,7 +554,7 @@ pub fn check_drill_files(circuit: &Circuit, plated: &str, unplated: Option<&str>
         });
     };
     for (i, v) in circuit.vias.iter().enumerate() {
-        want(&format!("Via {}", i + 1), v.position_mm, v.drill_diameter_mm, true);
+        want(&format!("Via {}", i + 1), v.position_mm, None, v.drill_diameter_mm, true);
     }
     for comp in &circuit.components {
         let world = |p: Vec2| p.rotate_deg(comp.rotation_deg).add(comp.position_mm);
@@ -526,14 +562,25 @@ pub fn check_drill_files(circuit: &Circuit, plated: &str, unplated: Option<&str>
             Ok(pattern) => {
                 for (i, land) in pattern.lands.iter().enumerate() {
                     if let Some(drill) = land.drill_mm {
-                        want(&format!("Pad {} of {}", land.number, comp.id), world(pattern.local_mm(i)), drill, true);
+                        let center = world(pattern.local_mm(i));
+                        let (start, end) = match land.slot_mm {
+                            Some(stroke) if stroke.x.hypot(stroke.y) > 1e-4 => {
+                                let half = Vec2::new(stroke.x * 0.5, stroke.y * 0.5).rotate_deg(comp.rotation_deg + pattern.turn_deg);
+                                (
+                                    Vec2::new(center.x - half.x, center.y - half.y),
+                                    Some(center.add(half)),
+                                )
+                            }
+                            _ => (center, None),
+                        };
+                        want(&format!("Pad {} of {}", land.number, comp.id), start, end, drill, true);
                     }
                 }
             }
             Err(_) => {
                 for pin in &comp.pins {
                     if let Some(drill) = placeholder_drill_mm(comp.footprint) {
-                        want(&format!("{}.{}", comp.id, pin.name), world(pin.local_position_mm), drill, true);
+                        want(&format!("{}.{}", comp.id, pin.name), world(pin.local_position_mm), None, drill, true);
                     }
                 }
             }
@@ -543,11 +590,11 @@ pub fn check_drill_files(circuit: &Circuit, plated: &str, unplated: Option<&str>
         for (i, pin) in conn.pins.iter().enumerate() {
             let at = connector_pin_local_mm(conn, i).rotate_deg(conn.rotation_deg).add(conn.position_mm);
             let drill = connector_pin_mm(conn.family).map_or(0.0, |(drill, _)| drill);
-            want(&format!("{}.{}", conn.id, pin.pin), at, drill, true);
+            want(&format!("{}.{}", conn.id, pin.pin), at, None, drill, true);
         }
     }
     for h in mounting_holes(&circuit.board) {
-        want(&format!("Mounting hole {}", h.label), h.position_mm, h.drill_mm, h.plated);
+        want(&format!("Mounting hole {}", h.label), h.position_mm, None, h.drill_mm, h.plated);
     }
     for ((x, y), found) in &hits {
         for hit in found.iter().filter(|h| !h.wanted) {

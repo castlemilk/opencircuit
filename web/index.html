@@ -780,15 +780,26 @@
           
         </div>
       </section>
+        <div id="agent-review-bar" class="agent-review-bar hidden" role="region" aria-label="Pending agent proposal">
+          <span id="agent-review-text" class="mono">Agent proposed a change</span>
+          <div class="inst-controls">
+            <button id="btn-agent-compare" class="mini-btn mono" type="button">Compare ECO</button>
+            <button id="btn-agent-accept" class="btn-solid mono" type="button">Accept</button>
+            <button id="btn-agent-reject" class="mini-btn mono danger-mini" type="button">Reject</button>
+          </div>
+        </div>
         <div id="scope-bench" class="scope-bench oc-plate hidden" aria-label="Multi-Channel Signal Bench">
             <div class="bench-head">
               <div class="bench-title-group">
                 <span class="bench-dot"></span>
                 <span class="bench-title">Scope</span>
                 <span id="bench-subtitle" class="mono muted-xs">Live nets, one time base</span>
+                <span id="bench-cursor-readout" class="mono muted-xs hidden"></span>
               </div>
               <div class="bench-channels" id="bench-channel-pills"></div>
               <div class="bench-actions">
+                <button id="btn-bench-overlay" class="mini-btn mono" title="Overlay all channels on one grid">Overlay</button>
+                <button id="btn-bench-cursors" class="mini-btn mono" title="Toggle T1/T2 dual measurement cursors">Cursors</button>
                 <select id="bench-add-net" class="mini-select mono" title="Add net trace to bench"></select>
                 <button id="btn-bench-close" class="mini-btn mono" title="Collapse Scope Bench (B)">Hide</button>
               </div>
@@ -1808,6 +1819,7 @@
         </div>
         <div class="catalog-head-right">
           <span id="mcp-gw-status" class="mcp-status-pill mono">Gateway: Checking…</span>
+          <button id="btn-mcp-stage-mode" class="mini-btn mono" title="Require manual Accept/Reject before incoming agent changes land on the board">Review first: ON</button>
           <button id="btn-mcp-live-sync" class="mini-btn mono mcp-sync-toggle" title="Stream live AI agent MCP edits directly into this 3D WebGPU board over SSE">Live link off</button>
           <button id="btn-mcp-ping" class="mini-btn mono">Ping :8080</button>
           <button id="btn-mcp-close" class="icon-btn" aria-label="Close MCP Modal">

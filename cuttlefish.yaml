@@ -91,3 +91,5 @@ stages:
         run: pip install -e . pytest && pytest
       - name: Run Web Studio & Static Server E2E hardening check
         run: node scripts/e2e-web-check.mjs
+      - name: Run SPICE accuracy cross-check & 108-part soak/fuzz endurance tests
+        run: cargo test --manifest-path crates/Cargo.toml -p opencircuit-sim --test spice_accuracy --test soak_fuzz

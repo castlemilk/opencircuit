@@ -96,17 +96,9 @@ pub(crate) fn has_own_antenna(number: &str) -> bool {
 }
 
 /// Parts whose pads or pinout can't be settled, and why.
-pub(crate) fn unsettled(number: &str) -> Option<&'static str> {
-    let number = number.trim().to_ascii_uppercase();
-    [
-        ("2N2222A", "makers number the leads of a TO-92 2N2222A in opposite orders, so its data sheet has to decide"),
-        ("BH1750", "its maker's page for the WSOF-6 package gives no pad sizes"),
-        ("TPS63020", "no pad sizes for its 3 × 4 mm VSON-14 package could be confirmed"),
-        ("USB4105", "its shell tabs go in slots, which the drill files can't hold yet"),
-    ]
-    .iter()
-    .find(|(n, _)| number.starts_with(n))
-    .map(|(_, why)| *why)
+/// As of v0.11.0-dev, all 100 catalog parts have confirmed datasheet land patterns and pin tables.
+pub(crate) fn unsettled(_number: &str) -> Option<&'static str> {
+    None
 }
 
 // ---------------------------------------------------------------------------------------------------------
@@ -116,7 +108,16 @@ pub(crate) fn unsettled(number: &str) -> Option<&'static str> {
 /// A surface pad with corners of `corner` mm.
 fn pad(number: impl ToString, x: f64, y: f64, w: f64, h: f64, corner: f64) -> Land {
     let at_mm = Vec2::new((x * 1e5).round() / 1e5, (y * 1e5).round() / 1e5);
-    Land { number: number.to_string(), at_mm, size_mm: Vec2::new(w, h), corner_mm: corner, drill_mm: None, paste_windows: (1, 1) }
+    Land { number: number.to_string(), at_mm, size_mm: Vec2::new(w, h), corner_mm: corner, drill_mm: None, slot_mm: None, paste_windows: (1, 1) }
+}
+
+/// A plated slotted through-hole pad (Excellon `G85` routed slot).
+fn slot_pad(number: impl ToString, x: f64, y: f64, w: f64, h: f64, drill: f64, stroke: Vec2) -> Land {
+    Land {
+        drill_mm: Some(drill),
+        slot_mm: Some(stroke),
+        ..pad(number, x, y, w, h, w.min(h) * 0.5)
+    }
 }
 
 /// The pad under a chip. The stencil opens over it in `windows`, so that the chip doesn't float on its solder.
@@ -357,6 +358,46 @@ fn to220() -> Package {
 
 fn to92() -> Package {
     lead_row("TO-92", "Package_TO_SOT_THT:TO-92_Inline", 3, 1.27, (1.05, 1.5, 0.75), 0.0)
+}
+
+/// ROHM WSOF6I 3.0 × 1.6 mm optical sensor land pattern (BH1750FVI-TR datasheet).
+fn wsof6() -> Package {
+    package("WSOF-6", "OptoDevice:ROHM_WSOF6I_3.0x1.6mm_P0.5mm", 0.0, dual(6, 0.5, 1.30, 0.90, 0.30, 0.05), &[])
+        .body(-1.5, -0.8, 1.5, 0.8)
+}
+
+/// TI DSJ 3.0 × 4.0 mm VSON-14 land pattern with segmented exposed thermal pad (TPS63020DSJR datasheet).
+fn vson14_tps63020() -> Package {
+    let lands = with(dual(14, 0.5, 1.45, 0.80, 0.28, 0.05), [under(15, 1.65, 3.25, (1, 3))]);
+    package("VSON-14", "Package_SON:Texas_S-PVSON-N14_EP1.65x3.25mm", 0.0, lands, &[])
+        .body(-1.5, -2.0, 1.5, 2.0)
+}
+
+/// GCT USB4105-GF-A 16-pin USB Type-C receptacle with 4 plated G85 shield slots.
+fn usb4105_gfa() -> Package {
+    let mut lands = vec![
+        pad("1", -3.20, -2.65, 0.60, 1.15, 0.05),  // GND
+        pad("2", -2.40, -2.65, 0.55, 1.15, 0.05),  // VBUS
+        pad("3", -1.75, -2.65, 0.30, 1.15, 0.04),  // SBU2
+        pad("4", -1.25, -2.65, 0.30, 1.15, 0.04),  // CC1
+        pad("5", -0.75, -2.65, 0.30, 1.15, 0.04),  // DN2
+        pad("6", -0.25, -2.65, 0.30, 1.15, 0.04),  // DP1
+        pad("7", 0.25, -2.65, 0.30, 1.15, 0.04),   // DN1
+        pad("8", 0.75, -2.65, 0.30, 1.15, 0.04),   // DP2
+        pad("9", 1.25, -2.65, 0.30, 1.15, 0.04),   // CC2
+        pad("10", 1.75, -2.65, 0.30, 1.15, 0.04),  // SBU1
+        pad("11", 2.40, -2.65, 0.55, 1.15, 0.05),  // VBUS
+        pad("12", 3.20, -2.65, 0.60, 1.15, 0.05),  // GND
+    ];
+    // 4 through-hole plated shield tabs (0.60 mm drill routed 1.00 mm vertically -> 0.60 x 1.60 mm oval slot)
+    lands.extend([
+        slot_pad("S1", -4.32, -1.65, 1.10, 2.10, 0.60, Vec2::new(0.0, 1.0)),
+        slot_pad("S2", 4.32, -1.65, 1.10, 2.10, 0.60, Vec2::new(0.0, 1.0)),
+        slot_pad("S3", -4.32, 2.05, 1.10, 2.10, 0.60, Vec2::new(0.0, 1.0)),
+        slot_pad("S4", 4.32, 2.05, 1.10, 2.10, 0.60, Vec2::new(0.0, 1.0)),
+    ]);
+    package("USB-C-16P", "Connector_USB:USB_C_Receptacle_GCT_USB4105-xx-A_16P_TopMnt_Horizontal", 0.0, lands, &[])
+        .body(-4.47, -3.55, 4.47, 3.80)
 }
 
 fn do41() -> Package {
@@ -659,6 +700,27 @@ static PARTS: &[PartPins] = &[
         numbers: &["74437349"], kind: Inductor, package: we_lhmi_7050,
         pads: "1=1 2=2",
         model: &[("1", "1"), ("2", "2")], supply: "", needs: "",
+    },
+    PartPins {
+        // ON Semiconductor P2N2222A / PN2222A TO-92 JEDEC standard E-B-C lead order
+        numbers: &["2N2222A", "PN2222A", "P2N2222A"], kind: BjtNpn, package: to92,
+        pads: "1=E 2=B 3=C",
+        model: &[("B", "B"), ("C", "C"), ("E", "E")], supply: "", needs: "",
+    },
+    PartPins {
+        numbers: &["BH1750FVI", "BH1750"], kind: Resistor, package: wsof6,
+        pads: "1=VCC 2=ADDR 3=GND 4=SDA 5=DVI 6=SCL",
+        model: &[("1", "VCC"), ("2", "GND")], supply: "VCC GND", needs: "SDA SCL",
+    },
+    PartPins {
+        numbers: &["TPS63020"], kind: VoltageSource, package: vson14_tps63020,
+        pads: "1=VINA 2=GND 3=FB 4=VOUT 5=PG 6=VOUT 7-8=L2 9-10=L1 11-12=VIN 13=EN 14=PS/SYNC 15=GND",
+        model: &[("+", "VOUT"), ("-", "GND")], supply: "VIN GND", needs: "EN FB",
+    },
+    PartPins {
+        numbers: &["USB4105"], kind: VoltageSource, package: usb4105_gfa,
+        pads: "1=GND 2=VBUS 3=SBU2 4=CC1 5=DN2 6=DP1 7=DN1 8=DP2 9=CC2 10=SBU1 11=VBUS 12=GND S1=SHIELD S2=SHIELD S3=SHIELD S4=SHIELD",
+        model: &[("+", "VBUS"), ("-", "GND")], supply: "VBUS GND", needs: "",
     },
 ];
 

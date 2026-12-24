@@ -245,10 +245,14 @@ const state = {
   expBaseline: null,
   benchOpen: false,
   benchChannels: [],
+  benchOverlay: false,
+  benchCursors: { enabled: false, t1: 0.28, t2: 0.72, dragging: null },
   multiSelected: new Set(),
   impTopo: "microstrip",
   mcpOpen: false,
   mcpLiveSync: false,
+  mcpStageForReview: true,
+  pendingAgentProposal: null,
   mcpEventSource: null,
   mcpClientId: `studio-${Math.random().toString(36).slice(2, 8)}`,
   mcpSyncLog: [],
@@ -6276,7 +6280,7 @@ function loop(nowTs) {
 
   frameCounter++;
   if (state.benchOpen && frameCounter % 2 === 0 && (state.running || frameCounter % 12 === 0)) {
-    drawMultiNetScopeBench(el("bench-scope-canvas"), state.benchChannels, getNetHistoryView());
+    renderScopeBenchNow();
   }
   if (frameCounter % 3 === 0 && state.hoverTarget) {
     renderHoverHudContents(false);
@@ -10777,6 +10781,23 @@ function renderBenchChannelPills() {
   }
 }
 
+function renderScopeBenchNow() {
+  const readout = drawMultiNetScopeBench(el("bench-scope-canvas"), state.benchChannels, getNetHistoryView(), {
+    overlay: state.benchOverlay,
+    cursors: state.benchCursors,
+  });
+  const out = el("bench-cursor-readout");
+  if (!out) return;
+  if (!state.benchCursors.enabled || !readout) {
+    out.classList.add("hidden");
+    return;
+  }
+  const dtMs = readout.dt * 1000;
+  const fStr = readout.freq >= 1000 ? `${(readout.freq / 1000).toFixed(2)}kHz` : `${readout.freq.toFixed(1)}Hz`;
+  out.textContent = `Δt ${dtMs.toFixed(1)}ms (${fStr}) · ${readout.net} ΔV ${readout.dv >= 0 ? "+" : ""}${readout.dv.toFixed(2)}V`;
+  out.classList.remove("hidden");
+}
+
 function toggleScopeBench(force = null) {
   state.benchOpen = force !== null ? force : !state.benchOpen;
   el("scope-bench")?.classList.toggle("hidden", !state.benchOpen);
@@ -10784,7 +10805,7 @@ function toggleScopeBench(force = null) {
   if (state.benchOpen) {
     if (state.benchChannels.length === 0) initBenchChannelsForCircuit();
     renderBenchChannelPills();
-    requestAnimationFrame(() => drawMultiNetScopeBench(el("bench-scope-canvas"), state.benchChannels, getNetHistoryView()));
+    requestAnimationFrame(() => renderScopeBenchNow());
     setWhisper(`Scope open with ${state.benchChannels.length} channels`);
   }
 }
@@ -11164,16 +11185,89 @@ function wireProStudioFeatures() {
     el(id)?.addEventListener("input", refreshImpedanceCalc);
   }
 
-  // Multi-Channel Scope Bench
+  // Multi-Channel Scope Bench (Split/Overlay + Dual T1/T2 Cursors)
   el("btn-scope-bench")?.addEventListener("click", () => toggleScopeBench());
   el("btn-bench-close")?.addEventListener("click", () => toggleScopeBench(false));
+  el("btn-bench-overlay")?.addEventListener("click", () => {
+    state.benchOverlay = !state.benchOverlay;
+    el("btn-bench-overlay")?.classList.toggle("active", state.benchOverlay);
+    renderScopeBenchNow();
+  });
+  el("btn-bench-cursors")?.addEventListener("click", () => {
+    state.benchCursors.enabled = !state.benchCursors.enabled;
+    el("btn-bench-cursors")?.classList.toggle("active", state.benchCursors.enabled);
+    renderScopeBenchNow();
+  });
+  const benchCanvas = el("bench-scope-canvas");
+  const benchCursorFromEvent = (ev) => {
+    const rect = benchCanvas.getBoundingClientRect();
+    const padL = 78, padR = 92;
+    const pw = Math.max(40, rect.width - padL - padR);
+    return Math.max(0, Math.min(1, (ev.clientX - rect.left - padL) / pw));
+  };
+  benchCanvas?.addEventListener("pointerdown", (ev) => {
+    if (!state.benchCursors.enabled) return;
+    const p = benchCursorFromEvent(ev);
+    state.benchCursors.dragging = Math.abs(p - state.benchCursors.t1) <= Math.abs(p - state.benchCursors.t2) ? "t1" : "t2";
+    state.benchCursors[state.benchCursors.dragging] = p;
+    benchCanvas.setPointerCapture?.(ev.pointerId);
+    renderScopeBenchNow();
+  });
+  benchCanvas?.addEventListener("pointermove", (ev) => {
+    if (!state.benchCursors.dragging) return;
+    state.benchCursors[state.benchCursors.dragging] = benchCursorFromEvent(ev);
+    renderScopeBenchNow();
+  });
+  benchCanvas?.addEventListener("pointerup", () => { state.benchCursors.dragging = null; });
+  benchCanvas?.addEventListener("pointercancel", () => { state.benchCursors.dragging = null; });
   el("bench-add-net")?.addEventListener("change", (e) => {
     const net = e.target.value;
     if (net && !state.benchChannels.includes(net) && state.benchChannels.length < 4) {
       state.benchChannels.push(net);
       renderBenchChannelPills();
+      renderScopeBenchNow();
     }
     e.target.value = "";
+  });
+
+  // Agent Review / Staged Diff Controls
+  el("btn-mcp-stage-mode")?.addEventListener("click", () => {
+    state.mcpStageForReview = !state.mcpStageForReview;
+    const b = el("btn-mcp-stage-mode");
+    if (b) {
+      b.textContent = state.mcpStageForReview ? "Review first: ON" : "Review first: OFF";
+      b.classList.toggle("active", state.mcpStageForReview);
+    }
+  });
+  el("btn-agent-accept")?.addEventListener("click", () => {
+    const prop = state.pendingAgentProposal;
+    if (!prop) return;
+    state.pendingAgentProposal = null;
+    el("agent-review-bar")?.classList.add("hidden");
+    applyRemoteMcpYaml(prop.yaml, prop.actor, prop.toolName, true);
+  });
+  el("btn-agent-reject")?.addEventListener("click", () => {
+    state.pendingAgentProposal = null;
+    el("agent-review-bar")?.classList.add("hidden");
+    appendMcpSyncLog("Rejected staged agent proposal");
+    setWhisper("Rejected agent change");
+  });
+  el("btn-agent-compare")?.addEventListener("click", () => {
+    const prop = state.pendingAgentProposal;
+    if (!prop) return;
+    if (typeof openEcoDiffModal === "function") {
+      openEcoDiffModal();
+      const targetSel = el("eco-base-select");
+      const pasteArea = el("eco-paste-yaml");
+      if (targetSel) {
+        targetSel.value = "__paste__";
+        targetSel.dispatchEvent(new Event("change"));
+      }
+      if (pasteArea) {
+        pasteArea.value = prop.yaml;
+        el("btn-eco-run-paste")?.click();
+      }
+    }
   });
 
   // Altium Multi-Select Align Bar
@@ -12671,8 +12765,18 @@ function toggleMcpLiveSync(forceOn = null) {
   }
 }
 
-function applyRemoteMcpYaml(yamlSrc, actor = "MCP Agent", toolName = "mcp_sync") {
+function applyRemoteMcpYaml(yamlSrc, actor = "MCP Agent", toolName = "mcp_sync", forceApply = false) {
   if (!state.engine || !yamlSrc) return;
+  if (state.mcpStageForReview && !forceApply) {
+    state.pendingAgentProposal = { yaml: yamlSrc, actor, toolName };
+    const bar = el("agent-review-bar");
+    const txt = el("agent-review-text");
+    if (txt) txt.textContent = `${actor} proposed a change via ${toolName} — review before landing`;
+    bar?.classList.remove("hidden");
+    appendMcpSyncLog(`⏸ Staged proposal from ${actor} (${toolName}) — waiting for Accept/Reject`);
+    setWhisper(`${actor} proposed a change — Accept or Reject`);
+    return;
+  }
   try {
     state.mcpApplyingRemote = true;
     const res = JSON.parse(state.engine.apply_synced_yaml_json(yamlSrc));

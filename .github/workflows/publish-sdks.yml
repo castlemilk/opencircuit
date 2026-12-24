@@ -1,0 +1,60 @@
+name: Publish SDKs (Cuttlefish)
+
+on:
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "Verify packaging without publishing to npm/PyPI"
+        required: true
+        default: true
+        type: boolean
+
+permissions:
+  contents: read
+
+jobs:
+  publish-ts-and-python-sdks:
+    name: Build, Test & Publish @opencircuit/sdk (npm) and opencircuit (PyPI)
+    runs-on: [self-hosted, cuttlefish, isolated, linux]
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          registry-url: "https://registry.npmjs.org"
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Build & test TypeScript SDK
+        working-directory: sdks/typescript
+        run: |
+          npm ci
+          npm run build
+          npm test
+          npm pack --dry-run
+
+      - name: Publish @opencircuit/sdk to npm
+        if: ${{ !github.event.inputs.dry_run && env.NODE_AUTH_TOKEN != '' }}
+        working-directory: sdks/typescript
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+        run: npm publish --access public
+
+      - name: Build & test Python SDK
+        working-directory: sdks/python
+        run: |
+          python3 -m pip install --upgrade pip build twine pytest pyyaml protobuf
+          pytest -q
+          python3 -m build
+          twine check dist/*
+
+      - name: Publish opencircuit to PyPI
+        if: ${{ !github.event.inputs.dry_run && env.TWINE_PASSWORD != '' }}
+        working-directory: sdks/python
+        env:
+          TWINE_USERNAME: __token__
+          TWINE_PASSWORD: ${{ secrets.PYPI_API_TOKEN }}
+        run: twine upload dist/*

@@ -33,6 +33,9 @@ pub struct Land {
     pub corner_mm: f64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub drill_mm: Option<f64>,
+    /// Center-to-center stroke vector for a routed plated slot (`G85` in Excellon), in local pad coordinates.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub slot_mm: Option<Vec2>,
     /// Columns and rows of openings the stencil has over the pad. One opening is the size of the pad itself.
     #[serde(default = "one_window", skip_serializing_if = "is_one_window")]
     pub paste_windows: (u8, u8),
@@ -86,14 +89,14 @@ fn corner(size: Vec2) -> f64 {
 
 fn smd(number: usize, x: f64, y: f64, w: f64, h: f64) -> Land {
     let size_mm = Vec2::new(w, h);
-    Land { number: number.to_string(), at_mm: Vec2::new(x, y), size_mm, corner_mm: corner(size_mm), drill_mm: None, paste_windows: (1, 1) }
+    Land { number: number.to_string(), at_mm: Vec2::new(x, y), size_mm, corner_mm: corner(size_mm), drill_mm: None, slot_mm: None, paste_windows: (1, 1) }
 }
 
 /// A plated lead hole. Pad 1 is square, the others round or oval.
 fn lead(number: usize, x: f64, y: f64, w: f64, h: f64, drill: f64) -> Land {
     let size_mm = Vec2::new(w, h);
     let corner_mm = if number == 1 { corner(size_mm) } else { w.min(h) * 0.5 };
-    Land { number: number.to_string(), at_mm: Vec2::new(x, y), size_mm, corner_mm, drill_mm: Some(drill), paste_windows: (1, 1) }
+    Land { number: number.to_string(), at_mm: Vec2::new(x, y), size_mm, corner_mm, drill_mm: Some(drill), slot_mm: None, paste_windows: (1, 1) }
 }
 
 /// Two equal pads either side of the middle.

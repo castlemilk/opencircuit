@@ -535,7 +535,7 @@ ${renderHeader("../")}
 ${renderFooter("../")}
 <script src="../site/mdx.js" defer></script>
 <script src="../site/article-scroll.js" defer></script>
-<script type="module" src="../site/chrome.js"></script>
+${html.includes("mdx-bench-host") ? `<script type="module" src="../site/mdx-bench.js"></script>\n` : ""}<script type="module" src="../site/chrome.js"></script>
 </body>
 </html>
 `;

@@ -203,6 +203,7 @@ impl SpecPadstack {
                 SpecPadShape::RoundRect => (narrow * 0.25).min(0.25),
             },
             drill_mm: self.drill_mm,
+            slot_mm: None,
             // Openings of about 1.5 mm where the pad under a chip gets less solder than its whole area.
             paste_windows: match self.shape {
                 SpecPadShape::ThermalExposed if self.paste_ratio < 0.9 => {

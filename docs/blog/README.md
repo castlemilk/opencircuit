@@ -40,6 +40,7 @@ related: "slug-one,slug-two"
 | `<KeyTakeaways><Takeaway>...</Takeaway></KeyTakeaways>` | Ruled end-of-article recap block. |
 | `<GithubLink url="..." label="..." />` | Clean source repository reference pill. |
 | `<StudioCTA title="..." subtitle="..." href="/studio" button="Open the studio" />` | Action banner linking into Studio, Spec, Parts, or Docs. |
+| `<LiveBoardCheck from="lamp" title="..." />` | Interactive live `opencircuit-spec-wasm` board checker embedded directly inside articles. |
 
 ## Built-in Article Scroll & Reading Helpers (`web/site/article-scroll.js`)
 

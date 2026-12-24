@@ -1,0 +1,23 @@
+# yaml-language-server: $schema=https://aka.ms/winget-manifest.defaultLocale.1.6.0.schema.json
+PackageIdentifier: OpenCircuit.OpenCircuit
+PackageVersion: 0.10.0
+PackageLocale: en-US
+Publisher: OpenCircuit Contributors
+PublisherUrl: https://opencircuit.beneb.systems/
+PublisherSupportUrl: https://github.com/castlemilk/opencircuit/issues
+PackageName: OpenCircuit
+PackageUrl: https://opencircuit.beneb.systems/studio-features
+License: MIT OR Apache-2.0
+LicenseUrl: https://github.com/castlemilk/opencircuit/blob/main/LICENSE
+ShortDescription: Text-first 3D/2D PCB CAD studio, nonlinear MNA simulator, 13-format exporter, and 26-tool MCP server.
+Tags:
+  - eda
+  - pcb
+  - cad
+  - electronics
+  - spice
+  - kicad
+  - mcp
+ReleaseNotesUrl: https://github.com/castlemilk/opencircuit/releases/tag/v0.10.0
+ManifestType: defaultLocale
+ManifestVersion: 1.6.0

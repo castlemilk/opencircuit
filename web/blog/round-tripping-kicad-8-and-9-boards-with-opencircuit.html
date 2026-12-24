@@ -1,0 +1,188 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>KiCad 8 &amp; 9 Round-Trip Import and Export Guide | OpenCircuit</title>
+  <meta name="description" content="How to import existing KiCad 8/9 .kicad_pcb and .kicad_sch files into OpenCircuit for MNA simulation, 3D inspection, and CI verification—and export them back without losing zones, drills, or inner layers." />
+  <meta name="keywords" content="KiCad 8 import export, KiCad 9 schematic converter, kicad_pcb to YAML, KiCad MNA simulation, open source EDA interop, OpenCircuit KiCad" />
+  <meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1" />
+  <meta name="theme-color" content="#060607" />
+  <link rel="canonical" href="https://opencircuit.beneb.systems/blog/round-tripping-kicad-8-and-9-boards-with-opencircuit" />
+  <link rel="manifest" href="/manifest.webmanifest" />
+  <link rel="alternate" type="application/rss+xml" title="OpenCircuit Engineering Blog" href="/rss.xml" />
+  <meta property="og:type" content="article" />
+  <meta property="og:site_name" content="OpenCircuit" />
+  <meta property="og:title" content="KiCad 8 &amp; 9 Round-Trip Import and Export Guide | OpenCircuit" />
+  <meta property="og:description" content="How to import existing KiCad 8/9 .kicad_pcb and .kicad_sch files into OpenCircuit for MNA simulation, 3D inspection, and CI verification—and export them back without losing zones, drills, or inner layers." />
+  <meta property="og:url" content="https://opencircuit.beneb.systems/blog/round-tripping-kicad-8-and-9-boards-with-opencircuit" />
+  <meta property="og:image" content="https://opencircuit.beneb.systems/og/cover-portability.webp" />
+  <meta property="og:image:alt" content="Technical blueprint view of a multi-channel PCB exported identically across KiCad and Gerber" />
+  <meta name="twitter:image" content="https://opencircuit.beneb.systems/og/cover-portability.webp" />
+  <meta property="article:published_time" content="2026-12-24" />
+  <meta property="article:section" content="Guide" />
+  <meta name="twitter:card" content="summary_large_image" />
+  <meta name="twitter:title" content="KiCad 8 &amp; 9 Round-Trip Import and Export Guide | OpenCircuit" />
+  <meta name="twitter:description" content="How to import existing KiCad 8/9 .kicad_pcb and .kicad_sch files into OpenCircuit for MNA simulation, 3D inspection, and CI verification—and export them back without losing zones, drills, or inner layers." />
+  <link rel="icon" type="image/svg+xml" href="../assets/brand/opencircuit-mark.svg" />
+  <link rel="preload" href="../design/fonts/hubot-sans.woff2" as="font" type="font/woff2" crossorigin />
+  <link rel="stylesheet" href="../site/site.css" />
+  <link rel="stylesheet" href="../site/pages.css" />
+  <link rel="stylesheet" href="../site/blog.css" />
+  <link rel="stylesheet" href="../site/mdx.css" />
+  <script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","headline":"Round-tripping KiCad 8 & 9 boards with OpenCircuit.","description":"How to import existing KiCad 8/9 .kicad_pcb and .kicad_sch files into OpenCircuit for MNA simulation, 3D inspection, and CI verification—and export them back without losing zones, drills, or inner layers.","datePublished":"2026-12-24","dateModified":"2026-12-24","keywords":"KiCad 8 import export, KiCad 9 schematic converter, kicad_pcb to YAML, KiCad MNA simulation, open source EDA interop, OpenCircuit KiCad","mainEntityOfPage":"https://opencircuit.beneb.systems/blog/round-tripping-kicad-8-and-9-boards-with-opencircuit","image":"https://opencircuit.beneb.systems/og/cover-portability.webp","author":{"@type":"Organization","name":"OpenCircuit"},"publisher":{"@type":"Organization","name":"OpenCircuit","url":"https://opencircuit.beneb.systems"}}</script>
+  <script type="application/ld+json">{"@context":"https://schema.org","@type":"BreadcrumbList","itemListElement":[{"@type":"ListItem","position":1,"name":"Home","item":"https://opencircuit.beneb.systems/"},{"@type":"ListItem","position":2,"name":"Blog","item":"https://opencircuit.beneb.systems/blog"},{"@type":"ListItem","position":3,"name":"Round-tripping KiCad 8 & 9 boards with OpenCircuit.","item":"https://opencircuit.beneb.systems/blog/round-tripping-kicad-8-and-9-boards-with-opencircuit"}]}</script>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
+  <symbol id="mark" viewBox="3 4 60 56"><path fill="currentColor" d="M58 24.5V21.2L42.8 6H21.2L6 21.2v21.6L21.2 58h21.6L58 42.8v-3.3h-8L39.5 50h-15L14 39.5v-15L24.5 14h15L50 24.5z"/><circle class="dot" fill="currentColor" cx="54" cy="32" r="5.6"/><path class="bar" fill="currentColor" d="M50 24h8v16h-8z"/></symbol>
+</defs></svg>
+<header class="menubar" id="top"><i class="mb-plate"></i><div class="mb-run" aria-hidden="true"><i></i><b></b></div>
+  <div class="mb-in">
+    <a class="brand" href="../landing.html" aria-label="OpenCircuit home"><svg class="mark" viewBox="3 4 60 56" aria-hidden="true"><path fill="currentColor" d="M58 24.5V21.2L42.8 6H21.2L6 21.2v21.6L21.2 58h21.6L58 42.8v-3.3h-8L39.5 50h-15L14 39.5v-15L24.5 14h15L50 24.5z"/><circle class="dot" fill="currentColor" cx="54" cy="32" r="5.6"/><path class="bar" fill="currentColor" d="M50 24h8v16h-8z"/></svg><span>opencircuit</span></a>
+    <nav aria-label="Main"><ul>
+      <li><a href="../studio.html" data-panel="studio"><span class="mb-word">Studio</span><svg class="mb-i mb-turn" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 6l4 4 4-4"/></svg></a></li><li><a href="../spec.html" data-panel="spec"><span class="mb-word">Spec</span><svg class="mb-i mb-turn" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 6l4 4 4-4"/></svg></a></li><li><a href="../components.html"><span class="mb-word">Parts</span></a></li><li><a href="../mcp.html"><span class="mb-word">Agents</span></a></li><li><a href="../docs.html" data-panel="docs"><span class="mb-word">Docs</span><svg class="mb-i mb-turn" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 6l4 4 4-4"/></svg></a></li><li><a href="../blog.html" aria-current="page"><span class="mb-word">Blog</span></a></li><li><a class="mb-away" href="https://github.com/castlemilk/opencircuit"><span class="mb-word">GitHub</span><svg class="mb-i" viewBox="0 0 16 16" aria-hidden="true"><path d="M4.5 11.5l7-7M6 4.5h5.5V10"/></svg></a></li>
+    </ul></nav>
+    <a class="mb-go" href="../index.html"><span>Open <span class="mb-long">the </span>studio</span><svg class="mb-i" viewBox="0 0 16 16" aria-hidden="true"><path d="M4.5 11.5l7-7M6 4.5h5.5V10"/></svg></a>
+    <button class="mb-toggle" type="button" aria-label="Menu" aria-expanded="false"><i></i></button>
+  </div>
+</header>
+<main class="blog-main">
+  <div class="wrap">
+    <nav class="post-crumb" aria-label="Breadcrumb">
+      <a href="../landing.html">Home</a><span>/</span><a href="../blog.html">Blog</a><span>/</span><span>Guide</span>
+    </nav>
+    <header class="post-head">
+      <div class="blog-meta"><span class="blog-cat">Guide</span><time datetime="2026-12-24">2026-12-24</time><span>5 min read</span></div>
+      <h1>Round-tripping KiCad 8 &amp; 9 boards with OpenCircuit.</h1>
+      <p class="lead">How to import existing KiCad 8/9 .kicad_pcb and .kicad_sch files into OpenCircuit for MNA simulation, 3D inspection, and CI verification—and export them back without losing zones, drills, or inner layers.</p>
+      <figure class="post-hero-media">
+        <img src="../site/blog-media/cover-portability.webp" alt="Technical blueprint view of a multi-channel PCB exported identically across KiCad and Gerber" width="1280" height="720" loading="eager" decoding="async" />
+        <figcaption class="post-hero-caption"><span>Real pad numbers, inner-layer traces, copper zones, oval G85 slots, and mounting holes round-trip cleanly with KiCad 8 &amp; 9.</span><span>Rendered by opencircuit-engine (TechnicalBlueprint)</span></figcaption>
+      </figure>
+    </header>
+
+    <details class="oc-mobile-toc">
+      <summary>On this page (2 sections)</summary>
+      <nav aria-label="Mobile table of contents">
+        <a href="#what-survives-a-round-trip-in-v0-10-0">What survives a round-trip in v0.10.0+.</a>
+        <a href="#export-and-inspect-in-three-commands">Export and inspect in three commands.</a>
+      </nav>
+    </details>
+
+    <div class="post-shell">
+      <article class="post-body">
+        <aside class="mdx-brief" aria-label="Practical guide brief">
+      <div class="mdx-kicker">Practical guide</div>
+      <div class="mdx-brief-body"><p>You don't need to abandon KiCad to use OpenCircuit. Bidirectional <code>.kicad_pcb</code> and <code>.kicad_sch</code> support preserves real KiCad footprint names, pad numbers, copper zones, inner-layer traces, mounting holes, testpoints, and oval slotted drills in both directions.</p></div>
+      <div class="mdx-brief-meta">
+        <span><strong>Written for</strong>KiCad 8 &amp; 9 users adding simulation, CI, or MCP workflows</span>
+        <div class="mdx-prereqs"><strong>Covers</strong><span class="mdx-pill">Existing .kicad_pcb or .kicad_sch project</span><span class="mdx-pill">OpenCircuit CLI or Studio</span></div>
+      </div>
+    </aside>
+        <p>Most hardware teams already have years of proven KiCad libraries and boards. OpenCircuit treats KiCad as a first-class peer rather than a one-way import wizard.</p>
+        <h2 id="what-survives-a-round-trip-in-v0-10-0" data-plain="What survives a round-trip in v0.10.0+.">What survives a round-trip in <code>v0.10.0+</code>.</h2>
+        <div class="mdx-compare">
+      <div class="mdx-compare-pane" data-side="before">
+        <div class="mdx-compare-head"><span class="mdx-compare-tag">Before</span><span>Lossy one-way converters</span></div>
+        <div class="mdx-compare-body"><ul><li>Rotated parts turn the wrong way; pads and drills flatten to one generic diameter.</li><li>Copper pour <code>zones[]</code> drop or collapse onto the bottom layer.</li><li>Inner-layer tracks flatten to top copper; mounting holes and testpoints import as dummy resistors.</li></ul></div>
+      </div>
+      <div class="mdx-compare-pane" data-side="after">
+        <div class="mdx-compare-head"><span class="mdx-compare-tag">After</span><span>OpenCircuit bidirectional KiCad 8/9</span></div>
+        <div class="mdx-compare-body"><ul><li>Anticlockwise KiCad placement angles, real pad shapes, oval <code>(drill oval w h)</code> slots, and per-tool drill diameters stay exact.</li><li><code>zones[]</code> keep their net, layer, clearance, thermal spokes, and priority both ways.</li><li>Inner layers (<code>In1.Cu</code>, <code>In2.Cu</code>), mounting holes, testpoints, and connector-only nets stay intact.</li></ul></div>
+      </div>
+    </div>
+        <h2 id="export-and-inspect-in-three-commands" data-plain="Export and inspect in three commands.">Export and inspect in three commands.</h2>
+        <div class="mdx-codetabs" data-group="7">
+      <div class="mdx-codetabs-bar">
+        <div class="mdx-codetabs-list" role="tablist">
+          <button type="button" class="mdx-codetab-btn" role="tab" data-tab="0" aria-selected="true">CLI Round-Trip</button><button type="button" class="mdx-codetab-btn" role="tab" data-tab="1" aria-selected="false">MCP Tool Call</button>
+        </div>
+        <button type="button" class="mdx-copy-btn" style="position:static">Copy</button>
+      </div>
+      <div class="mdx-codetab-panel" role="tabpanel" data-tab="0"><pre><code class="language-sh"># Export both KiCad 8/9 schematic and PCB from any .oc.yaml or preset
+opencircuit-engine export board.oc.yaml --format kicad_sch --out board.kicad_sch
+opencircuit-engine export board.oc.yaml --format kicad_pcb --out board.kicad_pcb
+
+# Also export a ngspice-compatible subcircuit and STEP AP214 mechanical model
+opencircuit-engine export board.oc.yaml --format spice_subckt --out board.subckt.cir
+opencircuit-engine export board.oc.yaml --format step_ap214   --out board.step</code></pre></div><div class="mdx-codetab-panel" role="tabpanel" data-tab="1" hidden><pre><code class="language-json">{
+  &quot;tool&quot;: &quot;export_fabrication&quot;,
+  &quot;arguments&quot;: {
+    &quot;format&quot;: &quot;kicad_pcb&quot;,
+    &quot;preset&quot;: &quot;mosfet_led_driver&quot;
+  }
+}</code></pre></div>
+    </div>
+        <aside class="mdx-callout" data-type="note">
+      <div class="mdx-callout-head">
+        <svg viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M2.5 2.5h11v11h-11zM8 7v3.5M8 4.8v.8" stroke="currentColor" stroke-width="1.5"/></svg>
+        <span class="mdx-callout-tag">Note</span>
+        <span>· Custom KiCad footprints stay verbatim</span>
+      </div>
+      <div class="mdx-callout-body"><p>When you import a <code>.kicad_pcb</code> containing a custom footprint that isn't in OpenCircuit's built-in library, OpenCircuit stores its exact pad coordinates, corner radii, drills, and oval slots in the part's <code>lands</code> metadata so re-exporting never overwrites your footprint geometry.</p></div>
+    </aside>
+        <aside class="mdx-takeaways" aria-label="Key takeaways">
+      <h2>Key takeaways.</h2>
+      <ul><li>OpenCircuit reads and writes native KiCad 8/9 <code>.kicad_sch</code> and <code>.kicad_pcb</code> S-expressions with zero external KiCad installation required.</li>
+<li>All 100 catalog parts map to real KiCad footprint names and datasheet pin tables.</li>
+<li>You can simulate, run 2D thermal FEM, or run MCP agent reviews on a KiCad board and push clean copper back into KiCad.</li></ul>
+    </aside>
+        <aside class="mdx-studio-cta">
+      <div class="mdx-studio-cta-copy"><b>Try importing a KiCad board in Studio.</b><span>Drop a .kicad_pcb or .kicad_sch file into the browser studio or desktop app.</span></div>
+      <a class="btn small" href="../index.html">Open the studio</a>
+    </aside>
+      </article>
+      <aside class="post-toc" aria-label="On this page">
+        <div class="post-toc-title">On this page</div>
+        <ul>
+          <li><a href="#what-survives-a-round-trip-in-v0-10-0">What survives a round-trip in v0.10.0+.</a></li>
+          <li><a href="#export-and-inspect-in-three-commands">Export and inspect in three commands.</a></li>
+        </ul>
+        <div class="post-toc-cta">
+          <a class="btn small" href="../index.html">Open the studio</a>
+          <a class="btn small quiet" href="../studio.html">Download v0.10.0</a>
+        </div>
+      </aside>
+    </div>
+
+    <section class="post-related" aria-label="Keep reading">
+      <h2>Keep reading.</h2>
+      <div class="post-related-grid">
+        <a class="blog-card" href="./portability-without-lock-in-kicad-spice-gerber-step-and-ipc-2581.html">
+          <div class="blog-card-media"><img src="../site/blog-media/cover-portability.webp" alt="Six-channel sense and drive PCB rendered in OpenCircuit Technical Blueprint mode on an obsidian stage" width="1280" height="720" loading="lazy" decoding="async" /></div>
+          <div class="blog-meta"><span class="blog-cat">Fabrication</span><span>6 min read</span></div>
+          <h2>Portability without lock-in: 13 open formats from one pad list.</h2>
+          <p>How OpenCircuit eliminates EDA vendor lock-in by driving 13 manufacturing, simulation, mechanical, and CAD interchange formats from one canonical pad, hole, and copper model.</p>
+          <div class="blog-card-foot"><span>Read article</span><span>→</span></div>
+        </a>
+        <a class="blog-card" href="./why-we-stopped-pretending-placeholder-pads-were-ready-to-order.html">
+          <div class="blog-card-media"><img src="../site/blog-media/cover-fabrication-pads.webp" alt="Six-channel sense and drive PCB in X-Ray Copper view showing bare pads, drill vias, and clearance-checked traces" width="1280" height="720" loading="lazy" decoding="async" /></div>
+          <div class="blog-meta"><span class="blog-cat">Fabrication</span><span>6 min read</span></div>
+          <h2>Why we stopped pretending placeholder pads were ready to order.</h2>
+          <p>How we replaced placeholder pads, naive routing, and unclipped pours with real KiCad 7 land patterns, a clearance-aware maze router, and net-by-net copper audits.</p>
+          <div class="blog-card-foot"><span>Read article</span><span>→</span></div>
+        </a>
+      </div>
+    </section>
+  </div>
+</main>
+<footer class="foot">
+  <div class="scene" aria-hidden="true"><canvas></canvas></div>
+  <div class="wrap">
+    <div><p class="big say">Close the circuit.</p><p>Free, open source and yours to change, under the MIT licence.</p><a class="btn" id="closer" href="../index.html">Open the studio</a></div>
+    <div class="cols">
+      <div><h3>Make</h3><ul><li><a href="../index.html">Browser studio</a></li><li><a href="../studio.html">Desktop app</a></li><li><a href="../components.html">Parts library</a></li></ul></div>
+      <div><h3>Connect</h3><ul><li><a href="../mcp.html">Agent tools</a></li><li><a href="../docs.html#sdks-gateway">Libraries</a></li><li><a href="../docs.html">REST and gRPC</a></li></ul></div>
+      <div><h3>Read</h3><ul><li><a href="../docs.html">Docs</a></li><li><a href="../spec.html">Spec</a></li><li><a href="../blog.html">Blog</a></li><li><a href="https://github.com/castlemilk/opencircuit/blob/main/CHANGELOG.md">Changelog</a></li></ul></div>
+      <div><h3>Take part</h3><ul><li><a href="https://github.com/castlemilk/opencircuit">GitHub</a></li><li><a href="https://github.com/castlemilk/opencircuit/issues">Issues</a></li><li><a href="https://github.com/castlemilk/opencircuit/tree/main/docs/backlog">Backlog</a></li></ul></div>
+    </div>
+    <p class="fine"><span>MIT licence</span><span>v0.10.0</span><span>Set in Hubot Sans and Martian Mono</span></p>
+  </div>
+  <div class="room"></div>
+</footer>
+<script src="../site/mdx.js" defer></script>
+<script src="../site/article-scroll.js" defer></script>
+<script type="module" src="../site/chrome.js"></script>
+</body>
+</html>

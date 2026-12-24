@@ -637,7 +637,22 @@ fn read_kicad_lands(fp: &SExpr, fp_angle: f64) -> Option<Vec<Land>> {
             at_mm: Vec2::new(at.arg_f64(1)?, at.arg_f64(2)?),
             size_mm,
             corner_mm,
-            drill_mm: pad.child("drill").and_then(|d| d.arg_f64(1)),
+            drill_mm: pad.child("drill").and_then(|d| {
+                if d.arg_str(1) == Some("oval") {
+                    d.arg_f64(2).zip(d.arg_f64(3)).map(|(a, b)| a.min(b))
+                } else {
+                    d.arg_f64(1)
+                }
+            }),
+            slot_mm: pad.child("drill").and_then(|d| {
+                if d.arg_str(1) == Some("oval") {
+                    let (a, b) = d.arg_f64(2).zip(d.arg_f64(3))?;
+                    let stroke = (a - b).abs();
+                    (stroke > 1e-4).then(|| if a > b { Vec2::new(stroke, 0.0) } else { Vec2::new(0.0, stroke) })
+                } else {
+                    None
+                }
+            }),
             paste_windows: (1, 1),
         });
     }

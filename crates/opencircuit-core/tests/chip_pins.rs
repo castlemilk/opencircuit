@@ -215,3 +215,23 @@ fn the_3d_view_draws_the_real_body() {
     assert!(near(of("ne555").half_mm, 1.95, 2.45), "{:?}", of("ne555").half_mm);
     assert_eq!(of("rp2040").leads.len(), 56);
 }
+
+#[test]
+fn all_100_catalog_parts_have_measured_land_patterns_and_usb4105_emits_g85_slots() {
+    let catalog = component_catalog();
+    assert_eq!(catalog.len(), 100);
+    for part in &catalog {
+        let c = chip(&part.part_id, &[]);
+        let comp = c.component("U1").unwrap();
+        let pat = footprints::land_pattern(comp).unwrap_or_else(|e| panic!("Catalog part {} ({}) unsettled: {e}", part.part_id, part.mpn));
+        assert!(!pat.lands.is_empty(), "{} has empty lands", part.part_id);
+    }
+    // Verify USB4105-GF-A emits 4 G85 routed shield slots in Excellon and passes drill readback check
+    let usb = chip("usb4105_5v", &[("VBUS", "VBUS"), ("GND", "GND"), ("SHIELD", "GND")]);
+    let drl = export_excellon_drill(&usb);
+    let g85_count = drl.lines().filter(|l| l.contains("G85")).count();
+    assert_eq!(g85_count, 4, "USB4105-GF-A must emit 4 G85 shield slots, got {g85_count}:\n{drl}");
+    let npth = export_excellon_drill_unplated(&usb);
+    let drill_faults = check_drill_files(&usb, &drl, npth.as_deref());
+    assert!(drill_faults.is_empty(), "USB4105-GF-A drill check failed: {drill_faults:?}");
+}

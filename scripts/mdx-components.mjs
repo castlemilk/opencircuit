@@ -167,6 +167,16 @@ export function expandMdxComponents(source, { prefix, renderMarkdown, renderInli
     </aside>`);
   });
 
+  text = text.replace(/<LiveBoardCheck\s+([^>]*?)\/>/g, (_, raw) => {
+    const a = parseAttrs(raw);
+    const from = a.from || "lamp";
+    const title = a.title || "Interactive WASM board checker — edit YAML live";
+    return stash(`<section class="mdx-live-bench" aria-label="${esc(title)}">
+      <div class="mdx-kicker">${esc(title)}</div>
+      <div class="mdx-bench-host" data-bench-from="${esc(from)}"><p class="lead">Loading live opencircuit-spec-wasm engine…</p></div>
+    </section>`);
+  });
+
   // 2. Paired container components
   // PostBrief
   text = text.replace(/<PostBrief([^>]*)>([\s\S]*?)<\/PostBrief>/g, (_, raw, inner) => {

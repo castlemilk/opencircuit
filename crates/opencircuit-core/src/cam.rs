@@ -421,9 +421,14 @@ pub fn export_excellon_drill_unplated(circuit: &Circuit) -> Option<String> {
 }
 
 fn write_excellon(circuit: &Circuit, plated: bool, holes: &[&BoardHole]) -> String {
-    let mut tools: BTreeMap<i64, BTreeMap<HoleKind, Vec<Vec2>>> = BTreeMap::new();
+    let mut tools: BTreeMap<i64, BTreeMap<HoleKind, Vec<(Vec2, Option<Vec2>)>>> = BTreeMap::new();
     for h in holes {
-        tools.entry(crate::pads::micrometres(h.drill_mm)).or_default().entry(h.kind).or_default().push(h.position_mm);
+        tools
+            .entry(crate::pads::micrometres(h.drill_mm))
+            .or_default()
+            .entry(h.kind)
+            .or_default()
+            .push((h.position_mm, h.slot_end_mm));
     }
     let mut out = String::with_capacity(1024);
     let _ = writeln!(out, "; OpenCircuit Excellon NC Drill — {}", circuit.name);
@@ -440,8 +445,12 @@ fn write_excellon(circuit: &Circuit, plated: bool, holes: &[&BoardHole]) -> Stri
         let _ = writeln!(out, "T{}", i + 1);
         for (kind, at) in groups {
             let _ = writeln!(out, "; {}", kind.label());
-            for p in at {
-                let _ = writeln!(out, "X{:.3}Y{:.3}", p.x, -p.y);
+            for (p, end) in at {
+                if let Some(e) = end {
+                    let _ = writeln!(out, "X{:.3}Y{:.3}G85X{:.3}Y{:.3}", p.x, -p.y, e.x, -e.y);
+                } else {
+                    let _ = writeln!(out, "X{:.3}Y{:.3}", p.x, -p.y);
+                }
             }
         }
     }

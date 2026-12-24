@@ -1,0 +1,231 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Design a 4-Layer ESP32 Sensor PCB in YAML | OpenCircuit</title>
+  <meta name="description" content="Step-by-step tutorial: author an ESP32-C3 + BME280 4-layer board in opencircuit: v1 with RF antenna keepouts, Hardware TDD assertions, maze routing, and audited Gerber export." />
+  <meta name="keywords" content="ESP32 PCB design YAML, 4 layer PCB tutorial, RF antenna keepout DRC, BME280 schematic, circuits as code tutorial, OpenCircuit guide" />
+  <meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1" />
+  <meta name="theme-color" content="#060607" />
+  <link rel="canonical" href="https://opencircuit.beneb.systems/blog/design-a-4-layer-esp32-sensor-board-in-10-minutes" />
+  <link rel="manifest" href="/manifest.webmanifest" />
+  <link rel="alternate" type="application/rss+xml" title="OpenCircuit Engineering Blog" href="/rss.xml" />
+  <meta property="og:type" content="article" />
+  <meta property="og:site_name" content="OpenCircuit" />
+  <meta property="og:title" content="Design a 4-Layer ESP32 Sensor PCB in YAML | OpenCircuit" />
+  <meta property="og:description" content="Step-by-step tutorial: author an ESP32-C3 + BME280 4-layer board in opencircuit: v1 with RF antenna keepouts, Hardware TDD assertions, maze routing, and audited Gerber export." />
+  <meta property="og:url" content="https://opencircuit.beneb.systems/blog/design-a-4-layer-esp32-sensor-board-in-10-minutes" />
+  <meta property="og:image" content="https://opencircuit.beneb.systems/og/cover-why-written-down.webp" />
+  <meta property="og:image:alt" content="Four-layer circuit board rendered in OpenCircuit Studio PBR mode" />
+  <meta name="twitter:image" content="https://opencircuit.beneb.systems/og/cover-why-written-down.webp" />
+  <meta property="article:published_time" content="2026-12-24" />
+  <meta property="article:section" content="Guide" />
+  <meta name="twitter:card" content="summary_large_image" />
+  <meta name="twitter:title" content="Design a 4-Layer ESP32 Sensor PCB in YAML | OpenCircuit" />
+  <meta name="twitter:description" content="Step-by-step tutorial: author an ESP32-C3 + BME280 4-layer board in opencircuit: v1 with RF antenna keepouts, Hardware TDD assertions, maze routing, and audited Gerber export." />
+  <link rel="icon" type="image/svg+xml" href="../assets/brand/opencircuit-mark.svg" />
+  <link rel="preload" href="../design/fonts/hubot-sans.woff2" as="font" type="font/woff2" crossorigin />
+  <link rel="stylesheet" href="../site/site.css" />
+  <link rel="stylesheet" href="../site/pages.css" />
+  <link rel="stylesheet" href="../site/blog.css" />
+  <link rel="stylesheet" href="../site/mdx.css" />
+  <script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","headline":"Designing a 4-layer ESP32 sensor board in 10 minutes.","description":"Step-by-step tutorial: author an ESP32-C3 + BME280 4-layer board in opencircuit: v1 with RF antenna keepouts, Hardware TDD assertions, maze routing, and audited Gerber export.","datePublished":"2026-12-24","dateModified":"2026-12-24","keywords":"ESP32 PCB design YAML, 4 layer PCB tutorial, RF antenna keepout DRC, BME280 schematic, circuits as code tutorial, OpenCircuit guide","mainEntityOfPage":"https://opencircuit.beneb.systems/blog/design-a-4-layer-esp32-sensor-board-in-10-minutes","image":"https://opencircuit.beneb.systems/og/cover-why-written-down.webp","author":{"@type":"Organization","name":"OpenCircuit"},"publisher":{"@type":"Organization","name":"OpenCircuit","url":"https://opencircuit.beneb.systems"}}</script>
+  <script type="application/ld+json">{"@context":"https://schema.org","@type":"BreadcrumbList","itemListElement":[{"@type":"ListItem","position":1,"name":"Home","item":"https://opencircuit.beneb.systems/"},{"@type":"ListItem","position":2,"name":"Blog","item":"https://opencircuit.beneb.systems/blog"},{"@type":"ListItem","position":3,"name":"Designing a 4-layer ESP32 sensor board in 10 minutes.","item":"https://opencircuit.beneb.systems/blog/design-a-4-layer-esp32-sensor-board-in-10-minutes"}]}</script>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
+  <symbol id="mark" viewBox="3 4 60 56"><path fill="currentColor" d="M58 24.5V21.2L42.8 6H21.2L6 21.2v21.6L21.2 58h21.6L58 42.8v-3.3h-8L39.5 50h-15L14 39.5v-15L24.5 14h15L50 24.5z"/><circle class="dot" fill="currentColor" cx="54" cy="32" r="5.6"/><path class="bar" fill="currentColor" d="M50 24h8v16h-8z"/></symbol>
+</defs></svg>
+<header class="menubar" id="top"><i class="mb-plate"></i><div class="mb-run" aria-hidden="true"><i></i><b></b></div>
+  <div class="mb-in">
+    <a class="brand" href="../landing.html" aria-label="OpenCircuit home"><svg class="mark" viewBox="3 4 60 56" aria-hidden="true"><path fill="currentColor" d="M58 24.5V21.2L42.8 6H21.2L6 21.2v21.6L21.2 58h21.6L58 42.8v-3.3h-8L39.5 50h-15L14 39.5v-15L24.5 14h15L50 24.5z"/><circle class="dot" fill="currentColor" cx="54" cy="32" r="5.6"/><path class="bar" fill="currentColor" d="M50 24h8v16h-8z"/></svg><span>opencircuit</span></a>
+    <nav aria-label="Main"><ul>
+      <li><a href="../studio.html" data-panel="studio"><span class="mb-word">Studio</span><svg class="mb-i mb-turn" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 6l4 4 4-4"/></svg></a></li><li><a href="../spec.html" data-panel="spec"><span class="mb-word">Spec</span><svg class="mb-i mb-turn" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 6l4 4 4-4"/></svg></a></li><li><a href="../components.html"><span class="mb-word">Parts</span></a></li><li><a href="../mcp.html"><span class="mb-word">Agents</span></a></li><li><a href="../docs.html" data-panel="docs"><span class="mb-word">Docs</span><svg class="mb-i mb-turn" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 6l4 4 4-4"/></svg></a></li><li><a href="../blog.html" aria-current="page"><span class="mb-word">Blog</span></a></li><li><a class="mb-away" href="https://github.com/castlemilk/opencircuit"><span class="mb-word">GitHub</span><svg class="mb-i" viewBox="0 0 16 16" aria-hidden="true"><path d="M4.5 11.5l7-7M6 4.5h5.5V10"/></svg></a></li>
+    </ul></nav>
+    <a class="mb-go" href="../index.html"><span>Open <span class="mb-long">the </span>studio</span><svg class="mb-i" viewBox="0 0 16 16" aria-hidden="true"><path d="M4.5 11.5l7-7M6 4.5h5.5V10"/></svg></a>
+    <button class="mb-toggle" type="button" aria-label="Menu" aria-expanded="false"><i></i></button>
+  </div>
+</header>
+<main class="blog-main">
+  <div class="wrap">
+    <nav class="post-crumb" aria-label="Breadcrumb">
+      <a href="../landing.html">Home</a><span>/</span><a href="../blog.html">Blog</a><span>/</span><span>Guide</span>
+    </nav>
+    <header class="post-head">
+      <div class="blog-meta"><span class="blog-cat">Guide</span><time datetime="2026-12-24">2026-12-24</time><span>6 min read</span></div>
+      <h1>Designing a 4-layer ESP32 sensor board in 10 minutes.</h1>
+      <p class="lead">Step-by-step tutorial: author an ESP32-C3 + BME280 4-layer board in opencircuit: v1 with RF antenna keepouts, Hardware TDD assertions, maze routing, and audited Gerber export.</p>
+      <figure class="post-hero-media">
+        <img src="../site/blog-media/cover-why-written-down.webp" alt="Four-layer circuit board rendered in OpenCircuit Studio PBR mode" width="1280" height="720" loading="eager" decoding="async" />
+        <figcaption class="post-hero-caption"><span>A complete 4-layer board with RF keepout, measured datasheet pads, and clearance-aware routing.</span><span>Rendered by opencircuit-engine (StudioPbr)</span></figcaption>
+      </figure>
+    </header>
+
+    <details class="oc-mobile-toc">
+      <summary>On this page (3 sections)</summary>
+      <nav aria-label="Mobile table of contents">
+        <a href="#step-1-declare-the-4-layer-board-rf-keepout">Step 1: Declare the 4-layer board &amp; RF keepout.</a>
+        <a href="#step-2-wire-real-catalog-parts-by-datasheet-pin-names">Step 2: Wire real catalog parts by datasheet pin names.</a>
+        <a href="#step-3-edit-and-validate-live-in-your-browser">Step 3: Edit and validate live in your browser.</a>
+      </nav>
+    </details>
+
+    <div class="post-shell">
+      <article class="post-body">
+        <aside class="mdx-brief" aria-label="Practical guide brief">
+      <div class="mdx-kicker">Practical guide</div>
+      <div class="mdx-brief-body"><p>Go from an empty <code>.oc.yaml</code> file to a simulated, 4-layer routed, copper-audited ESP32-C3 + BME280 sensor board with real KiCad 7 land patterns, an RF antenna keepout zone, and factory CAM files.</p></div>
+      <div class="mdx-brief-meta">
+        <span><strong>Written for</strong>Embedded engineers building Wi-Fi / BLE sensor boards</span>
+        <div class="mdx-prereqs"><strong>Covers</strong><span class="mdx-pill">OpenCircuit v0.10.0 CLI or Browser Studio</span><span class="mdx-pill">Basic 3.3V power &amp; I2C</span></div>
+      </div>
+    </aside>
+        <p>Every wireless sensor board starts with the same checklist: regulate 5V down to 3.3V cleanly, keep copper away from the RF antenna, pull up I2C cleanly, and verify every pin matches the maker's datasheet.</p>
+        <h2 id="step-1-declare-the-4-layer-board-rf-keepout" data-plain="Step 1: Declare the 4-layer board &amp; RF keepout.">Step 1: Declare the 4-layer board &amp; RF keepout.</h2>
+        <p>OpenCircuit models real 4-layer stackups (<code>Top</code>, <code>Inner1</code> GND, <code>Inner2</code> PWR, <code>Bottom</code>) and first-class <code>RfAntenna</code> keepouts. Remember: the antenna end of an ESP32 module is explicitly permitted to project into an antenna keepout (<code>DRC-301</code>), while its solder pads and every other part are blocked.</p>
+        <section class="mdx-stack" aria-label="4-layer stackup used on this ESP32 sensor board">
+      <div class="mdx-kicker">4-layer stackup used on this ESP32 sensor board</div>
+      <div class="mdx-stack-rows">
+        <button type="button" class="mdx-stack-row" aria-pressed="true" data-detail="Top copper (`--copper`) carries primary components, fine-pitch lead-outs, and Scope Channel 1.">
+          <span class="mdx-stack-swatch" data-metal="copper" aria-hidden="true"></span>
+          <span class="mdx-stack-name">L1 · Top copper</span>
+          <span class="mdx-stack-role">Components, RF &amp; high-speed signals</span>
+          <span class="mdx-stack-dim">35 µm · 1 oz</span>
+        </button>
+        <button type="button" class="mdx-stack-row" aria-pressed="false" data-detail="First inner layer (`--brass`) acts as low-impedance return plane and Scope Channel 2.">
+          <span class="mdx-stack-swatch" data-metal="brass" aria-hidden="true"></span>
+          <span class="mdx-stack-name">L2 · Inner 1</span>
+          <span class="mdx-stack-role">Continuous ground reference plane</span>
+          <span class="mdx-stack-dim">18 µm · 0.5 oz</span>
+        </button>
+        <button type="button" class="mdx-stack-row" aria-pressed="false" data-detail="Second inner layer (`--verdigris`) distributes 3V3 / 5V rails and Scope Channel 3.">
+          <span class="mdx-stack-swatch" data-metal="verdigris" aria-hidden="true"></span>
+          <span class="mdx-stack-name">L3 · Inner 2</span>
+          <span class="mdx-stack-role">Power rails &amp; split supplies</span>
+          <span class="mdx-stack-dim">18 µm · 0.5 oz</span>
+        </button>
+        <button type="button" class="mdx-stack-row" aria-pressed="false" data-detail="Bottom copper (`--cobalt`) closes dense escapes, bottom pours, and Scope Channel 4.">
+          <span class="mdx-stack-swatch" data-metal="cobalt" aria-hidden="true"></span>
+          <span class="mdx-stack-name">L4 · Bottom</span>
+          <span class="mdx-stack-role">Secondary routes &amp; thermal pours</span>
+          <span class="mdx-stack-dim">35 µm · 1 oz</span>
+        </button>
+      </div>
+      <div class="mdx-stack-detail" aria-live="polite">Top copper (`--copper`) carries primary components, fine-pitch lead-outs, and Scope Channel 1.</div>
+    </section>
+        <h2 id="step-2-wire-real-catalog-parts-by-datasheet-pin-names" data-plain="Step 2: Wire real catalog parts by datasheet pin names.">Step 2: Wire real catalog parts by datasheet pin names.</h2>
+        <p>Every part in OpenCircuit's <strong>100-part catalog</strong> ships measured datasheet land patterns—so you write <code>U1.IO18</code>, <code>U1.EN</code>, and <code>U2.SDA</code> directly instead of memorizing raw pad numbers.</p>
+        <div class="mdx-codetabs" data-group="5">
+      <div class="mdx-codetabs-bar">
+        <div class="mdx-codetabs-list" role="tablist">
+          <button type="button" class="mdx-codetab-btn" role="tab" data-tab="0" aria-selected="true">esp32_sensor.oc.yaml</button><button type="button" class="mdx-codetab-btn" role="tab" data-tab="1" aria-selected="false">Verify &amp; Export CLI</button>
+        </div>
+        <button type="button" class="mdx-copy-btn" style="position:static">Copy</button>
+      </div>
+      <div class="mdx-codetab-panel" role="tabpanel" data-tab="0"><pre><code class="language-yaml">opencircuit: v1
+id: esp32_env_node
+name: ESP32-C3 Environmental Node
+board:
+  width_mm: 54
+  height_mm: 36
+  layers: 4
+  keepouts:
+    - id: KO_ANT
+      label: 2.4GHz Antenna Keepout
+      kind: rf_antenna
+      center_mm: [0, -14]
+      width_mm: 18
+      height_mm: 8
+components:
+  U_USB: { part_id: usb4105_5v, position: [-20, 0] }
+  U_REG: { part_id: ams1117_3v3, position: [-8, 0] }
+  U1:    { part_id: esp32_c3_mini_1, position: [6, -3] }
+  U_SEN: { part_id: bme280, position: [18, 6] }
+  R_EN:  { type: resistor, value: 10k, footprint: smd0603, position: [-2, 8] }
+nets:
+  VBUS: [U_USB.VBUS, U_REG.VIN]
+  VCC_3V3: [U_REG.VOUT, U1.3V3, U_SEN.VDD, U_SEN.VDDIO, R_EN.1]
+  EN_NET: [R_EN.2, U1.EN]
+  I2C_SDA: [U1.IO4, U_SEN.SDA]
+  I2C_SCL: [U1.IO5, U_SEN.SCL]
+  GND: [U_USB.GND, U_USB.SHIELD, U_REG.GND, U1.GND, U_SEN.GND]
+assertions:
+  - { name: rail_3v3, kind: net_voltage, target: VCC_3V3, min: 3.15, max: 3.45 }
+  - { name: drc_zero, kind: drc_clean }</code></pre></div><div class="mdx-codetab-panel" role="tabpanel" data-tab="1" hidden><pre><code class="language-sh">opencircuit-engine review esp32_sensor.oc.yaml
+opencircuit-engine export esp32_sensor.oc.yaml --format cam_zip        --out esp32.cam.zip
+opencircuit-engine export esp32_sensor.oc.yaml --format print_pack_pdf --out esp32.printpack.pdf
+opencircuit-engine export esp32_sensor.oc.yaml --format ibom_html      --out esp32.ibom.html</code></pre></div>
+    </div>
+        <h2 id="step-3-edit-and-validate-live-in-your-browser" data-plain="Step 3: Edit and validate live in your browser.">Step 3: Edit and validate live in your browser.</h2>
+        <p>Try editing the starter board below—the real <code>opencircuit-spec-wasm</code> engine checks every key, pin name, and clearance right in this page.</p>
+        <section class="mdx-live-bench" aria-label="Live WASM board bench — edit YAML and watch checks run">
+      <div class="mdx-kicker">Live WASM board bench — edit YAML and watch checks run</div>
+      <div class="mdx-bench-host" data-bench-from="lamp"><p class="lead">Loading live opencircuit-spec-wasm engine…</p></div>
+    </section>
+        <aside class="mdx-takeaways" aria-label="Key takeaways">
+      <h2>Key takeaways.</h2>
+      <ul><li>Use <code>part_id:</code> from the 100-part measured catalog to wire chips by real datasheet pin names (<code>U1.EN</code>, <code>U_SEN.SDA</code>).</li>
+<li>Declare <code>rf_antenna</code> keepouts so <code>DRC-301</code> and the maze autorouter keep copper away from the 2.4 GHz radiator automatically.</li>
+<li>Pair <code>assertions:</code> (<code>net_voltage</code>, <code>drc_clean</code>) with <code>opencircuit-engine review</code> to turn every build into an automated sign-off check.</li></ul>
+    </aside>
+        <aside class="mdx-studio-cta">
+      <div class="mdx-studio-cta-copy"><b>Open this workflow in the 3D WebGPU Studio.</b><span>Inspect all 4 copper layers, run thermal vision, and measure traces in real time.</span></div>
+      <a class="btn small" href="../index.html">Open the studio</a>
+    </aside>
+      </article>
+      <aside class="post-toc" aria-label="On this page">
+        <div class="post-toc-title">On this page</div>
+        <ul>
+          <li><a href="#step-1-declare-the-4-layer-board-rf-keepout">Step 1: Declare the 4-layer board &amp; RF keepout.</a></li>
+          <li><a href="#step-2-wire-real-catalog-parts-by-datasheet-pin-names">Step 2: Wire real catalog parts by datasheet pin names.</a></li>
+          <li><a href="#step-3-edit-and-validate-live-in-your-browser">Step 3: Edit and validate live in your browser.</a></li>
+        </ul>
+        <div class="post-toc-cta">
+          <a class="btn small" href="../index.html">Open the studio</a>
+          <a class="btn small quiet" href="../studio.html">Download v0.10.0</a>
+        </div>
+      </aside>
+    </div>
+
+    <section class="post-related" aria-label="Keep reading">
+      <h2>Keep reading.</h2>
+      <div class="post-related-grid">
+        <a class="blog-card" href="./inside-the-opencircuit-spec-three-schemas-one-board.html">
+          <div class="blog-card-media"><img src="../site/blog-media/cover-spec.webp" alt="Exploded isometric technical diagram of three obsidian layers: QFN thermal padstack, copper trace layer, and geometric blueprint wireframe" width="1280" height="720" loading="lazy" decoding="async" /></div>
+          <div class="blog-meta"><span class="blog-cat">Spec</span><span>7 min read</span></div>
+          <h2>Inside the OpenCircuit spec: three schemas, one board.</h2>
+          <p>Why OpenCircuit separates human authoring (opencircuit: v1), deterministic hashing (opencircuit.design/v2), and datasheet parts (ocspec: v2)—with JSON Schema Draft 2020-12 contracts and SHA-256 verification.</p>
+          <div class="blog-card-foot"><span>Read article</span><span>→</span></div>
+        </a>
+        <a class="blog-card" href="./hardware-ci-mna-drc-copper-audits-and-eco-diffs.html">
+          <div class="blog-card-media"><img src="../site/blog-media/cover-mcp-agents.webp" alt="Four spring-loaded test probes contacting gold ENIG testpoints on a matte-black 4-layer PCB" width="1280" height="720" loading="lazy" decoding="async" /></div>
+          <div class="blog-meta"><span class="blog-cat">Guide</span><span>5 min read</span></div>
+          <h2>Hardware CI in 60 seconds: MNA, DRC, copper audits &amp; ECO diffs.</h2>
+          <p>How to run deterministic PCB continuous integration on every pull request: nonlinear MNA assertions, copper/drill readback audits, dual-hash ECO diff summaries, and 47-file release ZIPs.</p>
+          <div class="blog-card-foot"><span>Read article</span><span>→</span></div>
+        </a>
+      </div>
+    </section>
+  </div>
+</main>
+<footer class="foot">
+  <div class="scene" aria-hidden="true"><canvas></canvas></div>
+  <div class="wrap">
+    <div><p class="big say">Close the circuit.</p><p>Free, open source and yours to change, under the MIT licence.</p><a class="btn" id="closer" href="../index.html">Open the studio</a></div>
+    <div class="cols">
+      <div><h3>Make</h3><ul><li><a href="../index.html">Browser studio</a></li><li><a href="../studio.html">Desktop app</a></li><li><a href="../components.html">Parts library</a></li></ul></div>
+      <div><h3>Connect</h3><ul><li><a href="../mcp.html">Agent tools</a></li><li><a href="../docs.html#sdks-gateway">Libraries</a></li><li><a href="../docs.html">REST and gRPC</a></li></ul></div>
+      <div><h3>Read</h3><ul><li><a href="../docs.html">Docs</a></li><li><a href="../spec.html">Spec</a></li><li><a href="../blog.html">Blog</a></li><li><a href="https://github.com/castlemilk/opencircuit/blob/main/CHANGELOG.md">Changelog</a></li></ul></div>
+      <div><h3>Take part</h3><ul><li><a href="https://github.com/castlemilk/opencircuit">GitHub</a></li><li><a href="https://github.com/castlemilk/opencircuit/issues">Issues</a></li><li><a href="https://github.com/castlemilk/opencircuit/tree/main/docs/backlog">Backlog</a></li></ul></div>
+    </div>
+    <p class="fine"><span>MIT licence</span><span>v0.10.0</span><span>Set in Hubot Sans and Martian Mono</span></p>
+  </div>
+  <div class="room"></div>
+</footer>
+<script src="../site/mdx.js" defer></script>
+<script src="../site/article-scroll.js" defer></script>
+<script type="module" src="../site/mdx-bench.js"></script>
+<script type="module" src="../site/chrome.js"></script>
+</body>
+</html>

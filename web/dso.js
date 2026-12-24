@@ -1131,8 +1131,8 @@ export const BENCH_CHANNEL_COLORS = [tone("copper"), tone("brass"), tone("verdig
 /**
  * Draws the collapsible Multi-Channel Logic & Analog Scope Bench (1..4 synchronized live circuit nets).
  */
-export function drawMultiNetScopeBench(canvas, channels, netHistory) {
-  if (!canvas) return;
+export function drawMultiNetScopeBench(canvas, channels, netHistory, opts = {}) {
+  if (!canvas) return null;
   const { ctx, w, h, dpr } = prepCanvas(canvas);
   ctx.fillStyle = tone("void");
   ctx.fillRect(0, 0, w, h);
@@ -1141,14 +1141,16 @@ export function drawMultiNetScopeBench(canvas, channels, netHistory) {
     ctx.font = `600 condensed ${11 * dpr}px ${FIGURES}`;
     ctx.fillStyle = tone("ink-3");
     ctx.fillText("Select 1–4 circuit nets above to watch synchronized real-time waveforms", 16 * dpr, h * 0.52);
-    return;
+    return null;
   }
 
   const n = channels.length;
+  const overlay = Boolean(opts.overlay);
   const padL = 78 * dpr;
   const padR = 92 * dpr;
   const pw = Math.max(40, w - padL - padR);
-  const laneH = h / n;
+  const laneH = overlay ? h : h / n;
+  const slice = (Array.isArray(netHistory) ? netHistory : []).slice(-160);
 
   // Vertical time grid
   ctx.strokeStyle = tone("light", 0.11);
@@ -1158,10 +1160,25 @@ export function drawMultiNetScopeBench(canvas, channels, netHistory) {
     ctx.beginPath(); ctx.moveTo(gx, 0); ctx.lineTo(gx, h); ctx.stroke();
   }
 
+  // Shared vertical bounds when overlaid
+  let sharedMin = Infinity, sharedMax = -Infinity;
+  if (overlay && slice.length > 0) {
+    for (const netName of channels) {
+      for (const s of slice) {
+        const v = s?.volts?.[netName] ?? 0;
+        if (v < sharedMin) sharedMin = v;
+        if (v > sharedMax) sharedMax = v;
+      }
+    }
+    const span = Math.max(0.5, sharedMax - sharedMin);
+    sharedMin -= span * 0.14;
+    sharedMax += span * 0.14;
+  }
+
   channels.forEach((netName, idx) => {
-    const y0 = idx * laneH;
+    const y0 = overlay ? 0 : idx * laneH;
     const col = BENCH_CHANNEL_COLORS[idx % BENCH_CHANNEL_COLORS.length];
-    if (idx > 0) {
+    if (!overlay && idx > 0) {
       ctx.strokeStyle = tone("light", 0.18);
       ctx.beginPath();
       ctx.moveTo(0, Math.round(y0) + 0.5);
@@ -1169,10 +1186,12 @@ export function drawMultiNetScopeBench(canvas, channels, netHistory) {
       ctx.stroke();
     }
 
-    const slice = (Array.isArray(netHistory) ? netHistory : []).slice(-160);
     const vals = slice.map((s) => (s?.volts?.[netName] ?? 0));
     let vmin = 0, vmax = 5;
-    if (vals.length > 0) {
+    if (overlay && Number.isFinite(sharedMin) && Number.isFinite(sharedMax)) {
+      vmin = sharedMin;
+      vmax = sharedMax;
+    } else if (vals.length > 0) {
       vmin = Infinity; vmax = -Infinity;
       for (const v of vals) {
         if (v < vmin) vmin = v;
@@ -1184,16 +1203,17 @@ export function drawMultiNetScopeBench(canvas, channels, netHistory) {
     }
 
     // Left channel tag
+    const tagRowY = overlay ? (16 + idx * 18) * dpr : y0 + laneH * 0.44;
     ctx.fillStyle = col;
     ctx.font = `700 condensed ${9.5 * dpr}px ${FIGURES}`;
-    ctx.fillText(`CH${idx + 1}`, 8 * dpr, y0 + laneH * 0.44);
+    ctx.fillText(`CH${idx + 1}`, 8 * dpr, tagRowY);
     ctx.fillStyle = tone("ink-2");
     ctx.font = `600 condensed ${9.5 * dpr}px ${FIGURES}`;
-    ctx.fillText(netName.slice(0, 9), 8 * dpr, y0 + laneH * 0.78);
+    ctx.fillText(netName.slice(0, 9), overlay ? 34 * dpr : 8 * dpr, overlay ? tagRowY : y0 + laneH * 0.78);
 
     if (vals.length >= 2) {
-      const top = y0 + 5 * dpr;
-      const usable = Math.max(8, laneH - 10 * dpr);
+      const top = y0 + (overlay ? 14 : 5) * dpr;
+      const usable = Math.max(8, laneH - (overlay ? 22 : 10) * dpr);
       ctx.beginPath();
       vals.forEach((v, k) => {
         const x = padL + (k / (vals.length - 1)) * pw;
@@ -1211,12 +1231,56 @@ export function drawMultiNetScopeBench(canvas, channels, netHistory) {
         if (v > rawMax) rawMax = v;
       }
       const vpp = rawMax - rawMin;
-      ctx.fillStyle = tone("ink");
+      const rightY = overlay ? tagRowY : y0 + laneH * 0.44;
+      ctx.fillStyle = overlay ? col : tone("ink");
       ctx.font = `700 condensed ${9.5 * dpr}px ${FIGURES}`;
-      ctx.fillText(`${lastV >= 0 ? "+" : ""}${lastV.toFixed(2)}V`, padL + pw + 8 * dpr, y0 + laneH * 0.44);
-      ctx.fillStyle = tone("ink-3");
-      ctx.font = `500 condensed ${8.5 * dpr}px ${FIGURES}`;
-      ctx.fillText(`pp ${vpp.toFixed(2)}V`, padL + pw + 8 * dpr, y0 + laneH * 0.78);
+      ctx.fillText(`${lastV >= 0 ? "+" : ""}${lastV.toFixed(2)}V`, padL + pw + 8 * dpr, rightY);
+      if (!overlay) {
+        ctx.fillStyle = tone("ink-3");
+        ctx.font = `500 condensed ${8.5 * dpr}px ${FIGURES}`;
+        ctx.fillText(`pp ${vpp.toFixed(2)}V`, padL + pw + 8 * dpr, y0 + laneH * 0.78);
+      }
     }
   });
+
+  // Dual measurement cursors (T1 & T2) with Δt, 1/Δt, and CH1 ΔV readout
+  let readout = null;
+  if (opts.cursors?.enabled && slice.length >= 2) {
+    const t1 = Math.max(0, Math.min(1, opts.cursors.t1 ?? 0.25));
+    const t2 = Math.max(0, Math.min(1, opts.cursors.t2 ?? 0.75));
+    const x1 = padL + t1 * pw;
+    const x2 = padL + t2 * pw;
+
+    // Shaded delta band between cursors
+    ctx.fillStyle = tone("light", 0.05);
+    ctx.fillRect(Math.min(x1, x2), 0, Math.abs(x2 - x1), h);
+
+    for (const [cx, lbl, color] of [[x1, "T1", tone("ink")], [x2, "T2", tone("copper")]]) {
+      ctx.save();
+      ctx.strokeStyle = color;
+      ctx.lineWidth = 1.2 * dpr;
+      ctx.setLineDash([4 * dpr, 3 * dpr]);
+      ctx.beginPath();
+      ctx.moveTo(Math.round(cx) + 0.5, 0);
+      ctx.lineTo(Math.round(cx) + 0.5, h);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.fillStyle = color;
+      ctx.fillRect(cx - 10 * dpr, 2 * dpr, 20 * dpr, 13 * dpr);
+      ctx.fillStyle = tone("on-ink");
+      ctx.font = `700 condensed ${8.5 * dpr}px ${FIGURES}`;
+      ctx.fillText(lbl, cx - 6 * dpr, 11.5 * dpr);
+      ctx.restore();
+    }
+
+    const i1 = Math.min(slice.length - 1, Math.round(t1 * (slice.length - 1)));
+    const i2 = Math.min(slice.length - 1, Math.round(t2 * (slice.length - 1)));
+    const s1 = slice[i1], s2 = slice[i2];
+    const ch0 = channels[0];
+    const v1 = s1?.volts?.[ch0] ?? 0;
+    const v2 = s2?.volts?.[ch0] ?? 0;
+    const dt = Math.abs((s2?.t ?? i2 * 0.002) - (s1?.t ?? i1 * 0.002));
+    readout = { dt, freq: dt > 1e-6 ? 1 / dt : 0, dv: v2 - v1, v1, v2, net: ch0 };
+  }
+  return readout;
 }

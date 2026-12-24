@@ -1,0 +1,126 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Building OpenCircuit: From a Rust MNA Solver to v0.10.0 | OpenCircuit</title>
+  <meta name="description" content="How OpenCircuit grew from a single Rust matrix solver and bare WebGPU viewport into a cross-platform PCB studio with real KiCad 7 footprints, a clearance-aware maze router, multi-board systems, and 26 MCP tools." />
+  <meta name="keywords" content="Rust EDA engine, WebGPU PCB studio, MNA circuit simulator Rust, building an open source PCB tool, wgpu egui CAD, OpenCircuit v0.10.0" />
+  <link rel="canonical" href="https://opencircuit.beneb.systems/blog/from-first-mna-step-to-v0-10-the-opencircuit-journey" />
+  <link rel="alternate" type="application/rss+xml" title="OpenCircuit Engineering Blog" href="/rss.xml" />
+  <meta property="og:type" content="article" />
+  <meta property="og:site_name" content="OpenCircuit" />
+  <meta property="og:title" content="Building OpenCircuit: From a Rust MNA Solver to v0.10.0 | OpenCircuit" />
+  <meta property="og:description" content="How OpenCircuit grew from a single Rust matrix solver and bare WebGPU viewport into a cross-platform PCB studio with real KiCad 7 footprints, a clearance-aware maze router, multi-board systems, and 26 MCP tools." />
+  <meta property="og:url" content="https://opencircuit.beneb.systems/blog/from-first-mna-step-to-v0-10-the-opencircuit-journey" />
+  <meta property="article:published_time" content="2026-12-24" />
+  <meta property="article:section" content="Journey" />
+  <meta name="twitter:card" content="summary_large_image" />
+  <meta name="twitter:title" content="Building OpenCircuit: From a Rust MNA Solver to v0.10.0 | OpenCircuit" />
+  <meta name="twitter:description" content="How OpenCircuit grew from a single Rust matrix solver and bare WebGPU viewport into a cross-platform PCB studio with real KiCad 7 footprints, a clearance-aware maze router, multi-board systems, and 26 MCP tools." />
+  <link rel="icon" type="image/svg+xml" href="../assets/brand/opencircuit-mark.svg" />
+  <link rel="stylesheet" href="../site/site.css" />
+  <link rel="stylesheet" href="../site/pages.css" />
+  <link rel="stylesheet" href="../site/blog.css" />
+  <script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","headline":"From the first MNA step to v0.10.0.","description":"How OpenCircuit grew from a single Rust matrix solver and bare WebGPU viewport into a cross-platform PCB studio with real KiCad 7 footprints, a clearance-aware maze router, multi-board systems, and 26 MCP tools.","datePublished":"2026-12-24","dateModified":"2026-12-24","keywords":"Rust EDA engine, WebGPU PCB studio, MNA circuit simulator Rust, building an open source PCB tool, wgpu egui CAD, OpenCircuit v0.10.0","mainEntityOfPage":"https://opencircuit.beneb.systems/blog/from-first-mna-step-to-v0-10-the-opencircuit-journey","author":{"@type":"Organization","name":"OpenCircuit"},"publisher":{"@type":"Organization","name":"OpenCircuit","url":"https://opencircuit.beneb.systems"}}</script>
+  <script type="application/ld+json">{"@context":"https://schema.org","@type":"BreadcrumbList","itemListElement":[{"@type":"ListItem","position":1,"name":"Home","item":"https://opencircuit.beneb.systems/"},{"@type":"ListItem","position":2,"name":"Blog","item":"https://opencircuit.beneb.systems/blog"},{"@type":"ListItem","position":3,"name":"From the first MNA step to v0.10.0.","item":"https://opencircuit.beneb.systems/blog/from-first-mna-step-to-v0-10-the-opencircuit-journey"}]}</script>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
+  <symbol id="mark" viewBox="3 4 60 56"><path fill="currentColor" d="M58 24.5V21.2L42.8 6H21.2L6 21.2v21.6L21.2 58h21.6L58 42.8v-3.3h-8L39.5 50h-15L14 39.5v-15L24.5 14h15L50 24.5z"/><circle class="dot" fill="currentColor" cx="54" cy="32" r="5.6"/><path class="bar" fill="currentColor" d="M50 24h8v16h-8z"/></symbol>
+</defs></svg>
+<header class="menubar" id="top"><i class="mb-plate"></i><div class="mb-run" aria-hidden="true"><i></i><b></b></div>
+  <div class="mb-in">
+    <a class="brand" href="../landing.html" aria-label="OpenCircuit home"><svg class="mark" viewBox="3 4 60 56" aria-hidden="true"><path fill="currentColor" d="M58 24.5V21.2L42.8 6H21.2L6 21.2v21.6L21.2 58h21.6L58 42.8v-3.3h-8L39.5 50h-15L14 39.5v-15L24.5 14h15L50 24.5z"/><circle class="dot" fill="currentColor" cx="54" cy="32" r="5.6"/><path class="bar" fill="currentColor" d="M50 24h8v16h-8z"/></svg><span>opencircuit</span></a>
+    <nav aria-label="Main"><ul>
+      <li><a href="../studio.html" data-panel="studio"><span class="mb-word">Studio</span><svg class="mb-i mb-turn" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 6l4 4 4-4"/></svg></a></li><li><a href="../spec.html" data-panel="spec"><span class="mb-word">Spec</span><svg class="mb-i mb-turn" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 6l4 4 4-4"/></svg></a></li><li><a href="../components.html"><span class="mb-word">Parts</span></a></li><li><a href="../mcp.html"><span class="mb-word">Agents</span></a></li><li><a href="../docs.html" data-panel="docs" aria-current="page"><span class="mb-word">Docs</span><svg class="mb-i mb-turn" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 6l4 4 4-4"/></svg></a></li><li><a class="mb-away" href="https://github.com/castlemilk/opencircuit"><span class="mb-word">GitHub</span><svg class="mb-i" viewBox="0 0 16 16" aria-hidden="true"><path d="M4.5 11.5l7-7M6 4.5h5.5V10"/></svg></a></li>
+    </ul></nav>
+    <a class="mb-go" href="../index.html"><span>Open <span class="mb-long">the </span>studio</span><svg class="mb-i" viewBox="0 0 16 16" aria-hidden="true"><path d="M4.5 11.5l7-7M6 4.5h5.5V10"/></svg></a>
+    <button class="mb-toggle" type="button" aria-label="Menu" aria-expanded="false"><i></i></button>
+  </div>
+</header>
+<main class="blog-main">
+  <div class="wrap">
+    <nav class="post-crumb" aria-label="Breadcrumb">
+      <a href="../landing.html">Home</a><span>/</span><a href="../blog.html">Blog</a><span>/</span><span>Journey</span>
+    </nav>
+    <header class="post-head">
+      <div class="blog-meta"><span class="blog-cat">Journey</span><time datetime="2026-12-24">2026-12-24</time><span>8 min read</span></div>
+      <h1>From the first MNA step to v0.10.0.</h1>
+      <p class="lead">How OpenCircuit grew from a single Rust matrix solver and bare WebGPU viewport into a cross-platform PCB studio with real KiCad 7 footprints, a clearance-aware maze router, multi-board systems, and 26 MCP tools.</p>
+    </header>
+
+    <div class="post-shell">
+      <article class="post-body">
+        <p>OpenCircuit did not start as a grand manifesto. It started with a frustration: why does every tool that simulates circuits look and behave like it lives in a different universe from the tool that lays out the PCB, and why can't either one run natively on the GPU in a browser and on the desktop from one Rust codebase?</p>
+        <p>Here is the unvarnished engineering story of how the codebase evolved from <code>v0.1.0</code> to <code>v0.10.0</code>, including the shortcuts that bit us and had to be ripped out.</p>
+        <h2 id="phase-1-one-rust-core-two-targets">Phase 1: One Rust core, two targets.</h2>
+        <p>The earliest decision paid off more than anything else we did: put <strong>all physics, geometry, routing, DRC, and export logic in pure Rust crates</strong> (<code>opencircuit-core</code>, <code>opencircuit-sim</code>, <code>opencircuit-render</code>), then compile the exact same engine to:</p>
+        <ul><li><strong>Native desktop (<code>opencircuit-desktop</code>)</strong> via <code>wgpu</code> + <code>egui</code> on Metal, Vulkan, and DirectX 12.</li><li><strong>Browser studio (<code>opencircuit-wasm</code>)</strong> via WebAssembly + WebGPU/WebGL2.</li><li><strong>CLI &amp; MCP server (<code>opencircuit-engine</code>)</strong> with zero GUI dependencies.</li><li><strong>Connect-Go API gateway (<code>opencircuit-server</code>)</strong> bridging gRPC, REST, OpenAPI 3.1, SSE live rooms, and embedded SQLite WAL storage.</li></ul>
+        <p>That single-core constraint forced discipline early. When the nonlinear Newton-Raphson Modified Nodal Analysis (MNA) solver runs in the browser at <code>6.8 µs</code> per step for a 12-part circuit (and <code>66 µs</code> for a 102-part stress board), the desktop app, CLI, and MCP server get the exact same numbers down to the last bit.</p>
+        <h2 id="phase-2-substrates-dso-and-realistic-noise">Phase 2: Substrates, DSO, and realistic noise.</h2>
+        <p>Real prototyping rarely begins on a finished 4-layer FR4 board. We added four physical substrates—4-layer FR4 PCB, an 830-tie solderless breadboard with parabolic jumper wires, phenolic FR-2 perfboard, and translucent Kapton flex FPC—all sharing the same electrical netlist.</p>
+        <p>We then built a live Digital Storage Oscilloscope right into the studio: click any component to glide the camera to it, probe its voltage/current waveforms with Hann-windowed FFT harmonic analysis, and drop movable thermal, EMI, or ESD noise emitters anywhere on the board to see how nearby traces and operating points react.</p>
+        <h2 id="phase-3-the-hard-lesson-of-real-fabrication-geometry">Phase 3: The hard lesson of real fabrication geometry.</h2>
+        <p>This was the most important turning point on the road to <code>v0.10.0</code>.</p>
+        <p>Early versions looked convincing in 3D, but when we audited the exported Gerbers and Excellon drill files with factory eyes, the shortcuts were glaring:</p>
+        <ul><li><strong>Placeholder pads lied about geometry.</strong> Early passives used round pads spaced on synthetic coordinates instead of real land patterns. We replaced them with <code>opencircuit-core::footprints</code> and <code>opencircuit-core::parts</code>: real pad coordinates, rectangular/roundrect shapes, corner radii, solder mask/paste openings, and drill diameters taken from the KiCad 7 footprint library and manufacturer datasheets across <strong>96 of 100 catalog parts</strong>. The 4 remaining unmeasured parts (<code>TPS63020DSJR</code>, <code>BH1750FVI-TR</code>, <code>2N2222A</code>, <code>USB4105-GF-A</code>) are explicitly blocked from fabrication export rather than silently guessing.</li><li><strong>Naive routing shorted nets.</strong> Our early shape-based router didn't respect obstacles cleanly. We replaced it with a deterministic, clearance-aware maze autorouter (<code>opencircuit-core::autorouter</code>) that respects board and per-net clearances, keepouts, cutouts, drilled holes, and locked manual nets—and reports every unrouted connection explicitly in <code>open_connections</code>.</li><li><strong>Unclipped copper pours shorted everything they touched.</strong> Solid pour rectangles used to overlap other nets' pads and holes. <code>opencircuit-core::copper</code> now clips every zone against clearances, cutouts, keepouts, and board edges, builds thermal spokes to same-net pads, removes isolated dead copper, and runs <code>audit_copper</code> net-by-net before export. If a board has shorts, missing drill rings, or open copper, the CAM export refuses to pretend it's safe and writes <code>*.DO_NOT_FABRICATE.txt</code>.</li><li><strong>Plated and unplated drills were mixed.</strong> <code>opencircuit-core::pads</code> unified pads and holes into a single list feeding Gerber, Excellon (<code>*.drl</code> for PTH, <code>*.npth.drl</code> for unplated holes), IPC-2581, KiCad, and 3D rendering—with distinct tool diameters for vias, leads, TO-220 pins, and mounting holes.</li></ul>
+        <h2 id="phase-4-multi-board-systems-13-formats-and-continuous-benchmarking">Phase 4: Multi-board systems, 13 formats, and continuous benchmarking.</h2>
+        <p>Real products aren't single rectangles. Pillars 8–10 brought declarative <code>analyses:</code> (PVT corners, 12-bin Monte Carlo Cpk histograms, AC Bode), ENIG <code>testpoints[]</code>, board-to-board <code>connectors[]</code> and shielded <code>harnesses[]</code>, and multi-board <code>opencircuit_system: v1</code> assemblies with coupled thermal cavity checks (<code>SYS-501..504</code>) and a deterministic 47-file <code>.release.zip</code>.</p>
+        <p>Every optimization was guided by a 32-benchmark release suite (<code>benchmarks/BENCHMARK_REPORT.md</code>) run in a loop between checkpoints. Eliminating 12 redundant canonical snapshot builds inside the multi-board Release ZIP exporter alone dropped 47-file archive generation to ~12.5 ms median; pre-allocating ring buffers and patching DOM/GPU telemetry in place eliminated browser frame GC spikes.</p>
+        <h2 id="where-v0-10-0-lands">Where <code>v0.10.0</code> lands.</h2>
+        <p>Today you can <a href="../studio.html">download native <code>v0.10.0</code> binaries</a> for macOS (Apple Silicon &amp; Intel <code>.dmg</code>), Linux (<code>x86_64</code> &amp; <code>arm64</code>), and Windows (<code>x86_64</code>), launch the zero-install <a href="../index.html">browser studio</a>, or wire <code>opencircuit-engine mcp</code> into Claude Code or Cursor.</p>
+        <p>Next up on the road toward <code>v1.0.0</code>: executing mixed-signal <code>bridges[]</code> hysteresis directly inside the transient solver loop, closing the final 4 catalog parts, ngspice cross-verification, and ordering physical boards directly from unmodified exports.</p>
+      </article>
+      <aside class="post-toc" aria-label="On this page">
+        <div class="post-toc-title">On this page</div>
+        <ul>
+          <li><a href="#phase-1-one-rust-core-two-targets">Phase 1: One Rust core, two targets.</a></li>
+          <li><a href="#phase-2-substrates-dso-and-realistic-noise">Phase 2: Substrates, DSO, and realistic noise.</a></li>
+          <li><a href="#phase-3-the-hard-lesson-of-real-fabrication-geometry">Phase 3: The hard lesson of real fabrication geometry.</a></li>
+          <li><a href="#phase-4-multi-board-systems-13-formats-and-continuous-benchmarking">Phase 4: Multi-board systems, 13 formats, and continuous benchmarking.</a></li>
+          <li><a href="#where-v0-10-0-lands">Where v0.10.0 lands.</a></li>
+        </ul>
+        <div class="post-toc-cta">
+          <a class="btn small" href="../index.html">Open the studio</a>
+          <a class="btn small quiet" href="../studio.html">Download v0.10.0</a>
+        </div>
+      </aside>
+    </div>
+
+    <section class="post-related" aria-label="Keep reading">
+      <h2>Keep reading.</h2>
+      <div class="post-related-grid">
+        <a class="blog-card" href="./why-circuit-boards-should-be-written-down.html">
+          <div class="blog-meta"><span class="blog-cat">Story</span><span>6 min read</span></div>
+          <h2>Why circuit boards should be written down.</h2>
+          <p>Hardware teams still pass around opaque binary project folders, screenshot diffs in Slack, and re-check rules by hand. Putting a board into one plain text file changes how humans, Git, CI, and AI agents work on hardware.</p>
+          <div class="blog-card-foot"><span>Read article</span><span>→</span></div>
+        </a>
+        <a class="blog-card" href="./portability-without-lock-in-kicad-spice-gerber-step-and-ipc-2581.html">
+          <div class="blog-meta"><span class="blog-cat">Fabrication</span><span>6 min read</span></div>
+          <h2>Portability without lock-in: 13 open formats from one pad list.</h2>
+          <p>How OpenCircuit eliminates EDA vendor lock-in by driving 13 manufacturing, simulation, mechanical, and CAD interchange formats from one canonical pad, hole, and copper model.</p>
+          <div class="blog-card-foot"><span>Read article</span><span>→</span></div>
+        </a>
+      </div>
+    </section>
+  </div>
+</main>
+<footer class="foot">
+  <div class="scene" aria-hidden="true"><canvas></canvas></div>
+  <div class="wrap">
+    <div><p class="big say">Close the circuit.</p><p>Free, open source and yours to change, under the MIT licence.</p><a class="btn" id="closer" href="../index.html">Open the studio</a></div>
+    <div class="cols">
+      <div><h3>Make</h3><ul><li><a href="../index.html">Browser studio</a></li><li><a href="../studio.html">Desktop app</a></li><li><a href="../components.html">Parts library</a></li></ul></div>
+      <div><h3>Connect</h3><ul><li><a href="../mcp.html">Agent tools</a></li><li><a href="../docs.html#sdks-gateway">Libraries</a></li><li><a href="../docs.html">REST and gRPC</a></li></ul></div>
+      <div><h3>Read</h3><ul><li><a href="../docs.html">Docs</a></li><li><a href="../spec.html">Spec</a></li><li><a href="../blog.html">Blog</a></li><li><a href="https://github.com/castlemilk/opencircuit/blob/main/CHANGELOG.md">Changelog</a></li></ul></div>
+      <div><h3>Take part</h3><ul><li><a href="https://github.com/castlemilk/opencircuit">GitHub</a></li><li><a href="https://github.com/castlemilk/opencircuit/issues">Issues</a></li><li><a href="https://github.com/castlemilk/opencircuit/tree/main/docs/backlog">Backlog</a></li></ul></div>
+    </div>
+    <p class="fine"><span>MIT licence</span><span>v0.10.0</span><span>Set in Hubot Sans and Martian Mono</span></p>
+  </div>
+  <div class="room"></div>
+</footer>
+<script type="module" src="../site/chrome.js"></script>
+</body>
+</html>

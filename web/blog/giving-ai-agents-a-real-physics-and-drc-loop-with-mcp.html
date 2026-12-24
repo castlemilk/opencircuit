@@ -1,0 +1,120 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>AI PCB Design with MCP: 26 Native Rust EDA Tools for Claude Code &amp; Cursor | OpenCircuit</title>
+  <meta name="description" content="Why ungrounded LLM hardware generation fails on real boards, and how OpenCircuit's 26-tool native Rust MCP server turns Claude Code and Cursor into closed-loop hardware engineers verified in 97.8 ms per brief." />
+  <meta name="keywords" content="MCP server PCB design, AI hardware design Claude Code, LLM circuit synthesis DRC, Model Context Protocol EDA, autonomous PCB verification, OpenCircuit MCP" />
+  <link rel="canonical" href="https://opencircuit.beneb.systems/blog/giving-ai-agents-a-real-physics-and-drc-loop-with-mcp" />
+  <link rel="alternate" type="application/rss+xml" title="OpenCircuit Engineering Blog" href="/rss.xml" />
+  <meta property="og:type" content="article" />
+  <meta property="og:site_name" content="OpenCircuit" />
+  <meta property="og:title" content="AI PCB Design with MCP: 26 Native Rust EDA Tools for Claude Code &amp; Cursor | OpenCircuit" />
+  <meta property="og:description" content="Why ungrounded LLM hardware generation fails on real boards, and how OpenCircuit's 26-tool native Rust MCP server turns Claude Code and Cursor into closed-loop hardware engineers verified in 97.8 ms per brief." />
+  <meta property="og:url" content="https://opencircuit.beneb.systems/blog/giving-ai-agents-a-real-physics-and-drc-loop-with-mcp" />
+  <meta property="article:published_time" content="2026-12-24" />
+  <meta property="article:section" content="Agents" />
+  <meta name="twitter:card" content="summary_large_image" />
+  <meta name="twitter:title" content="AI PCB Design with MCP: 26 Native Rust EDA Tools for Claude Code &amp; Cursor | OpenCircuit" />
+  <meta name="twitter:description" content="Why ungrounded LLM hardware generation fails on real boards, and how OpenCircuit's 26-tool native Rust MCP server turns Claude Code and Cursor into closed-loop hardware engineers verified in 97.8 ms per brief." />
+  <link rel="icon" type="image/svg+xml" href="../assets/brand/opencircuit-mark.svg" />
+  <link rel="stylesheet" href="../site/site.css" />
+  <link rel="stylesheet" href="../site/pages.css" />
+  <link rel="stylesheet" href="../site/blog.css" />
+  <script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","headline":"Giving AI agents a real physics and DRC loop with MCP.","description":"Why ungrounded LLM hardware generation fails on real boards, and how OpenCircuit's 26-tool native Rust MCP server turns Claude Code and Cursor into closed-loop hardware engineers verified in 97.8 ms per brief.","datePublished":"2026-12-24","dateModified":"2026-12-24","keywords":"MCP server PCB design, AI hardware design Claude Code, LLM circuit synthesis DRC, Model Context Protocol EDA, autonomous PCB verification, OpenCircuit MCP","mainEntityOfPage":"https://opencircuit.beneb.systems/blog/giving-ai-agents-a-real-physics-and-drc-loop-with-mcp","author":{"@type":"Organization","name":"OpenCircuit"},"publisher":{"@type":"Organization","name":"OpenCircuit","url":"https://opencircuit.beneb.systems"}}</script>
+  <script type="application/ld+json">{"@context":"https://schema.org","@type":"BreadcrumbList","itemListElement":[{"@type":"ListItem","position":1,"name":"Home","item":"https://opencircuit.beneb.systems/"},{"@type":"ListItem","position":2,"name":"Blog","item":"https://opencircuit.beneb.systems/blog"},{"@type":"ListItem","position":3,"name":"Giving AI agents a real physics and DRC loop with MCP.","item":"https://opencircuit.beneb.systems/blog/giving-ai-agents-a-real-physics-and-drc-loop-with-mcp"}]}</script>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
+  <symbol id="mark" viewBox="3 4 60 56"><path fill="currentColor" d="M58 24.5V21.2L42.8 6H21.2L6 21.2v21.6L21.2 58h21.6L58 42.8v-3.3h-8L39.5 50h-15L14 39.5v-15L24.5 14h15L50 24.5z"/><circle class="dot" fill="currentColor" cx="54" cy="32" r="5.6"/><path class="bar" fill="currentColor" d="M50 24h8v16h-8z"/></symbol>
+</defs></svg>
+<header class="menubar" id="top"><i class="mb-plate"></i><div class="mb-run" aria-hidden="true"><i></i><b></b></div>
+  <div class="mb-in">
+    <a class="brand" href="../landing.html" aria-label="OpenCircuit home"><svg class="mark" viewBox="3 4 60 56" aria-hidden="true"><path fill="currentColor" d="M58 24.5V21.2L42.8 6H21.2L6 21.2v21.6L21.2 58h21.6L58 42.8v-3.3h-8L39.5 50h-15L14 39.5v-15L24.5 14h15L50 24.5z"/><circle class="dot" fill="currentColor" cx="54" cy="32" r="5.6"/><path class="bar" fill="currentColor" d="M50 24h8v16h-8z"/></svg><span>opencircuit</span></a>
+    <nav aria-label="Main"><ul>
+      <li><a href="../studio.html" data-panel="studio"><span class="mb-word">Studio</span><svg class="mb-i mb-turn" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 6l4 4 4-4"/></svg></a></li><li><a href="../spec.html" data-panel="spec"><span class="mb-word">Spec</span><svg class="mb-i mb-turn" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 6l4 4 4-4"/></svg></a></li><li><a href="../components.html"><span class="mb-word">Parts</span></a></li><li><a href="../mcp.html"><span class="mb-word">Agents</span></a></li><li><a href="../docs.html" data-panel="docs" aria-current="page"><span class="mb-word">Docs</span><svg class="mb-i mb-turn" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 6l4 4 4-4"/></svg></a></li><li><a class="mb-away" href="https://github.com/castlemilk/opencircuit"><span class="mb-word">GitHub</span><svg class="mb-i" viewBox="0 0 16 16" aria-hidden="true"><path d="M4.5 11.5l7-7M6 4.5h5.5V10"/></svg></a></li>
+    </ul></nav>
+    <a class="mb-go" href="../index.html"><span>Open <span class="mb-long">the </span>studio</span><svg class="mb-i" viewBox="0 0 16 16" aria-hidden="true"><path d="M4.5 11.5l7-7M6 4.5h5.5V10"/></svg></a>
+    <button class="mb-toggle" type="button" aria-label="Menu" aria-expanded="false"><i></i></button>
+  </div>
+</header>
+<main class="blog-main">
+  <div class="wrap">
+    <nav class="post-crumb" aria-label="Breadcrumb">
+      <a href="../landing.html">Home</a><span>/</span><a href="../blog.html">Blog</a><span>/</span><span>Agents</span>
+    </nav>
+    <header class="post-head">
+      <div class="blog-meta"><span class="blog-cat">Agents</span><time datetime="2026-12-24">2026-12-24</time><span>7 min read</span></div>
+      <h1>Giving AI agents a real physics and DRC loop with MCP.</h1>
+      <p class="lead">Why ungrounded LLM hardware generation fails on real boards, and how OpenCircuit's 26-tool native Rust MCP server turns Claude Code and Cursor into closed-loop hardware engineers verified in 97.8 ms per brief.</p>
+    </header>
+
+    <div class="post-shell">
+      <article class="post-body">
+        <p>Ask a frontier LLM to write a schematic or PCB netlist from scratch without tools, and it will happily produce something that looks plausible—until you notice the op-amp has no power pins, the ESP32 antenna sits over a solid ground pour, two traces short across a pad, and the LED resistor dissipates three times its rated wattage.</p>
+        <p>Software coding agents only became genuinely useful once they could <strong>run the compiler, execute tests, read real stack traces, and inspect git diffs</strong>. Hardware agents need the exact same closed loop.</p>
+        <h2 id="26-native-rust-tools-over-model-context-protocol">26 native Rust tools over Model Context Protocol.</h2>
+        <p><code>opencircuit-engine mcp</code> speaks <strong>MCP 2025-03-26</strong> directly over stdio (and Streamable HTTP at <code>POST /mcp</code> via <code>opencircuit-server</code>), exposing <strong>26 native Rust EDA tools</strong> with zero Python wrappers and millisecond latency.</p>
+        <p>Registering it in Claude Code takes one command after installing <code>v0.10.0</code>:</p>
+        <pre><code class="language-sh">claude mcp add opencircuit -- opencircuit-engine mcp</code></pre>
+        <p>Once connected, an agent works through a real hardware engineering loop instead of guessing:</p>
+        <ol><li><strong>Discover real parts:</strong> query the 100-part catalog (<code>search_catalog_parts</code>, <code>get_part_datasheet</code>) to get confirmed KiCad 7 pad numbers, pin aliases (<code>GPIO18</code> / <code>IO18</code>), voltage/current ratings, and footprints—or ingest raw datasheet text into <code>ocspec: v2</code>.</li><li><strong>Author &amp; compile:</strong> write concise <code>opencircuit: v1</code> YAML with explicit <code>assertions:</code>, <code>constraints:</code>, <code>domains:</code>, <code>variants:</code>, and <code>zones[]</code>, then call <code>build_and_verify_circuit</code>.</li><li><strong>Simulate real physics:</strong> run nonlinear DC/transient MNA simulation, AC Bode sweeps, PVT corners, Monte Carlo Cpk yield histograms, and EMC/FMEA fault injection (<code>run_fmea_sweep</code>).</li><li><strong>Route &amp; audit real copper:</strong> run the clearance-aware maze router, auto-fix keepout intrusions (<code>autofix_circuit</code>), and run net-by-net copper and drill checks (<code>preflight_cam_export_strict</code>, <code>audit_copper</code>).</li><li><strong>Diff &amp; export:</strong> compare revisions structurally with tool #26 (<code>diff_circuits</code>) using dual RFC-8785 SHA-256 hashes, and export any of 13 formats (<code>export_fabrication</code>) or a 47-file multi-board <code>.release.zip</code>.</li></ol>
+        <h2 id="guided-error-recovery-instead-of-dead-ends">Guided error recovery instead of dead ends.</h2>
+        <p>One subtle detail makes an enormous difference for agent reliability: <strong>diagnostic quality</strong>. When an agent references a misspelled pin on an ESP32 module or leaves a regulator's <code>EN</code> pin floating, OpenCircuit doesn't return <code>parse error</code>. It returns the exact valid pin list from the datasheet table, names every unrouted net in <code>open_connections</code>, and reports the exact clearance rule and offending parts—so the agent fixes the fault on the very next turn.</p>
+        <h2 id="benchmarked-across-20-end-to-end-hardware-briefs">Benchmarked across 20 end-to-end hardware briefs.</h2>
+        <p>We don't guess whether the MCP server works; we gate every release on a <strong>20-brief hardware synthesis benchmark</strong> (<code>benchmarks/mcp_llm_bench.mjs</code>) exercising all 26 tools over live stdio JSON-RPC:</p>
+        <ul><li>Voltage dividers, 4-layer ESP32 RF keepout boards, hierarchical modules, and breadboard switch labs.</li><li>Controlled-impedance differential pairs (<code>Z0 = 50.3 Ω</code>), FMEA open-circuit sweeps, and adversarial recovery from bad pins and missing parts.</li><li>Hardware TDD assertions, assembly SKU variants, typed domains &amp; bridges, non-rectangular outlines/cutouts/zones, canonical dual-hash invariance, <code>ocspec: v2</code> multi-unit padstacks, PVT/Cpk/DFT, multi-board 47-file system release packs, and 9-turn KiCad/SPICE/PDF/iBOM/ECO interchange.</li></ul>
+        <p>On <code>v0.10.0</code>, all <strong>20/20 briefs pass in 1.96 seconds total (<code>97.8 ms</code> average per brief)</strong>.</p>
+        <p>Set up Claude Code, Cursor, or custom HTTP agents in minutes on the <a href="../mcp.html">Agent Tools &amp; MCP page</a>.</p>
+      </article>
+      <aside class="post-toc" aria-label="On this page">
+        <div class="post-toc-title">On this page</div>
+        <ul>
+          <li><a href="#26-native-rust-tools-over-model-context-protocol">26 native Rust tools over Model Context Protocol.</a></li>
+          <li><a href="#guided-error-recovery-instead-of-dead-ends">Guided error recovery instead of dead ends.</a></li>
+          <li><a href="#benchmarked-across-20-end-to-end-hardware-briefs">Benchmarked across 20 end-to-end hardware briefs.</a></li>
+        </ul>
+        <div class="post-toc-cta">
+          <a class="btn small" href="../index.html">Open the studio</a>
+          <a class="btn small quiet" href="../studio.html">Download v0.10.0</a>
+        </div>
+      </aside>
+    </div>
+
+    <section class="post-related" aria-label="Keep reading">
+      <h2>Keep reading.</h2>
+      <div class="post-related-grid">
+        <a class="blog-card" href="./inside-the-opencircuit-spec-three-schemas-one-board.html">
+          <div class="blog-meta"><span class="blog-cat">Spec</span><span>7 min read</span></div>
+          <h2>Inside the OpenCircuit spec: three schemas, one board.</h2>
+          <p>Why OpenCircuit separates human authoring (opencircuit: v1), deterministic hashing (opencircuit.design/v2), and datasheet parts (ocspec: v2)—with JSON Schema Draft 2020-12 contracts and SHA-256 verification.</p>
+          <div class="blog-card-foot"><span>Read article</span><span>→</span></div>
+        </a>
+        <a class="blog-card" href="./portability-without-lock-in-kicad-spice-gerber-step-and-ipc-2581.html">
+          <div class="blog-meta"><span class="blog-cat">Fabrication</span><span>6 min read</span></div>
+          <h2>Portability without lock-in: 13 open formats from one pad list.</h2>
+          <p>How OpenCircuit eliminates EDA vendor lock-in by driving 13 manufacturing, simulation, mechanical, and CAD interchange formats from one canonical pad, hole, and copper model.</p>
+          <div class="blog-card-foot"><span>Read article</span><span>→</span></div>
+        </a>
+      </div>
+    </section>
+  </div>
+</main>
+<footer class="foot">
+  <div class="scene" aria-hidden="true"><canvas></canvas></div>
+  <div class="wrap">
+    <div><p class="big say">Close the circuit.</p><p>Free, open source and yours to change, under the MIT licence.</p><a class="btn" id="closer" href="../index.html">Open the studio</a></div>
+    <div class="cols">
+      <div><h3>Make</h3><ul><li><a href="../index.html">Browser studio</a></li><li><a href="../studio.html">Desktop app</a></li><li><a href="../components.html">Parts library</a></li></ul></div>
+      <div><h3>Connect</h3><ul><li><a href="../mcp.html">Agent tools</a></li><li><a href="../docs.html#sdks-gateway">Libraries</a></li><li><a href="../docs.html">REST and gRPC</a></li></ul></div>
+      <div><h3>Read</h3><ul><li><a href="../docs.html">Docs</a></li><li><a href="../spec.html">Spec</a></li><li><a href="../blog.html">Blog</a></li><li><a href="https://github.com/castlemilk/opencircuit/blob/main/CHANGELOG.md">Changelog</a></li></ul></div>
+      <div><h3>Take part</h3><ul><li><a href="https://github.com/castlemilk/opencircuit">GitHub</a></li><li><a href="https://github.com/castlemilk/opencircuit/issues">Issues</a></li><li><a href="https://github.com/castlemilk/opencircuit/tree/main/docs/backlog">Backlog</a></li></ul></div>
+    </div>
+    <p class="fine"><span>MIT licence</span><span>v0.10.0</span><span>Set in Hubot Sans and Martian Mono</span></p>
+  </div>
+  <div class="room"></div>
+</footer>
+<script type="module" src="../site/chrome.js"></script>
+</body>
+</html>

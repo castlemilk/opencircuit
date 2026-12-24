@@ -1,0 +1,157 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Why Circuit Boards Should Be Written Down — Circuits as Code | OpenCircuit</title>
+  <meta name="description" content="Hardware teams still pass around opaque binary project folders, screenshot diffs in Slack, and re-check rules by hand. Putting a board into one plain text file changes how humans, Git, CI, and AI agents work on hardware." />
+  <meta name="keywords" content="circuits as code, text-based PCB design, YAML schematic format, open source EDA, git diff PCB, hardware CI, OpenCircuit" />
+  <link rel="canonical" href="https://opencircuit.beneb.systems/blog/why-circuit-boards-should-be-written-down" />
+  <link rel="alternate" type="application/rss+xml" title="OpenCircuit Engineering Blog" href="/rss.xml" />
+  <meta property="og:type" content="article" />
+  <meta property="og:site_name" content="OpenCircuit" />
+  <meta property="og:title" content="Why Circuit Boards Should Be Written Down — Circuits as Code | OpenCircuit" />
+  <meta property="og:description" content="Hardware teams still pass around opaque binary project folders, screenshot diffs in Slack, and re-check rules by hand. Putting a board into one plain text file changes how humans, Git, CI, and AI agents work on hardware." />
+  <meta property="og:url" content="https://opencircuit.beneb.systems/blog/why-circuit-boards-should-be-written-down" />
+  <meta property="article:published_time" content="2026-12-24" />
+  <meta property="article:section" content="Story" />
+  <meta name="twitter:card" content="summary_large_image" />
+  <meta name="twitter:title" content="Why Circuit Boards Should Be Written Down — Circuits as Code | OpenCircuit" />
+  <meta name="twitter:description" content="Hardware teams still pass around opaque binary project folders, screenshot diffs in Slack, and re-check rules by hand. Putting a board into one plain text file changes how humans, Git, CI, and AI agents work on hardware." />
+  <link rel="icon" type="image/svg+xml" href="../assets/brand/opencircuit-mark.svg" />
+  <link rel="stylesheet" href="../site/site.css" />
+  <link rel="stylesheet" href="../site/pages.css" />
+  <link rel="stylesheet" href="../site/blog.css" />
+  <script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","headline":"Why circuit boards should be written down.","description":"Hardware teams still pass around opaque binary project folders, screenshot diffs in Slack, and re-check rules by hand. Putting a board into one plain text file changes how humans, Git, CI, and AI agents work on hardware.","datePublished":"2026-12-24","dateModified":"2026-12-24","keywords":"circuits as code, text-based PCB design, YAML schematic format, open source EDA, git diff PCB, hardware CI, OpenCircuit","mainEntityOfPage":"https://opencircuit.beneb.systems/blog/why-circuit-boards-should-be-written-down","author":{"@type":"Organization","name":"OpenCircuit"},"publisher":{"@type":"Organization","name":"OpenCircuit","url":"https://opencircuit.beneb.systems"}}</script>
+  <script type="application/ld+json">{"@context":"https://schema.org","@type":"BreadcrumbList","itemListElement":[{"@type":"ListItem","position":1,"name":"Home","item":"https://opencircuit.beneb.systems/"},{"@type":"ListItem","position":2,"name":"Blog","item":"https://opencircuit.beneb.systems/blog"},{"@type":"ListItem","position":3,"name":"Why circuit boards should be written down.","item":"https://opencircuit.beneb.systems/blog/why-circuit-boards-should-be-written-down"}]}</script>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
+  <symbol id="mark" viewBox="3 4 60 56"><path fill="currentColor" d="M58 24.5V21.2L42.8 6H21.2L6 21.2v21.6L21.2 58h21.6L58 42.8v-3.3h-8L39.5 50h-15L14 39.5v-15L24.5 14h15L50 24.5z"/><circle class="dot" fill="currentColor" cx="54" cy="32" r="5.6"/><path class="bar" fill="currentColor" d="M50 24h8v16h-8z"/></symbol>
+</defs></svg>
+<header class="menubar" id="top"><i class="mb-plate"></i><div class="mb-run" aria-hidden="true"><i></i><b></b></div>
+  <div class="mb-in">
+    <a class="brand" href="../landing.html" aria-label="OpenCircuit home"><svg class="mark" viewBox="3 4 60 56" aria-hidden="true"><path fill="currentColor" d="M58 24.5V21.2L42.8 6H21.2L6 21.2v21.6L21.2 58h21.6L58 42.8v-3.3h-8L39.5 50h-15L14 39.5v-15L24.5 14h15L50 24.5z"/><circle class="dot" fill="currentColor" cx="54" cy="32" r="5.6"/><path class="bar" fill="currentColor" d="M50 24h8v16h-8z"/></svg><span>opencircuit</span></a>
+    <nav aria-label="Main"><ul>
+      <li><a href="../studio.html" data-panel="studio"><span class="mb-word">Studio</span><svg class="mb-i mb-turn" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 6l4 4 4-4"/></svg></a></li><li><a href="../spec.html" data-panel="spec"><span class="mb-word">Spec</span><svg class="mb-i mb-turn" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 6l4 4 4-4"/></svg></a></li><li><a href="../components.html"><span class="mb-word">Parts</span></a></li><li><a href="../mcp.html"><span class="mb-word">Agents</span></a></li><li><a href="../docs.html" data-panel="docs" aria-current="page"><span class="mb-word">Docs</span><svg class="mb-i mb-turn" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 6l4 4 4-4"/></svg></a></li><li><a class="mb-away" href="https://github.com/castlemilk/opencircuit"><span class="mb-word">GitHub</span><svg class="mb-i" viewBox="0 0 16 16" aria-hidden="true"><path d="M4.5 11.5l7-7M6 4.5h5.5V10"/></svg></a></li>
+    </ul></nav>
+    <a class="mb-go" href="../index.html"><span>Open <span class="mb-long">the </span>studio</span><svg class="mb-i" viewBox="0 0 16 16" aria-hidden="true"><path d="M4.5 11.5l7-7M6 4.5h5.5V10"/></svg></a>
+    <button class="mb-toggle" type="button" aria-label="Menu" aria-expanded="false"><i></i></button>
+  </div>
+</header>
+<main class="blog-main">
+  <div class="wrap">
+    <nav class="post-crumb" aria-label="Breadcrumb">
+      <a href="../landing.html">Home</a><span>/</span><a href="../blog.html">Blog</a><span>/</span><span>Story</span>
+    </nav>
+    <header class="post-head">
+      <div class="blog-meta"><span class="blog-cat">Story</span><time datetime="2026-12-24">2026-12-24</time><span>6 min read</span></div>
+      <h1>Why circuit boards should be written down.</h1>
+      <p class="lead">Hardware teams still pass around opaque binary project folders, screenshot diffs in Slack, and re-check rules by hand. Putting a board into one plain text file changes how humans, Git, CI, and AI agents work on hardware.</p>
+    </header>
+
+    <div class="post-shell">
+      <article class="post-body">
+        <p>Software engineers stopped shipping code without version control, pull requests, and automated tests decades ago. Hardware engineers still spend Friday afternoons emailing zipped project folders, taking screenshots of layout tweaks for review, and hoping nobody nudged a decoupling capacitor off its pad.</p>
+        <p>It isn't because hardware engineers dislike discipline. It's because most EDA tools treat the visual canvas as the source of truth and files as an internal serialization detail.</p>
+        <p>OpenCircuit starts from the opposite premise: <strong>a circuit board should be written down first, in one readable file, and every view of that board—2D schematic, 3D hardware, oscilloscope waveforms, design rule checks, and factory Gerbers—should compile from that same file.</strong></p>
+        <h2 id="what-breaks-when-the-file-is-an-afterthought">What breaks when the file is an afterthought.</h2>
+        <p>When a board lives inside tool-specific binary blobs or 40,000-line generated S-expressions full of transient UUIDs and editor window state, four everyday tasks become needlessly painful:</p>
+        <ol><li><strong>Code review stops being review.</strong> Changing a pull-up resistor from <code>10k</code> to <code>4.7k</code> can touch hundreds of lines across schematic, symbol cache, and netlist files. Reviewers fall back to staring at exported PDFs instead of reading the diff.</li><li><strong>Simulation drifts away from layout.</strong> Teams draw one circuit in LTspice or ngspice to verify behavior, then redraw it in a PCB tool to route copper. When a value changes during bring-up, the two copies silently diverge.</li><li><strong>CI cannot fail a broken board.</strong> Most hardware repos cannot run a deterministic command on every commit that checks electrical rules, copper clearances, drill rings, BOM fit, and voltage assertions in under a second.</li><li><strong>AI coding agents cannot help safely.</strong> If an LLM cannot read a concise specification, run a real physics solver, inspect real clearance faults, and see a structured diff, it can only hallucinate plausible-looking netlists.</li></ol>
+        <h2 id="one-file-both-hands">One file, both hands.</h2>
+        <p>Writing a board down does not mean giving up direct manipulation. Nobody wants to type four-layer trace coordinates by hand when dragging a part or dropping a via in a 3D viewport is faster.</p>
+        <p>In OpenCircuit, the text file and the visual studio are two faces of the same representation. Drag a component in the browser studio or native desktop app, and the <code>.oc.yaml</code> file updates cleanly. Edit a resistor value, add a milling cutout, or tighten a net clearance in your editor, and the 3D board, 2D schematic, and live MNA solver update immediately.</p>
+        <p>Here is a complete, simulatable, routable board with an executable voltage assertion:</p>
+        <pre><code class="language-yaml">opencircuit: v1
+id: status_led_driver
+name: Status LED Driver
+board:
+  width_mm: 48
+  height_mm: 32
+  layers: 2
+  style: pcb
+components:
+  - id: V1
+    type: voltage_source
+    value: &quot;5V&quot;
+    position: [-14, 0]
+  - id: R1
+    type: resistor
+    value: &quot;330&quot;
+    package: &quot;0603&quot;
+    position: [0, 0]
+  - id: D1
+    type: led
+    value: &quot;red&quot;
+    package: &quot;0603&quot;
+    position: [12, 0]
+nets:
+  VCC: [V1.pos, R1.1]
+  LED_A: [R1.2, D1.anode]
+  GND: [V1.neg, D1.cathode]
+assertions:
+  - name: led_forward_current
+    kind: component_current_ma
+    target: D1
+    min: 7.0
+    max: 12.0</code></pre>
+        <p>Every piece of intent sits in plain sight: the physical board dimensions, real <code>0603</code> packages, net connectivity, and the electrical contract that must hold before the board ships.</p>
+        <h2 id="real-diffs-instead-of-screenshots">Real diffs instead of screenshots.</h2>
+        <p>When the board is structured text backed by a canonical intermediate representation, you stop guessing what changed between two commits. OpenCircuit's ECO diff engine (<code>opencircuit-engine diff</code> or the Compare tab in the Studio) computes two RFC-8785 SHA-256 hashes for every board:</p>
+        <ul><li><strong><code>source_sha256</code></strong> changes whenever anything in the persisted design changes—layout, silkscreen, notes, or electrical connectivity.</li><li><strong><code>sim_semantic_sha256</code></strong> ignores cosmetic renames, comments, and key ordering, changing only when electrical behavior changes.</li></ul>
+        <p>A reviewer immediately knows whether a pull request is <code>IDENTICAL</code>, <code>LAYOUT_OR_METADATA_ONLY</code>, or <code>ELECTRICAL_CHANGE</code>, alongside exact part deltas, copper length deltas, via counts, BOM cost changes, and DRC counts.</p>
+        <h2 id="honesty-about-where-we-are">Honesty about where we are.</h2>
+        <p>Writing boards down only matters if the copper that comes out the other side can actually be manufactured. OpenCircuit <code>v0.10.0</code> is a pre-1.0 release—we say so openly on every page, and our <a href="https://github.com/castlemilk/opencircuit/blob/main/docs/releases/PROGRESSION.md" target="_blank" rel="noopener noreferrer"><code>v1.0.0</code> readiness gates</a> are public. Today the engine ships real KiCad 7 land patterns, a clearance-aware maze autorouter, net-by-net copper and drill audits, 13 export formats, and a 26-tool MCP server. You should still inspect Gerbers in a second viewer before ordering, and we won't call it <code>1.0</code> until boards fabricated from unmodified exports prove every gate.</p>
+        <p>If you want to try writing a board down right now, open the <a href="../index.html">browser studio</a>—nothing to install, it runs locally via WebAssembly—or read <a href="../blog/inside-the-opencircuit-spec-three-schemas-one-board.html">how the three schemas fit together</a>.</p>
+      </article>
+      <aside class="post-toc" aria-label="On this page">
+        <div class="post-toc-title">On this page</div>
+        <ul>
+          <li><a href="#what-breaks-when-the-file-is-an-afterthought">What breaks when the file is an afterthought.</a></li>
+          <li><a href="#one-file-both-hands">One file, both hands.</a></li>
+          <li><a href="#real-diffs-instead-of-screenshots">Real diffs instead of screenshots.</a></li>
+          <li><a href="#honesty-about-where-we-are">Honesty about where we are.</a></li>
+        </ul>
+        <div class="post-toc-cta">
+          <a class="btn small" href="../index.html">Open the studio</a>
+          <a class="btn small quiet" href="../studio.html">Download v0.10.0</a>
+        </div>
+      </aside>
+    </div>
+
+    <section class="post-related" aria-label="Keep reading">
+      <h2>Keep reading.</h2>
+      <div class="post-related-grid">
+        <a class="blog-card" href="./from-first-mna-step-to-v0-10-the-opencircuit-journey.html">
+          <div class="blog-meta"><span class="blog-cat">Journey</span><span>8 min read</span></div>
+          <h2>From the first MNA step to v0.10.0.</h2>
+          <p>How OpenCircuit grew from a single Rust matrix solver and bare WebGPU viewport into a cross-platform PCB studio with real KiCad 7 footprints, a clearance-aware maze router, multi-board systems, and 26 MCP tools.</p>
+          <div class="blog-card-foot"><span>Read article</span><span>→</span></div>
+        </a>
+        <a class="blog-card" href="./inside-the-opencircuit-spec-three-schemas-one-board.html">
+          <div class="blog-meta"><span class="blog-cat">Spec</span><span>7 min read</span></div>
+          <h2>Inside the OpenCircuit spec: three schemas, one board.</h2>
+          <p>Why OpenCircuit separates human authoring (opencircuit: v1), deterministic hashing (opencircuit.design/v2), and datasheet parts (ocspec: v2)—with JSON Schema Draft 2020-12 contracts and SHA-256 verification.</p>
+          <div class="blog-card-foot"><span>Read article</span><span>→</span></div>
+        </a>
+      </div>
+    </section>
+  </div>
+</main>
+<footer class="foot">
+  <div class="scene" aria-hidden="true"><canvas></canvas></div>
+  <div class="wrap">
+    <div><p class="big say">Close the circuit.</p><p>Free, open source and yours to change, under the MIT licence.</p><a class="btn" id="closer" href="../index.html">Open the studio</a></div>
+    <div class="cols">
+      <div><h3>Make</h3><ul><li><a href="../index.html">Browser studio</a></li><li><a href="../studio.html">Desktop app</a></li><li><a href="../components.html">Parts library</a></li></ul></div>
+      <div><h3>Connect</h3><ul><li><a href="../mcp.html">Agent tools</a></li><li><a href="../docs.html#sdks-gateway">Libraries</a></li><li><a href="../docs.html">REST and gRPC</a></li></ul></div>
+      <div><h3>Read</h3><ul><li><a href="../docs.html">Docs</a></li><li><a href="../spec.html">Spec</a></li><li><a href="../blog.html">Blog</a></li><li><a href="https://github.com/castlemilk/opencircuit/blob/main/CHANGELOG.md">Changelog</a></li></ul></div>
+      <div><h3>Take part</h3><ul><li><a href="https://github.com/castlemilk/opencircuit">GitHub</a></li><li><a href="https://github.com/castlemilk/opencircuit/issues">Issues</a></li><li><a href="https://github.com/castlemilk/opencircuit/tree/main/docs/backlog">Backlog</a></li></ul></div>
+    </div>
+    <p class="fine"><span>MIT licence</span><span>v0.10.0</span><span>Set in Hubot Sans and Martian Mono</span></p>
+  </div>
+  <div class="room"></div>
+</footer>
+<script type="module" src="../site/chrome.js"></script>
+</body>
+</html>

@@ -1,0 +1,122 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>PCB Portability Without Lock-In: KiCad 8/9, SPICE, Gerber, STEP &amp; IPC-2581 | OpenCircuit</title>
+  <meta name="description" content="How OpenCircuit eliminates EDA vendor lock-in by driving 13 manufacturing, simulation, mechanical, and CAD interchange formats from one canonical pad, hole, and copper model." />
+  <meta name="keywords" content="KiCad interchange, Gerber Excellon generator Rust, IPC-2581 export, STEP AP214 PCB, open source PCB portability, interactive BOM HTML, SPICE SUBCKT" />
+  <link rel="canonical" href="https://opencircuit.beneb.systems/blog/portability-without-lock-in-kicad-spice-gerber-step-and-ipc-2581" />
+  <link rel="alternate" type="application/rss+xml" title="OpenCircuit Engineering Blog" href="/rss.xml" />
+  <meta property="og:type" content="article" />
+  <meta property="og:site_name" content="OpenCircuit" />
+  <meta property="og:title" content="PCB Portability Without Lock-In: KiCad 8/9, SPICE, Gerber, STEP &amp; IPC-2581 | OpenCircuit" />
+  <meta property="og:description" content="How OpenCircuit eliminates EDA vendor lock-in by driving 13 manufacturing, simulation, mechanical, and CAD interchange formats from one canonical pad, hole, and copper model." />
+  <meta property="og:url" content="https://opencircuit.beneb.systems/blog/portability-without-lock-in-kicad-spice-gerber-step-and-ipc-2581" />
+  <meta property="article:published_time" content="2026-12-24" />
+  <meta property="article:section" content="Fabrication" />
+  <meta name="twitter:card" content="summary_large_image" />
+  <meta name="twitter:title" content="PCB Portability Without Lock-In: KiCad 8/9, SPICE, Gerber, STEP &amp; IPC-2581 | OpenCircuit" />
+  <meta name="twitter:description" content="How OpenCircuit eliminates EDA vendor lock-in by driving 13 manufacturing, simulation, mechanical, and CAD interchange formats from one canonical pad, hole, and copper model." />
+  <link rel="icon" type="image/svg+xml" href="../assets/brand/opencircuit-mark.svg" />
+  <link rel="stylesheet" href="../site/site.css" />
+  <link rel="stylesheet" href="../site/pages.css" />
+  <link rel="stylesheet" href="../site/blog.css" />
+  <script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","headline":"Portability without lock-in: 13 open formats from one pad list.","description":"How OpenCircuit eliminates EDA vendor lock-in by driving 13 manufacturing, simulation, mechanical, and CAD interchange formats from one canonical pad, hole, and copper model.","datePublished":"2026-12-24","dateModified":"2026-12-24","keywords":"KiCad interchange, Gerber Excellon generator Rust, IPC-2581 export, STEP AP214 PCB, open source PCB portability, interactive BOM HTML, SPICE SUBCKT","mainEntityOfPage":"https://opencircuit.beneb.systems/blog/portability-without-lock-in-kicad-spice-gerber-step-and-ipc-2581","author":{"@type":"Organization","name":"OpenCircuit"},"publisher":{"@type":"Organization","name":"OpenCircuit","url":"https://opencircuit.beneb.systems"}}</script>
+  <script type="application/ld+json">{"@context":"https://schema.org","@type":"BreadcrumbList","itemListElement":[{"@type":"ListItem","position":1,"name":"Home","item":"https://opencircuit.beneb.systems/"},{"@type":"ListItem","position":2,"name":"Blog","item":"https://opencircuit.beneb.systems/blog"},{"@type":"ListItem","position":3,"name":"Portability without lock-in: 13 open formats from one pad list.","item":"https://opencircuit.beneb.systems/blog/portability-without-lock-in-kicad-spice-gerber-step-and-ipc-2581"}]}</script>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
+  <symbol id="mark" viewBox="3 4 60 56"><path fill="currentColor" d="M58 24.5V21.2L42.8 6H21.2L6 21.2v21.6L21.2 58h21.6L58 42.8v-3.3h-8L39.5 50h-15L14 39.5v-15L24.5 14h15L50 24.5z"/><circle class="dot" fill="currentColor" cx="54" cy="32" r="5.6"/><path class="bar" fill="currentColor" d="M50 24h8v16h-8z"/></symbol>
+</defs></svg>
+<header class="menubar" id="top"><i class="mb-plate"></i><div class="mb-run" aria-hidden="true"><i></i><b></b></div>
+  <div class="mb-in">
+    <a class="brand" href="../landing.html" aria-label="OpenCircuit home"><svg class="mark" viewBox="3 4 60 56" aria-hidden="true"><path fill="currentColor" d="M58 24.5V21.2L42.8 6H21.2L6 21.2v21.6L21.2 58h21.6L58 42.8v-3.3h-8L39.5 50h-15L14 39.5v-15L24.5 14h15L50 24.5z"/><circle class="dot" fill="currentColor" cx="54" cy="32" r="5.6"/><path class="bar" fill="currentColor" d="M50 24h8v16h-8z"/></svg><span>opencircuit</span></a>
+    <nav aria-label="Main"><ul>
+      <li><a href="../studio.html" data-panel="studio"><span class="mb-word">Studio</span><svg class="mb-i mb-turn" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 6l4 4 4-4"/></svg></a></li><li><a href="../spec.html" data-panel="spec"><span class="mb-word">Spec</span><svg class="mb-i mb-turn" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 6l4 4 4-4"/></svg></a></li><li><a href="../components.html"><span class="mb-word">Parts</span></a></li><li><a href="../mcp.html"><span class="mb-word">Agents</span></a></li><li><a href="../docs.html" data-panel="docs" aria-current="page"><span class="mb-word">Docs</span><svg class="mb-i mb-turn" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 6l4 4 4-4"/></svg></a></li><li><a class="mb-away" href="https://github.com/castlemilk/opencircuit"><span class="mb-word">GitHub</span><svg class="mb-i" viewBox="0 0 16 16" aria-hidden="true"><path d="M4.5 11.5l7-7M6 4.5h5.5V10"/></svg></a></li>
+    </ul></nav>
+    <a class="mb-go" href="../index.html"><span>Open <span class="mb-long">the </span>studio</span><svg class="mb-i" viewBox="0 0 16 16" aria-hidden="true"><path d="M4.5 11.5l7-7M6 4.5h5.5V10"/></svg></a>
+    <button class="mb-toggle" type="button" aria-label="Menu" aria-expanded="false"><i></i></button>
+  </div>
+</header>
+<main class="blog-main">
+  <div class="wrap">
+    <nav class="post-crumb" aria-label="Breadcrumb">
+      <a href="../landing.html">Home</a><span>/</span><a href="../blog.html">Blog</a><span>/</span><span>Fabrication</span>
+    </nav>
+    <header class="post-head">
+      <div class="blog-meta"><span class="blog-cat">Fabrication</span><time datetime="2026-12-24">2026-12-24</time><span>6 min read</span></div>
+      <h1>Portability without lock-in: 13 open formats from one pad list.</h1>
+      <p class="lead">How OpenCircuit eliminates EDA vendor lock-in by driving 13 manufacturing, simulation, mechanical, and CAD interchange formats from one canonical pad, hole, and copper model.</p>
+    </header>
+
+    <div class="post-shell">
+      <article class="post-body">
+        <p>Engineers hesitate to try a new EDA tool for one completely rational reason: <strong>what happens if I need to hand this board to a colleague on KiCad, send a mechanical model to SolidWorks, verify an analog stage in ngspice, or switch tools a year from now?</strong></p>
+        <p>If an EDA tool traps your work inside a proprietary format, it isn't a tool—it's a landlord. OpenCircuit is built so you can leave at any time with every file another tool expects.</p>
+        <h2 id="one-list-of-pads-holes-and-copper">One list of pads, holes, and copper.</h2>
+        <p>Early in OpenCircuit's development, different exporters calculated pad coordinates, rotations, and drill sizes slightly differently. A footprint looked aligned in 3D, rotated the wrong way in pick-and-place CPL, and had a generic <code>0.90 mm</code> drill in Excellon.</p>
+        <p>In <code>v0.10.0</code>, <strong>every exporter reads from one unified physical model</strong> (<code>opencircuit-core::pads</code>, <code>opencircuit-core::footprints</code>, <code>opencircuit-core::copper</code>):</p>
+        <ul><li>Pad shapes, corner radii, solder mask expansion, and segmented paste apertures come from one KiCad-7-aligned land pattern table.</li><li>Plated (<code>*.drl</code>) and unplated (<code>*.npth.drl</code>) drills share exact per-tool diameters across Excellon, IPC-2581, KiCad, and <code>audit_copper</code>.</li><li>Copper pours are geometrically resolved—clipped against clearances, cutouts, holes, and keepouts with thermal spokes—before any exporter touches them.</li></ul>
+        <h2 id="all-13-formats-out-of-the-box">All 13 formats out of the box.</h2>
+        <p>Whether you click <strong>Make</strong> in the studio, call <code>POST /api/v1/export</code>, invoke <code>export_fabrication</code> over MCP, or run <code>opencircuit-engine export</code> in CI, you get the exact same 13 outputs:</p>
+        <table><thead><tr><th>Category</th><th>Formats</th><th>Why it matters</th></tr></thead><tbody><tr><td><strong>Fabrication &amp; Assembly</strong></td><td>RS-274X Gerber + split PTH/NPTH Excellon ZIP, IPC-2581 Rev B XML, Pick-and-Place CPL, BOM CSV</td><td>Upload straight to JLCPCB, OSH Park, PCBWay, or inspect in any Gerber viewer.</td></tr><tr><td><strong>Interactive &amp; Printable Docs</strong></td><td>3-page zero-dependency ISO-32000 PDF Print Pack, standalone offline Interactive HTML BOM (<code>ibom.html</code>), ISO-7200 Schematic &amp; Assembly SVGs</td><td>Review schematics, solder boards on the bench with clickable part highlighting, and archive immutable PDFs with SHA-256 provenance.</td></tr><tr><td><strong>Bidirectional CAD</strong></td><td>KiCad 8/9 <code>.kicad_sch</code> + <code>.kicad_pcb</code> (import &amp; export), Altium ASCII <code>.PcbDoc</code> import</td><td>Round-trip zones, inner-layer traces, real pad numbers, mounting holes, and testpoints with KiCad.</td></tr><tr><td><strong>Simulation &amp; Mechanical</strong></td><td>SPICE <code>.cir</code> &amp; hierarchical <code>.SUBCKT</code> (import &amp; export), multi-board <code>.system.cir</code>, ISO-10303-21 STEP AP214 <code>.step</code></td><td>Cross-check analog physics in ngspice and check enclosure clearances in FreeCAD, Fusion, or SolidWorks.</td></tr><tr><td><strong>Machine Provenance</strong></td><td>RFC-8785 Canonical v2 JSON (<code>canonical_v2</code>), 47-file multi-board <code>.release.zip</code> + <code>SHA256SUMS.txt</code></td><td>Deterministic build artifacts and tamper-evident sign-off archives.</td></tr></tbody></table>
+        <h2 id="export-from-the-command-line-in-one-line">Export from the command line in one line.</h2>
+        <pre><code class="language-sh"># Export a 3-page PDF print pack, offline iBOM, KiCad 8/9 board, and audited CAM ZIP
+opencircuit-engine export board.oc.yaml --format print_pack_pdf --out board.printpack.pdf
+opencircuit-engine export board.oc.yaml --format ibom_html      --out board.ibom.html
+opencircuit-engine export board.oc.yaml --format kicad_pcb      --out board.kicad_pcb
+opencircuit-engine export board.oc.yaml --format cam_zip        --out board.cam.zip</code></pre>
+        <p>And because <code>opencircuit-engine</code>, <code>opencircuit-desktop</code>, and <code>opencircuit-server</code> ship as standalone binaries with zero external runtime libraries (<code>CGO_ENABLED=0</code> for Go, <code>rustls</code> for Rust) across <strong>macOS Apple Silicon &amp; Intel, Linux <code>x86_64</code> &amp; <code>arm64</code>, and Windows <code>x86_64</code></strong>, the same export script runs identically on a laptop and inside an isolated Linux CI container.</p>
+        <p>Before ordering copper, inspect your layers right inside the Studio's built-in 2D Gerber/Excellon viewer (with <code>Shift+Click</code> mm/mil calipers), or check the full CLI and SDK reference in the <a href="../docs.html#layout-drc-cam">documentation</a>.</p>
+      </article>
+      <aside class="post-toc" aria-label="On this page">
+        <div class="post-toc-title">On this page</div>
+        <ul>
+          <li><a href="#one-list-of-pads-holes-and-copper">One list of pads, holes, and copper.</a></li>
+          <li><a href="#all-13-formats-out-of-the-box">All 13 formats out of the box.</a></li>
+          <li><a href="#export-from-the-command-line-in-one-line">Export from the command line in one line.</a></li>
+        </ul>
+        <div class="post-toc-cta">
+          <a class="btn small" href="../index.html">Open the studio</a>
+          <a class="btn small quiet" href="../studio.html">Download v0.10.0</a>
+        </div>
+      </aside>
+    </div>
+
+    <section class="post-related" aria-label="Keep reading">
+      <h2>Keep reading.</h2>
+      <div class="post-related-grid">
+        <a class="blog-card" href="./from-first-mna-step-to-v0-10-the-opencircuit-journey.html">
+          <div class="blog-meta"><span class="blog-cat">Journey</span><span>8 min read</span></div>
+          <h2>From the first MNA step to v0.10.0.</h2>
+          <p>How OpenCircuit grew from a single Rust matrix solver and bare WebGPU viewport into a cross-platform PCB studio with real KiCad 7 footprints, a clearance-aware maze router, multi-board systems, and 26 MCP tools.</p>
+          <div class="blog-card-foot"><span>Read article</span><span>→</span></div>
+        </a>
+        <a class="blog-card" href="./inside-the-opencircuit-spec-three-schemas-one-board.html">
+          <div class="blog-meta"><span class="blog-cat">Spec</span><span>7 min read</span></div>
+          <h2>Inside the OpenCircuit spec: three schemas, one board.</h2>
+          <p>Why OpenCircuit separates human authoring (opencircuit: v1), deterministic hashing (opencircuit.design/v2), and datasheet parts (ocspec: v2)—with JSON Schema Draft 2020-12 contracts and SHA-256 verification.</p>
+          <div class="blog-card-foot"><span>Read article</span><span>→</span></div>
+        </a>
+      </div>
+    </section>
+  </div>
+</main>
+<footer class="foot">
+  <div class="scene" aria-hidden="true"><canvas></canvas></div>
+  <div class="wrap">
+    <div><p class="big say">Close the circuit.</p><p>Free, open source and yours to change, under the MIT licence.</p><a class="btn" id="closer" href="../index.html">Open the studio</a></div>
+    <div class="cols">
+      <div><h3>Make</h3><ul><li><a href="../index.html">Browser studio</a></li><li><a href="../studio.html">Desktop app</a></li><li><a href="../components.html">Parts library</a></li></ul></div>
+      <div><h3>Connect</h3><ul><li><a href="../mcp.html">Agent tools</a></li><li><a href="../docs.html#sdks-gateway">Libraries</a></li><li><a href="../docs.html">REST and gRPC</a></li></ul></div>
+      <div><h3>Read</h3><ul><li><a href="../docs.html">Docs</a></li><li><a href="../spec.html">Spec</a></li><li><a href="../blog.html">Blog</a></li><li><a href="https://github.com/castlemilk/opencircuit/blob/main/CHANGELOG.md">Changelog</a></li></ul></div>
+      <div><h3>Take part</h3><ul><li><a href="https://github.com/castlemilk/opencircuit">GitHub</a></li><li><a href="https://github.com/castlemilk/opencircuit/issues">Issues</a></li><li><a href="https://github.com/castlemilk/opencircuit/tree/main/docs/backlog">Backlog</a></li></ul></div>
+    </div>
+    <p class="fine"><span>MIT licence</span><span>v0.10.0</span><span>Set in Hubot Sans and Martian Mono</span></p>
+  </div>
+  <div class="room"></div>
+</footer>
+<script type="module" src="../site/chrome.js"></script>
+</body>
+</html>

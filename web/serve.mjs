@@ -49,6 +49,8 @@ const ROUTE_ALIASES = {
   "/docs/": "docs.html",
   "/mcp": "mcp.html",
   "/mcp/": "mcp.html",
+  "/blog": "blog.html",
+  "/blog/": "blog.html",
 };
 
 export function handleRequest(req, res) {
@@ -70,7 +72,10 @@ export function handleRequest(req, res) {
     res.end(JSON.stringify({ ok: true, app: "opencircuit-web-studio" }));
     return;
   }
-  const rel = ROUTE_ALIASES[urlPath] || urlPath.replace(/^\/+/, "");
+  let rel = ROUTE_ALIASES[urlPath] || urlPath.replace(/^\/+/, "");
+  if (!existsSync(path.resolve(WEB_DIR, rel)) && /^blog\/[a-z0-9-]+$/.test(rel)) {
+    rel = `${rel}.html`;
+  }
   const fullPath = path.resolve(WEB_DIR, rel);
   const webPrefix = WEB_DIR.endsWith(path.sep) ? WEB_DIR : WEB_DIR + path.sep;
 

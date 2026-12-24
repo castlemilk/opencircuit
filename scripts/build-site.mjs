@@ -14,13 +14,17 @@ import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { buildBlog } from "./build-blog.mjs";
+
+const SITE_ORIGIN = "https://opencircuit.beneb.systems";
+const blogPosts = buildBlog();
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), ".."), WEB = path.join(ROOT, "web"), OUT = path.join(ROOT, "dist/site");
-const PAGES = { "landing.html": "index", "index.html": "studio", "studio.html": "studio-features", "components.html": "components", "spec.html": "spec", "docs.html": "docs", "mcp.html": "mcp" };
+const PAGES = { "landing.html": "index", "index.html": "studio", "studio.html": "studio-features", "components.html": "components", "spec.html": "spec", "docs.html": "docs", "mcp.html": "mcp", "blog.html": "blog" };
 const LOADED = ["app.js", "dso.js", "icons.js", "shadcn.js", "tooltips.js", "styles.css", "assets", "design", "site", "src"];
 const LEFT_OUT = [/^design\/(README\.md|screens\.html|live\.js|elements\.(js|css)|ahead\.js)$/, /\.d\.ts$/, /\.DS_Store$/, /\.map$/]; // the design system's own sheets and notes
 const REDIRECTS = { "/landing": "/", "/library": "/components", "/download": "/studio-features", "/product": "/studio-features" };
-const TYPES = { html: "text/html; charset=utf-8", css: "text/css; charset=utf-8", js: "text/javascript; charset=utf-8", json: "application/json; charset=utf-8", wasm: "application/wasm", svg: "image/svg+xml", png: "image/png", webp: "image/webp", woff2: "font/woff2", txt: "text/plain; charset=utf-8" };
+const TYPES = { html: "text/html; charset=utf-8", css: "text/css; charset=utf-8", js: "text/javascript; charset=utf-8", json: "application/json; charset=utf-8", wasm: "application/wasm", svg: "image/svg+xml", png: "image/png", webp: "image/webp", woff2: "font/woff2", txt: "text/plain; charset=utf-8", xml: "application/xml; charset=utf-8" };
 
 const walk = (dir, at = "") => fs.readdirSync(path.join(dir, at), { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? walk(dir, path.posix.join(at, e.name)) : [path.posix.join(at, e.name)]));
 const loaded = LOADED.flatMap((n) => (fs.statSync(path.join(WEB, n), { throwIfNoEntry: false })?.isDirectory() ? walk(WEB, n) : [n])).filter((f) => !LEFT_OUT.some((r) => r.test(f))).sort();
@@ -42,10 +46,15 @@ for (const f of loaded) hash.update(f).update(fs.readFileSync(path.join(WEB, f))
 const base = `/_/${hash.digest("hex").slice(0, 12)}/`;
 
 const page = (name) => (PAGES[name] === "index" ? "/" : `/${PAGES[name]}`);
-const point = (text) => text
-  .replace(/(["'`(])\.\/([a-z]+\.html)(?=["'`#?)])/g, (all, q, f) => (PAGES[f] ? q + page(f) : all))
-  .replace(/(["'`(\s])\.\/(site|design|assets|src)\//g, `$1${base}$2/`)
-  .replace(/((?:src|href)=")\.\/([a-z]+\.(?:js|css))"/g, `$1${base}$2"`);
+const point = (text, inBlogDir = false) => text
+  .replace(/(["'`(])(?:\.\.\/|\.\/)blog\/([a-z0-9-]+)\.html(?=["'`#?)])/g, "$1/blog/$2")
+  .replace(/(["'`(])\.\/([a-z0-9-]+)\.html(?=["'`#?)])/g, (all, q, f) => {
+    if (inBlogDir) return `${q}/blog/${f}`;
+    return PAGES[`${f}.html`] ? q + page(`${f}.html`) : all;
+  })
+  .replace(/(["'`(])\.\.\/([a-z]+\.html)(?=["'`#?)])/g, (all, q, f) => (PAGES[f] ? q + page(f) : all))
+  .replace(/(["'`(\s])(?:\.\.\/|\.\/)(site|design|assets|src)\//g, `$1${base}$2/`)
+  .replace(/((?:src|href)=")(?:\.\.\/|\.\/)([a-z]+\.(?:js|css))"/g, `$1${base}$2"`);
 
 fs.rmSync(OUT, { recursive: true, force: true });
 const put = (to, bytes) => { fs.mkdirSync(path.dirname(path.join(OUT, to)), { recursive: true }); fs.writeFileSync(path.join(OUT, to), bytes); };
@@ -59,11 +68,43 @@ for (const [from, to] of Object.entries(PAGES)) {
   if (to === "studio") html = html.replace("</title>", `</title>\n  <script src="${base}apart.js"></script>`);
   put(`${to}.html`, html);
 }
+for (const p of blogPosts) {
+  const html = point(fs.readFileSync(path.join(WEB, "blog", `${p.slug}.html`), "utf8"), true);
+  put(`blog/${p.slug}.html`, html);
+}
 put("404.html", point(`<!DOCTYPE html>
 <html lang="en"><head><meta charset="UTF-8" /><meta name="viewport" content="width=device-width, initial-scale=1.0" /><meta name="robots" content="noindex" /><title>Page not found | OpenCircuit</title><link rel="icon" href="./assets/brand/opencircuit-mark.svg" type="image/svg+xml" /><link rel="stylesheet" href="./site/site.css" /></head>
 <body><main class="wrap" style="min-height:100svh;display:grid;align-content:center;gap:24px"><h1 class="big">No page here.</h1><p class="lead">The address may have changed. Everything starts from the front page.</p><p><a class="btn" href="./landing.html">Go to the front page</a></p></main></body></html>
 `));
-put("robots.txt", "User-agent: *\nAllow: /\n");
+const xmlEsc = (s) => String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+const today = new Date().toISOString().slice(0, 10);
+const sitemapUrls = [
+  ["/", "1.0"],
+  ["/studio", "0.9"],
+  ["/studio-features", "0.9"],
+  ["/spec", "0.9"],
+  ["/components", "0.8"],
+  ["/mcp", "0.9"],
+  ["/docs", "0.9"],
+  ["/blog", "0.9"],
+  ...blogPosts.map((p) => [`/blog/${p.slug}`, "0.8", p.date]),
+];
+put(
+  "sitemap.xml",
+  `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${sitemapUrls
+    .map(([u, prio, mod]) => `  <url><loc>${SITE_ORIGIN}${u}</loc><lastmod>${mod || today}</lastmod><priority>${prio}</priority></url>`)
+    .join("\n")}\n</urlset>\n`
+);
+put(
+  "rss.xml",
+  `<?xml version="1.0" encoding="UTF-8"?>\n<rss version="2.0" xmlns:atom="http://www.w3.org/2005/Atom">\n  <channel>\n    <title>OpenCircuit Engineering Blog</title>\n    <link>${SITE_ORIGIN}/blog</link>\n    <description>Engineering notes on circuits as code, Rust MNA simulation, real PCB fabrication geometry, open specs, design tokens, and MCP hardware agents.</description>\n    <language>en</language>\n    <atom:link href="${SITE_ORIGIN}/rss.xml" rel="self" type="application/rss+xml" />\n${blogPosts
+    .map(
+      (p) =>
+        `    <item>\n      <title>${xmlEsc(p.title)}</title>\n      <link>${SITE_ORIGIN}/blog/${p.slug}</link>\n      <guid isPermaLink="true">${SITE_ORIGIN}/blog/${p.slug}</guid>\n      <pubDate>${new Date(`${p.date}T00:00:00Z`).toUTCString()}</pubDate>\n      <category>${xmlEsc(p.category)}</category>\n      <description>${xmlEsc(p.summary)}</description>\n    </item>`
+    )
+    .join("\n")}\n  </channel>\n</rss>\n`
+);
+put("robots.txt", `User-agent: *\nAllow: /\nSitemap: ${SITE_ORIGIN}/sitemap.xml\n`);
 put("_redirects", Object.entries(REDIRECTS).map(([a, b]) => `${a} ${b} 302\n`).join(""));
 put("_headers", `/*
   Cross-Origin-Opener-Policy: same-origin
@@ -86,7 +127,7 @@ for (const f of files) {
   for (const [, u] of text.matchAll(/(?:src|href|srcset)="(\/[^"$]*)"/g)) if (!there(u)) wrong.push(`${f}: ${u}`);
   for (const [, u] of text.matchAll(/(?:from|import)\s*\(?\s*"(\.{1,2}\/[^"$]+)"/g)) if (!files.has(path.posix.join(path.posix.dirname(f), u))) wrong.push(`${f}: ${u}`);
   if (f.endsWith(".css")) for (const [, u] of text.matchAll(/url\("?(?!data:|#|https?:)([^")]+)"?\)/g)) if (!files.has(path.posix.join(path.posix.dirname(f), u.split(/[?#]/)[0]))) wrong.push(`${f}: ${u}`);
-  if (f.endsWith(".html") && /(?:src|href|srcset)="\.\//.test(text)) wrong.push(`${f}: still has an address that starts with ./`);
+  if (f.endsWith(".html") && /(?:src|href|srcset)="\.\.?\//.test(text)) wrong.push(`${f}: still has a relative address`);
 }
 if (wrong.length) { console.error(`These addresses lead nowhere:\n  ${wrong.join("\n  ")}`); process.exit(1); }
 const bytes = [...files].reduce((n, f) => n + fs.statSync(path.join(OUT, f)).size, 0), big = [...files].filter((f) => fs.statSync(path.join(OUT, f)).size > 25 * 1024 * 1024);

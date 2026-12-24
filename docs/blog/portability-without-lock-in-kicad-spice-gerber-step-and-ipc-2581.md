@@ -1,0 +1,51 @@
+---
+title: "Portability without lock-in: 13 open formats from one pad list."
+seo_title: "PCB Portability Without Lock-In: KiCad 8/9, SPICE, Gerber, STEP & IPC-2581 | OpenCircuit"
+slug: "portability-without-lock-in-kicad-spice-gerber-step-and-ipc-2581"
+date: "2026-12-24"
+category: "Fabrication"
+reading_time: "6 min read"
+summary: "How OpenCircuit eliminates EDA vendor lock-in by driving 13 manufacturing, simulation, mechanical, and CAD interchange formats from one canonical pad, hole, and copper model."
+keywords: "KiCad interchange, Gerber Excellon generator Rust, IPC-2581 export, STEP AP214 PCB, open source PCB portability, interactive BOM HTML, SPICE SUBCKT"
+related: "from-first-mna-step-to-v0-10-the-opencircuit-journey,inside-the-opencircuit-spec-three-schemas-one-board"
+---
+
+Engineers hesitate to try a new EDA tool for one completely rational reason: **what happens if I need to hand this board to a colleague on KiCad, send a mechanical model to SolidWorks, verify an analog stage in ngspice, or switch tools a year from now?**
+
+If an EDA tool traps your work inside a proprietary format, it isn't a tool—it's a landlord. OpenCircuit is built so you can leave at any time with every file another tool expects.
+
+## One list of pads, holes, and copper.
+
+Early in OpenCircuit's development, different exporters calculated pad coordinates, rotations, and drill sizes slightly differently. A footprint looked aligned in 3D, rotated the wrong way in pick-and-place CPL, and had a generic `0.90 mm` drill in Excellon.
+
+In `v0.10.0`, **every exporter reads from one unified physical model** (`opencircuit-core::pads`, `opencircuit-core::footprints`, `opencircuit-core::copper`):
+
+- Pad shapes, corner radii, solder mask expansion, and segmented paste apertures come from one KiCad-7-aligned land pattern table.
+- Plated (`*.drl`) and unplated (`*.npth.drl`) drills share exact per-tool diameters across Excellon, IPC-2581, KiCad, and `audit_copper`.
+- Copper pours are geometrically resolved—clipped against clearances, cutouts, holes, and keepouts with thermal spokes—before any exporter touches them.
+
+## All 13 formats out of the box.
+
+Whether you click **Make** in the studio, call `POST /api/v1/export`, invoke `export_fabrication` over MCP, or run `opencircuit-engine export` in CI, you get the exact same 13 outputs:
+
+| Category | Formats | Why it matters |
+| --- | --- | --- |
+| **Fabrication & Assembly** | RS-274X Gerber + split PTH/NPTH Excellon ZIP, IPC-2581 Rev B XML, Pick-and-Place CPL, BOM CSV | Upload straight to JLCPCB, OSH Park, PCBWay, or inspect in any Gerber viewer. |
+| **Interactive & Printable Docs** | 3-page zero-dependency ISO-32000 PDF Print Pack, standalone offline Interactive HTML BOM (`ibom.html`), ISO-7200 Schematic & Assembly SVGs | Review schematics, solder boards on the bench with clickable part highlighting, and archive immutable PDFs with SHA-256 provenance. |
+| **Bidirectional CAD** | KiCad 8/9 `.kicad_sch` + `.kicad_pcb` (import & export), Altium ASCII `.PcbDoc` import | Round-trip zones, inner-layer traces, real pad numbers, mounting holes, and testpoints with KiCad. |
+| **Simulation & Mechanical** | SPICE `.cir` & hierarchical `.SUBCKT` (import & export), multi-board `.system.cir`, ISO-10303-21 STEP AP214 `.step` | Cross-check analog physics in ngspice and check enclosure clearances in FreeCAD, Fusion, or SolidWorks. |
+| **Machine Provenance** | RFC-8785 Canonical v2 JSON (`canonical_v2`), 47-file multi-board `.release.zip` + `SHA256SUMS.txt` | Deterministic build artifacts and tamper-evident sign-off archives. |
+
+## Export from the command line in one line.
+
+```sh
+# Export a 3-page PDF print pack, offline iBOM, KiCad 8/9 board, and audited CAM ZIP
+opencircuit-engine export board.oc.yaml --format print_pack_pdf --out board.printpack.pdf
+opencircuit-engine export board.oc.yaml --format ibom_html      --out board.ibom.html
+opencircuit-engine export board.oc.yaml --format kicad_pcb      --out board.kicad_pcb
+opencircuit-engine export board.oc.yaml --format cam_zip        --out board.cam.zip
+```
+
+And because `opencircuit-engine`, `opencircuit-desktop`, and `opencircuit-server` ship as standalone binaries with zero external runtime libraries (`CGO_ENABLED=0` for Go, `rustls` for Rust) across **macOS Apple Silicon & Intel, Linux `x86_64` & `arm64`, and Windows `x86_64`**, the same export script runs identically on a laptop and inside an isolated Linux CI container.
+
+Before ordering copper, inspect your layers right inside the Studio's built-in 2D Gerber/Excellon viewer (with `Shift+Click` mm/mil calipers), or check the full CLI and SDK reference in the [documentation](/docs#layout-drc-cam).

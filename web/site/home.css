@@ -22,9 +22,9 @@ p.small { font-size: 15px; color: var(--ink-3); max-width: 44em; }
 
 /* ---------- the file ---------- */
 .file { padding-block: clamp(90px, 11vw, 190px) clamp(60px, 7vw, 120px); }
-.file .pair { grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr); }
+.file .pair { grid-template-columns: minmax(0, 1fr) minmax(0, 1.42fr); column-gap: clamp(24px, 3.4vw, 64px); }
 .stick { position: sticky; top: clamp(90px, 16vh, 170px); align-self: start; }
-.code pre { overflow-x: auto; padding: 0 0 clamp(90px, 26vh, 260px); font-size: 14px; line-height: 1.75; color: var(--ink-3); transition: color .5s; scrollbar-width: none; } .code pre:last-child { padding-bottom: 12vh; }
+.code pre { overflow-x: auto; padding: 0 0 clamp(90px, 26vh, 260px); font-size: clamp(12px, .94vw, 14px); line-height: 1.75; color: var(--ink-3); transition: color .5s; scrollbar-width: none; } .code pre:last-child { padding-bottom: 12vh; }
 .code pre.on { color: var(--ink); } .code h3 { font-size: 22px; margin-bottom: 4px; } .code h3 + p { color: var(--ink-2); margin-bottom: 18px; max-width: 26em; }
 .code .k { color: inherit; opacity: .62; }
 #plan { width: 100%; height: auto; overflow: visible; } #plansay { margin-top: 14px; font-size: 13.5px; color: var(--ink-2); min-height: 1.6em; }

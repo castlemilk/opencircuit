@@ -5,7 +5,7 @@ const ICON = { down: "M4 6l4 4 4-4", right: "M3 8h9M8.5 4.5L12 8l-3.5 3.5", out:
 export const icon = (n, cls = "") => `<svg class="mb-i ${cls}" viewBox="0 0 16 16" aria-hidden="true"><path d="${ICON[n]}"/></svg>`;
 
 export function panel({ rows, all, big }, { small, large }) {
-  return `<i class="mb-plate"></i><div class="mb-body"><div class="mb-rows">${rows.map(([href, name, words, pic]) => `<a class="mb-row" href="${href}" data-pic="${pic}"><img data-src="${small(pic)}" alt="" width="92" height="68" /><div><b>${name}</b><span>${words}</span></div></a>`).join("")}<a class="mb-all" href="${all[0]}">${all[1]}${icon("right")}</a></div>
+  return `<i class="mb-plate"></i><div class="mb-body"><div class="mb-rows">${rows.map(([href, name, words, pic]) => `<a class="mb-row" href="${href}" data-pic="${pic}"><img data-src="${small(pic)}" alt="" width="112" height="83" /><div><b>${name}</b><span>${words}</span></div></a>`).join("")}<a class="mb-all" href="${all[0]}">${all[1]}${icon("right")}</a></div>
     <a class="mb-big" href="${big[0]}"><div class="mb-pics">${[big[2], ...rows.map((r) => r[3])].map((p, i) => `<img data-src="${large(p)}" data-pic="${p}" class="${i ? "" : "on"}" alt="" />`).join("")}</div><div class="mb-say"><span>${big[1]}</span>${icon("out")}</div></a></div>`;
 }
 

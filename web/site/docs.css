@@ -20,14 +20,14 @@ body {
   line-height: 1.62;
 }
 
-/* Compact Docs Search Sub-bar under Floating Pill Masthead */
+/* Compact Docs Search Sub-bar under the menu */
 .docs-toolbar {
-  margin-top: 84px;
-  padding: 0 clamp(1rem, 2.5vw, 2rem) 0;
+  margin-top: 100px;
+  padding: 0 var(--pad);
 }
 
 .docs-toolbar-inner {
-  max-width: 1380px;
+  max-width: var(--wide);
   margin: 0 auto;
   display: flex;
   align-items: center;
@@ -100,12 +100,12 @@ body {
 
 /* 3-Column Documentation Grid */
 .docs-shell {
-  max-width: 1380px;
+  max-width: calc(var(--wide) + 2*var(--pad));
   margin: 0 auto;
   display: grid;
   grid-template-columns: 248px minmax(0, 1fr) 210px;
   gap: clamp(1.5rem, 3vw, 3rem);
-  padding: 2rem clamp(1rem, 2.5vw, 2rem) 5rem;
+  padding: 2rem var(--pad) 5rem;
   align-items: start;
 }
 

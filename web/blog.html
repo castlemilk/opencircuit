@@ -20,6 +20,7 @@
   <link rel="stylesheet" href="./site/site.css" />
   <link rel="stylesheet" href="./site/pages.css" />
   <link rel="stylesheet" href="./site/blog.css" />
+  <link rel="stylesheet" href="./site/mdx.css" />
   <script type="application/ld+json">{"@context":"https://schema.org","@type":"Blog","name":"OpenCircuit Engineering Blog","url":"https://opencircuit.beneb.systems/blog","description":"Engineering essays on circuits as code, Rust MNA simulation, real PCB fabrication geometry, open interchange specs, CAD design systems, and MCP hardware agents.","publisher":{"@type":"Organization","name":"OpenCircuit","url":"https://opencircuit.beneb.systems"},"blogPost":[{"@type":"BlogPosting","headline":"Why circuit boards should be written down.","description":"Hardware teams still pass around opaque binary project folders, screenshot diffs in Slack, and re-check rules by hand. Putting a board into one plain text file changes how humans, Git, CI, and AI agents work on hardware.","datePublished":"2026-12-24","url":"https://opencircuit.beneb.systems/blog/why-circuit-boards-should-be-written-down","keywords":"circuits as code, text-based PCB design, YAML schematic format, open source EDA, git diff PCB, hardware CI, OpenCircuit"},{"@type":"BlogPosting","headline":"From the first MNA step to v0.10.0.","description":"How OpenCircuit grew from a single Rust matrix solver and bare WebGPU viewport into a cross-platform PCB studio with real KiCad 7 footprints, a clearance-aware maze router, multi-board systems, and 26 MCP tools.","datePublished":"2026-12-24","url":"https://opencircuit.beneb.systems/blog/from-first-mna-step-to-v0-10-the-opencircuit-journey","keywords":"Rust EDA engine, WebGPU PCB studio, MNA circuit simulator Rust, building an open source PCB tool, wgpu egui CAD, OpenCircuit v0.10.0"},{"@type":"BlogPosting","headline":"Inside the OpenCircuit spec: three schemas, one board.","description":"Why OpenCircuit separates human authoring (opencircuit: v1), deterministic hashing (opencircuit.design/v2), and datasheet parts (ocspec: v2)—with JSON Schema Draft 2020-12 contracts and SHA-256 verification.","datePublished":"2026-12-24","url":"https://opencircuit.beneb.systems/blog/inside-the-opencircuit-spec-three-schemas-one-board","keywords":"hardware design IR, RFC 8785 canonical PCB, hardware TDD assertions, declarative PCB specification, ocspec datasheet schema, JSON Schema EDA"},{"@type":"BlogPosting","headline":"Portability without lock-in: 13 open formats from one pad list.","description":"How OpenCircuit eliminates EDA vendor lock-in by driving 13 manufacturing, simulation, mechanical, and CAD interchange formats from one canonical pad, hole, and copper model.","datePublished":"2026-12-24","url":"https://opencircuit.beneb.systems/blog/portability-without-lock-in-kicad-spice-gerber-step-and-ipc-2581","keywords":"KiCad interchange, Gerber Excellon generator Rust, IPC-2581 export, STEP AP214 PCB, open source PCB portability, interactive BOM HTML, SPICE SUBCKT"},{"@type":"BlogPosting","headline":"Designing OpenCircuit: copper signals and the pin 1 corner.","description":"How OpenCircuit derives every colour, size, icon, and chamfer across its website, browser studio, and native Rust egui desktop app from one JSON file—and fails CI if a single stray hex colour sneaks in.","datePublished":"2026-12-24","url":"https://opencircuit.beneb.systems/blog/designing-opencircuit-copper-signals-and-the-pin-1-corner","keywords":"CAD UI design system, hardware tool typography, egui design tokens, dark mode engineering UI, single source design tokens Rust web, Hubot Sans Martian Mono"},{"@type":"BlogPosting","headline":"Giving AI agents a real physics and DRC loop with MCP.","description":"Why ungrounded LLM hardware generation fails on real boards, and how OpenCircuit's 26-tool native Rust MCP server turns Claude Code and Cursor into closed-loop hardware engineers verified in 97.8 ms per brief.","datePublished":"2026-12-24","url":"https://opencircuit.beneb.systems/blog/giving-ai-agents-a-real-physics-and-drc-loop-with-mcp","keywords":"MCP server PCB design, AI hardware design Claude Code, LLM circuit synthesis DRC, Model Context Protocol EDA, autonomous PCB verification, OpenCircuit MCP"},{"@type":"BlogPosting","headline":"Why we stopped pretending placeholder pads were ready to order.","description":"A look inside the hardest engineering upgrade before v0.10.0: replacing synthetic pads, naive routing, and unclipped pours with real KiCad 7 footprints, a clearance-aware maze router, and net-by-net copper and drill verification.","datePublished":"2026-12-24","url":"https://opencircuit.beneb.systems/blog/why-we-stopped-pretending-placeholder-pads-were-ready-to-order","keywords":"PCB DRC copper audit, KiCad 7 footprint geometry, maze autorouter Rust, Excellon PTH NPTH drills, Gerber fabrication verification, thermal spokes copper pour"}]}</script>
 </head>
 <body>
@@ -58,42 +59,49 @@
 
     <section class="blog-grid" id="blog-grid" aria-label="Articles">
       <a class="blog-card" href="./blog/why-circuit-boards-should-be-written-down.html" data-cat="Story">
+        <div class="blog-card-media"><img src="./site/blog-media/cover-why-written-down.webp" alt="Six-channel sense and drive circuit board rendered in OpenCircuit Studio PBR mode on an obsidian stage" width="1280" height="720" loading="eager" decoding="async" /></div>
         <div class="blog-meta"><span class="blog-cat">Story</span><time datetime="2026-12-24">2026-12-24</time><span>6 min read</span></div>
         <h2>Why circuit boards should be written down.</h2>
         <p>Hardware teams still pass around opaque binary project folders, screenshot diffs in Slack, and re-check rules by hand. Putting a board into one plain text file changes how humans, Git, CI, and AI agents work on hardware.</p>
         <div class="blog-card-foot"><span>Read article</span><span>→</span></div>
       </a>
       <a class="blog-card" href="./blog/from-first-mna-step-to-v0-10-the-opencircuit-journey.html" data-cat="Journey">
+        <div class="blog-card-media"><img src="./site/blog-media/cover-journey-mna.webp" alt="Air sensor circuit board rendered in OpenCircuit Thermal Vision mode on a near-black stage" width="1280" height="720" loading="lazy" decoding="async" /></div>
         <div class="blog-meta"><span class="blog-cat">Journey</span><time datetime="2026-12-24">2026-12-24</time><span>8 min read</span></div>
         <h2>From the first MNA step to v0.10.0.</h2>
         <p>How OpenCircuit grew from a single Rust matrix solver and bare WebGPU viewport into a cross-platform PCB studio with real KiCad 7 footprints, a clearance-aware maze router, multi-board systems, and 26 MCP tools.</p>
         <div class="blog-card-foot"><span>Read article</span><span>→</span></div>
       </a>
       <a class="blog-card" href="./blog/inside-the-opencircuit-spec-three-schemas-one-board.html" data-cat="Spec">
+        <div class="blog-card-media"><img src="./site/blog-media/cover-spec.webp" alt="Exploded isometric technical diagram of three obsidian layers: QFN thermal padstack, copper trace layer, and geometric blueprint wireframe" width="1280" height="720" loading="lazy" decoding="async" /></div>
         <div class="blog-meta"><span class="blog-cat">Spec</span><time datetime="2026-12-24">2026-12-24</time><span>7 min read</span></div>
         <h2>Inside the OpenCircuit spec: three schemas, one board.</h2>
         <p>Why OpenCircuit separates human authoring (opencircuit: v1), deterministic hashing (opencircuit.design/v2), and datasheet parts (ocspec: v2)—with JSON Schema Draft 2020-12 contracts and SHA-256 verification.</p>
         <div class="blog-card-foot"><span>Read article</span><span>→</span></div>
       </a>
       <a class="blog-card" href="./blog/portability-without-lock-in-kicad-spice-gerber-step-and-ipc-2581.html" data-cat="Fabrication">
+        <div class="blog-card-media"><img src="./site/blog-media/cover-portability.webp" alt="Six-channel sense and drive PCB rendered in OpenCircuit Technical Blueprint mode on an obsidian stage" width="1280" height="720" loading="lazy" decoding="async" /></div>
         <div class="blog-meta"><span class="blog-cat">Fabrication</span><time datetime="2026-12-24">2026-12-24</time><span>6 min read</span></div>
         <h2>Portability without lock-in: 13 open formats from one pad list.</h2>
         <p>How OpenCircuit eliminates EDA vendor lock-in by driving 13 manufacturing, simulation, mechanical, and CAD interchange formats from one canonical pad, hole, and copper model.</p>
         <div class="blog-card-foot"><span>Read article</span><span>→</span></div>
       </a>
       <a class="blog-card" href="./blog/designing-opencircuit-copper-signals-and-the-pin-1-corner.html" data-cat="Design">
+        <div class="blog-card-media"><img src="./site/blog-media/cover-design-system.webp" alt="Matte black anodized plate with a single 45-degree chamfered pin-1 top-left corner and four parallel bare metallic PCB traces in copper, brass, verdigris, and cobalt" width="1280" height="720" loading="lazy" decoding="async" /></div>
         <div class="blog-meta"><span class="blog-cat">Design</span><time datetime="2026-12-24">2026-12-24</time><span>6 min read</span></div>
         <h2>Designing OpenCircuit: copper signals and the pin 1 corner.</h2>
         <p>How OpenCircuit derives every colour, size, icon, and chamfer across its website, browser studio, and native Rust egui desktop app from one JSON file—and fails CI if a single stray hex colour sneaks in.</p>
         <div class="blog-card-foot"><span>Read article</span><span>→</span></div>
       </a>
       <a class="blog-card" href="./blog/giving-ai-agents-a-real-physics-and-drc-loop-with-mcp.html" data-cat="Agents">
+        <div class="blog-card-media"><img src="./site/blog-media/cover-mcp-agents.webp" alt="Macro photograph of a matte-black 4-layer PCB with RF module and four metallic spring-loaded pogo test probes contacting gold ENIG testpoints" width="1280" height="720" loading="lazy" decoding="async" /></div>
         <div class="blog-meta"><span class="blog-cat">Agents</span><time datetime="2026-12-24">2026-12-24</time><span>7 min read</span></div>
         <h2>Giving AI agents a real physics and DRC loop with MCP.</h2>
         <p>Why ungrounded LLM hardware generation fails on real boards, and how OpenCircuit's 26-tool native Rust MCP server turns Claude Code and Cursor into closed-loop hardware engineers verified in 97.8 ms per brief.</p>
         <div class="blog-card-foot"><span>Read article</span><span>→</span></div>
       </a>
       <a class="blog-card" href="./blog/why-we-stopped-pretending-placeholder-pads-were-ready-to-order.html" data-cat="Fabrication">
+        <div class="blog-card-media"><img src="./site/blog-media/cover-fabrication-pads.webp" alt="Six-channel sense and drive PCB in X-Ray Copper view showing bare pads, drill vias, and clearance-checked traces" width="1280" height="720" loading="lazy" decoding="async" /></div>
         <div class="blog-meta"><span class="blog-cat">Fabrication</span><time datetime="2026-12-24">2026-12-24</time><span>6 min read</span></div>
         <h2>Why we stopped pretending placeholder pads were ready to order.</h2>
         <p>A look inside the hardest engineering upgrade before v0.10.0: replacing synthetic pads, naive routing, and unclipped pours with real KiCad 7 footprints, a clearance-aware maze router, and net-by-net copper and drill verification.</p>

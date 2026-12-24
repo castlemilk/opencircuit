@@ -7,16 +7,24 @@ category: "Design"
 reading_time: "6 min read"
 summary: "How OpenCircuit derives every colour, size, icon, and chamfer across its website, browser studio, and native Rust egui desktop app from one JSON file—and fails CI if a single stray hex colour sneaks in."
 keywords: "CAD UI design system, hardware tool typography, egui design tokens, dark mode engineering UI, single source design tokens Rust web, Hubot Sans Martian Mono"
+cover: "cover-design-system.webp"
+cover_alt: "Matte black anodized plate with a single 45-degree chamfered pin-1 top-left corner and four parallel bare metallic PCB traces in copper, brass, verdigris, and cobalt"
+cover_caption: "OpenCircuit's visual language: black board, bare metal layer signals, straight 0/45/90-degree lines, and one 45-degree pin-1 corner."
+cover_credit: "OpenCircuit design system plate"
 related: "from-first-mna-step-to-v0-10-the-opencircuit-journey,why-circuit-boards-should-be-written-down"
 ---
 
-OpenCircuit is a tool for drawing real circuit boards, so its interface follows the rules copper follows: black board, bare metal, straight lines, and one marked corner.
+<PostBrief kind="essay" audience="Design engineers, frontend architects, and native Rust/egui builders" prerequisites="CSS custom properties | Basic WCAG contrast">
+Cross-platform engineering tools usually drift into two mismatched products: a polished web site in CSS and a cluttered desktop window painted with hardcoded RGB literals. OpenCircuit solves this with one JSON token file that compiles to CSS, JS, and native Rust `egui`—and fails CI if anything strays.
+</PostBrief>
 
-Most cross-platform engineering apps slowly drift into two mismatched products: a slick marketing site in CSS and a cluttered desktop window painted with hardcoded RGB literals. We refused to let that happen.
+OpenCircuit is a tool for drawing real circuit boards, so its interface follows the rules copper follows: black board, bare metal, straight lines, and one marked corner.
 
 ## Rule 1: Colour is a signal, never decoration.
 
 Every screen in OpenCircuit is built from neutral dark surfaces (`void`, `ground`, `panel`, `raised`) and three ink tones (`ink`, `ink-2`, `ink-3`). **If a screen has no circuit on it, it has no colour on it.**
+
+<TokenSwatches />
 
 When colour does appear, it means something exact:
 
@@ -42,13 +50,33 @@ Typography follows the same restraint: **Hubot Sans** at 13px for controls (wide
 
 ## One file for web and native Rust.
 
-All of this lives in a single file: `web/design/tokens.json` (plus vector outlines in `web/design/icons.js`). Running `node scripts/design-tokens.mjs` generates four files that nobody edits by hand:
+All of this lives in a single source file: `web/design/tokens.json` (plus vector outlines in `web/design/icons.js`). Running `node scripts/design-tokens.mjs` generates four files that nobody edits by hand:
 
-1. `web/design/tokens.css` — CSS variables for the public site and browser studio.
-2. `web/design/tokens.js` — Canvas helpers (`tone("copper", 0.3)`) for plots and 2D drawings.
-3. `crates/opencircuit-desktop/src/tokens.rs` — Exact `Color32` constants for the native Rust `egui` desktop app.
-4. `crates/opencircuit-desktop/src/icons.rs` — Polylines on the 16px grid rendered natively in `egui`.
+<MethodSteps title="Single-source token generation pipeline">
+  <Step title="Web CSS tokens (web/design/tokens.css)">
+    CSS custom properties for every page, the blog, and the browser studio, including automatic `.paper` light-print overrides and `prefers-reduced-motion` handling.
+  </Step>
+  <Step title="Canvas & plot helpers (web/design/tokens.js)">
+    Runtime `tone("copper", 0.3)` helper for 2D schematics, oscilloscopes, and canvas charts where CSS variables cannot reach.
+  </Step>
+  <Step title="Native Rust desktop tokens (crates/opencircuit-desktop/src/tokens.rs)">
+    Exact `egui::Color32` constants, wash opacities, and row/control sizes compiled directly into `opencircuit-desktop`.
+  </Step>
+  <Step title="Native Rust vector icons (crates/opencircuit-desktop/src/icons.rs)">
+    SVG path polylines from `web/design/icons.js` compiled into static Rust `&[[f32; 2]]` outlines drawn natively in `egui`.
+  </Step>
+</MethodSteps>
 
-Even better, `node scripts/design-tokens.mjs --check` runs on every commit and inside `scripts/e2e-web-check.mjs`. It **fails the build** if any generated file is stale, if any text colour drops below 4.5:1 WCAG contrast on dark or paper surfaces, if any of our 67 web files or desktop Rust source files hardcodes a raw hex/RGB colour or stray font, or if a page redraws the OpenCircuit mark inconsistently.
+<EvidenceNote basis="measured" source="node scripts/design-tokens.mjs --check">
+On every commit and release gate, the automated token checker verifies that all 4 generated files are up to date, every text and metal colour passes **≥ 4.5:1** contrast on both dark and paper surfaces, and **all 77 web files plus the native Rust desktop app** set zero stray colours, fonts, or inconsistent marks of their own.
+</EvidenceNote>
 
-That is how both the [browser studio](/studio) and the [native desktop app](/studio-features) stay unmistakably one instrument.
+<GithubLink url="https://github.com/castlemilk/opencircuit/blob/main/web/design/README.md" label="web/design/README.md — OpenCircuit design system handbook" />
+
+<KeyTakeaways>
+  <Takeaway>Neutral dark surfaces let copper layers, thermal maps, and broken rules carry unmistakable visual meaning.</Takeaway>
+  <Takeaway>Generating CSS, JS, and Rust `egui` constants from one `tokens.json` eliminates cross-platform visual drift.</Takeaway>
+  <Takeaway>Automated CI contrast and stray-colour enforcement keeps the system clean as the codebase grows.</Takeaway>
+</KeyTakeaways>
+
+<StudioCTA title="See the same design system on web and desktop." subtitle="Launch the browser studio or grab the native Rust desktop app for macOS, Linux, or Windows." href="/studio-features" button="Explore Studio" />

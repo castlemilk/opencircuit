@@ -13,6 +13,9 @@
   <meta property="og:title" content="AI PCB Design with MCP: 26 Native Rust EDA Tools for Claude Code &amp; Cursor | OpenCircuit" />
   <meta property="og:description" content="Why ungrounded LLM hardware generation fails on real boards, and how OpenCircuit's 26-tool native Rust MCP server turns Claude Code and Cursor into closed-loop hardware engineers verified in 97.8 ms per brief." />
   <meta property="og:url" content="https://opencircuit.beneb.systems/blog/giving-ai-agents-a-real-physics-and-drc-loop-with-mcp" />
+  <meta property="og:image" content="https://opencircuit.beneb.systems/og/cover-mcp-agents.webp" />
+  <meta property="og:image:alt" content="Macro photograph of a matte-black 4-layer PCB with RF module and four metallic spring-loaded pogo test probes contacting gold ENIG testpoints" />
+  <meta name="twitter:image" content="https://opencircuit.beneb.systems/og/cover-mcp-agents.webp" />
   <meta property="article:published_time" content="2026-12-24" />
   <meta property="article:section" content="Agents" />
   <meta name="twitter:card" content="summary_large_image" />
@@ -22,7 +25,8 @@
   <link rel="stylesheet" href="../site/site.css" />
   <link rel="stylesheet" href="../site/pages.css" />
   <link rel="stylesheet" href="../site/blog.css" />
-  <script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","headline":"Giving AI agents a real physics and DRC loop with MCP.","description":"Why ungrounded LLM hardware generation fails on real boards, and how OpenCircuit's 26-tool native Rust MCP server turns Claude Code and Cursor into closed-loop hardware engineers verified in 97.8 ms per brief.","datePublished":"2026-12-24","dateModified":"2026-12-24","keywords":"MCP server PCB design, AI hardware design Claude Code, LLM circuit synthesis DRC, Model Context Protocol EDA, autonomous PCB verification, OpenCircuit MCP","mainEntityOfPage":"https://opencircuit.beneb.systems/blog/giving-ai-agents-a-real-physics-and-drc-loop-with-mcp","author":{"@type":"Organization","name":"OpenCircuit"},"publisher":{"@type":"Organization","name":"OpenCircuit","url":"https://opencircuit.beneb.systems"}}</script>
+  <link rel="stylesheet" href="../site/mdx.css" />
+  <script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","headline":"Giving AI agents a real physics and DRC loop with MCP.","description":"Why ungrounded LLM hardware generation fails on real boards, and how OpenCircuit's 26-tool native Rust MCP server turns Claude Code and Cursor into closed-loop hardware engineers verified in 97.8 ms per brief.","datePublished":"2026-12-24","dateModified":"2026-12-24","keywords":"MCP server PCB design, AI hardware design Claude Code, LLM circuit synthesis DRC, Model Context Protocol EDA, autonomous PCB verification, OpenCircuit MCP","mainEntityOfPage":"https://opencircuit.beneb.systems/blog/giving-ai-agents-a-real-physics-and-drc-loop-with-mcp","image":"https://opencircuit.beneb.systems/og/cover-mcp-agents.webp","author":{"@type":"Organization","name":"OpenCircuit"},"publisher":{"@type":"Organization","name":"OpenCircuit","url":"https://opencircuit.beneb.systems"}}</script>
   <script type="application/ld+json">{"@context":"https://schema.org","@type":"BreadcrumbList","itemListElement":[{"@type":"ListItem","position":1,"name":"Home","item":"https://opencircuit.beneb.systems/"},{"@type":"ListItem","position":2,"name":"Blog","item":"https://opencircuit.beneb.systems/blog"},{"@type":"ListItem","position":3,"name":"Giving AI agents a real physics and DRC loop with MCP.","item":"https://opencircuit.beneb.systems/blog/giving-ai-agents-a-real-physics-and-drc-loop-with-mcp"}]}</script>
 </head>
 <body>
@@ -48,30 +52,148 @@
       <div class="blog-meta"><span class="blog-cat">Agents</span><time datetime="2026-12-24">2026-12-24</time><span>7 min read</span></div>
       <h1>Giving AI agents a real physics and DRC loop with MCP.</h1>
       <p class="lead">Why ungrounded LLM hardware generation fails on real boards, and how OpenCircuit's 26-tool native Rust MCP server turns Claude Code and Cursor into closed-loop hardware engineers verified in 97.8 ms per brief.</p>
+      <figure class="post-hero-media">
+        <img src="../site/blog-media/cover-mcp-agents.webp" alt="Macro photograph of a matte-black 4-layer PCB with RF module and four metallic spring-loaded pogo test probes contacting gold ENIG testpoints" width="1280" height="720" loading="eager" decoding="async" />
+        <figcaption class="post-hero-caption"><span>Closed-loop hardware probing: agents compile, simulate, route, and audit real boards over 26 native Rust MCP tools.</span><span>OpenCircuit editorial plate</span></figcaption>
+      </figure>
     </header>
+
+    <details class="oc-mobile-toc">
+      <summary>On this page (4 sections)</summary>
+      <nav aria-label="Mobile table of contents">
+        <a href="#26-native-rust-tools-over-model-context-protocol">26 native Rust tools over Model Context Protocol.</a>
+        <a href="#the-closed-loop-hardware-synthesis-workflow">The closed-loop hardware synthesis workflow.</a>
+        <a href="#guided-error-recovery-instead-of-dead-ends">Guided error recovery instead of dead ends.</a>
+        <a href="#benchmarked-across-20-end-to-end-hardware-briefs">Benchmarked across 20 end-to-end hardware briefs.</a>
+      </nav>
+    </details>
 
     <div class="post-shell">
       <article class="post-body">
+        <aside class="mdx-brief" aria-label="Practical guide brief">
+      <div class="mdx-kicker">Practical guide</div>
+      <div class="mdx-brief-body"><p>Raw LLM netlist generation hallucinates shorts, floating power pins, and impossible wattage. Giving an agent 26 native Rust EDA tools over MCP closes the loop with real nonlinear MNA physics, clearance-aware routing, copper audits, and structural ECO diffs.</p></div>
+      <div class="mdx-brief-meta">
+        <span><strong>Written for</strong>AI agent builders, hardware engineers using Claude Code / Cursor, and MCP developers</span>
+        <div class="mdx-prereqs"><strong>Covers</strong><span class="mdx-pill">Model Context Protocol (MCP)</span><span class="mdx-pill">OpenCircuit CLI</span></div>
+      </div>
+    </aside>
         <p>Ask a frontier LLM to write a schematic or PCB netlist from scratch without tools, and it will happily produce something that looks plausible—until you notice the op-amp has no power pins, the ESP32 antenna sits over a solid ground pour, two traces short across a pad, and the LED resistor dissipates three times its rated wattage.</p>
         <p>Software coding agents only became genuinely useful once they could <strong>run the compiler, execute tests, read real stack traces, and inspect git diffs</strong>. Hardware agents need the exact same closed loop.</p>
-        <h2 id="26-native-rust-tools-over-model-context-protocol">26 native Rust tools over Model Context Protocol.</h2>
+        <h2 id="26-native-rust-tools-over-model-context-protocol" data-plain="26 native Rust tools over Model Context Protocol.">26 native Rust tools over Model Context Protocol.</h2>
         <p><code>opencircuit-engine mcp</code> speaks <strong>MCP 2025-03-26</strong> directly over stdio (and Streamable HTTP at <code>POST /mcp</code> via <code>opencircuit-server</code>), exposing <strong>26 native Rust EDA tools</strong> with zero Python wrappers and millisecond latency.</p>
-        <p>Registering it in Claude Code takes one command after installing <code>v0.10.0</code>:</p>
-        <pre><code class="language-sh">claude mcp add opencircuit -- opencircuit-engine mcp</code></pre>
-        <p>Once connected, an agent works through a real hardware engineering loop instead of guessing:</p>
-        <ol><li><strong>Discover real parts:</strong> query the 100-part catalog (<code>search_catalog_parts</code>, <code>get_part_datasheet</code>) to get confirmed KiCad 7 pad numbers, pin aliases (<code>GPIO18</code> / <code>IO18</code>), voltage/current ratings, and footprints—or ingest raw datasheet text into <code>ocspec: v2</code>.</li><li><strong>Author &amp; compile:</strong> write concise <code>opencircuit: v1</code> YAML with explicit <code>assertions:</code>, <code>constraints:</code>, <code>domains:</code>, <code>variants:</code>, and <code>zones[]</code>, then call <code>build_and_verify_circuit</code>.</li><li><strong>Simulate real physics:</strong> run nonlinear DC/transient MNA simulation, AC Bode sweeps, PVT corners, Monte Carlo Cpk yield histograms, and EMC/FMEA fault injection (<code>run_fmea_sweep</code>).</li><li><strong>Route &amp; audit real copper:</strong> run the clearance-aware maze router, auto-fix keepout intrusions (<code>autofix_circuit</code>), and run net-by-net copper and drill checks (<code>preflight_cam_export_strict</code>, <code>audit_copper</code>).</li><li><strong>Diff &amp; export:</strong> compare revisions structurally with tool #26 (<code>diff_circuits</code>) using dual RFC-8785 SHA-256 hashes, and export any of 13 formats (<code>export_fabrication</code>) or a 47-file multi-board <code>.release.zip</code>.</li></ol>
-        <h2 id="guided-error-recovery-instead-of-dead-ends">Guided error recovery instead of dead ends.</h2>
-        <p>One subtle detail makes an enormous difference for agent reliability: <strong>diagnostic quality</strong>. When an agent references a misspelled pin on an ESP32 module or leaves a regulator's <code>EN</code> pin floating, OpenCircuit doesn't return <code>parse error</code>. It returns the exact valid pin list from the datasheet table, names every unrouted net in <code>open_connections</code>, and reports the exact clearance rule and offending parts—so the agent fixes the fault on the very next turn.</p>
-        <h2 id="benchmarked-across-20-end-to-end-hardware-briefs">Benchmarked across 20 end-to-end hardware briefs.</h2>
-        <p>We don't guess whether the MCP server works; we gate every release on a <strong>20-brief hardware synthesis benchmark</strong> (<code>benchmarks/mcp_llm_bench.mjs</code>) exercising all 26 tools over live stdio JSON-RPC:</p>
-        <ul><li>Voltage dividers, 4-layer ESP32 RF keepout boards, hierarchical modules, and breadboard switch labs.</li><li>Controlled-impedance differential pairs (<code>Z0 = 50.3 Ω</code>), FMEA open-circuit sweeps, and adversarial recovery from bad pins and missing parts.</li><li>Hardware TDD assertions, assembly SKU variants, typed domains &amp; bridges, non-rectangular outlines/cutouts/zones, canonical dual-hash invariance, <code>ocspec: v2</code> multi-unit padstacks, PVT/Cpk/DFT, multi-board 47-file system release packs, and 9-turn KiCad/SPICE/PDF/iBOM/ECO interchange.</li></ul>
-        <p>On <code>v0.10.0</code>, all <strong>20/20 briefs pass in 1.96 seconds total (<code>97.8 ms</code> average per brief)</strong>.</p>
-        <p>Set up Claude Code, Cursor, or custom HTTP agents in minutes on the <a href="../mcp.html">Agent Tools &amp; MCP page</a>.</p>
+        <div class="mdx-codetabs" data-group="4">
+      <div class="mdx-codetabs-bar">
+        <div class="mdx-codetabs-list" role="tablist">
+          <button type="button" class="mdx-codetab-btn" role="tab" data-tab="0" aria-selected="true">Claude Code</button><button type="button" class="mdx-codetab-btn" role="tab" data-tab="1" aria-selected="false">Cursor (.cursor/mcp.json)</button><button type="button" class="mdx-codetab-btn" role="tab" data-tab="2" aria-selected="false">HTTP Streamable MCP</button>
+        </div>
+        <button type="button" class="mdx-copy-btn" style="position:static">Copy</button>
+      </div>
+      <div class="mdx-codetab-panel" role="tabpanel" data-tab="0"><pre><code class="language-sh"># 1. Install v0.10.0 binaries (macOS / Linux)
+curl -fsSL https://raw.githubusercontent.com/castlemilk/opencircuit/main/scripts/install.sh | sh
+
+# 2. Register OpenCircuit MCP server
+claude mcp add opencircuit -- opencircuit-engine mcp</code></pre></div><div class="mdx-codetab-panel" role="tabpanel" data-tab="1" hidden><pre><code class="language-json">{
+  &quot;mcpServers&quot;: {
+    &quot;opencircuit&quot;: {
+      &quot;command&quot;: &quot;opencircuit-engine&quot;,
+      &quot;args&quot;: [&quot;mcp&quot;]
+    }
+  }
+}</code></pre></div><div class="mdx-codetab-panel" role="tabpanel" data-tab="2" hidden><pre><code class="language-sh"># Bridge live edits straight into the open 3D WebGPU Studio via SSE
+opencircuit-engine serve &amp;
+opencircuit-server --addr 127.0.0.1:8080 --engine http://127.0.0.1:50051
+# Point agent client at http://127.0.0.1:8080/mcp</code></pre></div>
+    </div>
+        <h2 id="the-closed-loop-hardware-synthesis-workflow" data-plain="The closed-loop hardware synthesis workflow.">The closed-loop hardware synthesis workflow.</h2>
+        <section class="mdx-steps" aria-label="5-stage agent loop inside OpenCircuit MCP">
+      <div class="mdx-steps-title">5-stage agent loop inside OpenCircuit MCP</div>
+      <ol><li>
+        <span class="mdx-step-num" aria-hidden="true">01</span>
+        <div class="mdx-step-body">
+          <h4>Discover real datasheet parts</h4>
+          <p>Query <code>search_catalog_parts</code> and <code>get_part_datasheet</code> to fetch real KiCad 7 pad numbers, pin aliases (<code>GPIO18</code> / <code>IO18</code>), ratings, and footprints—or ingest raw datasheet text into <code>ocspec: v2</code>.</p>
+        </div>
+      </li>
+<li>
+        <span class="mdx-step-num" aria-hidden="true">02</span>
+        <div class="mdx-step-body">
+          <h4>Author &amp; compile with Hardware TDD</h4>
+          <p>Write concise <code>opencircuit: v1</code> YAML with explicit <code>assertions:</code>, <code>constraints:</code>, <code>domains:</code>, <code>variants:</code>, and <code>zones[]</code>, then invoke <code>build_and_verify_circuit</code>.</p>
+        </div>
+      </li>
+<li>
+        <span class="mdx-step-num" aria-hidden="true">03</span>
+        <div class="mdx-step-body">
+          <h4>Simulate nonlinear physics &amp; faults</h4>
+          <p>Execute DC/transient MNA simulation, AC Bode sweeps, PVT corners, 12-bin Monte Carlo Cpk yield histograms, and FMEA fault sweeps (<code>run_fmea_sweep</code>).</p>
+        </div>
+      </li>
+<li>
+        <span class="mdx-step-num" aria-hidden="true">04</span>
+        <div class="mdx-step-body">
+          <h4>Route &amp; audit real copper</h4>
+          <p>Run the clearance-aware maze router, clear keepout intrusions with <code>autofix_circuit</code>, and verify net-by-net copper and drill geometry via <code>preflight_cam_export_strict</code>.</p>
+        </div>
+      </li>
+<li>
+        <span class="mdx-step-num" aria-hidden="true">05</span>
+        <div class="mdx-step-body">
+          <h4>Structural ECO diff &amp; 13-format export</h4>
+          <p>Inspect exact electrical vs layout impact using tool #26 (<code>diff_circuits</code>), then export PDF print packs, iBOM HTML, KiCad 8/9, SPICE, STEP, or a 47-file <code>.release.zip</code>.</p>
+        </div>
+      </li></ol>
+    </section>
+        <h2 id="guided-error-recovery-instead-of-dead-ends" data-plain="Guided error recovery instead of dead ends.">Guided error recovery instead of dead ends.</h2>
+        <aside class="mdx-callout" data-type="tip">
+      <div class="mdx-callout-head">
+        <svg viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M5 12h6M6 14h4M8 2L12 6v3l-2 2H6L4 9V6z" stroke="currentColor" stroke-width="1.5"/></svg>
+        <span class="mdx-callout-tag">Practice</span>
+        <span>· Why diagnostic quality matters for agents</span>
+      </div>
+      <div class="mdx-callout-body"><p>When an agent misspells a pin on an ESP32 module or leaves a regulator's <code>EN</code> pin floating, OpenCircuit never responds with an opaque <code>parse error</code>. It returns the chip's exact datasheet pin list, names every unrouted net in <code>open_connections</code>, and cites the exact clearance rule—so the agent fixes the fault on the very next turn.</p></div>
+    </aside>
+        <h2 id="benchmarked-across-20-end-to-end-hardware-briefs" data-plain="Benchmarked across 20 end-to-end hardware briefs.">Benchmarked across 20 end-to-end hardware briefs.</h2>
+        <dl class="mdx-stats"><div class="mdx-stat">
+        <dt>MCP tools</dt>
+        <dd class="mdx-stat-val">26</dd>
+        <dd class="mdx-stat-ctx">Zero-wrapper native Rust JSON-RPC 2.0.</dd>
+      </div>
+<div class="mdx-stat">
+        <dt>Synthesis briefs</dt>
+        <dd class="mdx-stat-val">20<i>/20</i></dd>
+        <dd class="mdx-stat-ctx">100% pass gated on every release.</dd>
+      </div>
+<div class="mdx-stat">
+        <dt>Average latency</dt>
+        <dd class="mdx-stat-val">97.8<i>ms</i></dd>
+        <dd class="mdx-stat-ctx">1.96 s wall time for all 20 briefs combined.</dd>
+      </div></dl>
+        <aside class="mdx-callout" data-type="spec">
+      <div class="mdx-callout-head">
+        <svg viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M3 2.5h7l3 3v8H3zM10 2.5v3h3M5.5 8.5h5M5.5 11h3.5" stroke="currentColor" stroke-width="1.5"/></svg>
+        <span class="mdx-callout-tag">Measured release benchmark</span>
+        <span>· benchmarks/mcp_llm_bench.mjs (v0.10.0 release gate)</span>
+      </div>
+      <div class="mdx-callout-body"><p>The 20-brief suite exercises live stdio MCP calls covering 4-layer ESP32 RF keepout boards, controlled-impedance <code>50.3 Ω</code> differential pairs, FMEA sweeps, adversarial bad-pin recovery, Hardware TDD assertions, assembly variants, typed domains &amp; bridges, canonical dual-hash invariance, <code>ocspec: v2</code> padstacks, 47-file multi-board system release packs, and 9-turn KiCad/SPICE/PDF/iBOM/ECO interchange.</p></div>
+      
+    </aside>
+        <aside class="mdx-takeaways" aria-label="Key takeaways">
+      <h2>Key takeaways.</h2>
+      <ul><li>Closed-loop hardware agents require a fast compiler, real physics solver, clearance-aware router, and copper auditor—not just a YAML writer.</li>
+<li>Structured diagnostics (valid pin lists, named open connections, dual-hash ECO diffs) turn multi-turn trial-and-error into 1–2 turn fixes.</li>
+<li>You can stream agent edits directly into the live 3D WebGPU Studio over Connect-Go SSE.</li></ul>
+    </aside>
+        <aside class="mdx-studio-cta">
+      <div class="mdx-studio-cta-copy"><b>Connect Claude Code or Cursor in 60 seconds.</b><span>Full MCP tool catalog, live payloads, and copy-paste setup snippets.</span></div>
+      <a class="btn small" href="../mcp.html">Open MCP guide</a>
+    </aside>
       </article>
       <aside class="post-toc" aria-label="On this page">
         <div class="post-toc-title">On this page</div>
         <ul>
           <li><a href="#26-native-rust-tools-over-model-context-protocol">26 native Rust tools over Model Context Protocol.</a></li>
+          <li><a href="#the-closed-loop-hardware-synthesis-workflow">The closed-loop hardware synthesis workflow.</a></li>
           <li><a href="#guided-error-recovery-instead-of-dead-ends">Guided error recovery instead of dead ends.</a></li>
           <li><a href="#benchmarked-across-20-end-to-end-hardware-briefs">Benchmarked across 20 end-to-end hardware briefs.</a></li>
         </ul>
@@ -86,12 +208,14 @@
       <h2>Keep reading.</h2>
       <div class="post-related-grid">
         <a class="blog-card" href="./inside-the-opencircuit-spec-three-schemas-one-board.html">
+          <div class="blog-card-media"><img src="../site/blog-media/cover-spec.webp" alt="Exploded isometric technical diagram of three obsidian layers: QFN thermal padstack, copper trace layer, and geometric blueprint wireframe" width="1280" height="720" loading="lazy" decoding="async" /></div>
           <div class="blog-meta"><span class="blog-cat">Spec</span><span>7 min read</span></div>
           <h2>Inside the OpenCircuit spec: three schemas, one board.</h2>
           <p>Why OpenCircuit separates human authoring (opencircuit: v1), deterministic hashing (opencircuit.design/v2), and datasheet parts (ocspec: v2)—with JSON Schema Draft 2020-12 contracts and SHA-256 verification.</p>
           <div class="blog-card-foot"><span>Read article</span><span>→</span></div>
         </a>
         <a class="blog-card" href="./portability-without-lock-in-kicad-spice-gerber-step-and-ipc-2581.html">
+          <div class="blog-card-media"><img src="../site/blog-media/cover-portability.webp" alt="Six-channel sense and drive PCB rendered in OpenCircuit Technical Blueprint mode on an obsidian stage" width="1280" height="720" loading="lazy" decoding="async" /></div>
           <div class="blog-meta"><span class="blog-cat">Fabrication</span><span>6 min read</span></div>
           <h2>Portability without lock-in: 13 open formats from one pad list.</h2>
           <p>How OpenCircuit eliminates EDA vendor lock-in by driving 13 manufacturing, simulation, mechanical, and CAD interchange formats from one canonical pad, hole, and copper model.</p>
@@ -115,6 +239,8 @@
   </div>
   <div class="room"></div>
 </footer>
+<script src="../site/mdx.js" defer></script>
+<script src="../site/article-scroll.js" defer></script>
 <script type="module" src="../site/chrome.js"></script>
 </body>
 </html>

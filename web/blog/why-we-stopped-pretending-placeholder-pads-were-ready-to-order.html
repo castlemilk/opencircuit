@@ -13,6 +13,9 @@
   <meta property="og:title" content="Real KiCad 7 Land Patterns, Maze Autorouting &amp; Copper Audits in Rust | OpenCircuit" />
   <meta property="og:description" content="A look inside the hardest engineering upgrade before v0.10.0: replacing synthetic pads, naive routing, and unclipped pours with real KiCad 7 footprints, a clearance-aware maze router, and net-by-net copper and drill verification." />
   <meta property="og:url" content="https://opencircuit.beneb.systems/blog/why-we-stopped-pretending-placeholder-pads-were-ready-to-order" />
+  <meta property="og:image" content="https://opencircuit.beneb.systems/og/cover-fabrication-pads.webp" />
+  <meta property="og:image:alt" content="Six-channel sense and drive PCB in X-Ray Copper view showing bare pads, drill vias, and clearance-checked traces" />
+  <meta name="twitter:image" content="https://opencircuit.beneb.systems/og/cover-fabrication-pads.webp" />
   <meta property="article:published_time" content="2026-12-24" />
   <meta property="article:section" content="Fabrication" />
   <meta name="twitter:card" content="summary_large_image" />
@@ -22,7 +25,8 @@
   <link rel="stylesheet" href="../site/site.css" />
   <link rel="stylesheet" href="../site/pages.css" />
   <link rel="stylesheet" href="../site/blog.css" />
-  <script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","headline":"Why we stopped pretending placeholder pads were ready to order.","description":"A look inside the hardest engineering upgrade before v0.10.0: replacing synthetic pads, naive routing, and unclipped pours with real KiCad 7 footprints, a clearance-aware maze router, and net-by-net copper and drill verification.","datePublished":"2026-12-24","dateModified":"2026-12-24","keywords":"PCB DRC copper audit, KiCad 7 footprint geometry, maze autorouter Rust, Excellon PTH NPTH drills, Gerber fabrication verification, thermal spokes copper pour","mainEntityOfPage":"https://opencircuit.beneb.systems/blog/why-we-stopped-pretending-placeholder-pads-were-ready-to-order","author":{"@type":"Organization","name":"OpenCircuit"},"publisher":{"@type":"Organization","name":"OpenCircuit","url":"https://opencircuit.beneb.systems"}}</script>
+  <link rel="stylesheet" href="../site/mdx.css" />
+  <script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","headline":"Why we stopped pretending placeholder pads were ready to order.","description":"A look inside the hardest engineering upgrade before v0.10.0: replacing synthetic pads, naive routing, and unclipped pours with real KiCad 7 footprints, a clearance-aware maze router, and net-by-net copper and drill verification.","datePublished":"2026-12-24","dateModified":"2026-12-24","keywords":"PCB DRC copper audit, KiCad 7 footprint geometry, maze autorouter Rust, Excellon PTH NPTH drills, Gerber fabrication verification, thermal spokes copper pour","mainEntityOfPage":"https://opencircuit.beneb.systems/blog/why-we-stopped-pretending-placeholder-pads-were-ready-to-order","image":"https://opencircuit.beneb.systems/og/cover-fabrication-pads.webp","author":{"@type":"Organization","name":"OpenCircuit"},"publisher":{"@type":"Organization","name":"OpenCircuit","url":"https://opencircuit.beneb.systems"}}</script>
   <script type="application/ld+json">{"@context":"https://schema.org","@type":"BreadcrumbList","itemListElement":[{"@type":"ListItem","position":1,"name":"Home","item":"https://opencircuit.beneb.systems/"},{"@type":"ListItem","position":2,"name":"Blog","item":"https://opencircuit.beneb.systems/blog"},{"@type":"ListItem","position":3,"name":"Why we stopped pretending placeholder pads were ready to order.","item":"https://opencircuit.beneb.systems/blog/why-we-stopped-pretending-placeholder-pads-were-ready-to-order"}]}</script>
 </head>
 <body>
@@ -48,27 +52,102 @@
       <div class="blog-meta"><span class="blog-cat">Fabrication</span><time datetime="2026-12-24">2026-12-24</time><span>6 min read</span></div>
       <h1>Why we stopped pretending placeholder pads were ready to order.</h1>
       <p class="lead">A look inside the hardest engineering upgrade before v0.10.0: replacing synthetic pads, naive routing, and unclipped pours with real KiCad 7 footprints, a clearance-aware maze router, and net-by-net copper and drill verification.</p>
+      <figure class="post-hero-media">
+        <img src="../site/blog-media/cover-fabrication-pads.webp" alt="Six-channel sense and drive PCB in X-Ray Copper view showing bare pads, drill vias, and clearance-checked traces" width="1280" height="720" loading="eager" decoding="async" />
+        <figcaption class="post-hero-caption"><span>X-Ray Copper view of six-channel-sense-drive.oc.yaml: real KiCad 7 land patterns, per-tool drill rings, and obstacle-aware traces.</span><span>Rendered by opencircuit-engine (XrayCopper)</span></figcaption>
+      </figure>
     </header>
+
+    <details class="oc-mobile-toc">
+      <summary>On this page (4 sections)</summary>
+      <nav aria-label="Mobile table of contents">
+        <a href="#1-real-pads-instead-of-round-approximations">1. Real pads instead of round approximations.</a>
+        <a href="#2-a-clearance-aware-maze-router-that-names-what-it-can-t-reach">2. A clearance-aware maze router that names what it can't reach.</a>
+        <a href="#3-copper-pours-that-clip-instead-of-shorting">3. Copper pours that clip instead of shorting.</a>
+        <a href="#4-net-by-net-copper-drill-readback-audit-copper">4. Net-by-net copper &amp; drill readback (audit_copper).</a>
+      </nav>
+    </details>
 
     <div class="post-shell">
       <article class="post-body">
+        <aside class="mdx-brief" aria-label="Engineering deep dive brief">
+      <div class="mdx-kicker">Engineering deep dive</div>
+      <div class="mdx-brief-body"><p>Rendering a persuasive 3D circuit board is easy; generating Gerbers and drill files that survive real factory DFM is much harder. Here are the four fabrication failure modes we audited and fixed before tagging <code>v0.10.0</code>.</p></div>
+      <div class="mdx-brief-meta">
+        <span><strong>Written for</strong>PCB layout engineers and manufacturing-focused builders</span>
+        <div class="mdx-prereqs"><strong>Covers</strong><span class="mdx-pill">PCB footprints</span><span class="mdx-pill">Gerber / Excellon CAM</span></div>
+      </div>
+    </aside>
         <p>It is remarkably easy to build a circuit tool that renders a handsome 3D board screenshot. It is much harder to build one whose exported Gerbers and drill files won't come back from a fab house as an expensive paperweight.</p>
         <p>Before tagging <code>v0.10.0</code>, we ran an honest audit of everything between a YAML board file and real FR4 copper. Four failure modes stood out—and fixing them became the centerpiece of the release.</p>
-        <h2 id="1-real-pads-instead-of-round-approximations">1. Real pads instead of round approximations.</h2>
-        <p>Early component models placed round pads at convenient grid spacing—which meant a <code>0603</code> chip resistor's pads sat 4 mm apart instead of matching a real <code>0603</code> land pattern.</p>
-        <p>We rebuilt pad geometry in <code>opencircuit-core::footprints</code> and <code>opencircuit-core::parts</code> directly against the KiCad 7 footprint library and manufacturer datasheets:</p>
-        <ul><li>Exact pad centers, rectangular/roundrect dimensions, corner radii, drill holes, solder mask openings, and segmented solder paste apertures for large exposed thermal pads.</li><li>45 catalog chip pin tables (ESP32 modules, RP2040, STM32, AVR, PIC, nRF52840, regulators, sensors, drivers) bringing <strong>96 of 100 catalog parts</strong> to measured fabrication geometry.</li><li><strong>Explicit honesty for the remaining 4 parts:</strong> <code>TPS63020DSJR</code>, <code>BH1750FVI-TR</code>, <code>2N2222A</code> (conflicting manufacturer lead orders), and <code>USB4105-GF-A</code> (requires slotted holes) remain visibly flagged and block fabrication export until confirmed or overridden with explicit <code>lands:</code>.</li></ul>
-        <h2 id="2-a-clearance-aware-maze-router-that-names-what-it-can-t-reach">2. A clearance-aware maze router that names what it can't reach.</h2>
+        <h2 id="1-real-pads-instead-of-round-approximations" data-plain="1. Real pads instead of round approximations.">1. Real pads instead of round approximations.</h2>
+        <div class="mdx-compare">
+      <div class="mdx-compare-pane" data-side="before">
+        <div class="mdx-compare-head"><span class="mdx-compare-tag">Before</span><span>Synthetic placeholder pads</span></div>
+        <div class="mdx-compare-body"><ul><li>Round generic pads placed on synthetic spacing (<code>0603</code> pads sat 4 mm apart).</li><li>Pick-and-place CPL rotations counted the opposite way from assembly house convention.</li><li>Unknown packages silently exported placeholder pads as if they were fab-ready.</li></ul></div>
+      </div>
+      <div class="mdx-compare-pane" data-side="after">
+        <div class="mdx-compare-head"><span class="mdx-compare-tag">After</span><span>KiCad 7 land patterns (v0.10.0)</span></div>
+        <div class="mdx-compare-body"><ul><li>Exact KiCad 7 pad centers, roundrect corner radii, mask expansion, and segmented paste apertures.</li><li>45 catalog chip pin tables (<strong>96/100 parts measured</strong>); datasheet pin names like <code>U1.IO18</code> work directly.</li><li>Unknown packages and the 4 unmeasured parts explicitly block fabrication unless overridden with <code>lands:</code>.</li></ul></div>
+      </div>
+    </div>
+        <aside class="mdx-callout" data-type="fault">
+      <div class="mdx-callout-head">
+        <svg viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M4.8 2.5h6.4l2.3 2.3v6.4l-2.3 2.3H4.8L2.5 11.2V4.8zM5.8 5.8l4.4 4.4M10.2 5.8l-4.4 4.4" stroke="currentColor" stroke-width="1.5"/></svg>
+        <span class="mdx-callout-tag">Rule fault</span>
+        <span>· 4 catalog parts that still intentionally block fabrication</span>
+      </div>
+      <div class="mdx-callout-body"><p><code>TPS63020DSJR</code> and <code>BH1750FVI-TR</code> (pending confirmed pad dimensions), <code>2N2222A</code> (conflicting manufacturer lead orders), and <code>USB4105-GF-A</code> (requires slotted holes) remain visibly blocked in sign-off rather than silently guessing copper geometry.</p></div>
+    </aside>
+        <h2 id="2-a-clearance-aware-maze-router-that-names-what-it-can-t-reach" data-plain="2. A clearance-aware maze router that names what it can't reach.">2. A clearance-aware maze router that names what it can't reach.</h2>
         <p>A router that draws straight lines between pins without checking neighboring pads, vias, holes, and keepouts creates invisible shorts. We replaced it with a deterministic clearance-aware maze router (<code>opencircuit-core::autorouter</code>):</p>
         <ul><li>Every track, stub, and via respects the largest of the board clearance and the net's own clearance rule against other nets, drilled holes, cutouts, keepouts, and board edges.</li><li>Fine-pitch lead-outs step down briefly to reach pads as close as <code>0.4 mm</code> before widening to the net's nominal trace width.</li><li>Locked manual nets (<code>routing.locked_nets</code>) keep both their traces and vias verbatim.</li><li>Whenever a connection cannot be completed cleanly, the router never fakes it—<code>RoutingReport.open_connections</code> names the exact pins and the obstacle blocking them.</li></ul>
-        <h2 id="3-copper-pours-that-clip-instead-of-shorting">3. Copper pours that clip instead of shorting.</h2>
+        <h2 id="3-copper-pours-that-clip-instead-of-shorting" data-plain="3. Copper pours that clip instead of shorting.">3. Copper pours that clip instead of shorting.</h2>
         <p>Writing a ground pour as one solid <code>G36/G37</code> polygon over the entire board shorts every signal pin and mounting hole passing through it. <code>opencircuit-core::copper</code> now resolves every pour geometrically before export:</p>
         <ul><li>Subtracts clearances around other nets' pads, traces, and vias, plus holes, cutouts, keepouts, and the board edge margin.</li><li>Generates thermal relief spokes to same-net pads and honours zone priority order.</li><li>Drops floating copper islands that reach no pad or via.</li></ul>
-        <h2 id="4-net-by-net-copper-drill-readback-audit-copper">4. Net-by-net copper &amp; drill readback (<code>audit_copper</code>).</h2>
+        <h2 id="4-net-by-net-copper-drill-readback-audit-copper" data-plain="4. Net-by-net copper &amp; drill readback (audit_copper).">4. Net-by-net copper &amp; drill readback (<code>audit_copper</code>).</h2>
         <p>Finally, we added a verifier that doesn't trust the exporter's intentions—it checks the actual output geometry:</p>
-        <ul><li>Confirms every drill tool diameter exists in the right file (<code>*.drl</code> for plated holes, <code>*.npth.drl</code> for unplated mounting holes), with no missing holes, no extra holes, no overlapping drills, and sufficient annular rings on plated holes.</li><li>Verifies net connectivity and inter-net clearances across all copper layers, traces, pads, and resolved pours.</li><li>Checks that chip supply, ground, enable, and boot pins aren't left floating.</li></ul>
-        <p>If any copper or hole fault remains, <code>preflight_cam_export_strict</code> blocks fabrication and stamps <code>*.DO_NOT_FABRICATE.txt</code> into the archive so an unsafe ZIP can never be uploaded by accident.</p>
-        <p>You can inspect the live measured footprints and pin tables across all 100 catalog parts in the <a href="../components.html">Parts Library</a>, or watch the maze router and copper checks run live in your browser on the <a href="../landing.html">front page</a>.</p>
+        <section class="mdx-steps" aria-label="What audit_copper verifies before CAM export">
+      <div class="mdx-steps-title">What audit_copper verifies before CAM export</div>
+      <ol><li>
+        <span class="mdx-step-num" aria-hidden="true">01</span>
+        <div class="mdx-step-body">
+          <h4>Plated vs unplated drill readback</h4>
+          <p>Confirms every drill tool diameter exists in the right file (<code>*.drl</code> for plated holes, <code>*.npth.drl</code> for unplated mounting holes), with no missing holes, extra holes, or overlapping drills.</p>
+        </div>
+      </li>
+<li>
+        <span class="mdx-step-num" aria-hidden="true">02</span>
+        <div class="mdx-step-body">
+          <h4>Annular ring &amp; clearance verification</h4>
+          <p>Checks sufficient copper annular rings on every plated hole and measures inter-net clearances across all copper layers, pads, traces, and resolved pours.</p>
+        </div>
+      </li>
+<li>
+        <span class="mdx-step-num" aria-hidden="true">03</span>
+        <div class="mdx-step-body">
+          <h4>Chip power &amp; must-have pin guard</h4>
+          <p>Flags any IC whose supply, ground, enable, feedback, or boot pins are left floating.</p>
+        </div>
+      </li>
+<li>
+        <span class="mdx-step-num" aria-hidden="true">04</span>
+        <div class="mdx-step-body">
+          <h4>Hard fabrication block</h4>
+          <p>If any copper or hole fault remains, <code>preflight_cam_export_strict</code> refuses to bless the board and stamps <code>*.DO_NOT_FABRICATE.txt</code> into the archive so an unsafe ZIP can never be uploaded by accident.</p>
+        </div>
+      </li></ol>
+    </section>
+        <aside class="mdx-takeaways" aria-label="Key takeaways">
+      <h2>Key takeaways.</h2>
+      <ul><li>Never let a CAD exporter silently guess pad dimensions or drill sizes—explicitly block unmeasured parts.</li>
+<li>Separating PTH (<code>*.drl</code>) and NPTH (<code>*.npth.drl</code>) drills and clipping pours with thermal spokes prevents real-world board shorts.</li>
+<li>Reading exported drill and copper geometry back through <code>audit_copper</code> catches bugs before copper hits FR4.</li></ul>
+    </aside>
+        <aside class="mdx-studio-cta">
+      <div class="mdx-studio-cta-copy"><b>Inspect all 100 catalog parts &amp; footprints.</b><span>Browse measured pin tables, tolerances, and packages in the Parts Library.</span></div>
+      <a class="btn small" href="../components.html">Browse Parts Library</a>
+    </aside>
       </article>
       <aside class="post-toc" aria-label="On this page">
         <div class="post-toc-title">On this page</div>
@@ -89,12 +168,14 @@
       <h2>Keep reading.</h2>
       <div class="post-related-grid">
         <a class="blog-card" href="./from-first-mna-step-to-v0-10-the-opencircuit-journey.html">
+          <div class="blog-card-media"><img src="../site/blog-media/cover-journey-mna.webp" alt="Air sensor circuit board rendered in OpenCircuit Thermal Vision mode on a near-black stage" width="1280" height="720" loading="lazy" decoding="async" /></div>
           <div class="blog-meta"><span class="blog-cat">Journey</span><span>8 min read</span></div>
           <h2>From the first MNA step to v0.10.0.</h2>
           <p>How OpenCircuit grew from a single Rust matrix solver and bare WebGPU viewport into a cross-platform PCB studio with real KiCad 7 footprints, a clearance-aware maze router, multi-board systems, and 26 MCP tools.</p>
           <div class="blog-card-foot"><span>Read article</span><span>→</span></div>
         </a>
         <a class="blog-card" href="./portability-without-lock-in-kicad-spice-gerber-step-and-ipc-2581.html">
+          <div class="blog-card-media"><img src="../site/blog-media/cover-portability.webp" alt="Six-channel sense and drive PCB rendered in OpenCircuit Technical Blueprint mode on an obsidian stage" width="1280" height="720" loading="lazy" decoding="async" /></div>
           <div class="blog-meta"><span class="blog-cat">Fabrication</span><span>6 min read</span></div>
           <h2>Portability without lock-in: 13 open formats from one pad list.</h2>
           <p>How OpenCircuit eliminates EDA vendor lock-in by driving 13 manufacturing, simulation, mechanical, and CAD interchange formats from one canonical pad, hole, and copper model.</p>
@@ -118,6 +199,8 @@
   </div>
   <div class="room"></div>
 </footer>
+<script src="../site/mdx.js" defer></script>
+<script src="../site/article-scroll.js" defer></script>
 <script type="module" src="../site/chrome.js"></script>
 </body>
 </html>

@@ -7,12 +7,22 @@ category: "Fabrication"
 reading_time: "6 min read"
 summary: "How OpenCircuit eliminates EDA vendor lock-in by driving 13 manufacturing, simulation, mechanical, and CAD interchange formats from one canonical pad, hole, and copper model."
 keywords: "KiCad interchange, Gerber Excellon generator Rust, IPC-2581 export, STEP AP214 PCB, open source PCB portability, interactive BOM HTML, SPICE SUBCKT"
-related: "from-first-mna-step-to-v0-10-the-opencircuit-journey,inside-the-opencircuit-spec-three-schemas-one-board"
+cover: "cover-portability.webp"
+cover_alt: "Six-channel sense and drive PCB rendered in OpenCircuit Technical Blueprint mode on an obsidian stage"
+cover_caption: "Technical blueprint view of a multi-channel board whose pads, drills, and pours compile identically to all 13 export formats."
+cover_credit: "Rendered by opencircuit-engine (TechnicalBlueprint)"
+related: "from-first-mna-step-to-v0-10-the-opencircuit-journey,why-we-stopped-pretending-placeholder-pads-were-ready-to-order"
 ---
+
+<PostBrief kind="guide" audience="PCB designers, manufacturing engineers, and CI pipeline builders" prerequisites="Gerber / Excellon basics | KiCad or SPICE familiarity">
+OpenCircuit is designed so you can leave at any time with every file another tool expects. Every exporter reads from one unified pad, hole, and copper list so 3D previews, KiCad round-trips, SPICE decks, and factory CAM packs never disagree.
+</PostBrief>
 
 Engineers hesitate to try a new EDA tool for one completely rational reason: **what happens if I need to hand this board to a colleague on KiCad, send a mechanical model to SolidWorks, verify an analog stage in ngspice, or switch tools a year from now?**
 
-If an EDA tool traps your work inside a proprietary format, it isn't a tool—it's a landlord. OpenCircuit is built so you can leave at any time with every file another tool expects.
+<PullQuote>
+If an EDA tool traps your work inside a proprietary format, it isn't a tool—it's a landlord.
+</PullQuote>
 
 ## One list of pads, holes, and copper.
 
@@ -36,16 +46,39 @@ Whether you click **Make** in the studio, call `POST /api/v1/export`, invoke `ex
 | **Simulation & Mechanical** | SPICE `.cir` & hierarchical `.SUBCKT` (import & export), multi-board `.system.cir`, ISO-10303-21 STEP AP214 `.step` | Cross-check analog physics in ngspice and check enclosure clearances in FreeCAD, Fusion, or SolidWorks. |
 | **Machine Provenance** | RFC-8785 Canonical v2 JSON (`canonical_v2`), 47-file multi-board `.release.zip` + `SHA256SUMS.txt` | Deterministic build artifacts and tamper-evident sign-off archives. |
 
-## Export from the command line in one line.
+## Export from CLI, REST, or SDK in one line.
 
-```sh
-# Export a 3-page PDF print pack, offline iBOM, KiCad 8/9 board, and audited CAM ZIP
+<CodeTabs>
+<CodeTab label="CLI" lang="sh">
 opencircuit-engine export board.oc.yaml --format print_pack_pdf --out board.printpack.pdf
 opencircuit-engine export board.oc.yaml --format ibom_html      --out board.ibom.html
 opencircuit-engine export board.oc.yaml --format kicad_pcb      --out board.kicad_pcb
 opencircuit-engine export board.oc.yaml --format cam_zip        --out board.cam.zip
-```
+</CodeTab>
+<CodeTab label="REST API" lang="sh">
+curl -sS -X POST http://127.0.0.1:8080/api/v1/export \
+  -H 'Content-Type: application/json' \
+  -d '{"preset":"mosfet_led_driver","format":"print_pack_pdf"}' \
+  --output mosfet_led_driver.printpack.pdf
+</CodeTab>
+<CodeTab label="Python SDK" lang="python">
+from opencircuit import OpenCircuitClient
 
-And because `opencircuit-engine`, `opencircuit-desktop`, and `opencircuit-server` ship as standalone binaries with zero external runtime libraries (`CGO_ENABLED=0` for Go, `rustls` for Rust) across **macOS Apple Silicon & Intel, Linux `x86_64` & `arm64`, and Windows `x86_64`**, the same export script runs identically on a laptop and inside an isolated Linux CI container.
+client = OpenCircuitClient("http://127.0.0.1:8080")
+pdf = client.export_artifact(preset="mosfet_led_driver", fmt="print_pack_pdf")
+open("mosfet_led_driver.printpack.pdf", "wb").write(pdf.bytes)
+print("SHA-256:", pdf.sha256)
+</CodeTab>
+</CodeTabs>
 
-Before ordering copper, inspect your layers right inside the Studio's built-in 2D Gerber/Excellon viewer (with `Shift+Click` mm/mil calipers), or check the full CLI and SDK reference in the [documentation](/docs#layout-drc-cam).
+<Callout type="tip" title="Zero runtime dependencies across OSes">
+Because `opencircuit-engine`, `opencircuit-desktop`, and `opencircuit-server` ship as standalone binaries (`CGO_ENABLED=0` for Go, `rustls` for Rust) across macOS ARM64/x64, Linux x64/ARM64, and Windows x64, the exact same export script runs identically on your laptop and inside isolated Linux CI containers.
+</Callout>
+
+<KeyTakeaways>
+  <Takeaway>Driving all 13 formats from one pad/hole/copper list eliminates silent discrepancies between 3D view, CPL, KiCad, and Gerbers.</Takeaway>
+  <Takeaway>Bidirectional KiCad 8/9 and SPICE `.SUBCKT` support lets teams adopt OpenCircuit incrementally alongside existing workflows.</Takeaway>
+  <Takeaway>Every export carries deterministic SHA-256 provenance and runs identically in CLI, REST, MCP, Studio, and SDKs.</Takeaway>
+</KeyTakeaways>
+
+<StudioCTA title="Inspect Gerbers & drills right in the browser." subtitle="Open the built-in 2D Gerber/Excellon viewer with Shift+Click mm/mil calipers." href="/docs#layout-drc-cam" button="Read export docs" />

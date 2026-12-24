@@ -1,0 +1,780 @@
+/* OpenCircuit MDX Custom Components & Article Scroll Helpers.
+   Built strictly on web/design/tokens.css — zero raw colours, zero soft drop shadows. */
+
+/* ---------- 1. Top reading progress hairline ---------- */
+.oc-read-bar {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 2px;
+  z-index: 95;
+  pointer-events: none;
+  background: transparent;
+}
+.oc-read-bar > i {
+  display: block;
+  height: 100%;
+  width: 100%;
+  transform-origin: 0 50%;
+  transform: scaleX(0);
+  background: var(--copper);
+}
+
+/* ---------- 2. Left-edge scrubbable SectionTrack (ArticleScroller) ---------- */
+.oc-track {
+  position: fixed;
+  z-index: 45;
+  inset: 84px auto 0 0;
+  width: 24px;
+  color: var(--ink);
+}
+.oc-track[data-idle="true"] { visibility: hidden; pointer-events: none; }
+.oc-track-handle {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+}
+.oc-track-handle:active { cursor: grabbing; }
+.oc-track-handle::before {
+  content: "";
+  position: absolute;
+  inset: 0 auto 0 50%;
+  border-left: 1px solid var(--line);
+}
+.oc-track-thumb,
+.oc-track-tick {
+  position: absolute;
+  left: 50%;
+  pointer-events: none;
+}
+.oc-track-thumb {
+  width: 8px;
+  margin-left: -3.5px;
+  background: var(--wash-2);
+  border: 1px solid var(--edge);
+}
+.oc-track-handle:is(:hover, :active, :focus-visible) .oc-track-thumb {
+  background: var(--wash-4);
+  border-color: var(--copper);
+}
+.oc-track-tick {
+  height: 2px;
+  width: 9px;
+  margin: -1px 0 0 -4px;
+  background: var(--rim);
+  transition: width var(--quick), background var(--quick);
+}
+.oc-track-tick[data-depth="3"] { width: 5px; margin-left: -2px; }
+.oc-track-tick[data-current="true"] {
+  background: var(--copper);
+  width: 16px;
+  height: 3px;
+  margin-left: -7.5px;
+}
+
+.oc-track-panel:not([hidden]) {
+  display: flex;
+  flex-direction: column;
+  position: absolute;
+  inset: 0 auto 0 100%;
+  width: min(320px, calc(100vw - 36px));
+  background: linear-gradient(180deg, var(--plate-top), var(--plate-low) 260px);
+  border-inline: 1px solid var(--plate-edge);
+  border-top: 1px solid var(--plate-edge);
+}
+.oc-track-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 10px 10px 16px;
+  border-bottom: 1px solid var(--line);
+}
+.oc-track-title {
+  margin-right: auto;
+  font: 600 13px/1 var(--face);
+  color: var(--ink);
+}
+.oc-track-count {
+  font: 500 12px/1 var(--figures);
+  font-stretch: 75%;
+  color: var(--ink-3);
+}
+.oc-track-close {
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border: 0;
+  background: none;
+  color: var(--ink-2);
+  cursor: pointer;
+}
+.oc-track-close:hover { background: var(--hover); color: var(--ink); }
+.oc-track-panel ol {
+  list-style: none;
+  margin: 0;
+  padding: 8px 0 24px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+}
+.oc-track-panel li a {
+  display: grid;
+  grid-template-columns: 24px 1fr;
+  gap: 8px;
+  padding: 9px 14px;
+  border-left: 2px solid transparent;
+  font: 480 13.5px/1.38 var(--face);
+  color: var(--ink-2);
+  text-decoration: none;
+}
+.oc-track-panel li[data-depth="3"] a {
+  padding-left: 26px;
+  font-size: 12.5px;
+  color: var(--ink-3);
+}
+.oc-track-panel li a span {
+  font: 500 11.5px/1.5 var(--figures);
+  font-stretch: 75%;
+  color: var(--ink-3);
+}
+.oc-track-panel li a:hover { background: var(--wash-1); color: var(--ink); }
+.oc-track-panel li a[aria-current="location"] {
+  border-left-color: var(--copper);
+  background: var(--wash-2);
+  color: var(--ink);
+}
+.oc-track-panel li a[aria-current="location"] span { color: var(--copper); }
+
+.oc-track-foot {
+  margin-top: auto;
+  padding: 10px 16px;
+  border-top: 1px solid var(--line);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font: 400 11.5px/1.2 var(--figures);
+  font-stretch: 75%;
+  color: var(--ink-3);
+}
+.oc-track-top {
+  border: 0;
+  background: none;
+  color: var(--ink-2);
+  font: inherit;
+  cursor: pointer;
+  padding: 4px 6px;
+}
+.oc-track-top:hover { color: var(--ink); background: var(--hover); }
+
+/* Mobile collapsible ToC (mirrors benebsworth.com MobileToc) */
+.oc-mobile-toc {
+  display: none;
+  margin: 24px 0 8px;
+  background: linear-gradient(180deg, var(--plate-top), var(--plate-low) 200px);
+  border: 1px solid var(--plate-edge);
+  padding: 12px 16px;
+}
+.oc-mobile-toc summary {
+  cursor: pointer;
+  font: 500 12px/1.2 var(--figures);
+  font-stretch: 75%;
+  text-transform: uppercase;
+  letter-spacing: .06em;
+  color: var(--ink-2);
+}
+.oc-mobile-toc nav {
+  display: grid;
+  gap: 8px;
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+}
+.oc-mobile-toc a {
+  color: var(--ink-2);
+  text-decoration: none;
+  font-size: 14px;
+  line-height: 1.4;
+}
+.oc-mobile-toc a[aria-current="location"] {
+  color: var(--ink);
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+
+/* Active highlight in desktop sticky ToC */
+.post-toc a {
+  border-left: 2px solid transparent;
+  padding-left: 10px;
+  margin-left: -12px;
+  transition: color var(--quick), border-color var(--quick);
+}
+.post-toc a[aria-current="location"] {
+  color: var(--ink);
+  border-left-color: var(--copper);
+}
+.post-toc-progress {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+  font: 400 11.5px/1 var(--figures);
+  font-stretch: 75%;
+  color: var(--ink-3);
+}
+
+/* Section anchor hover copy button */
+.post-body :is(h2, h3) { position: relative; }
+.oc-h-anchor {
+  margin-left: 10px;
+  border: 0;
+  background: none;
+  color: var(--ink-3);
+  font: 400 13px/1 var(--figures);
+  font-stretch: 75%;
+  opacity: 0;
+  cursor: pointer;
+  vertical-align: middle;
+  padding: 2px 6px;
+}
+.post-body :is(h2, h3):hover .oc-h-anchor,
+.oc-h-anchor:focus-visible { opacity: 1; }
+.oc-h-anchor:hover { color: var(--ink); background: var(--hover); }
+
+/* ---------- 3. Article Hero Media & Index Thumbnails ---------- */
+.blog-card-media {
+  margin: -28px -28px 6px;
+  aspect-ratio: 16 / 9;
+  overflow: hidden;
+  border-bottom: 1px solid var(--plate-edge);
+  background: var(--void);
+}
+.blog-card:first-child .blog-card-media {
+  margin: -36px -36px 8px;
+  aspect-ratio: 21 / 9;
+}
+.blog-card-media img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+  transition: transform var(--travel) var(--ease-travel);
+}
+.blog-card:hover .blog-card-media img { transform: scale(1.02); }
+
+.post-hero-media {
+  margin: 28px 0 0;
+  border: 1px solid var(--plate-edge);
+  background: var(--void);
+  overflow: hidden;
+  clip-path: polygon(12px 0, 100% 0, 100% 100%, 0 100%, 0 12px);
+}
+.post-hero-media img {
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  object-fit: cover;
+  display: block;
+}
+.post-hero-caption {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 8px 16px;
+  padding: 10px 14px;
+  background: var(--panel);
+  border-top: 1px solid var(--line);
+  font: 400 12px/1.35 var(--figures);
+  font-stretch: 75%;
+  color: var(--ink-3);
+}
+
+/* ---------- 4. MDX: PostBrief ---------- */
+.mdx-brief {
+  margin: 6px 0 8px;
+  padding: 22px 24px;
+  background: linear-gradient(180deg, var(--plate-top), var(--plate-low) 220px);
+  border: 1px solid var(--plate-edge);
+  clip-path: polygon(10px 0, 100% 0, 100% 100%, 0 100%, 0 10px);
+  display: grid;
+  gap: 12px;
+}
+.mdx-kicker {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font: 500 11.5px/1 var(--figures);
+  font-stretch: 75%;
+  text-transform: uppercase;
+  letter-spacing: .08em;
+  color: var(--ink-3);
+}
+.mdx-brief-body { font-size: 15.5px; line-height: 1.55; color: var(--ink); }
+.mdx-brief-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 20px;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+  font-size: 13.5px;
+  color: var(--ink-2);
+}
+.mdx-brief-meta strong { color: var(--ink); font-weight: 600; margin-right: 6px; }
+.mdx-prereqs { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.mdx-pill {
+  padding: 3px 8px;
+  background: var(--well);
+  border: 1px solid var(--well-edge);
+  font: 400 12px/1.2 var(--figures);
+  font-stretch: 75%;
+  color: var(--ink-2);
+}
+
+/* ---------- 5. MDX: StatGroup & Stat ---------- */
+.mdx-stats {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 150px), 1fr));
+  gap: 16px;
+  margin: 8px 0;
+}
+.mdx-stat {
+  display: grid;
+  grid-template-rows: auto auto 1fr;
+  gap: 8px;
+  padding: 16px 18px;
+  background: linear-gradient(180deg, var(--plate-top), var(--plate-low) 180px);
+  border: 1px solid var(--plate-edge);
+  border-top: 2px solid var(--ink);
+}
+.mdx-stat dt {
+  font: 500 11.5px/1.3 var(--figures);
+  font-stretch: 75%;
+  text-transform: uppercase;
+  letter-spacing: .06em;
+  color: var(--ink-3);
+}
+.mdx-stat dd.mdx-stat-val {
+  font: 580 clamp(26px, 2.8vw, 38px)/1.05 var(--figures);
+  font-stretch: 75%;
+  color: var(--ink);
+}
+.mdx-stat dd.mdx-stat-val i {
+  font-style: normal;
+  font-size: 0.55em;
+  color: var(--ink-3);
+  margin-left: 3px;
+}
+.mdx-stat dd.mdx-stat-ctx {
+  font-size: 13.5px;
+  line-height: 1.45;
+  color: var(--ink-2);
+}
+
+/* ---------- 6. MDX: Callout & EvidenceNote ---------- */
+.mdx-callout {
+  margin: 6px 0;
+  padding: 18px 20px;
+  background: var(--panel);
+  border: 1px solid var(--plate-edge);
+  border-left: 3px solid var(--edge);
+  display: grid;
+  gap: 10px;
+}
+.mdx-callout[data-type="warning"] { border-left-color: var(--caution); }
+.mdx-callout[data-type="fault"] { border-left-color: var(--fault); }
+.mdx-callout[data-type="spec"],
+.mdx-callout[data-type="tip"] { border-left-color: var(--ink); }
+.mdx-callout-head {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  font: 600 13px/1.2 var(--face);
+  color: var(--ink);
+}
+.mdx-callout-head svg { width: 16px; height: 16px; flex: none; color: var(--ink); }
+.mdx-callout[data-type="warning"] .mdx-callout-head svg,
+.mdx-callout[data-type="warning"] .mdx-callout-tag { color: var(--caution); }
+.mdx-callout[data-type="fault"] .mdx-callout-head svg,
+.mdx-callout[data-type="fault"] .mdx-callout-tag { color: var(--fault); }
+.mdx-callout-tag {
+  font: 500 11px/1 var(--figures);
+  font-stretch: 75%;
+  text-transform: uppercase;
+  letter-spacing: .07em;
+  color: var(--ink-3);
+}
+.mdx-callout-body { display: grid; gap: 10px; font-size: 15.5px; line-height: 1.6; color: var(--ink-2); }
+.mdx-callout-foot {
+  padding-top: 10px;
+  border-top: 1px solid var(--line);
+  font: 400 12.5px/1.45 var(--figures);
+  font-stretch: 75%;
+  color: var(--ink-3);
+}
+
+/* ---------- 7. MDX: PullQuote ---------- */
+.mdx-quote {
+  margin: 10px 0;
+  padding: 18px 0 18px 24px;
+  background: none !important;
+  border-left: 2px solid var(--copper) !important;
+  display: grid;
+  gap: 10px;
+}
+.mdx-quote p {
+  font: 520 clamp(20px, 2.2vw, 27px)/1.35 var(--face);
+  font-stretch: 108%;
+  letter-spacing: -.015em;
+  color: var(--ink);
+}
+.mdx-quote cite {
+  font: 400 12.5px/1.3 var(--figures);
+  font-stretch: 75%;
+  font-style: normal;
+  color: var(--ink-3);
+}
+
+/* ---------- 8. MDX: Figure with Lightbox ---------- */
+.mdx-figure {
+  margin: 10px 0;
+  border: 1px solid var(--plate-edge);
+  background: var(--void);
+  overflow: hidden;
+}
+.mdx-figure[data-placement="inset"] { max-width: 82%; margin-inline: auto; }
+.mdx-figure-btn {
+  display: block;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: zoom-in;
+}
+.mdx-figure img { width: 100%; height: auto; display: block; }
+.mdx-figure figcaption {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 6px 16px;
+  padding: 11px 14px;
+  background: var(--panel);
+  border-top: 1px solid var(--line);
+  font-size: 13.5px;
+  line-height: 1.45;
+  color: var(--ink-2);
+}
+.mdx-figure-credit {
+  font: 400 11.5px/1.5 var(--figures);
+  font-stretch: 75%;
+  text-transform: uppercase;
+  letter-spacing: .06em;
+  color: var(--ink-3);
+}
+
+/* Lightbox dialog */
+.oc-lightbox {
+  position: fixed;
+  inset: 0;
+  z-index: 120;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+  background: color-mix(in srgb, var(--void) 90%, transparent);
+}
+.oc-lightbox[hidden] { display: none; }
+.oc-lightbox-inner {
+  max-width: min(1280px, 100%);
+  max-height: 90vh;
+  background: var(--panel);
+  border: 1px solid var(--edge);
+  display: grid;
+  grid-template-rows: auto 1fr auto;
+}
+.oc-lightbox-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 8px 14px;
+  border-bottom: 1px solid var(--line);
+  font: 400 12px/1 var(--figures);
+  font-stretch: 75%;
+  color: var(--ink-3);
+}
+.oc-lightbox-close {
+  border: 1px solid var(--plate-edge);
+  background: linear-gradient(180deg, var(--key-top), var(--key-low));
+  color: var(--ink);
+  padding: 5px 10px;
+  font: 500 12px/1 var(--face);
+  cursor: pointer;
+}
+.oc-lightbox img { max-width: 100%; max-height: 76vh; width: auto; height: auto; margin: auto; }
+.oc-lightbox-cap { padding: 10px 14px; border-top: 1px solid var(--line); font-size: 13.5px; color: var(--ink-2); }
+
+/* ---------- 9. MDX: MethodSteps (copper trace rail procedure) ---------- */
+.mdx-steps {
+  margin: 8px 0;
+  padding: 20px 22px;
+  background: linear-gradient(180deg, var(--plate-top), var(--plate-low) 260px);
+  border: 1px solid var(--plate-edge);
+}
+.mdx-steps-title {
+  font: 500 12px/1 var(--figures);
+  font-stretch: 75%;
+  text-transform: uppercase;
+  letter-spacing: .07em;
+  color: var(--ink-3);
+  margin-bottom: 18px;
+}
+.mdx-steps ol {
+  list-style: none !important;
+  padding: 0 !important;
+  display: grid;
+  gap: 0;
+}
+.mdx-steps li {
+  position: relative;
+  display: grid;
+  grid-template-columns: 36px minmax(0, 1fr);
+  gap: 14px;
+  padding: 0 0 20px !important;
+}
+.mdx-steps li:last-child { padding-bottom: 0 !important; }
+.mdx-steps li::before {
+  content: "";
+  position: absolute;
+  left: 13px;
+  top: 26px;
+  bottom: 0;
+  width: 1.5px;
+  background: var(--line);
+}
+.mdx-steps li:last-child::before { display: none; }
+.mdx-step-num {
+  width: 28px;
+  height: 28px;
+  display: grid;
+  place-items: center;
+  background: var(--well);
+  border: 1px solid var(--copper);
+  font: 500 12px/1 var(--figures);
+  font-stretch: 75%;
+  color: var(--ink);
+}
+.mdx-step-body h4 { font: 600 16px/1.3 var(--face); color: var(--ink); margin-bottom: 6px; }
+.mdx-step-body p { font-size: 15px; line-height: 1.55; color: var(--ink-2); }
+
+/* ---------- 10. MDX: Compare (Before / After) ---------- */
+.mdx-compare {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  margin: 8px 0;
+}
+.mdx-compare-pane {
+  padding: 18px 20px;
+  background: var(--panel);
+  border: 1px solid var(--plate-edge);
+  display: grid;
+  gap: 10px;
+  align-content: start;
+}
+.mdx-compare-pane[data-side="before"] { border-top: 2px solid var(--fault); }
+.mdx-compare-pane[data-side="after"] { border-top: 2px solid var(--ink); }
+.mdx-compare-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font: 500 12px/1 var(--figures);
+  font-stretch: 75%;
+  text-transform: uppercase;
+  letter-spacing: .06em;
+  color: var(--ink);
+}
+.mdx-compare-pane[data-side="before"] .mdx-compare-tag { color: var(--fault); }
+.mdx-compare-pane[data-side="after"] .mdx-compare-tag { color: var(--ink-2); }
+.mdx-compare-body { display: grid; gap: 10px; font-size: 14.5px; line-height: 1.55; color: var(--ink-2); }
+
+/* ---------- 11. MDX: CodeTabs & Enhanced Code Blocks ---------- */
+.mdx-codetabs {
+  margin: 8px 0;
+  border: 1px solid var(--plate-edge);
+  background: var(--well);
+}
+.mdx-codetabs-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 4px 8px;
+  background: var(--panel);
+  border-bottom: 1px solid var(--plate-edge);
+}
+.mdx-codetabs-list { display: flex; flex-wrap: wrap; gap: 2px; }
+.mdx-codetab-btn {
+  height: 28px;
+  padding: 0 12px;
+  border: 0;
+  background: none;
+  color: var(--ink-3);
+  font: 500 12.5px/1 var(--figures);
+  font-stretch: 75%;
+  cursor: pointer;
+}
+.mdx-codetab-btn:hover { color: var(--ink); background: var(--hover); }
+.mdx-codetab-btn[aria-selected="true"] { background: var(--ink); color: var(--on-ink); }
+.mdx-codetab-panel[hidden] { display: none; }
+.mdx-codetab-panel pre { margin: 0 !important; border: 0 !important; }
+
+.mdx-code-wrap { position: relative; margin: 4px 0; }
+.mdx-code-wrap pre { margin: 0 !important; }
+.mdx-copy-btn {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  height: 26px;
+  padding: 0 10px;
+  border: 1px solid var(--plate-edge);
+  background: linear-gradient(180deg, var(--key-top), var(--key-low));
+  color: var(--ink-2);
+  font: 500 11.5px/1 var(--figures);
+  font-stretch: 75%;
+  cursor: pointer;
+}
+.mdx-copy-btn:hover { background: linear-gradient(180deg, var(--key-hover-top), var(--key-hover-low)); color: var(--ink); }
+.mdx-copy-btn[data-copied="true"] { background: var(--ink); color: var(--on-ink); border-color: var(--ink); }
+
+/* ---------- 12. MDX: Hardware LayerStack & TokenSwatches ---------- */
+.mdx-stack {
+  margin: 8px 0;
+  padding: 18px 20px;
+  background: linear-gradient(180deg, var(--plate-top), var(--plate-low) 240px);
+  border: 1px solid var(--plate-edge);
+  display: grid;
+  gap: 14px;
+}
+.mdx-stack-rows { display: grid; gap: 6px; }
+.mdx-stack-row {
+  display: grid;
+  grid-template-columns: 16px 110px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 12px;
+  background: var(--well);
+  border: 1px solid var(--well-edge);
+  cursor: pointer;
+  text-align: left;
+}
+.mdx-stack-row:hover,
+.mdx-stack-row[aria-pressed="true"] { border-color: var(--edge); background: var(--raised); }
+.mdx-stack-swatch { width: 14px; height: 14px; display: block; }
+.mdx-stack-swatch[data-metal="copper"] { background: var(--copper); }
+.mdx-stack-swatch[data-metal="brass"] { background: var(--brass); }
+.mdx-stack-swatch[data-metal="verdigris"] { background: var(--verdigris); }
+.mdx-stack-swatch[data-metal="cobalt"] { background: var(--cobalt); }
+.mdx-stack-name { font: 600 13px/1 var(--face); color: var(--ink); }
+.mdx-stack-role { font-size: 13px; color: var(--ink-2); }
+.mdx-stack-dim { font: 400 12px/1 var(--figures); font-stretch: 75%; color: var(--ink-3); }
+.mdx-stack-detail {
+  padding: 10px 12px;
+  background: var(--panel);
+  border-left: 2px solid var(--copper);
+  font-size: 13.5px;
+  color: var(--ink-2);
+}
+
+.mdx-swatches {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(128px, 1fr));
+  gap: 8px;
+  margin: 8px 0;
+}
+.mdx-swatch-card {
+  padding: 10px;
+  background: var(--panel);
+  border: 1px solid var(--plate-edge);
+  display: grid;
+  gap: 8px;
+}
+.mdx-swatch-chip { height: 32px; border: 1px solid var(--well-edge); }
+.mdx-swatch-chip[data-tok="void"] { background: var(--void); }
+.mdx-swatch-chip[data-tok="panel"] { background: var(--panel); }
+.mdx-swatch-chip[data-tok="copper"] { background: var(--copper); }
+.mdx-swatch-chip[data-tok="brass"] { background: var(--brass); }
+.mdx-swatch-chip[data-tok="verdigris"] { background: var(--verdigris); }
+.mdx-swatch-chip[data-tok="cobalt"] { background: var(--cobalt); }
+.mdx-swatch-chip[data-tok="fault"] { background: var(--fault); }
+.mdx-swatch-chip[data-tok="caution"] { background: var(--caution); }
+.mdx-swatch-meta { display: grid; gap: 2px; }
+.mdx-swatch-meta b { font: 600 12.5px/1.2 var(--figures); font-stretch: 75%; color: var(--ink); }
+.mdx-swatch-meta span { font-size: 12px; color: var(--ink-3); }
+
+/* ---------- 13. MDX: KeyTakeaways, GithubLink & StudioCTA ---------- */
+.mdx-takeaways {
+  margin: 24px 0 0;
+  padding: 24px 26px;
+  background: linear-gradient(180deg, var(--plate-top), var(--plate-low) 220px);
+  border: 1px solid var(--plate-edge);
+  border-top: 2px solid var(--copper);
+  display: grid;
+  gap: 14px;
+}
+.mdx-takeaways h2 { margin-top: 0 !important; font-size: 22px !important; }
+.mdx-takeaways ul { display: grid; gap: 10px; padding-left: 20px; list-style: square; }
+
+.mdx-gh-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 14px;
+  background: linear-gradient(180deg, var(--key-top), var(--key-low));
+  border: 1px solid var(--plate-edge);
+  color: var(--ink) !important;
+  text-decoration: none;
+  font: 500 13px/1 var(--figures);
+  font-stretch: 75%;
+  width: fit-content;
+}
+.mdx-gh-link:hover { background: linear-gradient(180deg, var(--key-hover-top), var(--key-hover-low)); border-color: var(--edge); }
+
+.mdx-studio-cta {
+  margin: 10px 0;
+  padding: 20px 22px;
+  background: linear-gradient(180deg, var(--plate-top), var(--plate-low) 220px);
+  border: 1px solid var(--plate-edge);
+  clip-path: polygon(10px 0, 100% 0, 100% 100%, 0 100%, 0 10px);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+}
+.mdx-studio-cta-copy { display: grid; gap: 4px; max-width: 48ch; }
+.mdx-studio-cta-copy b { font: 600 16px/1.25 var(--face); color: var(--ink); }
+.mdx-studio-cta-copy span { font-size: 14px; color: var(--ink-2); }
+
+@media (max-width: 980px) {
+  .oc-mobile-toc { display: block; }
+  .post-toc { display: none; }
+}
+@media (max-width: 760px) {
+  .mdx-compare { grid-template-columns: minmax(0, 1fr); }
+  .mdx-stack-row { grid-template-columns: 14px 86px minmax(0, 1fr); }
+  .mdx-stack-dim { display: none; }
+  .blog-card-media,
+  .blog-card:first-child .blog-card-media { margin: -22px -22px 6px; aspect-ratio: 16 / 9; }
+  .oc-track { width: 16px; }
+  .oc-track-tick[data-current="true"] { width: 12px; margin-left: -5.5px; }
+}
+@media print {
+  .oc-read-bar, .oc-track, .oc-mobile-toc, .mdx-copy-btn { display: none !important; }
+}

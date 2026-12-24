@@ -13,6 +13,9 @@
   <meta property="og:title" content="Inside the OpenCircuit Spec: YAML DSL, RFC-8785 Canonical IR &amp; ocspec v2 | OpenCircuit" />
   <meta property="og:description" content="Why OpenCircuit separates human authoring (opencircuit: v1), deterministic hashing (opencircuit.design/v2), and datasheet parts (ocspec: v2)—with JSON Schema Draft 2020-12 contracts and SHA-256 verification." />
   <meta property="og:url" content="https://opencircuit.beneb.systems/blog/inside-the-opencircuit-spec-three-schemas-one-board" />
+  <meta property="og:image" content="https://opencircuit.beneb.systems/og/cover-spec.webp" />
+  <meta property="og:image:alt" content="Exploded isometric technical diagram of three obsidian layers: QFN thermal padstack, copper trace layer, and geometric blueprint wireframe" />
+  <meta name="twitter:image" content="https://opencircuit.beneb.systems/og/cover-spec.webp" />
   <meta property="article:published_time" content="2026-12-24" />
   <meta property="article:section" content="Spec" />
   <meta name="twitter:card" content="summary_large_image" />
@@ -22,7 +25,8 @@
   <link rel="stylesheet" href="../site/site.css" />
   <link rel="stylesheet" href="../site/pages.css" />
   <link rel="stylesheet" href="../site/blog.css" />
-  <script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","headline":"Inside the OpenCircuit spec: three schemas, one board.","description":"Why OpenCircuit separates human authoring (opencircuit: v1), deterministic hashing (opencircuit.design/v2), and datasheet parts (ocspec: v2)—with JSON Schema Draft 2020-12 contracts and SHA-256 verification.","datePublished":"2026-12-24","dateModified":"2026-12-24","keywords":"hardware design IR, RFC 8785 canonical PCB, hardware TDD assertions, declarative PCB specification, ocspec datasheet schema, JSON Schema EDA","mainEntityOfPage":"https://opencircuit.beneb.systems/blog/inside-the-opencircuit-spec-three-schemas-one-board","author":{"@type":"Organization","name":"OpenCircuit"},"publisher":{"@type":"Organization","name":"OpenCircuit","url":"https://opencircuit.beneb.systems"}}</script>
+  <link rel="stylesheet" href="../site/mdx.css" />
+  <script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","headline":"Inside the OpenCircuit spec: three schemas, one board.","description":"Why OpenCircuit separates human authoring (opencircuit: v1), deterministic hashing (opencircuit.design/v2), and datasheet parts (ocspec: v2)—with JSON Schema Draft 2020-12 contracts and SHA-256 verification.","datePublished":"2026-12-24","dateModified":"2026-12-24","keywords":"hardware design IR, RFC 8785 canonical PCB, hardware TDD assertions, declarative PCB specification, ocspec datasheet schema, JSON Schema EDA","mainEntityOfPage":"https://opencircuit.beneb.systems/blog/inside-the-opencircuit-spec-three-schemas-one-board","image":"https://opencircuit.beneb.systems/og/cover-spec.webp","author":{"@type":"Organization","name":"OpenCircuit"},"publisher":{"@type":"Organization","name":"OpenCircuit","url":"https://opencircuit.beneb.systems"}}</script>
   <script type="application/ld+json">{"@context":"https://schema.org","@type":"BreadcrumbList","itemListElement":[{"@type":"ListItem","position":1,"name":"Home","item":"https://opencircuit.beneb.systems/"},{"@type":"ListItem","position":2,"name":"Blog","item":"https://opencircuit.beneb.systems/blog"},{"@type":"ListItem","position":3,"name":"Inside the OpenCircuit spec: three schemas, one board.","item":"https://opencircuit.beneb.systems/blog/inside-the-opencircuit-spec-three-schemas-one-board"}]}</script>
 </head>
 <body>
@@ -48,26 +52,105 @@
       <div class="blog-meta"><span class="blog-cat">Spec</span><time datetime="2026-12-24">2026-12-24</time><span>7 min read</span></div>
       <h1>Inside the OpenCircuit spec: three schemas, one board.</h1>
       <p class="lead">Why OpenCircuit separates human authoring (opencircuit: v1), deterministic hashing (opencircuit.design/v2), and datasheet parts (ocspec: v2)—with JSON Schema Draft 2020-12 contracts and SHA-256 verification.</p>
+      <figure class="post-hero-media">
+        <img src="../site/blog-media/cover-spec.webp" alt="Exploded isometric technical diagram of three obsidian layers: QFN thermal padstack, copper trace layer, and geometric blueprint wireframe" width="1280" height="720" loading="eager" decoding="async" />
+        <figcaption class="post-hero-caption"><span>Three separated layers of truth: datasheet padstacks (ocspec: v2), canonical copper &amp; connectivity (opencircuit.design/v2), and human authoring (opencircuit: v1).</span><span>OpenCircuit editorial plate</span></figcaption>
+      </figure>
     </header>
+
+    <details class="oc-mobile-toc">
+      <summary>On this page (4 sections)</summary>
+      <nav aria-label="Mobile table of contents">
+        <a href="#1-opencircuit-v1-the-board-you-write-and-read">1. opencircuit: v1 — The board you write and read.</a>
+        <a href="#2-opencircuit-design-v2-the-deterministic-receipt">2. opencircuit.design/v2 — The deterministic receipt.</a>
+        <a href="#3-ocspec-v2-parts-straight-from-the-datasheet">3. ocspec: v2 — Parts straight from the datasheet.</a>
+        <a href="#immutable-once-frozen">Immutable once frozen.</a>
+      </nav>
+    </details>
 
     <div class="post-shell">
       <article class="post-body">
+        <aside class="mdx-brief" aria-label="Explainer brief">
+      <div class="mdx-kicker">Explainer</div>
+      <div class="mdx-brief-body"><p>Forcing one file format to handle human readability, cryptographic build determinism, and multi-unit datasheet padstacks always creates a bad compromise. OpenCircuit splits those three jobs into three independently versioned JSON Schema Draft 2020-12 specifications.</p></div>
+      <div class="mdx-brief-meta">
+        <span><strong>Written for</strong>EDA architects, hardware CI engineers, and SDK authors</span>
+        <div class="mdx-prereqs"><strong>Covers</strong><span class="mdx-pill">JSON Schema</span><span class="mdx-pill">YAML</span><span class="mdx-pill">Basic PCB stackups</span></div>
+      </div>
+    </aside>
         <p>A common mistake in hardware-as-code tools is forcing one file format to do three conflicting jobs: be pleasant for humans and LLMs to author, be byte-for-byte deterministic for caching and structural diffs, and describe every physical nuance of a datasheet component.</p>
         <p>OpenCircuit splits those concerns into <strong>three independently versioned, SHA-256-tracked JSON Schema Draft 2020-12 specifications</strong> under <code>specs/</code>, tied together by <code>specs/manifest.json</code>.</p>
-        <h2 id="1-opencircuit-v1-the-board-you-write-and-read">1. <code>opencircuit: v1</code> — The board you write and read.</h2>
+        <dl class="mdx-stats"><div class="mdx-stat">
+        <dt>Authoring DSL</dt>
+        <dd class="mdx-stat-val">v1-rc1</dd>
+        <dd class="mdx-stat-ctx">opencircuit: v1 — readable YAML/JSON with 10 pillars.</dd>
+      </div>
+<div class="mdx-stat">
+        <dt>Canonical IR</dt>
+        <dd class="mdx-stat-val">v2-alpha1</dd>
+        <dd class="mdx-stat-ctx">opencircuit.design/v2 — RFC-8785 JCS + dual SHA-256.</dd>
+      </div>
+<div class="mdx-stat">
+        <dt>Part Datasheets</dt>
+        <dd class="mdx-stat-val">v2-alpha1</dd>
+        <dd class="mdx-stat-ctx">ocspec: v2 — multi-unit symbols &amp; thermal padstacks.</dd>
+      </div></dl>
+        <h2 id="1-opencircuit-v1-the-board-you-write-and-read" data-plain="1. opencircuit: v1 — The board you write and read.">1. <code>opencircuit: v1</code> — The board you write and read.</h2>
         <p><code>opencircuit: v1</code> (<code>v1-rc1</code>) is the authoring format. It stays concise, readable, and forgiving of key ordering while capturing real engineering intent across ten pillars:</p>
-        <ul><li><strong>Physical geometry:</strong> 2-layer and 4-layer stackups, custom polygon <code>board.outline</code>, internal milling <code>board.cutouts[]</code>, layer-bound copper <code>zones[]</code>, keepouts, mounting holes, and four substrates (<code>pcb</code>, <code>breadboard</code>, <code>perfboard</code>, <code>flex</code>).</li><li><strong>Hierarchical reuse:</strong> <code>modules:</code> and <code>uses:</code> let you define a power stage or sense channel once and stamp it cleanly across a board.</li><li><strong>Executable Hardware TDD (<code>assertions:</code>):</strong> declare expected net voltages, component currents, LED states, thermal limits, power budgets, and DRC cleanliness directly inside the board file.</li><li><strong>Assembly SKU variants (<code>variants:</code>):</strong> mark parts Do-Not-Populate (<code>dnp</code>) per SKU so fitted BOM, CPL, and MNA simulation stay synchronized while preserving bare copper pads.</li><li><strong>Fab constraints &amp; audited waivers (<code>constraints:</code>):</strong> pick a fab preset (<code>jlcpcb_4l_standard</code>, <code>oshpark_2l</code>, <code>pcbway_hdi</code>) and record explicit reviewer-signed waivers when a rule is intentionally bent.</li><li><strong>Typed signal domains &amp; bridges (<code>domains:</code>, <code>bridges:</code>):</strong> distinguish <code>analog</code>, <code>digital</code>, <code>power</code>, <code>rf</code>, and <code>mixed</code> nets and enforce explicit domain crossings (<code>ERC-405</code>, <code>ERC-406</code>).</li><li><strong>Locked manual copper (<code>routing.locked_nets</code>):</strong> hand-routed critical nets and their vias stay untouched when the autorouter re-runs.</li><li><strong>Analyses, DFT &amp; harnesses:</strong> declarative PVT corners, Monte Carlo Cpk sweeps, ENIG <code>testpoints[]</code>, board-to-board <code>connectors[]</code>, and shielded <code>harnesses[]</code>.</li></ul>
-        <p>You can try editing a live <code>.oc.yaml</code> board right in your browser on the <a href="../spec.html">specification page</a>—the compiled <code>opencircuit-spec-wasm</code> engine validates every key and reports faults on the exact line.</p>
-        <h2 id="2-opencircuit-design-v2-the-deterministic-receipt">2. <code>opencircuit.design/v2</code> — The deterministic receipt.</h2>
+        <ul><li><strong>Physical geometry:</strong> 2-layer and 4-layer stackups, custom polygon <code>board.outline</code>, internal milling <code>board.cutouts[]</code>, layer-bound copper <code>zones[]</code>, keepouts, mounting holes, and four substrates (<code>pcb</code>, <code>breadboard</code>, <code>perfboard</code>, <code>flex</code>).</li><li><strong>Hierarchical reuse:</strong> <code>modules:</code> and <code>uses:</code> let you define a power stage or sense channel once and stamp it cleanly across a board.</li><li><strong>Executable Hardware TDD (<code>assertions:</code>):</strong> declare expected net voltages, component currents, LED states, thermal limits, power budgets, and DRC cleanliness directly inside the board file.</li><li><strong>Assembly SKU variants (<code>variants:</code>):</strong> mark parts Do-Not-Populate (<code>dnp</code>) per SKU so fitted BOM, CPL, and MNA simulation stay synchronized while preserving bare copper pads.</li><li><strong>Fab constraints &amp; audited waivers (<code>constraints:</code>):</strong> pick a fab preset (<code>jlcpcb_4l_standard</code>, <code>oshpark_2l</code>, <code>pcbway_hdi</code>) and record explicit reviewer-signed waivers when a rule is intentionally bent.</li><li><strong>Typed signal domains &amp; bridges (<code>domains:</code>, <code>bridges:</code>):</strong> distinguish <code>analog</code>, <code>digital</code>, <code>power</code>, <code>rf</code>, and <code>mixed</code> nets and enforce explicit domain crossings (<code>ERC-405</code>, <code>ERC-406</code>).</li><li><strong>Locked manual copper (<code>routing.locked_nets</code>):</strong> hand-routed critical nets and their vias stay untouched when the autorouter re-runs.</li></ul>
+        <section class="mdx-stack" aria-label="4-layer stackup declared in opencircuit: v1">
+      <div class="mdx-kicker">4-layer stackup declared in opencircuit: v1</div>
+      <div class="mdx-stack-rows">
+        <button type="button" class="mdx-stack-row" aria-pressed="true" data-detail="Top copper (`--copper`) carries primary components, fine-pitch lead-outs, and Scope Channel 1.">
+          <span class="mdx-stack-swatch" data-metal="copper" aria-hidden="true"></span>
+          <span class="mdx-stack-name">L1 · Top copper</span>
+          <span class="mdx-stack-role">Components, RF &amp; high-speed signals</span>
+          <span class="mdx-stack-dim">35 µm · 1 oz</span>
+        </button>
+        <button type="button" class="mdx-stack-row" aria-pressed="false" data-detail="First inner layer (`--brass`) acts as low-impedance return plane and Scope Channel 2.">
+          <span class="mdx-stack-swatch" data-metal="brass" aria-hidden="true"></span>
+          <span class="mdx-stack-name">L2 · Inner 1</span>
+          <span class="mdx-stack-role">Continuous ground reference plane</span>
+          <span class="mdx-stack-dim">18 µm · 0.5 oz</span>
+        </button>
+        <button type="button" class="mdx-stack-row" aria-pressed="false" data-detail="Second inner layer (`--verdigris`) distributes 3V3 / 5V rails and Scope Channel 3.">
+          <span class="mdx-stack-swatch" data-metal="verdigris" aria-hidden="true"></span>
+          <span class="mdx-stack-name">L3 · Inner 2</span>
+          <span class="mdx-stack-role">Power rails &amp; split supplies</span>
+          <span class="mdx-stack-dim">18 µm · 0.5 oz</span>
+        </button>
+        <button type="button" class="mdx-stack-row" aria-pressed="false" data-detail="Bottom copper (`--cobalt`) closes dense escapes, bottom pours, and Scope Channel 4.">
+          <span class="mdx-stack-swatch" data-metal="cobalt" aria-hidden="true"></span>
+          <span class="mdx-stack-name">L4 · Bottom</span>
+          <span class="mdx-stack-role">Secondary routes &amp; thermal pours</span>
+          <span class="mdx-stack-dim">35 µm · 1 oz</span>
+        </button>
+      </div>
+      <div class="mdx-stack-detail" aria-live="polite">Top copper (`--copper`) carries primary components, fine-pitch lead-outs, and Scope Channel 1.</div>
+    </section>
+        <h2 id="2-opencircuit-design-v2-the-deterministic-receipt" data-plain="2. opencircuit.design/v2 — The deterministic receipt.">2. <code>opencircuit.design/v2</code> — The deterministic receipt.</h2>
         <p>Human-authored YAML has comments, reordered keys, and renamed labels. Build caches, ECO diffs, and regulatory traceability need mathematical determinism.</p>
-        <p>When OpenCircuit compiles a board, it emits an <strong><code>opencircuit.design/v2</code></strong> canonical snapshot (<code>opencircuit-core::canonical</code>):</p>
-        <ul><li><strong>Nanometer integer quantization:</strong> floating-point coordinates are quantized to exact integer nanometers so <code>12.000000000000002 mm</code> never produces phantom diffs across platforms.</li><li><strong>Durable opaque IDs:</strong> entities receive deterministic <code>part_&lt;hex&gt;</code> and <code>net_&lt;hex&gt;</code> identifiers.</li><li><strong>RFC-8785 JCS canonicalization + dual FIPS 180-4 SHA-256 hashes:</strong></li></ul>
-        <p>- <code>source_sha256</code> fingerprints the full persisted design (every label, coordinate, pour, and trace). - <code>sim_semantic_sha256</code> fingerprints only electrical semantics—renaming a description, reordering YAML keys, or adjusting silkscreen leaves <code>sim_semantic_sha256</code> <strong>byte-for-byte identical</strong>.</p>
+        <p>When OpenCircuit compiles a board, it emits an <strong><code>opencircuit.design/v2</code></strong> canonical snapshot (<code>opencircuit-core::canonical</code>) quantized to exact integer nanometers, with durable opaque <code>part_&lt;hex&gt;</code> / <code>net_&lt;hex&gt;</code> IDs and two FIPS 180-4 SHA-256 hashes:</p>
+        <aside class="mdx-callout" data-type="spec">
+      <div class="mdx-callout-head">
+        <svg viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M3 2.5h7l3 3v8H3zM10 2.5v3h3M5.5 8.5h5M5.5 11h3.5" stroke="currentColor" stroke-width="1.5"/></svg>
+        <span class="mdx-callout-tag">Specification</span>
+        <span>· Cosmetic-rename invariance contract</span>
+      </div>
+      <div class="mdx-callout-body"><p><code>sim_semantic_sha256</code> MUST remain byte-for-byte identical when you reorder YAML keys, rename silkscreen labels, edit descriptions, or nudge non-electrical metadata—while <code>source_sha256</code> flips on every persisted byte change.</p></div>
+    </aside>
         <p>That invariant is tested continuously in CI and powers our structural ECO diff (<code>IDENTICAL</code> vs <code>LAYOUT_OR_METADATA_ONLY</code> vs <code>ELECTRICAL_CHANGE</code>) and the provenance block printed on Sheet 3 of every exported PDF print pack.</p>
-        <h2 id="3-ocspec-v2-parts-straight-from-the-datasheet">3. <code>ocspec: v2</code> — Parts straight from the datasheet.</h2>
+        <h2 id="3-ocspec-v2-parts-straight-from-the-datasheet" data-plain="3. ocspec: v2 — Parts straight from the datasheet.">3. <code>ocspec: v2</code> — Parts straight from the datasheet.</h2>
         <p>A resistor is easy. A dual op-amp with separate Unit A, Unit B, and Power symbols—or a QFN microcontroller with an exposed thermal pad (<code>EP</code>) requiring segmented solder paste apertures and ground stitching vias—is where toy formats collapse.</p>
-        <p><code>ocspec: v2</code> (backwards-compatible with <code>ocspec: v1</code>) captures normalized electrical ratings, tolerances, parametric 3D bodies, <code>symbol_units[]</code>, explicit <code>pin_to_pad</code> mappings, and physical <code>padstacks[]</code> (including <code>thermal_exposed</code> pads). All 13 validation rules run automatically when ingesting raw datasheet text (<code>opencircuit-engine spec ingest</code>) or loading from the <a href="../components.html">100-part component catalog</a>.</p>
-        <pre><code class="language-yaml">ocspec: v2
+        <p><code>ocspec: v2</code> (backwards-compatible with <code>ocspec: v1</code>) captures normalized electrical ratings, tolerances, parametric 3D bodies, <code>symbol_units[]</code>, explicit <code>pin_to_pad</code> mappings, and physical <code>padstacks[]</code>.</p>
+        <div class="mdx-codetabs" data-group="2">
+      <div class="mdx-codetabs-bar">
+        <div class="mdx-codetabs-list" role="tablist">
+          <button type="button" class="mdx-codetab-btn" role="tab" data-tab="0" aria-selected="true">ocspec: v2 (LM358)</button><button type="button" class="mdx-codetab-btn" role="tab" data-tab="1" aria-selected="false">CLI datasheet ingest</button>
+        </div>
+        <button type="button" class="mdx-copy-btn" style="position:static">Copy</button>
+      </div>
+      <div class="mdx-codetab-panel" role="tabpanel" data-tab="0"><pre><code class="language-yaml">ocspec: v2
 id: lm358_soic8
 part_number: LM358DR
 package: SOIC-8
@@ -86,10 +169,26 @@ pin_to_pad:
   IN2+: &quot;5&quot;
   IN2-: &quot;6&quot;
   IN2-: &quot;7&quot;
-  VCC: &quot;8&quot;</code></pre>
-        <h2 id="immutable-once-frozen">Immutable once frozen.</h2>
-        <p>Every schema in <code>specs/manifest.json</code> carries a verified SHA-256 digest checked on every commit by <code>scripts/release-check.sh</code> and mirrored to the public site via <code>scripts/spec-data.mjs</code>. While OpenCircuit is on the <code>0.x</code> train, channels stay explicitly marked <code>v1-rc1</code> and <code>v2-alpha1</code>. Once <code>v1.0.0</code> ships, released schema directories become permanently immutable—breaking changes will always require a new major root token.</p>
-        <p>Explore all three live schemas, interactive starters, and validation rules on the <a href="../spec.html">OpenCircuit Spec page</a>.</p>
+  VCC: &quot;8&quot;</code></pre></div><div class="mdx-codetab-panel" role="tabpanel" data-tab="1" hidden><pre><code class="language-sh"># Turn raw datasheet text into a validated ocspec/v2 part definition
+opencircuit-engine spec ingest datasheet.txt --out parts/lm358.ocspec.yaml
+opencircuit-engine spec validate parts/lm358.ocspec.yaml</code></pre></div>
+    </div>
+        <h2 id="immutable-once-frozen" data-plain="Immutable once frozen.">Immutable once frozen.</h2>
+        <p>Every schema in <code>specs/manifest.json</code> carries a verified SHA-256 digest checked on every commit by <code>scripts/release-check.sh</code> and mirrored to the public site via <code>scripts/spec-data.mjs</code>. Once <code>v1.0.0</code> ships, released schema directories become permanently immutable—breaking changes will always require a new major root token.</p>
+        <a class="mdx-gh-link" href="https://github.com/castlemilk/opencircuit/blob/main/specs/manifest.json" target="_blank" rel="noopener noreferrer">
+      <svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0016 8c0-4.42-3.58-8-8-8z"/></svg>
+      <span>specs/manifest.json — SHA-256 verified schema registry</span><span aria-hidden="true">↗</span>
+    </a>
+        <aside class="mdx-takeaways" aria-label="Key takeaways">
+      <h2>Key takeaways.</h2>
+      <ul><li>Splitting authoring (<code>opencircuit: v1</code>), determinism (<code>opencircuit.design/v2</code>), and part physics (<code>ocspec: v2</code>) keeps each format sharp and small.</li>
+<li>Nanometer quantization plus RFC-8785 canonicalization eliminates phantom floating-point diffs across macOS, Linux, and Windows.</li>
+<li>You can edit and validate <code>.oc.yaml</code> files live in your browser on the Spec page using the compiled <code>opencircuit-spec-wasm</code> engine.</li></ul>
+    </aside>
+        <aside class="mdx-studio-cta">
+      <div class="mdx-studio-cta-copy"><b>Try the live spec bench in your browser.</b><span>Edit real .oc.yaml boards and watch the WASM schema checker highlight mistakes on the exact line.</span></div>
+      <a class="btn small" href="../spec.html">Open the spec</a>
+    </aside>
       </article>
       <aside class="post-toc" aria-label="On this page">
         <div class="post-toc-title">On this page</div>
@@ -110,12 +209,14 @@ pin_to_pad:
       <h2>Keep reading.</h2>
       <div class="post-related-grid">
         <a class="blog-card" href="./why-circuit-boards-should-be-written-down.html">
+          <div class="blog-card-media"><img src="../site/blog-media/cover-why-written-down.webp" alt="Six-channel sense and drive circuit board rendered in OpenCircuit Studio PBR mode on an obsidian stage" width="1280" height="720" loading="lazy" decoding="async" /></div>
           <div class="blog-meta"><span class="blog-cat">Story</span><span>6 min read</span></div>
           <h2>Why circuit boards should be written down.</h2>
           <p>Hardware teams still pass around opaque binary project folders, screenshot diffs in Slack, and re-check rules by hand. Putting a board into one plain text file changes how humans, Git, CI, and AI agents work on hardware.</p>
           <div class="blog-card-foot"><span>Read article</span><span>→</span></div>
         </a>
         <a class="blog-card" href="./giving-ai-agents-a-real-physics-and-drc-loop-with-mcp.html">
+          <div class="blog-card-media"><img src="../site/blog-media/cover-mcp-agents.webp" alt="Macro photograph of a matte-black 4-layer PCB with RF module and four metallic spring-loaded pogo test probes contacting gold ENIG testpoints" width="1280" height="720" loading="lazy" decoding="async" /></div>
           <div class="blog-meta"><span class="blog-cat">Agents</span><span>7 min read</span></div>
           <h2>Giving AI agents a real physics and DRC loop with MCP.</h2>
           <p>Why ungrounded LLM hardware generation fails on real boards, and how OpenCircuit's 26-tool native Rust MCP server turns Claude Code and Cursor into closed-loop hardware engineers verified in 97.8 ms per brief.</p>
@@ -139,6 +240,8 @@ pin_to_pad:
   </div>
   <div class="room"></div>
 </footer>
+<script src="../site/mdx.js" defer></script>
+<script src="../site/article-scroll.js" defer></script>
 <script type="module" src="../site/chrome.js"></script>
 </body>
 </html>

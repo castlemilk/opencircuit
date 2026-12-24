@@ -1,15 +1,15 @@
 #!/usr/bin/env node
 /**
- * Builds OpenCircuit's SEO-ready Engineering Blog from docs/blog/*.md into:
- *   - web/blog.html         (index page with category filters & JSON-LD Blog/ItemList)
- *   - web/blog/<slug>.html  (article pages with OpenGraph, Twitter, canonical, TechArticle JSON-LD & ToC)
- *
- * Uses the exact same menu, footer, mark, and design tokens as every other page so
- * `node scripts/design-tokens.mjs --check` and `node scripts/build-site.mjs` verify everything.
+ * Builds OpenCircuit's SEO-ready Engineering Blog & MDX guides from docs/blog/*.{mdx,md} into:
+ *   - web/blog.html         (index page with thumbnails, category filters & JSON-LD Blog)
+ *   - web/blog/<slug>.html  (article pages with hero covers, MDX custom components, scrubbable
+ *                            SectionTrack scroll rail, mobile collapsible ToC, OpenGraph, Twitter,
+ *                            canonical URLs, TechArticle & BreadcrumbList JSON-LD)
  */
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { expandMdxComponents } from "./mdx-components.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const SRC_DIR = path.join(ROOT, "docs/blog");
@@ -21,7 +21,7 @@ const VERSION = fs.readFileSync(path.join(ROOT, "VERSION"), "utf8").trim();
 const MARK_PATHS = `<path fill="currentColor" d="M58 24.5V21.2L42.8 6H21.2L6 21.2v21.6L21.2 58h21.6L58 42.8v-3.3h-8L39.5 50h-15L14 39.5v-15L24.5 14h15L50 24.5z"/><circle class="dot" fill="currentColor" cx="54" cy="32" r="5.6"/><path class="bar" fill="currentColor" d="M50 24h8v16h-8z"/>`;
 
 const esc = (s) =>
-  String(s)
+  String(s ?? "")
     .replace(/&/g, "&amp;")
     .replace(/</g, "&lt;")
     .replace(/>/g, "&gt;")
@@ -52,14 +52,12 @@ function parseFrontmatter(raw, filename) {
 
 function renderInline(text, prefix) {
   let out = esc(text);
-  // Inline code first (protect its contents)
   const codes = [];
   out = out.replace(/`([^`]+)`/g, (_, c) => {
     const idx = codes.length;
     codes.push(`<code>${c}</code>`);
     return `\u0000CODE${idx}\u0000`;
   });
-  // Links: rewrite site-root paths like /studio, /spec, /blog/foo to relative links that work in local dev AND build-site.mjs
   out = out.replace(/\[([^\]]+)\]\(([^)]+)\)/g, (_, label, href) => {
     let target = href;
     if (target === "/") target = `${prefix}landing.html`;
@@ -74,15 +72,26 @@ function renderInline(text, prefix) {
     const ext = /^https?:\/\//.test(target) ? ` target="_blank" rel="noopener noreferrer"` : "";
     return `<a href="${target}"${ext}>${label}</a>`;
   });
-  // Bold & italic
   out = out.replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>");
   out = out.replace(/\*([^*]+)\*/g, "<em>$1</em>");
   out = out.replace(/\u0000CODE(\d+)\u0000/g, (_, i) => codes[Number(i)]);
   return out;
 }
 
-function renderMarkdown(md, prefix) {
-  const lines = md.split(/\r?\n/);
+function renderMarkdown(md, prefix, allowMdx = true) {
+  let source = md;
+  let mdxBlocks = [];
+  if (allowMdx) {
+    const expanded = expandMdxComponents(source, {
+      prefix,
+      renderMarkdown: (inner, pfx) => renderMarkdown(inner, pfx, false),
+      renderInline,
+    });
+    source = expanded.text;
+    mdxBlocks = expanded.blocks;
+  }
+
+  const lines = source.split(/\r?\n/);
   const html = [];
   const headings = [];
   let i = 0;
@@ -94,7 +103,15 @@ function renderMarkdown(md, prefix) {
       continue;
     }
 
-    // Fenced code block
+    // Protected MDX custom component block
+    const bm = line.trim().match(/^@@MDX_BLOCK_(\d+)@@$/);
+    if (bm) {
+      html.push(mdxBlocks[Number(bm[1])]);
+      i++;
+      continue;
+    }
+
+    // Fenced code block with automatic Copy button
     if (line.startsWith("```")) {
       const lang = line.slice(3).trim();
       const buf = [];
@@ -103,20 +120,23 @@ function renderMarkdown(md, prefix) {
         buf.push(lines[i]);
         i++;
       }
-      i++; // skip closing ```
+      i++;
       const cls = lang ? ` class="language-${esc(lang)}"` : "";
-      html.push(`<pre><code${cls}>${esc(buf.join("\n"))}</code></pre>`);
+      html.push(
+        `<div class="mdx-code-wrap"><button type="button" class="mdx-copy-btn">Copy</button><pre><code${cls}>${esc(buf.join("\n"))}</code></pre></div>`
+      );
       continue;
     }
 
-    // Headings
+    // Headings (H2 and H3 tracked for sticky ToC + scrubbable SectionTrack)
     const hm = line.match(/^(#{2,3})\s+(.+)$/);
     if (hm) {
       const level = hm[1].length;
       const rawText = hm[2].trim();
+      const plain = rawText.replace(/`([^`]+)`/g, "$1");
       const id = slugify(rawText);
-      if (level === 2) headings.push({ id, text: rawText.replace(/`([^`]+)`/g, "$1") });
-      html.push(`<h${level} id="${id}">${renderInline(rawText, prefix)}</h${level}>`);
+      headings.push({ id, level, text: plain });
+      html.push(`<h${level} id="${id}" data-plain="${esc(plain)}">${renderInline(rawText, prefix)}</h${level}>`);
       i++;
       continue;
     }
@@ -141,7 +161,7 @@ function renderMarkdown(md, prefix) {
           .split("|")
           .map((c) => c.trim());
       const head = parseRow(line);
-      i += 2; // skip header + separator
+      i += 2;
       const rows = [];
       while (i < lines.length && lines[i].includes("|") && lines[i].trim()) {
         rows.push(parseRow(lines[i]));
@@ -182,6 +202,7 @@ function renderMarkdown(md, prefix) {
     while (
       i < lines.length &&
       lines[i].trim() &&
+      !/^@@MDX_BLOCK_\d+@@$/.test(lines[i].trim()) &&
       !lines[i].startsWith("```") &&
       !/^#{2,3}\s+/.test(lines[i]) &&
       !lines[i].startsWith("> ") &&
@@ -240,13 +261,16 @@ export function loadPosts() {
     "giving-ai-agents-a-real-physics-and-drc-loop-with-mcp",
     "why-we-stopped-pretending-placeholder-pads-were-ready-to-order",
   ];
-  const files = fs.readdirSync(SRC_DIR).filter((f) => f.endsWith(".md")).sort();
+  const files = fs
+    .readdirSync(SRC_DIR)
+    .filter((f) => /\.(md|mdx)$/.test(f) && f.toLowerCase() !== "readme.md")
+    .sort();
   const posts = files.map((file) => {
     const raw = fs.readFileSync(path.join(SRC_DIR, file), "utf8");
     const { meta, body } = parseFrontmatter(raw, file);
     return {
       file,
-      slug: meta.slug || file.replace(/\.md$/, ""),
+      slug: meta.slug || file.replace(/\.(md|mdx)$/, ""),
       title: meta.title,
       seoTitle: meta.seo_title || `${meta.title} | OpenCircuit`,
       date: meta.date || "2026-12-24",
@@ -254,6 +278,10 @@ export function loadPosts() {
       readingTime: meta.reading_time || "5 min read",
       summary: meta.summary || "",
       keywords: meta.keywords || "",
+      cover: meta.cover || "",
+      coverAlt: meta.cover_alt || meta.title || "",
+      coverCaption: meta.cover_caption || "",
+      coverCredit: meta.cover_credit || "",
       related: (meta.related || "").split(",").map((s) => s.trim()).filter(Boolean),
       body,
     };
@@ -269,7 +297,6 @@ export function loadPosts() {
 export function buildBlog() {
   const posts = loadPosts();
   fs.mkdirSync(OUT_DIR, { recursive: true });
-  // Remove stale generated post html files
   const expected = new Set(posts.map((p) => `${p.slug}.html`));
   for (const f of fs.readdirSync(OUT_DIR)) {
     if (f.endsWith(".html") && !expected.has(f)) fs.unlinkSync(path.join(OUT_DIR, f));
@@ -278,7 +305,6 @@ export function buildBlog() {
   const bySlug = new Map(posts.map((p) => [p.slug, p]));
   const categories = [...new Set(posts.map((p) => p.category))];
 
-  // 1. Build web/blog.html (Index)
   const indexLd = {
     "@context": "https://schema.org",
     "@type": "Blog",
@@ -319,6 +345,7 @@ export function buildBlog() {
   <link rel="stylesheet" href="./site/site.css" />
   <link rel="stylesheet" href="./site/pages.css" />
   <link rel="stylesheet" href="./site/blog.css" />
+  <link rel="stylesheet" href="./site/mdx.css" />
   <script type="application/ld+json">${JSON.stringify(indexLd)}</script>
 </head>
 <body>
@@ -341,7 +368,12 @@ ${renderHeader("./")}
     <section class="blog-grid" id="blog-grid" aria-label="Articles">
       ${posts
         .map(
-          (p) => `<a class="blog-card" href="./blog/${p.slug}.html" data-cat="${esc(p.category)}">
+          (p, idx) => `<a class="blog-card" href="./blog/${p.slug}.html" data-cat="${esc(p.category)}">
+        ${
+          p.cover
+            ? `<div class="blog-card-media"><img src="./site/blog-media/${esc(p.cover)}" alt="${esc(p.coverAlt)}" width="1280" height="720" loading="${idx === 0 ? "eager" : "lazy"}" decoding="async" /></div>`
+            : ""
+        }
         <div class="blog-meta"><span class="blog-cat">${esc(p.category)}</span><time datetime="${esc(p.date)}">${esc(p.date)}</time><span>${esc(p.readingTime)}</span></div>
         <h2>${esc(p.title)}</h2>
         <p>${esc(p.summary)}</p>
@@ -360,9 +392,9 @@ ${renderFooter("./")}
 `;
   fs.writeFileSync(path.join(WEB_DIR, "blog.html"), indexHtml);
 
-  // 2. Build individual web/blog/<slug>.html pages
   for (const p of posts) {
-    const { html, headings } = renderMarkdown(p.body, "../");
+    const { html, headings } = renderMarkdown(p.body, "../", true);
+    const tocHeadings = headings.filter((h) => h.level === 2);
     const related = p.related
       .map((s) => bySlug.get(s))
       .filter(Boolean)
@@ -381,6 +413,7 @@ ${renderFooter("./")}
       dateModified: p.date,
       keywords: p.keywords,
       mainEntityOfPage: `${SITE_ORIGIN}/blog/${p.slug}`,
+      ...(p.cover ? { image: `${SITE_ORIGIN}/og/${p.cover}` } : {}),
       author: { "@type": "Organization", name: "OpenCircuit" },
       publisher: { "@type": "Organization", name: "OpenCircuit", url: SITE_ORIGIN },
     };
@@ -409,6 +442,7 @@ ${renderFooter("./")}
   <meta property="og:title" content="${esc(p.seoTitle)}" />
   <meta property="og:description" content="${esc(p.summary)}" />
   <meta property="og:url" content="${SITE_ORIGIN}/blog/${p.slug}" />
+  ${p.cover ? `<meta property="og:image" content="${SITE_ORIGIN}/og/${esc(p.cover)}" />\n  <meta property="og:image:alt" content="${esc(p.coverAlt)}" />\n  <meta name="twitter:image" content="${SITE_ORIGIN}/og/${esc(p.cover)}" />` : ""}
   <meta property="article:published_time" content="${esc(p.date)}" />
   <meta property="article:section" content="${esc(p.category)}" />
   <meta name="twitter:card" content="summary_large_image" />
@@ -418,6 +452,7 @@ ${renderFooter("./")}
   <link rel="stylesheet" href="../site/site.css" />
   <link rel="stylesheet" href="../site/pages.css" />
   <link rel="stylesheet" href="../site/blog.css" />
+  <link rel="stylesheet" href="../site/mdx.css" />
   <script type="application/ld+json">${JSON.stringify(articleLd)}</script>
   <script type="application/ld+json">${JSON.stringify(crumbLd)}</script>
 </head>
@@ -432,7 +467,26 @@ ${renderHeader("../")}
       <div class="blog-meta"><span class="blog-cat">${esc(p.category)}</span><time datetime="${esc(p.date)}">${esc(p.date)}</time><span>${esc(p.readingTime)}</span></div>
       <h1>${esc(p.title)}</h1>
       <p class="lead">${esc(p.summary)}</p>
+      ${
+        p.cover
+          ? `<figure class="post-hero-media">
+        <img src="../site/blog-media/${esc(p.cover)}" alt="${esc(p.coverAlt)}" width="1280" height="720" loading="eager" decoding="async" />
+        ${
+          p.coverCaption || p.coverCredit
+            ? `<figcaption class="post-hero-caption"><span>${esc(p.coverCaption || p.coverAlt)}</span>${p.coverCredit ? `<span>${esc(p.coverCredit)}</span>` : ""}</figcaption>`
+            : ""
+        }
+      </figure>`
+          : ""
+      }
     </header>
+
+    <details class="oc-mobile-toc">
+      <summary>On this page (${tocHeadings.length} sections)</summary>
+      <nav aria-label="Mobile table of contents">
+        ${tocHeadings.map((h) => `<a href="#${h.id}">${esc(h.text)}</a>`).join("\n        ")}
+      </nav>
+    </details>
 
     <div class="post-shell">
       <article class="post-body">
@@ -441,7 +495,7 @@ ${renderHeader("../")}
       <aside class="post-toc" aria-label="On this page">
         <div class="post-toc-title">On this page</div>
         <ul>
-          ${headings.map((h) => `<li><a href="#${h.id}">${esc(h.text)}</a></li>`).join("\n          ")}
+          ${tocHeadings.map((h) => `<li><a href="#${h.id}">${esc(h.text)}</a></li>`).join("\n          ")}
         </ul>
         <div class="post-toc-cta">
           <a class="btn small" href="../index.html">Open the studio</a>
@@ -456,6 +510,7 @@ ${renderHeader("../")}
         ${fallbackRelated
           .map(
             (r) => `<a class="blog-card" href="./${r.slug}.html">
+          ${r.cover ? `<div class="blog-card-media"><img src="../site/blog-media/${esc(r.cover)}" alt="${esc(r.coverAlt)}" width="1280" height="720" loading="lazy" decoding="async" /></div>` : ""}
           <div class="blog-meta"><span class="blog-cat">${esc(r.category)}</span><span>${esc(r.readingTime)}</span></div>
           <h2>${esc(r.title)}</h2>
           <p>${esc(r.summary)}</p>
@@ -468,6 +523,8 @@ ${renderHeader("../")}
   </div>
 </main>
 ${renderFooter("../")}
+<script src="../site/mdx.js" defer></script>
+<script src="../site/article-scroll.js" defer></script>
 <script type="module" src="../site/chrome.js"></script>
 </body>
 </html>

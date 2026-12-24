@@ -13,6 +13,9 @@
   <meta property="og:title" content="PCB Portability Without Lock-In: KiCad 8/9, SPICE, Gerber, STEP &amp; IPC-2581 | OpenCircuit" />
   <meta property="og:description" content="How OpenCircuit eliminates EDA vendor lock-in by driving 13 manufacturing, simulation, mechanical, and CAD interchange formats from one canonical pad, hole, and copper model." />
   <meta property="og:url" content="https://opencircuit.beneb.systems/blog/portability-without-lock-in-kicad-spice-gerber-step-and-ipc-2581" />
+  <meta property="og:image" content="https://opencircuit.beneb.systems/og/cover-portability.webp" />
+  <meta property="og:image:alt" content="Six-channel sense and drive PCB rendered in OpenCircuit Technical Blueprint mode on an obsidian stage" />
+  <meta name="twitter:image" content="https://opencircuit.beneb.systems/og/cover-portability.webp" />
   <meta property="article:published_time" content="2026-12-24" />
   <meta property="article:section" content="Fabrication" />
   <meta name="twitter:card" content="summary_large_image" />
@@ -22,7 +25,8 @@
   <link rel="stylesheet" href="../site/site.css" />
   <link rel="stylesheet" href="../site/pages.css" />
   <link rel="stylesheet" href="../site/blog.css" />
-  <script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","headline":"Portability without lock-in: 13 open formats from one pad list.","description":"How OpenCircuit eliminates EDA vendor lock-in by driving 13 manufacturing, simulation, mechanical, and CAD interchange formats from one canonical pad, hole, and copper model.","datePublished":"2026-12-24","dateModified":"2026-12-24","keywords":"KiCad interchange, Gerber Excellon generator Rust, IPC-2581 export, STEP AP214 PCB, open source PCB portability, interactive BOM HTML, SPICE SUBCKT","mainEntityOfPage":"https://opencircuit.beneb.systems/blog/portability-without-lock-in-kicad-spice-gerber-step-and-ipc-2581","author":{"@type":"Organization","name":"OpenCircuit"},"publisher":{"@type":"Organization","name":"OpenCircuit","url":"https://opencircuit.beneb.systems"}}</script>
+  <link rel="stylesheet" href="../site/mdx.css" />
+  <script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","headline":"Portability without lock-in: 13 open formats from one pad list.","description":"How OpenCircuit eliminates EDA vendor lock-in by driving 13 manufacturing, simulation, mechanical, and CAD interchange formats from one canonical pad, hole, and copper model.","datePublished":"2026-12-24","dateModified":"2026-12-24","keywords":"KiCad interchange, Gerber Excellon generator Rust, IPC-2581 export, STEP AP214 PCB, open source PCB portability, interactive BOM HTML, SPICE SUBCKT","mainEntityOfPage":"https://opencircuit.beneb.systems/blog/portability-without-lock-in-kicad-spice-gerber-step-and-ipc-2581","image":"https://opencircuit.beneb.systems/og/cover-portability.webp","author":{"@type":"Organization","name":"OpenCircuit"},"publisher":{"@type":"Organization","name":"OpenCircuit","url":"https://opencircuit.beneb.systems"}}</script>
   <script type="application/ld+json">{"@context":"https://schema.org","@type":"BreadcrumbList","itemListElement":[{"@type":"ListItem","position":1,"name":"Home","item":"https://opencircuit.beneb.systems/"},{"@type":"ListItem","position":2,"name":"Blog","item":"https://opencircuit.beneb.systems/blog"},{"@type":"ListItem","position":3,"name":"Portability without lock-in: 13 open formats from one pad list.","item":"https://opencircuit.beneb.systems/blog/portability-without-lock-in-kicad-spice-gerber-step-and-ipc-2581"}]}</script>
 </head>
 <body>
@@ -48,34 +52,89 @@
       <div class="blog-meta"><span class="blog-cat">Fabrication</span><time datetime="2026-12-24">2026-12-24</time><span>6 min read</span></div>
       <h1>Portability without lock-in: 13 open formats from one pad list.</h1>
       <p class="lead">How OpenCircuit eliminates EDA vendor lock-in by driving 13 manufacturing, simulation, mechanical, and CAD interchange formats from one canonical pad, hole, and copper model.</p>
+      <figure class="post-hero-media">
+        <img src="../site/blog-media/cover-portability.webp" alt="Six-channel sense and drive PCB rendered in OpenCircuit Technical Blueprint mode on an obsidian stage" width="1280" height="720" loading="eager" decoding="async" />
+        <figcaption class="post-hero-caption"><span>Technical blueprint view of a multi-channel board whose pads, drills, and pours compile identically to all 13 export formats.</span><span>Rendered by opencircuit-engine (TechnicalBlueprint)</span></figcaption>
+      </figure>
     </header>
+
+    <details class="oc-mobile-toc">
+      <summary>On this page (3 sections)</summary>
+      <nav aria-label="Mobile table of contents">
+        <a href="#one-list-of-pads-holes-and-copper">One list of pads, holes, and copper.</a>
+        <a href="#all-13-formats-out-of-the-box">All 13 formats out of the box.</a>
+        <a href="#export-from-cli-rest-or-sdk-in-one-line">Export from CLI, REST, or SDK in one line.</a>
+      </nav>
+    </details>
 
     <div class="post-shell">
       <article class="post-body">
+        <aside class="mdx-brief" aria-label="Practical guide brief">
+      <div class="mdx-kicker">Practical guide</div>
+      <div class="mdx-brief-body"><p>OpenCircuit is designed so you can leave at any time with every file another tool expects. Every exporter reads from one unified pad, hole, and copper list so 3D previews, KiCad round-trips, SPICE decks, and factory CAM packs never disagree.</p></div>
+      <div class="mdx-brief-meta">
+        <span><strong>Written for</strong>PCB designers, manufacturing engineers, and CI pipeline builders</span>
+        <div class="mdx-prereqs"><strong>Covers</strong><span class="mdx-pill">Gerber / Excellon basics</span><span class="mdx-pill">KiCad or SPICE familiarity</span></div>
+      </div>
+    </aside>
         <p>Engineers hesitate to try a new EDA tool for one completely rational reason: <strong>what happens if I need to hand this board to a colleague on KiCad, send a mechanical model to SolidWorks, verify an analog stage in ngspice, or switch tools a year from now?</strong></p>
-        <p>If an EDA tool traps your work inside a proprietary format, it isn't a tool—it's a landlord. OpenCircuit is built so you can leave at any time with every file another tool expects.</p>
-        <h2 id="one-list-of-pads-holes-and-copper">One list of pads, holes, and copper.</h2>
+        <blockquote class="mdx-quote">
+      <p>If an EDA tool traps your work inside a proprietary format, it isn't a tool—it's a landlord.</p>
+      
+    </blockquote>
+        <h2 id="one-list-of-pads-holes-and-copper" data-plain="One list of pads, holes, and copper.">One list of pads, holes, and copper.</h2>
         <p>Early in OpenCircuit's development, different exporters calculated pad coordinates, rotations, and drill sizes slightly differently. A footprint looked aligned in 3D, rotated the wrong way in pick-and-place CPL, and had a generic <code>0.90 mm</code> drill in Excellon.</p>
         <p>In <code>v0.10.0</code>, <strong>every exporter reads from one unified physical model</strong> (<code>opencircuit-core::pads</code>, <code>opencircuit-core::footprints</code>, <code>opencircuit-core::copper</code>):</p>
         <ul><li>Pad shapes, corner radii, solder mask expansion, and segmented paste apertures come from one KiCad-7-aligned land pattern table.</li><li>Plated (<code>*.drl</code>) and unplated (<code>*.npth.drl</code>) drills share exact per-tool diameters across Excellon, IPC-2581, KiCad, and <code>audit_copper</code>.</li><li>Copper pours are geometrically resolved—clipped against clearances, cutouts, holes, and keepouts with thermal spokes—before any exporter touches them.</li></ul>
-        <h2 id="all-13-formats-out-of-the-box">All 13 formats out of the box.</h2>
+        <h2 id="all-13-formats-out-of-the-box" data-plain="All 13 formats out of the box.">All 13 formats out of the box.</h2>
         <p>Whether you click <strong>Make</strong> in the studio, call <code>POST /api/v1/export</code>, invoke <code>export_fabrication</code> over MCP, or run <code>opencircuit-engine export</code> in CI, you get the exact same 13 outputs:</p>
         <table><thead><tr><th>Category</th><th>Formats</th><th>Why it matters</th></tr></thead><tbody><tr><td><strong>Fabrication &amp; Assembly</strong></td><td>RS-274X Gerber + split PTH/NPTH Excellon ZIP, IPC-2581 Rev B XML, Pick-and-Place CPL, BOM CSV</td><td>Upload straight to JLCPCB, OSH Park, PCBWay, or inspect in any Gerber viewer.</td></tr><tr><td><strong>Interactive &amp; Printable Docs</strong></td><td>3-page zero-dependency ISO-32000 PDF Print Pack, standalone offline Interactive HTML BOM (<code>ibom.html</code>), ISO-7200 Schematic &amp; Assembly SVGs</td><td>Review schematics, solder boards on the bench with clickable part highlighting, and archive immutable PDFs with SHA-256 provenance.</td></tr><tr><td><strong>Bidirectional CAD</strong></td><td>KiCad 8/9 <code>.kicad_sch</code> + <code>.kicad_pcb</code> (import &amp; export), Altium ASCII <code>.PcbDoc</code> import</td><td>Round-trip zones, inner-layer traces, real pad numbers, mounting holes, and testpoints with KiCad.</td></tr><tr><td><strong>Simulation &amp; Mechanical</strong></td><td>SPICE <code>.cir</code> &amp; hierarchical <code>.SUBCKT</code> (import &amp; export), multi-board <code>.system.cir</code>, ISO-10303-21 STEP AP214 <code>.step</code></td><td>Cross-check analog physics in ngspice and check enclosure clearances in FreeCAD, Fusion, or SolidWorks.</td></tr><tr><td><strong>Machine Provenance</strong></td><td>RFC-8785 Canonical v2 JSON (<code>canonical_v2</code>), 47-file multi-board <code>.release.zip</code> + <code>SHA256SUMS.txt</code></td><td>Deterministic build artifacts and tamper-evident sign-off archives.</td></tr></tbody></table>
-        <h2 id="export-from-the-command-line-in-one-line">Export from the command line in one line.</h2>
-        <pre><code class="language-sh"># Export a 3-page PDF print pack, offline iBOM, KiCad 8/9 board, and audited CAM ZIP
-opencircuit-engine export board.oc.yaml --format print_pack_pdf --out board.printpack.pdf
+        <h2 id="export-from-cli-rest-or-sdk-in-one-line" data-plain="Export from CLI, REST, or SDK in one line.">Export from CLI, REST, or SDK in one line.</h2>
+        <div class="mdx-codetabs" data-group="3">
+      <div class="mdx-codetabs-bar">
+        <div class="mdx-codetabs-list" role="tablist">
+          <button type="button" class="mdx-codetab-btn" role="tab" data-tab="0" aria-selected="true">CLI</button><button type="button" class="mdx-codetab-btn" role="tab" data-tab="1" aria-selected="false">REST API</button><button type="button" class="mdx-codetab-btn" role="tab" data-tab="2" aria-selected="false">Python SDK</button>
+        </div>
+        <button type="button" class="mdx-copy-btn" style="position:static">Copy</button>
+      </div>
+      <div class="mdx-codetab-panel" role="tabpanel" data-tab="0"><pre><code class="language-sh">opencircuit-engine export board.oc.yaml --format print_pack_pdf --out board.printpack.pdf
 opencircuit-engine export board.oc.yaml --format ibom_html      --out board.ibom.html
 opencircuit-engine export board.oc.yaml --format kicad_pcb      --out board.kicad_pcb
-opencircuit-engine export board.oc.yaml --format cam_zip        --out board.cam.zip</code></pre>
-        <p>And because <code>opencircuit-engine</code>, <code>opencircuit-desktop</code>, and <code>opencircuit-server</code> ship as standalone binaries with zero external runtime libraries (<code>CGO_ENABLED=0</code> for Go, <code>rustls</code> for Rust) across <strong>macOS Apple Silicon &amp; Intel, Linux <code>x86_64</code> &amp; <code>arm64</code>, and Windows <code>x86_64</code></strong>, the same export script runs identically on a laptop and inside an isolated Linux CI container.</p>
-        <p>Before ordering copper, inspect your layers right inside the Studio's built-in 2D Gerber/Excellon viewer (with <code>Shift+Click</code> mm/mil calipers), or check the full CLI and SDK reference in the <a href="../docs.html#layout-drc-cam">documentation</a>.</p>
+opencircuit-engine export board.oc.yaml --format cam_zip        --out board.cam.zip</code></pre></div><div class="mdx-codetab-panel" role="tabpanel" data-tab="1" hidden><pre><code class="language-sh">curl -sS -X POST http://127.0.0.1:8080/api/v1/export \
+  -H 'Content-Type: application/json' \
+  -d '{&quot;preset&quot;:&quot;mosfet_led_driver&quot;,&quot;format&quot;:&quot;print_pack_pdf&quot;}' \
+  --output mosfet_led_driver.printpack.pdf</code></pre></div><div class="mdx-codetab-panel" role="tabpanel" data-tab="2" hidden><pre><code class="language-python">from opencircuit import OpenCircuitClient
+
+client = OpenCircuitClient(&quot;http://127.0.0.1:8080&quot;)
+pdf = client.export_artifact(preset=&quot;mosfet_led_driver&quot;, fmt=&quot;print_pack_pdf&quot;)
+open(&quot;mosfet_led_driver.printpack.pdf&quot;, &quot;wb&quot;).write(pdf.bytes)
+print(&quot;SHA-256:&quot;, pdf.sha256)</code></pre></div>
+    </div>
+        <aside class="mdx-callout" data-type="tip">
+      <div class="mdx-callout-head">
+        <svg viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M5 12h6M6 14h4M8 2L12 6v3l-2 2H6L4 9V6z" stroke="currentColor" stroke-width="1.5"/></svg>
+        <span class="mdx-callout-tag">Practice</span>
+        <span>· Zero runtime dependencies across OSes</span>
+      </div>
+      <div class="mdx-callout-body"><p>Because <code>opencircuit-engine</code>, <code>opencircuit-desktop</code>, and <code>opencircuit-server</code> ship as standalone binaries (<code>CGO_ENABLED=0</code> for Go, <code>rustls</code> for Rust) across macOS ARM64/x64, Linux x64/ARM64, and Windows x64, the exact same export script runs identically on your laptop and inside isolated Linux CI containers.</p></div>
+    </aside>
+        <aside class="mdx-takeaways" aria-label="Key takeaways">
+      <h2>Key takeaways.</h2>
+      <ul><li>Driving all 13 formats from one pad/hole/copper list eliminates silent discrepancies between 3D view, CPL, KiCad, and Gerbers.</li>
+<li>Bidirectional KiCad 8/9 and SPICE <code>.SUBCKT</code> support lets teams adopt OpenCircuit incrementally alongside existing workflows.</li>
+<li>Every export carries deterministic SHA-256 provenance and runs identically in CLI, REST, MCP, Studio, and SDKs.</li></ul>
+    </aside>
+        <aside class="mdx-studio-cta">
+      <div class="mdx-studio-cta-copy"><b>Inspect Gerbers &amp; drills right in the browser.</b><span>Open the built-in 2D Gerber/Excellon viewer with Shift+Click mm/mil calipers.</span></div>
+      <a class="btn small" href="../docs.html#layout-drc-cam">Read export docs</a>
+    </aside>
       </article>
       <aside class="post-toc" aria-label="On this page">
         <div class="post-toc-title">On this page</div>
         <ul>
           <li><a href="#one-list-of-pads-holes-and-copper">One list of pads, holes, and copper.</a></li>
           <li><a href="#all-13-formats-out-of-the-box">All 13 formats out of the box.</a></li>
-          <li><a href="#export-from-the-command-line-in-one-line">Export from the command line in one line.</a></li>
+          <li><a href="#export-from-cli-rest-or-sdk-in-one-line">Export from CLI, REST, or SDK in one line.</a></li>
         </ul>
         <div class="post-toc-cta">
           <a class="btn small" href="../index.html">Open the studio</a>
@@ -88,15 +147,17 @@ opencircuit-engine export board.oc.yaml --format cam_zip        --out board.cam.
       <h2>Keep reading.</h2>
       <div class="post-related-grid">
         <a class="blog-card" href="./from-first-mna-step-to-v0-10-the-opencircuit-journey.html">
+          <div class="blog-card-media"><img src="../site/blog-media/cover-journey-mna.webp" alt="Air sensor circuit board rendered in OpenCircuit Thermal Vision mode on a near-black stage" width="1280" height="720" loading="lazy" decoding="async" /></div>
           <div class="blog-meta"><span class="blog-cat">Journey</span><span>8 min read</span></div>
           <h2>From the first MNA step to v0.10.0.</h2>
           <p>How OpenCircuit grew from a single Rust matrix solver and bare WebGPU viewport into a cross-platform PCB studio with real KiCad 7 footprints, a clearance-aware maze router, multi-board systems, and 26 MCP tools.</p>
           <div class="blog-card-foot"><span>Read article</span><span>→</span></div>
         </a>
-        <a class="blog-card" href="./inside-the-opencircuit-spec-three-schemas-one-board.html">
-          <div class="blog-meta"><span class="blog-cat">Spec</span><span>7 min read</span></div>
-          <h2>Inside the OpenCircuit spec: three schemas, one board.</h2>
-          <p>Why OpenCircuit separates human authoring (opencircuit: v1), deterministic hashing (opencircuit.design/v2), and datasheet parts (ocspec: v2)—with JSON Schema Draft 2020-12 contracts and SHA-256 verification.</p>
+        <a class="blog-card" href="./why-we-stopped-pretending-placeholder-pads-were-ready-to-order.html">
+          <div class="blog-card-media"><img src="../site/blog-media/cover-fabrication-pads.webp" alt="Six-channel sense and drive PCB in X-Ray Copper view showing bare pads, drill vias, and clearance-checked traces" width="1280" height="720" loading="lazy" decoding="async" /></div>
+          <div class="blog-meta"><span class="blog-cat">Fabrication</span><span>6 min read</span></div>
+          <h2>Why we stopped pretending placeholder pads were ready to order.</h2>
+          <p>A look inside the hardest engineering upgrade before v0.10.0: replacing synthetic pads, naive routing, and unclipped pours with real KiCad 7 footprints, a clearance-aware maze router, and net-by-net copper and drill verification.</p>
           <div class="blog-card-foot"><span>Read article</span><span>→</span></div>
         </a>
       </div>
@@ -117,6 +178,8 @@ opencircuit-engine export board.oc.yaml --format cam_zip        --out board.cam.
   </div>
   <div class="room"></div>
 </footer>
+<script src="../site/mdx.js" defer></script>
+<script src="../site/article-scroll.js" defer></script>
 <script type="module" src="../site/chrome.js"></script>
 </body>
 </html>

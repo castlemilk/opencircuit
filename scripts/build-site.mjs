@@ -72,6 +72,12 @@ for (const p of blogPosts) {
   const html = point(fs.readFileSync(path.join(WEB, "blog", `${p.slug}.html`), "utf8"), true);
   put(`blog/${p.slug}.html`, html);
 }
+const blogMediaDir = path.join(WEB, "site/blog-media");
+if (fs.existsSync(blogMediaDir)) {
+  for (const img of fs.readdirSync(blogMediaDir).filter((f) => f.endsWith(".webp"))) {
+    put(`og/${img}`, fs.readFileSync(path.join(blogMediaDir, img)));
+  }
+}
 put("404.html", point(`<!DOCTYPE html>
 <html lang="en"><head><meta charset="UTF-8" /><meta name="viewport" content="width=device-width, initial-scale=1.0" /><meta name="robots" content="noindex" /><title>Page not found | OpenCircuit</title><link rel="icon" href="./assets/brand/opencircuit-mark.svg" type="image/svg+xml" /><link rel="stylesheet" href="./site/site.css" /></head>
 <body><main class="wrap" style="min-height:100svh;display:grid;align-content:center;gap:24px"><h1 class="big">No page here.</h1><p class="lead">The address may have changed. Everything starts from the front page.</p><p><a class="btn" href="./landing.html">Go to the front page</a></p></main></body></html>

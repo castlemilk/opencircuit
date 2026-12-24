@@ -55,9 +55,9 @@ OpenCircuit combines a SPICE-grade Modified Nodal Analysis (MNA) physics engine,
 
 ---
 
-## Releases & Versioned Specifications (`v0.10.0-alpha.1` Pre-Release)
+## Releases & Versioned Specifications (`v0.10.0-beta.1` Pre-Release)
 
-- **Current Pre-Release**: **[`v0.10.0-alpha.1`](docs/releases/v0.10.0-alpha.1.md)** · **[Full Changelog](CHANGELOG.md)** · **[Release Progression & `v1.0.0` GA Gates](docs/releases/PROGRESSION.md)**
+- **Current Pre-Release**: **[`v0.10.0-beta.1`](docs/releases/v0.10.0-beta.1.md)** · **[Full Changelog](CHANGELOG.md)** · **[Release Progression & `v1.0.0` GA Gates](docs/releases/PROGRESSION.md)**
 - **Versioned Spec Registry**: [`specs/manifest.json`](specs/manifest.json) & [`specs/VERSIONING.md`](specs/VERSIONING.md)
   - `opencircuit: v1` (`v1-rc1`) — [Circuit Authoring DSL](specs/opencircuit/v1-rc1/SPEC.md) · [Schema](specs/opencircuit/v1-rc1/schema.json)
   - `opencircuit.design/v2` (`v2-alpha1`) — [RFC-8785 Canonical Design IR](specs/design-ir/v2-alpha1/SPEC.md) · [Schema](specs/design-ir/v2-alpha1/schema.json)

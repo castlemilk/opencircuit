@@ -10,6 +10,25 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+---
+
+## [0.10.0-beta.1] — 2026-12-24 (Pre-Release)
+
+Major stabilization, fabrication-grade geometry, interchange, multi-board systems, ECO diffing, and unified design-system milestone across the Rust core, Browser & Desktop Studios, 26-tool MCP server, Connect-Go gateway, and TypeScript / Python / Go SDKs.
+
+### Added — Unified Design System, Live WASM Spec Bench & Static Public Site
+- **Single-source design system (`web/design/`)**: `tokens.json` generates `web/design/tokens.css`, `web/design/tokens.js`, `crates/opencircuit-desktop/src/tokens.rs`, and `crates/opencircuit-desktop/src/icons.rs`, enforced by `node scripts/design-tokens.mjs --check` (zero stray colors across all 64 web files & desktop app, ≥ 4.5:1 contrast).
+- **Live browser spec checker (`opencircuit-spec-wasm`)**: compiles a lightweight WASM engine into `web/src/spec-wasm/` powering interactive `.oc.yaml` board building, schema checking, and copper/routing verification directly inside `web/landing.html` and `web/spec.html`.
+- **Static public site builder (`scripts/build-site.mjs`, `docs/deploy.md`, `wrangler.jsonc`)**: assembles content-hashed immutable assets (`dist/site`) verified for zero broken links/assets/imports and ready for Cloudflare deployment (`opencircuit.beneb.systems`).
+- **Desktop & Web Studio UI rebuild**: docked panels, trace rail, 4-layer copper controls, near-black default 3D stage (with light stage option), plain-language controls, and unified Compare view.
+
+### Added — Pillars 8–10, Production Print Packs, KiCad 8/9, iBOM & Hardware ECO Diff
+- **Pillar 8–10 Verification & Multi-Board Systems**: declarative `analyses:` (PVT corners, 12-bin Monte Carlo Cpk histogram, AC Bode, parametric sweeps), first-class ENIG `testpoints[]` (`ERC-407`/`DRC-305`), board-to-board `connectors[]` & shielded `harnesses[]` (`ERC-408`/`DRC-306`, ASTM B258 `wirelist.csv`), and multi-board `opencircuit_system: v1` assemblies (`SYS-501..504`, coupled cavity thermal model, 3D stacked view, 47-file deterministic `.release.zip` with `SHA256SUMS.txt`).
+- **13-Format Unified Export (CLI, REST `POST /api/v1/export`, MCP `export_fabrication`, Studio & SDKs)**: zero-dependency 3-page ISO-32000 PDF Print Pack (`printpack.pdf`), standalone offline Interactive HTML BOM (`ibom.html`), ISO-7200 Schematic & Assembly SVGs, bidirectional KiCad 8/9 (`.kicad_sch` + `.kicad_pcb` import & export), SPICE `.cir` & hierarchical `.SUBCKT` / multi-board `.system.cir`, STEP AP214, IPC-2581 XML, BOM CSV, RS-274X/Excellon CAM ZIP, and RFC-8785 Canonical v2 JSON.
+- **Structural Hardware ECO Diff (`opencircuit-core::eco`, CLI `diff`, REST `POST /api/v1/diff`, MCP Tool #26 `diff_circuits`, TS/Python/Go SDKs, Studio Compare Modal + 2D Schematic Overlay, Desktop `Compare` tab)**: dual RFC-8785 hash impact classification (`IDENTICAL` / `LAYOUT_OR_METADATA_ONLY` / `ELECTRICAL_CHANGE`), SI-formatted component/net/copper/via/BOM/DRC deltas, and PR-ready Markdown export.
+- **Interactive RS-274X Gerber & Excellon 2D Layer Viewer** in Browser Studio with per-layer toggles, All/Top/Bottom presets, and `Measure` / `Shift+Click` mm/mil caliper.
+- **Native Cuttlefish CI (`cuttlefish.yaml`) & Loop-6 32-Benchmark Checkpoint**: 12× canonical snapshot deduplication in Release ZIP builds (`12.56 ms` P50 for 47 files), 32 release benchmarks, and 20-brief MCP synthesis gate across all 26 tools.
+
 ### Fixed — Parts get the pads of their real package
 - **Land patterns** (`opencircuit-core::footprints`): pads used to be round and spread around made-up pin positions, so a 0603's two pads sat 4 mm apart. Each package now has its real pads, with place, size, corner radius, drill and pad number taken from the KiCad 7 footprint library. This covers 0603, 0805, 1206 and 2512 chips, SOD-123, SMA, SMB, PLCC-2, SRR1260 inductors, SOT-23, SOIC-8/14/16, LQFP-32, DIP-8/14/16, TO-220, DO-41, axial and radial leads, 5 mm LEDs, 6 mm push buttons, 5.08 mm terminals and test pads.
 - **Every export draws them**: Gerber copper, mask and paste, Excellon, IPC-2581, KiCad (with KiCad's own footprint names and pad numbers) and the 3D board, all from one list. The router, thermal spokes, copper check and pad rules (`DRC-106`, `DFM-202`) measure from the real pad edges.

@@ -2,7 +2,7 @@ version: "3"
 
 tasks:
   check:
-    desc: Run full pre-release verification gate (versions, spec SHA-256, Rust, TS/Py/Go SDKs, Web JS, 16-brief MCP bench)
+    desc: Run full pre-release verification gate (versions, spec SHA-256, Rust, TS/Py/Go SDKs, Web JS, 20-brief MCP bench)
     cmds:
       - chmod +x scripts/release-check.sh
       - ./scripts/release-check.sh

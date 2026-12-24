@@ -348,6 +348,11 @@ const state = {
   zoomVel: 0,
   zoomFocus: { u: 0.5, v: 0.5 },
   lastZoomPct: 100,
+  lastZoomEpoch: -1,
+  lastLabelsEpoch: -1,
+  lastProbeLeaderEpoch: -1,
+  lastRouteEpoch: -1,
+  pctScratch: new Float64Array(128),
   activePointers: new Map(),
   pinchPrev: null,
   gestureScale: 1,
@@ -3060,6 +3065,7 @@ function setActiveTool(tool) {
 
   if (tool === "wire" && state.activeView === "3d") {
     state.activeView = "split";
+    state.engine?.set_viewport_visible?.(true);
     el("viewport-area").dataset.layout = "split";
     document.querySelectorAll("#view-tab-group .view-btn").forEach((b) => b.classList.toggle("active", b.dataset.view === "split"));
     requestAnimationFrame(() => {
@@ -3345,6 +3351,11 @@ function resolveBoardSnap(uvX, uvY) {
 
 function updateZoomHud(force = false) {
   if (!state.engine) return;
+  if (state.activeView !== "2d") {
+    const ep = state.engine.view_epoch ? state.engine.view_epoch() : -1;
+    if (!force && ep !== -1 && ep === state.lastZoomEpoch) return;
+    state.lastZoomEpoch = ep;
+  }
   const pct =
     state.activeView === "2d"
       ? Math.round(state.schCam.zoom * 100)
@@ -4748,7 +4759,12 @@ function bindEvents(canvas) {
       setWhisper(next ? "3D Mechanical Enclosure Cage enabled" : "3D Enclosure Cage hidden");
     } else if (key === "labels") {
       state.showAllLabels = next;
-      if (!next) el("labels-overlay").innerHTML = "";
+      state.lastLabelsEpoch = -1;
+      state.labelCacheKey = "";
+      if (!next) {
+        el("labels-overlay").innerHTML = "";
+        state.labelPool.clear();
+      }
     } else if (key === "ratsnest") {
       state.engine.set_render_settings_json(JSON.stringify({ show_ratsnest: next }));
       setWhisper(next ? "Altium 3D Ratsnest Airwires enabled" : "Ratsnest Airwires hidden");
@@ -5313,6 +5329,11 @@ function bindEvents(canvas) {
       btn.classList.add("active");
       state.activeView = btn.dataset.view;
       el("viewport-area").dataset.layout = state.activeView;
+      state.engine?.set_viewport_visible?.(state.activeView !== "2d");
+      state.lastLabelsEpoch = -1;
+      state.lastProbeLeaderEpoch = -1;
+      state.lastZoomEpoch = -1;
+      state.lastRouteEpoch = -1;
       requestAnimationFrame(() => {
         syncCanvasSize(canvas);
         renderSchematicSvg();
@@ -6476,11 +6497,12 @@ function recordFloatRing(ring, idxKey, countKey, val) {
 
 function ringPercentile(ring, count, pct) {
   if (count <= 0) return 0;
-  const copy = new Float64Array(count);
-  for (let i = 0; i < count; i++) copy[i] = ring[i];
-  copy.sort();
+  if (state.pctScratch.length < count) state.pctScratch = new Float64Array(count);
+  const view = state.pctScratch.subarray(0, count);
+  for (let i = 0; i < count; i++) view[i] = ring[i];
+  view.sort();
   const idx = Math.min(count - 1, Math.max(0, Math.floor(count * pct)));
-  return copy[idx];
+  return view[idx];
 }
 
 function loop(nowTs) {
@@ -6531,6 +6553,7 @@ function loop(nowTs) {
   }
 
   if (state.running) state.animTime += (1 / 60) * state.speed;
+  if (state.pendingPngExport) state.engine.mark_frame_dirty?.();
   const raw = state.engine.step_and_render(0.004 * state.speed, state.animTime, state.running);
 
   // Capture crisp WebGPU/WebGL2 render frame synchronously immediately after present
@@ -6565,7 +6588,17 @@ function loop(nowTs) {
     if (state.running || frameCounter % 6 === 0) updateLiveDsoCanvases();
   }
   if ((state.routeMode && state.activeRoute) || state.measureSpan) {
-    renderRouteOverlay();
+    const ep = state.engine.view_epoch ? state.engine.view_epoch() : -1;
+    const hasLivePin = Boolean(state.measureSpan && (state.measureSpan.a?.pin || state.measureSpan.b?.pin));
+    if (
+      (state.routeMode && state.activeRoute) ||
+      ep === -1 ||
+      ep !== state.lastRouteEpoch ||
+      (hasLivePin && state.running && frameCounter % 6 === 0)
+    ) {
+      state.lastRouteEpoch = ep;
+      renderRouteOverlay();
+    }
   }
 
   if (state.showAllLabels && state.activeView !== "2d") {
@@ -6764,13 +6797,23 @@ function hideProbeLeader() {
   const svg = el("probe-leader-svg");
   if (svg) svg.style.visibility = "hidden";
   state.probeLeaderKey = "";
+  state.lastProbeLeaderEpoch = -1;
 }
 
 function drawProbeLeader() {
   const svg = el("probe-leader-svg");
   if (!svg) return;
+  if (state.activeView === "2d") {
+    hideProbeLeader();
+    return;
+  }
+  const ep = state.engine.view_epoch ? state.engine.view_epoch() : -1;
+  if (ep !== -1 && ep === state.lastProbeLeaderEpoch && svg.style.visibility !== "hidden") {
+    return;
+  }
+  state.lastProbeLeaderEpoch = ep;
   const anchor = JSON.parse(state.engine.selected_anchor_uv_json());
-  if (!anchor || state.activeView === "2d") {
+  if (!anchor) {
     hideProbeLeader();
     return;
   }
@@ -7343,6 +7386,9 @@ function renderDsoPanel(forceRebuild) {
 function render3DLabels() {
   const overlay = el("labels-overlay");
   if (!overlay) return;
+  const ep = state.engine.view_epoch ? state.engine.view_epoch() : -1;
+  if (ep !== -1 && ep === state.lastLabelsEpoch) return;
+  state.lastLabelsEpoch = ep;
   const raw = state.engine.project_labels_json();
   if (raw === state.labelCacheKey) return;
   state.labelCacheKey = raw;

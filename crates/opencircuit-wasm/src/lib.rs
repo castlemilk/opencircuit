@@ -112,6 +112,9 @@ mod browser {
         selected_id: Option<String>,
         mesh_dirty: bool,
         telemetry_dirty: bool,
+        frame_dirty: bool,
+        viewport_visible: bool,
+        view_epoch: u32,
         profiler: PerfProfiler,
         undo_stack: Vec<Circuit>,
         redo_stack: Vec<Circuit>,
@@ -248,6 +251,9 @@ mod browser {
                 selected_id: None,
                 mesh_dirty: false,
                 telemetry_dirty: false,
+                frame_dirty: true,
+                viewport_visible: true,
+                view_epoch: 1,
                 profiler: PerfProfiler::new(),
                 undo_stack: Vec::new(),
                 redo_stack: Vec::new(),
@@ -259,6 +265,34 @@ mod browser {
 
         pub fn backend_info(&self) -> String {
             self.backend_label.clone()
+        }
+
+        /// Monotonic counter incremented whenever camera, viewport dimensions, selection, or board geometry changes.
+        /// Allows JS HUD overlays (3D labels, probe leader, zoom badge, measure overlay) to skip WASM calls when static.
+        pub fn view_epoch(&self) -> u32 {
+            self.view_epoch
+        }
+
+        /// Forces the next `step_and_render` call to present a fresh 3D frame (e.g. before PNG canvas readback).
+        pub fn mark_frame_dirty(&mut self) {
+            self.frame_dirty = true;
+        }
+
+        /// Toggles whether the 3D WebGPU/WebGL2 viewport is visible (false in 2D-only schematic mode).
+        /// When hidden, `step_and_render` skips all 3D GPU passes while keeping MNA physics simulation live.
+        pub fn set_viewport_visible(&mut self, visible: bool) {
+            if self.viewport_visible == visible {
+                return;
+            }
+            self.viewport_visible = visible;
+            if visible {
+                self.bump_view();
+            }
+        }
+
+        fn bump_view(&mut self) {
+            self.frame_dirty = true;
+            self.view_epoch = self.view_epoch.wrapping_add(1);
         }
 
         pub fn resize(&mut self, width: u32, height: u32) {
@@ -274,6 +308,7 @@ mod browser {
             self.renderer.resize(&self.device, w, h);
             self.render_settings.width_px = w;
             self.render_settings.height_px = h;
+            self.bump_view();
         }
 
         pub fn list_presets_json(&self) -> String {
@@ -496,6 +531,10 @@ mod browser {
             }
             if let Some(v) = patch.exposure {
                 self.render_settings.exposure = v;
+            }
+            self.frame_dirty = true;
+            if patch.layer_explode.is_some() || self.mesh_dirty {
+                self.view_epoch = self.view_epoch.wrapping_add(1);
             }
             Ok(())
         }
@@ -2248,12 +2287,15 @@ mod browser {
             let t_total = web_time::Instant::now();
 
             // Smooth exponential ease-out camera focus glide
+            let mut camera_moved = false;
             if let Some(goal) = self.camera_goal {
                 let k = 0.18f32;
                 self.camera.target = self.camera.target.lerp(goal.target, k);
                 self.camera.distance += (goal.distance - self.camera.distance) * k;
                 self.camera.pitch += (goal.pitch - self.camera.pitch) * k;
                 self.camera.yaw += (goal.yaw - self.camera.yaw) * k;
+                camera_moved = true;
+                self.bump_view();
                 let err = self.camera.target.distance(goal.target)
                     + (self.camera.distance - goal.distance).abs() * 0.25
                     + (self.camera.pitch - goal.pitch).abs() * 10.0;
@@ -2271,6 +2313,29 @@ mod browser {
             }
             let sim_us = t_sim.elapsed().as_micros() as u32;
 
+            // Fast-path when 3D canvas is hidden (2D-only schematic mode): keep MNA physics live, skip all 3D GPU passes.
+            if !self.viewport_visible {
+                let total_us = t_total.elapsed().as_micros() as u32;
+                let lf = self.simulator.last_frame();
+                self.profiler.record_frame(
+                    frame_start_us,
+                    sim_us,
+                    0,
+                    0,
+                    total_us,
+                    lf.solver_iterations,
+                    lf.converged,
+                    false,
+                    false,
+                );
+                if !running {
+                    return String::new();
+                }
+                return serde_json::to_string(lf).unwrap_or_else(|_| "{}".into());
+            }
+
+            let needs_gpu = running || self.frame_dirty || self.mesh_dirty || self.telemetry_dirty || camera_moved;
+
             let t_mesh = web_time::Instant::now();
             let mut full_rebuilt = false;
             let mut fast_patched = false;
@@ -2281,6 +2346,7 @@ mod browser {
                     }
                     self.mesh_dirty = false;
                     self.telemetry_dirty = false;
+                    self.bump_view();
                     full_rebuilt = true;
                 }
             } else if self.mesh_dirty {
@@ -2294,6 +2360,7 @@ mod browser {
                 );
                 self.mesh_dirty = false;
                 self.telemetry_dirty = false;
+                self.bump_view();
                 full_rebuilt = true;
             } else if self.telemetry_dirty {
                 if self.renderer.patch_telemetry(
@@ -2319,19 +2386,22 @@ mod browser {
             let mesh_us = t_mesh.elapsed().as_micros() as u32;
 
             let t_gpu = web_time::Instant::now();
-            if let Ok(output) = self.surface.get_current_texture() {
-                let view = output
-                    .texture
-                    .create_view(&wgpu::TextureViewDescriptor::default());
-                self.renderer.render_to_view(
-                    &self.device,
-                    &self.queue,
-                    &view,
-                    &self.camera,
-                    &self.render_settings,
-                    anim_time_s,
-                );
-                output.present();
+            if needs_gpu {
+                if let Ok(output) = self.surface.get_current_texture() {
+                    let view = output
+                        .texture
+                        .create_view(&wgpu::TextureViewDescriptor::default());
+                    self.renderer.render_to_view(
+                        &self.device,
+                        &self.queue,
+                        &view,
+                        &self.camera,
+                        &self.render_settings,
+                        anim_time_s,
+                    );
+                    output.present();
+                    self.frame_dirty = false;
+                }
             }
             let gpu_us = t_gpu.elapsed().as_micros() as u32;
             let total_us = t_total.elapsed().as_micros() as u32;
@@ -2374,11 +2444,13 @@ mod browser {
         pub fn orbit(&mut self, dx: f32, dy: f32) {
             self.camera_goal = None;
             self.camera.orbit(dx, dy);
+            self.bump_view();
         }
 
         pub fn pan(&mut self, dx: f32, dy: f32) {
             self.camera_goal = None;
             self.camera.pan(dx, dy);
+            self.bump_view();
         }
 
         /// 1:1 Ray-plane anchored board drag panning from normalized `(uv0)` to `(uv1)`.
@@ -2389,6 +2461,7 @@ mod browser {
             let plane_y = self.circuit.board.surface_y_mm() as f32;
             self.camera
                 .pan_by_uv_drag(uv0_x, uv0_y, uv1_x, uv1_y, aspect, plane_y);
+            self.bump_view();
         }
 
         pub fn get_camera_state_json(&self) -> String {
@@ -2416,6 +2489,7 @@ mod browser {
         pub fn zoom(&mut self, delta: f32) -> u32 {
             self.camera_goal = None;
             self.camera.zoom(delta);
+            self.bump_view();
             self.camera_zoom_pct()
         }
 
@@ -2428,6 +2502,7 @@ mod browser {
             let plane_y = (self.circuit.board.surface_y_mm() as f32)
                 + self.render_settings.layer_explode.clamp(0.0, 1.0) * explode_scale;
             self.camera.zoom_at_uv(delta, uv_x, uv_y, aspect, plane_y);
+            self.bump_view();
             self.camera_zoom_pct()
         }
 
@@ -2450,6 +2525,7 @@ mod browser {
                 self.circuit.board.surface_y_mm() as f32,
             );
             self.camera_goal = Some(goal);
+            self.bump_view();
             100
         }
 
@@ -2477,12 +2553,14 @@ mod browser {
                     surf_y,
                 ),
             });
+            self.bump_view();
         }
 
         /// Smoothly glides the 3D camera to frame the selected component OR noise emitter in focus (or resets to hero board view).
         pub fn focus_component(&mut self, id: Option<String>) {
             self.selected_id = id.clone();
             self.mesh_dirty = true;
+            self.bump_view();
             if let Some(cid) = id {
                 let pos_opt = self
                     .circuit
@@ -3402,6 +3480,7 @@ mod browser {
                 self.circuit.board.surface_y_mm() as f32,
             ));
             self.mesh_dirty = true;
+            self.bump_view();
         }
 
         pub fn is_system_3d_mode(&self) -> bool {
@@ -3714,6 +3793,7 @@ mod browser {
                 goal.target = center;
                 self.camera_goal = Some(goal);
             }
+            self.bump_view();
             Ok(report)
         }
 
@@ -3748,6 +3828,7 @@ mod browser {
             let _ = self.simulator.solve_dc_operating_point();
             let _ = self.simulator.step(0.004);
             self.mesh_dirty = true;
+            self.bump_view();
         }
     }
 

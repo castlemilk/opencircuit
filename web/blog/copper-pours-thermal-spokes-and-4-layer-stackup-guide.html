@@ -1,0 +1,262 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Copper Pours, Thermal Spokes &amp; 4-Layer PCB Stackup Guide</title>
+  <meta name="description" content="Practical PCB guide to 4-layer return planes, copper pour clearance gaps, thermal relief spokes vs solid fills, and automated net-by-net copper auditing in OpenCircuit." />
+  <meta name="keywords" content="PCB copper pour clearance, thermal relief spokes vs solid pour, 4 layer PCB stackup guide, ground plane return path, Gerber copper audit, OpenCircuit PCB layout" />
+  <meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1" />
+  <meta name="theme-color" content="#060607" />
+  <link rel="canonical" href="https://opencircuit.beneb.systems/blog/copper-pours-thermal-spokes-and-4-layer-stackup-guide" />
+  <link rel="manifest" href="/manifest.webmanifest" />
+  <link rel="alternate" type="application/rss+xml" title="OpenCircuit Engineering Blog" href="/rss.xml" />
+  <meta property="og:type" content="article" />
+  <meta property="og:site_name" content="OpenCircuit" />
+  <meta property="og:title" content="Copper Pours, Thermal Spokes &amp; 4-Layer PCB Stackup Guide" />
+  <meta property="og:description" content="Practical PCB guide to 4-layer return planes, copper pour clearance gaps, thermal relief spokes vs solid fills, and automated net-by-net copper auditing in OpenCircuit." />
+  <meta property="og:url" content="https://opencircuit.beneb.systems/blog/copper-pours-thermal-spokes-and-4-layer-stackup-guide" />
+  <meta property="og:image" content="https://opencircuit.beneb.systems/og/cover-copper-pours.webp" />
+  <meta property="og:image:alt" content="Exploded isometric 4-layer matte-black PCB showing top copper traces, brass ground pour with thermal spokes, verdigris power plane, and cobalt bottom traces" />
+  <meta name="twitter:image" content="https://opencircuit.beneb.systems/og/cover-copper-pours.webp" />
+  <meta property="article:published_time" content="2026-12-24" />
+  <meta property="article:section" content="Fabrication" />
+  <meta name="twitter:card" content="summary_large_image" />
+  <meta name="twitter:title" content="Copper Pours, Thermal Spokes &amp; 4-Layer PCB Stackup Guide" />
+  <meta name="twitter:description" content="Practical PCB guide to 4-layer return planes, copper pour clearance gaps, thermal relief spokes vs solid fills, and automated net-by-net copper auditing in OpenCircuit." />
+  <link rel="icon" type="image/svg+xml" href="../assets/brand/opencircuit-mark.svg" />
+  <link rel="preload" href="../design/fonts/hubot-sans.woff2" as="font" type="font/woff2" crossorigin />
+  <link rel="stylesheet" href="../site/site.css" />
+  <link rel="stylesheet" href="../site/pages.css" />
+  <link rel="stylesheet" href="../site/blog.css" />
+  <link rel="stylesheet" href="../site/mdx.css" />
+  <script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","headline":"Copper pours, thermal spokes, and 4-layer stackups.","description":"Practical PCB guide to 4-layer return planes, copper pour clearance gaps, thermal relief spokes vs solid fills, and automated net-by-net copper auditing in OpenCircuit.","datePublished":"2026-12-24","dateModified":"2026-12-24","keywords":"PCB copper pour clearance, thermal relief spokes vs solid pour, 4 layer PCB stackup guide, ground plane return path, Gerber copper audit, OpenCircuit PCB layout","mainEntityOfPage":"https://opencircuit.beneb.systems/blog/copper-pours-thermal-spokes-and-4-layer-stackup-guide","image":"https://opencircuit.beneb.systems/og/cover-copper-pours.webp","author":{"@type":"Organization","name":"OpenCircuit"},"publisher":{"@type":"Organization","name":"OpenCircuit","url":"https://opencircuit.beneb.systems"}}</script>
+  <script type="application/ld+json">{"@context":"https://schema.org","@type":"BreadcrumbList","itemListElement":[{"@type":"ListItem","position":1,"name":"Home","item":"https://opencircuit.beneb.systems/"},{"@type":"ListItem","position":2,"name":"Blog","item":"https://opencircuit.beneb.systems/blog"},{"@type":"ListItem","position":3,"name":"Copper pours, thermal spokes, and 4-layer stackups.","item":"https://opencircuit.beneb.systems/blog/copper-pours-thermal-spokes-and-4-layer-stackup-guide"}]}</script>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
+  <symbol id="mark" viewBox="3 4 60 56"><path fill="currentColor" d="M58 24.5V21.2L42.8 6H21.2L6 21.2v21.6L21.2 58h21.6L58 42.8v-3.3h-8L39.5 50h-15L14 39.5v-15L24.5 14h15L50 24.5z"/><circle class="dot" fill="currentColor" cx="54" cy="32" r="5.6"/><path class="bar" fill="currentColor" d="M50 24h8v16h-8z"/></symbol>
+</defs></svg>
+<header class="menubar" id="top"><i class="mb-plate"></i><div class="mb-run" aria-hidden="true"><i></i><b></b></div>
+  <div class="mb-in">
+    <a class="brand" href="../landing.html" aria-label="OpenCircuit home"><svg class="mark" viewBox="3 4 60 56" aria-hidden="true"><path fill="currentColor" d="M58 24.5V21.2L42.8 6H21.2L6 21.2v21.6L21.2 58h21.6L58 42.8v-3.3h-8L39.5 50h-15L14 39.5v-15L24.5 14h15L50 24.5z"/><circle class="dot" fill="currentColor" cx="54" cy="32" r="5.6"/><path class="bar" fill="currentColor" d="M50 24h8v16h-8z"/></svg><span>opencircuit</span></a>
+    <nav aria-label="Main"><ul>
+      <li><a href="../studio.html" data-panel="studio"><span class="mb-word">Studio</span><svg class="mb-i mb-turn" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 6l4 4 4-4"/></svg></a></li><li><a href="../spec.html" data-panel="spec"><span class="mb-word">Spec</span><svg class="mb-i mb-turn" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 6l4 4 4-4"/></svg></a></li><li><a href="../components.html"><span class="mb-word">Parts</span></a></li><li><a href="../mcp.html"><span class="mb-word">Agents</span></a></li><li><a href="../docs.html" data-panel="docs"><span class="mb-word">Docs</span><svg class="mb-i mb-turn" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 6l4 4 4-4"/></svg></a></li><li><a href="../blog.html" aria-current="page"><span class="mb-word">Blog</span></a></li><li><a class="mb-away" href="https://github.com/castlemilk/opencircuit"><span class="mb-word">GitHub</span><svg class="mb-i" viewBox="0 0 16 16" aria-hidden="true"><path d="M4.5 11.5l7-7M6 4.5h5.5V10"/></svg></a></li>
+    </ul></nav>
+    <a class="mb-go" href="../index.html"><span>Open <span class="mb-long">the </span>studio</span><svg class="mb-i" viewBox="0 0 16 16" aria-hidden="true"><path d="M4.5 11.5l7-7M6 4.5h5.5V10"/></svg></a>
+    <button class="mb-toggle" type="button" aria-label="Menu" aria-expanded="false"><i></i></button>
+  </div>
+</header>
+<main class="blog-main">
+  <div class="wrap">
+    <nav class="post-crumb" aria-label="Breadcrumb">
+      <a href="../landing.html">Home</a><span>/</span><a href="../blog.html">Blog</a><span>/</span><span>Fabrication</span>
+    </nav>
+    <header class="post-head">
+      <div class="blog-meta"><span class="blog-cat">Fabrication</span><time datetime="2026-12-24">2026-12-24</time><span>6 min read</span></div>
+      <h1>Copper pours, thermal spokes, and 4-layer stackups.</h1>
+      <p class="lead">Practical PCB guide to 4-layer return planes, copper pour clearance gaps, thermal relief spokes vs solid fills, and automated net-by-net copper auditing in OpenCircuit.</p>
+      <figure class="post-hero-media">
+        <img src="../site/blog-media/cover-copper-pours.webp" alt="Exploded isometric 4-layer matte-black PCB showing top copper traces, brass ground pour with thermal spokes, verdigris power plane, and cobalt bottom traces" width="1280" height="720" loading="eager" decoding="async" />
+        <figcaption class="post-hero-caption"><span>Four layers separated: top signal copper, brass Inner 1 ground pour with thermal relief spokes, verdigris Inner 2 power plane, and cobalt bottom traces.</span><span>OpenCircuit Studio Visual</span></figcaption>
+      </figure>
+    </header>
+
+    <details class="oc-mobile-toc">
+      <summary>On this page (4 sections)</summary>
+      <nav aria-label="Mobile table of contents">
+        <a href="#why-return-planes-matter-more-than-trace-width">Why return planes matter more than trace width.</a>
+        <a href="#choosing-pour-clearance-gap-0-15-2-0-mm">Choosing pour clearance gap (0.15–2.0 mm).</a>
+        <a href="#thermal-relief-spokes-vs-solid-pour">Thermal relief spokes vs. solid pour.</a>
+        <a href="#automated-net-by-net-copper-auditing">Automated net-by-net copper auditing.</a>
+      </nav>
+    </details>
+
+    <div class="post-shell">
+      <article class="post-body">
+        <aside class="mdx-brief" aria-label="Practical guide brief">
+      <div class="mdx-kicker">Practical guide</div>
+      <div class="mdx-brief-body"><p>Good copper pours make a board quieter, cooler, and easier to route; sloppy pours short pads together or create tombstoned joints in reflow. Here is how to configure clearance gaps, thermal spokes, and 4-layer return planes cleanly in OpenCircuit.</p></div>
+      <div class="mdx-brief-meta">
+        <span><strong>Written for</strong>PCB designers moving from 2-layer breakouts to production 4-layer boards</span>
+        <div class="mdx-prereqs"><strong>Covers</strong><span class="mdx-pill">OpenCircuit v0.11.0 Studio or CLI</span></div>
+      </div>
+    </aside>
+        <p>A 2-layer board forces every signal trace to cut right through its own ground return path. Moving to a 4-layer stackup costs only a few dollars more at modern quick-turn fabs—and gives every high-speed trace a continuous reference plane millimeters underneath it.</p>
+        <section class="mdx-stack" aria-label="Standard 4-layer signal / GND / PWR / signal stackup">
+      <div class="mdx-kicker">Standard 4-layer signal / GND / PWR / signal stackup</div>
+      <div class="mdx-stack-rows">
+        <button type="button" class="mdx-stack-row" aria-pressed="true" data-detail="Top copper (`--copper`) carries primary components, fine-pitch lead-outs, and Scope Channel 1.">
+          <span class="mdx-stack-swatch" data-metal="copper" aria-hidden="true"></span>
+          <span class="mdx-stack-name">L1 · Top copper</span>
+          <span class="mdx-stack-role">Components, RF &amp; high-speed signals</span>
+          <span class="mdx-stack-dim">35 µm · 1 oz</span>
+        </button>
+        <button type="button" class="mdx-stack-row" aria-pressed="false" data-detail="First inner layer (`--brass`) acts as low-impedance return plane and Scope Channel 2.">
+          <span class="mdx-stack-swatch" data-metal="brass" aria-hidden="true"></span>
+          <span class="mdx-stack-name">L2 · Inner 1</span>
+          <span class="mdx-stack-role">Continuous ground reference plane</span>
+          <span class="mdx-stack-dim">18 µm · 0.5 oz</span>
+        </button>
+        <button type="button" class="mdx-stack-row" aria-pressed="false" data-detail="Second inner layer (`--verdigris`) distributes 3V3 / 5V rails and Scope Channel 3.">
+          <span class="mdx-stack-swatch" data-metal="verdigris" aria-hidden="true"></span>
+          <span class="mdx-stack-name">L3 · Inner 2</span>
+          <span class="mdx-stack-role">Power rails &amp; split supplies</span>
+          <span class="mdx-stack-dim">18 µm · 0.5 oz</span>
+        </button>
+        <button type="button" class="mdx-stack-row" aria-pressed="false" data-detail="Bottom copper (`--cobalt`) closes dense escapes, bottom pours, and Scope Channel 4.">
+          <span class="mdx-stack-swatch" data-metal="cobalt" aria-hidden="true"></span>
+          <span class="mdx-stack-name">L4 · Bottom</span>
+          <span class="mdx-stack-role">Secondary routes &amp; thermal pours</span>
+          <span class="mdx-stack-dim">35 µm · 1 oz</span>
+        </button>
+      </div>
+      <div class="mdx-stack-detail" aria-live="polite">Top copper (`--copper`) carries primary components, fine-pitch lead-outs, and Scope Channel 1.</div>
+    </section>
+        <h2 id="why-return-planes-matter-more-than-trace-width" data-plain="Why return planes matter more than trace width.">Why return planes matter more than trace width.</h2>
+        <p>High-frequency edges—even a 10 MHz SPI clock with 3 ns rise times—return directly underneath the signal trace on the nearest reference plane to minimize loop inductance. When you dedicate <strong><code>Inner 1</code></strong> to an unbroken <code>GND</code> copper pour and <strong><code>Inner 2</code></strong> to <code>3V3</code> / <code>5V</code> power, you get:</p>
+        <ul><li>Predictable microstrip characteristic impedance (<code>Z₀</code>) for USB differential pairs and RF feeds.</li><li>Dramatically lower radiated EMI and ground bounce under switching buck regulators.</li><li>Short, low-inductance via drops from decoupling capacitors straight into the ground plane.</li></ul>
+        <h2 id="choosing-pour-clearance-gap-0-15-2-0-mm" data-plain="Choosing pour clearance gap (0.15–2.0 mm).">Choosing pour clearance gap (<code>0.15–2.0 mm</code>).</h2>
+        <p>Every copper pour must maintain an explicit isolation gap around pads, vias, traces, and cutouts belonging to <em>other</em> nets:</p>
+        <dl class="mdx-stats"><div class="mdx-stat">
+        <dt>Fine-pitch digital</dt>
+        <dd class="mdx-stat-val">0.20–0.25<i>mm</i></dd>
+        <dd class="mdx-stat-ctx">QFN / LQFP / 0402</dd>
+      </div>
+<div class="mdx-stat">
+        <dt>General 5V / 12V</dt>
+        <dd class="mdx-stat-val">0.30<i>mm</i></dd>
+        <dd class="mdx-stat-ctx">Default fab-safe gap</dd>
+      </div>
+<div class="mdx-stat">
+        <dt>High voltage / mains</dt>
+        <dd class="mdx-stat-val">1.00–2.00<i>mm</i></dd>
+        <dd class="mdx-stat-ctx">Pair with milled slots</dd>
+      </div></dl>
+        <p>In OpenCircuit <code>v0.11.0</code>, you can dial <code>clearance_mm</code> directly in <code>.oc.yaml</code> or interactively in the <strong>Copper pour gap &amp; spokes</strong> panel in both Browser Studio and Native Desktop:</p>
+        <div class="mdx-codetabs" data-group="5">
+      <div class="mdx-codetabs-bar">
+        <div class="mdx-codetabs-list" role="tablist">
+          <button type="button" class="mdx-codetab-btn" role="tab" data-tab="0" aria-selected="true">YAML (board.zones)</button><button type="button" class="mdx-codetab-btn" role="tab" data-tab="1" aria-selected="false">CLI Copper Audit</button>
+        </div>
+        <button type="button" class="mdx-copy-btn" style="position:static">Copy</button>
+      </div>
+      <div class="mdx-codetab-panel" role="tabpanel" data-tab="0"><pre><code class="language-yaml">```yaml
+board:
+  width_mm: 64
+  height_mm: 46
+  layers: 4
+  zones:
+    - id: ZONE1
+      net: GND
+      layer: inner1
+      clearance_mm: 0.30
+      thermal_spokes: true
+      outline:
+        - [-29, -20]
+        - [29, -20]
+        - [29, 20]
+        - [-29, 20]
+```</code></pre></div><div class="mdx-codetab-panel" role="tabpanel" data-tab="1" hidden><pre><code class="language-bash">```bash
+# Resolve copper pours, clip anti-pads, and verify 0 net-to-net shorts
+opencircuit-engine verify board.oc.yaml --strict
+opencircuit-engine export board.oc.yaml --format cam --out ./fab/
+```</code></pre></div>
+    </div>
+        <h2 id="thermal-relief-spokes-vs-solid-pour" data-plain="Thermal relief spokes vs. solid pour.">Thermal relief spokes vs. solid pour.</h2>
+        <p>One of the most common assembly mistakes on a first production board is pouring solid copper straight into every ground pad.</p>
+        <div class="mdx-compare">
+      <div class="mdx-compare-pane" data-side="before">
+        <div class="mdx-compare-head"><span class="mdx-compare-tag">Before</span><span>Solid pour on every pad</span></div>
+        <div class="mdx-compare-body"><ul><li>Large ground plane wicks heat away during soldering and reflow.</li><li>0603 passives tombstone when one pad melts before the grounded pad.</li><li>Rework with a hand iron requires cranking tip temperature dangerously high.</li></ul></div>
+      </div>
+      <div class="mdx-compare-pane" data-side="after">
+        <div class="mdx-compare-head"><span class="mdx-compare-tag">After</span><span>Thermal relief spokes</span></div>
+        <div class="mdx-compare-body"><ul><li>Four narrow copper spokes connect same-net pads cleanly to the pour while limiting heat conduction.</li><li>Both ends of SMD passives reach liquidus together for reliable fillets.</li><li>Reserve <strong>Solid pour</strong> for stitching vias and dedicated high-current thermal pads.</li></ul></div>
+      </div>
+    </div>
+        <aside class="mdx-callout" data-type="tip">
+      <div class="mdx-callout-head">
+        <svg viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M5 12h6M6 14h4M8 2L12 6v3l-2 2H6L4 9V6z" stroke="currentColor" stroke-width="1.5"/></svg>
+        <span class="mdx-callout-tag">Practice</span>
+        <span>· Inspect before you order</span>
+      </div>
+      <div class="mdx-callout-body"><p>In Browser Studio, switch to <strong>X-ray</strong> render mode or open <strong>Look at the Gerbers first</strong> to inspect every clipped pour polygon, anti-pad clearance, and 4-spoke thermal relief directly from the generated RS-274X Gerber geometry.</p></div>
+    </aside>
+        <h2 id="automated-net-by-net-copper-auditing" data-plain="Automated net-by-net copper auditing.">Automated net-by-net copper auditing.</h2>
+        <p>Every time OpenCircuit exports a fabrication pack, <code>opencircuit-core::copper::audit_copper</code> rasterizes and checks every resolved copper pour, trace, pad, and drill hole net by net. If a pour clearance violation or unrouted open exists, the exporter flags the exact net and coordinates—and refuses to ship silent shorts.</p>
+        <section class="mdx-live-bench" aria-label="Edit a board and run live rules &amp; copper checks">
+      <div class="mdx-kicker">Edit a board and run live rules &amp; copper checks</div>
+      <div class="mdx-bench-host" data-bench-from="lamp"><p class="lead">Loading live opencircuit-spec-wasm engine…</p></div>
+    </section>
+        <aside class="mdx-takeaways" aria-label="Key takeaways">
+      <h2>Key takeaways.</h2>
+      <ul><li>Dedicate <code>Inner 1</code> to an unbroken <code>GND</code> pour and <code>Inner 2</code> to power on 4-layer MCU and sensor boards.</li>
+<li>Use <code>0.25–0.30 mm</code> pour clearance for standard low-voltage boards, and keep <strong>Thermal spokes</strong> enabled for component pads to prevent tombstoning and cold joints.</li>
+<li>Adjust pour net, layer, gap, and spoke mode live in Browser Studio or Native Desktop, then verify zero shorts with <code>audit_copper</code> before ordering.</li></ul>
+    </aside>
+        <a class="mdx-gh-link" href="https://github.com/castlemilk/opencircuit/blob/main/crates/opencircuit-core/src/copper.rs" target="_blank" rel="noopener noreferrer">
+      <svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0016 8c0-4.42-3.58-8-8-8z"/></svg>
+      <span>crates/opencircuit-core/src/copper.rs — geometric pour clipper &amp; copper audit</span><span aria-hidden="true">↗</span>
+    </a>
+        <aside class="mdx-studio-cta">
+      <div class="mdx-studio-cta-copy"><b>Try interactive copper pours in Studio.</b><span>Switch between Thermal spokes and Solid pour and inspect clipped 4-layer copper live in 3D X-ray.</span></div>
+      <a class="btn small" href="../index.html">Open Studio</a>
+    </aside>
+      </article>
+      <aside class="post-toc" aria-label="On this page">
+        <div class="post-toc-title">On this page</div>
+        <ul>
+          <li><a href="#why-return-planes-matter-more-than-trace-width">Why return planes matter more than trace width.</a></li>
+          <li><a href="#choosing-pour-clearance-gap-0-15-2-0-mm">Choosing pour clearance gap (0.15–2.0 mm).</a></li>
+          <li><a href="#thermal-relief-spokes-vs-solid-pour">Thermal relief spokes vs. solid pour.</a></li>
+          <li><a href="#automated-net-by-net-copper-auditing">Automated net-by-net copper auditing.</a></li>
+        </ul>
+        <div class="post-toc-cta">
+          <a class="btn small" href="../index.html">Open the studio</a>
+          <a class="btn small quiet" href="../studio.html">Download v0.11.0</a>
+        </div>
+      </aside>
+    </div>
+
+    <section class="post-related" aria-label="Keep reading">
+      <h2>Keep reading.</h2>
+      <div class="post-related-grid">
+        <a class="blog-card" href="./design-a-4-layer-esp32-sensor-board-in-10-minutes.html">
+          <div class="blog-card-media"><img src="../site/blog-media/cover-esp32-sensor-board.webp" alt="Compact matte-black 4-layer ESP32-C3 and BME280 USB-C sensor PCB on dark obsidian bench" width="1280" height="720" loading="lazy" decoding="async" /></div>
+          <div class="blog-meta"><span class="blog-cat">Guide</span><span>6 min read</span></div>
+          <h2>Designing a 4-layer ESP32 sensor board in 10 minutes.</h2>
+          <p>Step-by-step tutorial: author an ESP32-C3 + BME280 4-layer board in opencircuit: v1 with RF antenna keepouts, Hardware TDD assertions, maze routing, and audited Gerber export.</p>
+          <div class="blog-card-foot"><span>Read article</span><span>→</span></div>
+        </a>
+        <a class="blog-card" href="./why-we-stopped-pretending-placeholder-pads-were-ready-to-order.html">
+          <div class="blog-card-media"><img src="../site/blog-media/cover-fabrication-pads.webp" alt="Six-channel sense and drive PCB in X-Ray Copper view showing bare pads, drill vias, and clearance-checked traces" width="1280" height="720" loading="lazy" decoding="async" /></div>
+          <div class="blog-meta"><span class="blog-cat">Fabrication</span><span>6 min read</span></div>
+          <h2>Why we stopped pretending placeholder pads were ready to order.</h2>
+          <p>How we replaced placeholder pads, naive routing, and unclipped pours with real KiCad 7 land patterns, a clearance-aware maze router, and net-by-net copper audits.</p>
+          <div class="blog-card-foot"><span>Read article</span><span>→</span></div>
+        </a>
+      </div>
+    </section>
+  </div>
+</main>
+<footer class="foot">
+  <div class="scene" aria-hidden="true"><canvas></canvas></div>
+  <div class="wrap">
+    <div><p class="big say">Close the circuit.</p><p>Free, open source and yours to change, under the MIT licence.</p><a class="btn" id="closer" href="../index.html">Open the studio</a></div>
+    <div class="cols">
+      <div><h3>Make</h3><ul><li><a href="../index.html">Browser studio</a></li><li><a href="../studio.html">Desktop app</a></li><li><a href="../components.html">Parts library</a></li></ul></div>
+      <div><h3>Connect</h3><ul><li><a href="../mcp.html">Agent tools</a></li><li><a href="../docs.html#sdks-gateway">Libraries</a></li><li><a href="../docs.html">REST and gRPC</a></li></ul></div>
+      <div><h3>Read</h3><ul><li><a href="../docs.html">Docs</a></li><li><a href="../spec.html">Spec</a></li><li><a href="../blog.html">Blog</a></li><li><a href="https://github.com/castlemilk/opencircuit/blob/main/CHANGELOG.md">Changelog</a></li></ul></div>
+      <div><h3>Take part</h3><ul><li><a href="https://github.com/castlemilk/opencircuit">GitHub</a></li><li><a href="https://github.com/castlemilk/opencircuit/issues">Issues</a></li><li><a href="https://github.com/castlemilk/opencircuit/tree/main/docs/backlog">Backlog</a></li></ul></div>
+    </div>
+    <p class="fine"><span>MIT licence</span><span>v0.11.0</span><span>Set in Hubot Sans and Martian Mono</span></p>
+  </div>
+  <div class="room"></div>
+</footer>
+<script src="../site/mdx.js" defer></script>
+<script src="../site/article-scroll.js" defer></script>
+<script type="module" src="../site/mdx-bench.js"></script>
+<script type="module" src="../site/chrome.js"></script>
+</body>
+</html>

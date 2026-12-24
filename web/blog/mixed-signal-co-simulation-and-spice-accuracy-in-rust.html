@@ -1,0 +1,276 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Mixed-Signal Co-Simulation &amp; SPICE Accuracy | OpenCircuit</title>
+  <meta name="description" content="How opencircuit-sim runs nonlinear MNA alongside discrete bridges[] with Schmitt hysteresis and integer sample periods—and verifies RC, Bode, and Shockley diode physics in CI." />
+  <meta name="keywords" content="Rust MNA circuit simulator, mixed signal co-simulation, Schmitt trigger hysteresis bridge, SPICE accuracy verification, Shockley diode Newton-Raphson, OpenCircuit simulator" />
+  <meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1" />
+  <meta name="theme-color" content="#060607" />
+  <link rel="canonical" href="https://opencircuit.beneb.systems/blog/mixed-signal-co-simulation-and-spice-accuracy-in-rust" />
+  <link rel="manifest" href="/manifest.webmanifest" />
+  <link rel="alternate" type="application/rss+xml" title="OpenCircuit Engineering Blog" href="/rss.xml" />
+  <meta property="og:type" content="article" />
+  <meta property="og:site_name" content="OpenCircuit" />
+  <meta property="og:title" content="Mixed-Signal Co-Simulation &amp; SPICE Accuracy | OpenCircuit" />
+  <meta property="og:description" content="How opencircuit-sim runs nonlinear MNA alongside discrete bridges[] with Schmitt hysteresis and integer sample periods—and verifies RC, Bode, and Shockley diode physics in CI." />
+  <meta property="og:url" content="https://opencircuit.beneb.systems/blog/mixed-signal-co-simulation-and-spice-accuracy-in-rust" />
+  <meta property="og:image" content="https://opencircuit.beneb.systems/og/cover-mixed-signal-scope.webp" />
+  <meta property="og:image:alt" content="Minimal dark studio macro of micro-probes on copper and brass PCB traces with crisp oscilloscope reflections" />
+  <meta name="twitter:image" content="https://opencircuit.beneb.systems/og/cover-mixed-signal-scope.webp" />
+  <meta property="article:published_time" content="2026-12-24" />
+  <meta property="article:section" content="Guide" />
+  <meta name="twitter:card" content="summary_large_image" />
+  <meta name="twitter:title" content="Mixed-Signal Co-Simulation &amp; SPICE Accuracy | OpenCircuit" />
+  <meta name="twitter:description" content="How opencircuit-sim runs nonlinear MNA alongside discrete bridges[] with Schmitt hysteresis and integer sample periods—and verifies RC, Bode, and Shockley diode physics in CI." />
+  <link rel="icon" type="image/svg+xml" href="../assets/brand/opencircuit-mark.svg" />
+  <link rel="preload" href="../design/fonts/hubot-sans.woff2" as="font" type="font/woff2" crossorigin />
+  <link rel="stylesheet" href="../site/site.css" />
+  <link rel="stylesheet" href="../site/pages.css" />
+  <link rel="stylesheet" href="../site/blog.css" />
+  <link rel="stylesheet" href="../site/mdx.css" />
+  <script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","headline":"Mixed-signal co-simulation and SPICE accuracy in Rust.","description":"How opencircuit-sim runs nonlinear MNA alongside discrete bridges[] with Schmitt hysteresis and integer sample periods—and verifies RC, Bode, and Shockley diode physics in CI.","datePublished":"2026-12-24","dateModified":"2026-12-24","keywords":"Rust MNA circuit simulator, mixed signal co-simulation, Schmitt trigger hysteresis bridge, SPICE accuracy verification, Shockley diode Newton-Raphson, OpenCircuit simulator","mainEntityOfPage":"https://opencircuit.beneb.systems/blog/mixed-signal-co-simulation-and-spice-accuracy-in-rust","image":"https://opencircuit.beneb.systems/og/cover-mixed-signal-scope.webp","author":{"@type":"Organization","name":"OpenCircuit"},"publisher":{"@type":"Organization","name":"OpenCircuit","url":"https://opencircuit.beneb.systems"}}</script>
+  <script type="application/ld+json">{"@context":"https://schema.org","@type":"BreadcrumbList","itemListElement":[{"@type":"ListItem","position":1,"name":"Home","item":"https://opencircuit.beneb.systems/"},{"@type":"ListItem","position":2,"name":"Blog","item":"https://opencircuit.beneb.systems/blog"},{"@type":"ListItem","position":3,"name":"Mixed-signal co-simulation and SPICE accuracy in Rust.","item":"https://opencircuit.beneb.systems/blog/mixed-signal-co-simulation-and-spice-accuracy-in-rust"}]}</script>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
+  <symbol id="mark" viewBox="3 4 60 56"><path fill="currentColor" d="M58 24.5V21.2L42.8 6H21.2L6 21.2v21.6L21.2 58h21.6L58 42.8v-3.3h-8L39.5 50h-15L14 39.5v-15L24.5 14h15L50 24.5z"/><circle class="dot" fill="currentColor" cx="54" cy="32" r="5.6"/><path class="bar" fill="currentColor" d="M50 24h8v16h-8z"/></symbol>
+</defs></svg>
+<header class="menubar" id="top"><i class="mb-plate"></i><div class="mb-run" aria-hidden="true"><i></i><b></b></div>
+  <div class="mb-in">
+    <a class="brand" href="../landing.html" aria-label="OpenCircuit home"><svg class="mark" viewBox="3 4 60 56" aria-hidden="true"><path fill="currentColor" d="M58 24.5V21.2L42.8 6H21.2L6 21.2v21.6L21.2 58h21.6L58 42.8v-3.3h-8L39.5 50h-15L14 39.5v-15L24.5 14h15L50 24.5z"/><circle class="dot" fill="currentColor" cx="54" cy="32" r="5.6"/><path class="bar" fill="currentColor" d="M50 24h8v16h-8z"/></svg><span>opencircuit</span></a>
+    <nav aria-label="Main"><ul>
+      <li><a href="../studio.html" data-panel="studio"><span class="mb-word">Studio</span><svg class="mb-i mb-turn" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 6l4 4 4-4"/></svg></a></li><li><a href="../spec.html" data-panel="spec"><span class="mb-word">Spec</span><svg class="mb-i mb-turn" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 6l4 4 4-4"/></svg></a></li><li><a href="../components.html"><span class="mb-word">Parts</span></a></li><li><a href="../mcp.html"><span class="mb-word">Agents</span></a></li><li><a href="../docs.html" data-panel="docs"><span class="mb-word">Docs</span><svg class="mb-i mb-turn" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 6l4 4 4-4"/></svg></a></li><li><a href="../blog.html" aria-current="page"><span class="mb-word">Blog</span></a></li><li><a class="mb-away" href="https://github.com/castlemilk/opencircuit"><span class="mb-word">GitHub</span><svg class="mb-i" viewBox="0 0 16 16" aria-hidden="true"><path d="M4.5 11.5l7-7M6 4.5h5.5V10"/></svg></a></li>
+    </ul></nav>
+    <a class="mb-go" href="../index.html"><span>Open <span class="mb-long">the </span>studio</span><svg class="mb-i" viewBox="0 0 16 16" aria-hidden="true"><path d="M4.5 11.5l7-7M6 4.5h5.5V10"/></svg></a>
+    <button class="mb-toggle" type="button" aria-label="Menu" aria-expanded="false"><i></i></button>
+  </div>
+</header>
+<main class="blog-main">
+  <div class="wrap">
+    <nav class="post-crumb" aria-label="Breadcrumb">
+      <a href="../landing.html">Home</a><span>/</span><a href="../blog.html">Blog</a><span>/</span><span>Guide</span>
+    </nav>
+    <header class="post-head">
+      <div class="blog-meta"><span class="blog-cat">Guide</span><time datetime="2026-12-24">2026-12-24</time><span>7 min read</span></div>
+      <h1>Mixed-signal co-simulation and SPICE accuracy in Rust.</h1>
+      <p class="lead">How opencircuit-sim runs nonlinear MNA alongside discrete bridges[] with Schmitt hysteresis and integer sample periods—and verifies RC, Bode, and Shockley diode physics in CI.</p>
+      <figure class="post-hero-media">
+        <img src="../site/blog-media/cover-mixed-signal-scope.webp" alt="Minimal dark studio macro of micro-probes on copper and brass PCB traces with crisp oscilloscope reflections" width="1280" height="720" loading="eager" decoding="async" />
+        <figcaption class="post-hero-caption"><span>Analog MNA matrices and discrete digital domains meet across explicit, deterministic bridges[].</span><span>OpenCircuit Studio Visual</span></figcaption>
+      </figure>
+    </header>
+
+    <details class="oc-mobile-toc">
+      <summary>On this page (4 sections)</summary>
+      <nav aria-label="Mobile table of contents">
+        <a href="#declaring-analog-and-digital-domains-in-one-file">Declaring analog and digital domains in one file.</a>
+        <a href="#why-integer-sample-period-ns-matters">Why integer sample_period_ns matters.</a>
+        <a href="#five-analytical-benchmarks-checked-on-every-commit">Five analytical benchmarks checked on every commit.</a>
+        <a href="#inspecting-mixed-signal-timing-on-the-bench">Inspecting mixed-signal timing on the bench.</a>
+      </nav>
+    </details>
+
+    <div class="post-shell">
+      <article class="post-body">
+        <aside class="mdx-brief" aria-label="Engineering deep dive brief">
+      <div class="mdx-kicker">Engineering deep dive</div>
+      <div class="mdx-brief-body"><p>Real boards mix analog filters, nonlinear semiconductors, and sampled digital logic on the same copper. Here is how <code>opencircuit-sim</code> solves both domains deterministically in Rust—and proves its accuracy against analytical physics on every commit.</p></div>
+      <div class="mdx-brief-meta">
+        <span><strong>Written for</strong>Analog, mixed-signal, and embedded systems engineers</span>
+        <div class="mdx-prereqs"><strong>Covers</strong><span class="mdx-pill">Basic circuit theory (KCL/KVL, RC time constants)</span><span class="mdx-pill">OpenCircuit v0.11.0</span></div>
+      </div>
+    </aside>
+        <p>Most browser circuit toys pick one extreme: either purely idealized digital logic gates or a single-step linear solver that breaks as soon as you add a diode, a switching MOSFET, or a microcontroller threshold.</p>
+        <p><code>opencircuit-sim</code> is built around a <strong>Modified Nodal Analysis (MNA)</strong> matrix solver with <strong>Newton-Raphson nonlinear iteration</strong> for diodes, LEDs, BJTs, and MOSFETs—paired with first-class <strong><code>domains:</code></strong> and <strong><code>bridges:</code></strong> for deterministic mixed-signal co-simulation.</p>
+        <dl class="mdx-stats"><div class="mdx-stat">
+        <dt>DC Thevenin err</dt>
+        <dd class="mdx-stat-val">&lt; 0.5<i>mV</i></dd>
+        <dd class="mdx-stat-ctx">Loaded resistor divider</dd>
+      </div>
+<div class="mdx-stat">
+        <dt>RC step @ 1τ</dt>
+        <dd class="mdx-stat-val">63.2%<i>±0.8%</i></dd>
+        <dd class="mdx-stat-ctx">Matches 1 - e^(-1)</dd>
+      </div>
+<div class="mdx-stat">
+        <dt>Bode corner</dt>
+        <dd class="mdx-stat-val">-3.01<i>dB</i></dd>
+        <dd class="mdx-stat-ctx">-20 dB/dec rolloff</dd>
+      </div>
+<div class="mdx-stat">
+        <dt>Bridge clock</dt>
+        <dd class="mdx-stat-val">ns<i>integer</i></dd>
+        <dd class="mdx-stat-ctx">Zero float time drift</dd>
+      </div></dl>
+        <h2 id="declaring-analog-and-digital-domains-in-one-file" data-plain="Declaring analog and digital domains in one file.">Declaring analog and digital domains in one file.</h2>
+        <p>Instead of bolting a separate Verilog simulator onto an analog netlist with brittle glue scripts, <code>opencircuit: v1</code> lets you declare timing domains and explicit analog↔digital boundary bridges right inside <code>.oc.yaml</code>:</p>
+        <div class="mdx-codetabs" data-group="8">
+      <div class="mdx-codetabs-bar">
+        <div class="mdx-codetabs-list" role="tablist">
+          <button type="button" class="mdx-codetab-btn" role="tab" data-tab="0" aria-selected="true">YAML (domains &amp; bridges)</button><button type="button" class="mdx-codetab-btn" role="tab" data-tab="1" aria-selected="false">CLI Verification</button>
+        </div>
+        <button type="button" class="mdx-copy-btn" style="position:static">Copy</button>
+      </div>
+      <div class="mdx-codetab-panel" role="tabpanel" data-tab="0"><pre><code class="language-yaml">```yaml
+domains:
+  analog_core:
+    kind: analog
+    max_step_ns: 1000
+  mcu_logic:
+    kind: digital
+    sample_period_ns: 100000
+
+bridges:
+  - id: BR_ADC
+    kind: schmitt_comparator
+    analog_net: V_SENSE
+    digital_net: DIG_TRIG
+    v_high: 2.2
+    v_low: 1.1
+    sample_period_ns: 100000
+
+  - id: BR_DAC
+    kind: dac_driver
+    digital_net: DIG_TRIG
+    analog_net: V_OUT
+    v_high: 3.3
+    v_low: 0.0
+    r_out_ohms: 50.0
+```</code></pre></div><div class="mdx-codetab-panel" role="tabpanel" data-tab="1" hidden><pre><code class="language-bash">```bash
+# Run the analytical SPICE &amp; mixed-signal accuracy suite
+cargo test --manifest-path crates/Cargo.toml -p opencircuit-sim --test spice_accuracy
+
+# Run transient + assertion verification on any board file
+opencircuit-engine verify board.oc.yaml --strict
+```</code></pre></div>
+    </div>
+        <h2 id="why-integer-sample-period-ns-matters" data-plain="Why integer sample_period_ns matters.">Why integer <code>sample_period_ns</code> matters.</h2>
+        <p>Floating-point timestamps drift when accumulated over thousands of substeps (<code>0.1e-6 * 10000 != 1e-3</code>). Every discrete bridge in <code>opencircuit-sim</code> tracks sample boundaries using <strong>integer nanoseconds</strong> (<code>sample_period_ns</code>), so:</p>
+        <ol><li>A <code>SchmittComparator</code> evaluates <code>analog_net</code> strictly on deterministic integer ticks—never double-triggering on floating-point rounding jitter.</li><li>When <code>V_SENSE</code> rises above <code>v_high</code> (<code>2.2 V</code>), <code>DIG_TRIG</code> latches high and holds high across the hysteresis deadband until <code>V_SENSE</code> drops below <code>v_low</code> (<code>1.1 V</code>).</li><li>Downstream <code>DacDriver</code> bridges stamp a finite-impedance Thevenin source (<code>v_high</code>/<code>v_low</code> behind <code>r_out_ohms</code>) back into the MNA matrix so real load current and voltage droop are captured automatically.</li></ol>
+        <aside class="mdx-callout" data-type="spec">
+      <div class="mdx-callout-head">
+        <svg viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M3 2.5h7l3 3v8H3zM10 2.5v3h3M5.5 8.5h5M5.5 11h3.5" stroke="currentColor" stroke-width="1.5"/></svg>
+        <span class="mdx-callout-tag">Specification</span>
+        <span>· Zero silent float approximations</span>
+      </div>
+      <div class="mdx-callout-body"><p>Static ERC (<code>ERC-404</code>) validates every bridge's threshold ordering (<code>v_low &lt; v_high</code>), net membership, and positive sample period before simulation even begins.</p></div>
+    </aside>
+        <h2 id="five-analytical-benchmarks-checked-on-every-commit" data-plain="Five analytical benchmarks checked on every commit.">Five analytical benchmarks checked on every commit.</h2>
+        <p>In <code>crates/opencircuit-sim/tests/spice_accuracy.rs</code>, we check the live solver against closed-form analytical solutions—not golden snapshots that could hide a subtle bug:</p>
+        <section class="mdx-steps" aria-label="Analytical SPICE accuracy gates">
+      <div class="mdx-steps-title">Analytical SPICE accuracy gates</div>
+      <ol><li>
+        <span class="mdx-step-num" aria-hidden="true">01</span>
+        <div class="mdx-step-body">
+          <h4>DC Thevenin divider</h4>
+          <p>Verifies node voltage and branch current across a multi-resistor divider against exact Ohm's law within <code>0.5 mV</code>.</p>
+        </div>
+      </li>
+<li>
+        <span class="mdx-step-num" aria-hidden="true">02</span>
+        <div class="mdx-step-body">
+          <h4>RC transient step response</h4>
+          <p>Integrates a <code>10 kΩ × 1 µF</code> (<code>τ = 10 ms</code>) low-pass filter and verifies <code>V(τ) ≈ V_in · (1 - e^-1) = 63.21%</code> and <code>V(5τ) &gt; 99%</code>.</p>
+        </div>
+      </li>
+<li>
+        <span class="mdx-step-num" aria-hidden="true">03</span>
+        <div class="mdx-step-body">
+          <h4>AC small-signal Bode sweep</h4>
+          <p>Sweeps <code>10 Hz .. 100 kHz</code> on an RC filter and verifies <code>-3.01 dB</code> magnitude at <code>f_c = 1 / (2πRC)</code> and <code>-20 dB/decade</code> stopband rolloff.</p>
+        </div>
+      </li>
+<li>
+        <span class="mdx-step-num" aria-hidden="true">04</span>
+        <div class="mdx-step-body">
+          <h4>Nonlinear Shockley diode KCL</h4>
+          <p>Solves a forward-biased diode + series limiting resistor with Newton-Raphson iteration and checks KCL conservation and realistic <code>V_f</code> drop.</p>
+        </div>
+      </li>
+<li>
+        <span class="mdx-step-num" aria-hidden="true">05</span>
+        <div class="mdx-step-body">
+          <h4>Active Schmitt hysteresis + chained DAC</h4>
+          <p>Sweeps an analog input up through <code>v_high</code> and back down through <code>v_low</code>, verifying deadband memory, discrete sample cadence, and loaded <code>DacDriver</code> output voltage.</p>
+        </div>
+      </li></ol>
+    </section>
+        <h2 id="inspecting-mixed-signal-timing-on-the-bench" data-plain="Inspecting mixed-signal timing on the bench.">Inspecting mixed-signal timing on the bench.</h2>
+        <p>In both Browser Studio and Native Desktop (<code>v0.11.0</code>), turn on <strong>Dual Cursors (<code>T1</code> / <code>T2</code>)</strong> in the Scope drawer to measure exact RC rise time (<code>10% → 90%</code>), Schmitt switching delay, or PWM frequency directly from the live MNA waveform buffer.</p>
+        <section class="mdx-live-bench" aria-label="Test a live circuit and inspect its rules">
+      <div class="mdx-kicker">Test a live circuit and inspect its rules</div>
+      <div class="mdx-bench-host" data-bench-from="lamp"><p class="lead">Loading live opencircuit-spec-wasm engine…</p></div>
+    </section>
+        <aside class="mdx-takeaways" aria-label="Key takeaways">
+      <h2>Key takeaways.</h2>
+      <ul><li>OpenCircuit solves nonlinear analog MNA and discrete <code>bridges[]</code> in the same deterministic Rust loop—identical across WebGPU WASM, Native Desktop, CLI, and MCP.</li>
+<li>Integer <code>sample_period_ns</code> prevents floating-point clock drift across long transient runs.</li>
+<li>Analytical tests in <code>spice_accuracy.rs</code> verify DC, RC step, AC Bode, Shockley diodes, and Schmitt/DAC hysteresis on every CI run.</li></ul>
+    </aside>
+        <a class="mdx-gh-link" href="https://github.com/castlemilk/opencircuit/blob/main/crates/opencircuit-sim/tests/spice_accuracy.rs" target="_blank" rel="noopener noreferrer">
+      <svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0016 8c0-4.42-3.58-8-8-8z"/></svg>
+      <span>crates/opencircuit-sim/tests/spice_accuracy.rs — read the analytical test suite</span><span aria-hidden="true">↗</span>
+    </a>
+        <aside class="mdx-studio-cta">
+      <div class="mdx-studio-cta-copy"><b>Probe waveforms with dual cursors.</b><span>Open the live oscilloscope in Browser Studio and sweep component values in real time.</span></div>
+      <a class="btn small" href="../index.html">Launch Studio</a>
+    </aside>
+      </article>
+      <aside class="post-toc" aria-label="On this page">
+        <div class="post-toc-title">On this page</div>
+        <ul>
+          <li><a href="#declaring-analog-and-digital-domains-in-one-file">Declaring analog and digital domains in one file.</a></li>
+          <li><a href="#why-integer-sample-period-ns-matters">Why integer sample_period_ns matters.</a></li>
+          <li><a href="#five-analytical-benchmarks-checked-on-every-commit">Five analytical benchmarks checked on every commit.</a></li>
+          <li><a href="#inspecting-mixed-signal-timing-on-the-bench">Inspecting mixed-signal timing on the bench.</a></li>
+        </ul>
+        <div class="post-toc-cta">
+          <a class="btn small" href="../index.html">Open the studio</a>
+          <a class="btn small quiet" href="../studio.html">Download v0.11.0</a>
+        </div>
+      </aside>
+    </div>
+
+    <section class="post-related" aria-label="Keep reading">
+      <h2>Keep reading.</h2>
+      <div class="post-related-grid">
+        <a class="blog-card" href="./hardware-ci-mna-drc-copper-audits-and-eco-diffs.html">
+          <div class="blog-card-media"><img src="../site/blog-media/cover-mcp-agents.webp" alt="Four spring-loaded test probes contacting gold ENIG testpoints on a matte-black 4-layer PCB" width="1280" height="720" loading="lazy" decoding="async" /></div>
+          <div class="blog-meta"><span class="blog-cat">Guide</span><span>5 min read</span></div>
+          <h2>Hardware CI in 60 seconds: MNA, DRC, copper audits &amp; ECO diffs.</h2>
+          <p>How to run deterministic PCB continuous integration on every pull request: nonlinear MNA assertions, copper/drill readback audits, dual-hash ECO diff summaries, and 47-file release ZIPs.</p>
+          <div class="blog-card-foot"><span>Read article</span><span>→</span></div>
+        </a>
+        <a class="blog-card" href="./opencircuit-v0-11-100-measured-parts-g85-slots-and-studio-parity.html">
+          <div class="blog-card-media"><img src="../site/blog-media/cover-v011-release.webp" alt="Matte-black 4-layer circuit board with bare copper pours, thermal spokes, VSON-14 footprint, and gold-plated USB-C shield slots" width="1280" height="720" loading="lazy" decoding="async" /></div>
+          <div class="blog-meta"><span class="blog-cat">Release</span><span>6 min read</span></div>
+          <h2>OpenCircuit v0.11.0: 100/100 parts, G85 slots, and Studio parity.</h2>
+          <p>OpenCircuit v0.11.0 ships 100/100 measured fab parts with Excellon G85 slots, analytical SPICE &amp; soak CI suites, and Dual-Cursor Scope, Copper Pours, and editable BOMs across Web &amp; Desktop.</p>
+          <div class="blog-card-foot"><span>Read article</span><span>→</span></div>
+        </a>
+      </div>
+    </section>
+  </div>
+</main>
+<footer class="foot">
+  <div class="scene" aria-hidden="true"><canvas></canvas></div>
+  <div class="wrap">
+    <div><p class="big say">Close the circuit.</p><p>Free, open source and yours to change, under the MIT licence.</p><a class="btn" id="closer" href="../index.html">Open the studio</a></div>
+    <div class="cols">
+      <div><h3>Make</h3><ul><li><a href="../index.html">Browser studio</a></li><li><a href="../studio.html">Desktop app</a></li><li><a href="../components.html">Parts library</a></li></ul></div>
+      <div><h3>Connect</h3><ul><li><a href="../mcp.html">Agent tools</a></li><li><a href="../docs.html#sdks-gateway">Libraries</a></li><li><a href="../docs.html">REST and gRPC</a></li></ul></div>
+      <div><h3>Read</h3><ul><li><a href="../docs.html">Docs</a></li><li><a href="../spec.html">Spec</a></li><li><a href="../blog.html">Blog</a></li><li><a href="https://github.com/castlemilk/opencircuit/blob/main/CHANGELOG.md">Changelog</a></li></ul></div>
+      <div><h3>Take part</h3><ul><li><a href="https://github.com/castlemilk/opencircuit">GitHub</a></li><li><a href="https://github.com/castlemilk/opencircuit/issues">Issues</a></li><li><a href="https://github.com/castlemilk/opencircuit/tree/main/docs/backlog">Backlog</a></li></ul></div>
+    </div>
+    <p class="fine"><span>MIT licence</span><span>v0.11.0</span><span>Set in Hubot Sans and Martian Mono</span></p>
+  </div>
+  <div class="room"></div>
+</footer>
+<script src="../site/mdx.js" defer></script>
+<script src="../site/article-scroll.js" defer></script>
+<script type="module" src="../site/mdx-bench.js"></script>
+<script type="module" src="../site/chrome.js"></script>
+</body>
+</html>

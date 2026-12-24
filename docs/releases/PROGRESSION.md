@@ -14,7 +14,8 @@ This document records the milestone progression across the **`0.x` pre-release t
 | **`v0.9.0`** | Studio & 4L Stackup | `opencircuit: v1` (extended) | Disk/Cloud project workspace, 4L strict Gerber separation (11-file CAM + preflight guards), 4L 3D Z-heights & visibility toggles, `modules:`/`uses:` hierarchy, 2D↔3D cross-probing, 22-tool MCP (`bb8bfd5`..`f7ce703`). |
 | **`v0.10.0-alpha.1`** | Pre-Release | `v1-rc1`, `design/v2-alpha1`, `ocspec/v2-alpha1` | Formal `specs/` registry + SHA-256 manifest, all 7 Spec Evolution Pillars (`assertions`, `variants`, `constraints`, `domains`/`bridges`, RFC-8785 canonical dual-hash snapshots + `locked_nets`, `outline`/`cutouts`/`zones`, `ocspec: v2` multi-unit padstacks), TS/Py/Go SDK parity, Studio v2 Contracts UI, 16-brief MCP benchmark & 6-gate `release-check.sh`. |
 | **`v0.10.0-beta.1`** | Pre-Release | `v1-rc1`, `design/v2-alpha1`, `ocspec/v2-alpha1` | Real KiCad 7 land patterns & 96/100 catalog chips with datasheet pads/pin names, clearance-aware maze autorouter, net-by-net copper & drill audits (`opencircuit-core::copper`, `pads`, `footprints`), Pillars 8–10 (PVT/Cpk, DFT testpoints, harnesses, multi-board `opencircuit_system: v1` + 47-file `.release.zip`), 13-format unified export (3-page PDF, offline iBOM, ISO-7200 SVGs, bidirectional KiCad 8/9, SPICE `.SUBCKT`), Hardware ECO Diff across CLI/REST/SDKs/26-tool MCP/Web/Desktop, unified design system (`web/design/`) with live `opencircuit-spec-wasm` bench & `dist/site` builder, 32-benchmark & 20-brief MCP gates. |
-| **`v0.10.0`** | **Minor Release (Current)** | `v1-rc1`, `design/v2-alpha1`, `ocspec/v2-alpha1` | Graduates `0.10.0-beta.1` with signed-checksum cross-platform downloads (macOS Apple Silicon & Intel `.dmg`/`.tar.gz`, Linux `x64`/`arm64` `.tar.gz`, Windows `x64` `.zip`), SHA-256-verifying `install.sh`/`install.ps1` one-liners, Cuttlefish-only cross-platform release workflow, CLI/server `--version` reporting, and full design-system signal alignment across Browser Studio, Public Site & Native Desktop. |
+| **`v0.10.0`** | Minor Release | `v1-rc1`, `design/v2-alpha1`, `ocspec/v2-alpha1` | Graduates `0.10.0-beta.1` with signed-checksum cross-platform downloads (macOS Apple Silicon & Intel `.dmg`/`.tar.gz`, Linux `x64`/`arm64` `.tar.gz`, Windows `x64` `.zip`), SHA-256-verifying `install.sh`/`install.ps1` one-liners, Cuttlefish-only cross-platform release workflow, CLI/server `--version` reporting, and full design-system signal alignment across Browser Studio, Public Site & Native Desktop. |
+| **`v0.11.0`** | **Minor Release (Current)** | `v1-rc1`, `design/v2-alpha1`, `ocspec/v2-alpha1` | **100/100 measured fab-ready catalog parts** + Excellon `G85` routed slots, SPICE accuracy & soak/fuzz endurance CI suites, Dual-Cursor Scope + Copper Pour gap/spokes + Inline Editable BOM + Drag-and-Drop across Web Studio & Native Desktop, 2D Wire Bends & Picked Trace vertex editing, Agent Review staged diffs, Custom Shortcuts, Side-by-Side Visual Diff, Named Collab Presence, Homebrew/WinGet manifests, and 10 engineering blog & tutorial guides with `<LiveBoardCheck>`. |
 
 ---
 
@@ -27,12 +28,16 @@ This document records the milestone progression across the **`0.x` pre-release t
 ### `v0.10.0` — Fabrication Geometry, Multi-Board Systems, Design System & Cross-Platform Downloads *(Shipped 2026-12-24)*
 - Graduates `v0.10.0-beta.1` with reproducible native releases for macOS (Apple Silicon & Intel `.dmg`/`.tar.gz`), Linux (`x64`/`arm64` `.tar.gz`), and Windows (`x64` `.zip`), Cuttlefish-only cross-platform CI packaging, verified one-liner installers, `--version` CLI/server introspection, and live Cloudflare public site deployment (`opencircuit.beneb.systems`).
 
-### `v0.11.0` — Mixed-Signal Co-Simulation, Remaining Catalog Parts & Soak Verification
-- Execute `bridges[]` hysteresis & integer `sample_period_ns` directly in `opencircuit-sim` mixed-signal transient loop (beyond ERC static checks).
-- Complete remaining 4 catalog parts (`TPS63020DSJR`, `BH1750FVI-TR`, `2N2222A`, `USB4105-GF-A` slotted holes) and validate exported 2L/4L Gerbers + drills against independent fab-house DFM uploaders.
-- Provision and verify Cuttlefish self-hosted runners (`[self-hosted, cuttlefish, isolated, linux]` + macOS/Windows build rigs) with green automated runs across all crates, SDKs, WASM, and Desktop builds.
-- Complete browser WebGPU/WebGL2 + Native Rust Desktop endurance/soak tests (memory leak, 100+ component routing, undo/redo fuzzing, corrupt-YAML recovery).
-- Finalize public review of `specs/opencircuit/v1-rc1`, `specs/design-ir/v2-alpha1`, and `specs/ocspec/v2-alpha1` prior to immutable freeze.
+### `v0.11.0` — 100/100 Fab Catalog, SPICE & Soak Suites, Studio/Desktop Interactive CAD Parity *(Shipped 2026-12-24)*
+- Completed all 100/100 catalog parts (`TPS63020DSJR`, `BH1750FVI-TR`, `2N2222A`, `USB4105-GF-A` with Excellon `G85` routed oblong shield slots).
+- Added analytical SPICE accuracy tests (`spice_accuracy.rs`, including active `bridges[]` hysteresis + `sample_period_ns`) and soak/fuzz endurance tests (`soak_fuzz.rs`, 108-part routing, corrupt YAML recovery, 250-step undo/redo fuzz) wired into Cuttlefish CI.
+- Shipped Dual-Cursor Scope, Copper Pour Gap & Thermal Spokes, Inline Editable BOM, and Drag-and-Drop File Open across both Web Studio and Native Desktop, plus 2D Wire Bends & Net Naming, Picked Trace Vertex Editing, Agent Review Staged Diffs, Custom Shortcuts, Side-by-Side Visual Diff, and Named Collaborator Presence.
+- Added Homebrew Cask/Formula, WinGet 1.6 manifests, Cuttlefish-only SDK publishing workflow, and 10 MDX blog/tutorial articles with `<LiveBoardCheck>`.
+
+### `v0.12.0` — Physical Fab Sign-Off, Named Revision Branches & Spec v1 Freeze Prep
+- Order physical 2L/4L test boards from unmodified OpenCircuit Gerber + Excellon exports and record bring-up results.
+- Add named revision branches, multi-file board tabs, and floating panels across Studio & Desktop.
+- Finalize public review of `specs/opencircuit/v1-rc1`, `specs/design-ir/v2-alpha1`, and `specs/ocspec/v2-alpha1` prior to immutable `v1.0.0` freeze.
 
 ---
 

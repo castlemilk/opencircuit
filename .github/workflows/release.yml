@@ -87,6 +87,7 @@ jobs:
           # Refresh combined SHA256SUMS.txt across all uploaded assets on this release
           mkdir -p /tmp/sums
           gh release download "$TAG" --dir /tmp/sums --pattern '*.dmg' --pattern '*.tar.gz' --pattern '*.zip' || true
-          (cd /tmp/sums && sha256sum * > SHA256SUMS.txt)
+          (cd /tmp/sums && sha256sum *.dmg *.tar.gz *.zip 2>/dev/null > /tmp/SHA256SUMS.txt)
+          mv /tmp/SHA256SUMS.txt /tmp/sums/SHA256SUMS.txt
           cat /tmp/sums/SHA256SUMS.txt
           gh release upload "$TAG" /tmp/sums/SHA256SUMS.txt --clobber

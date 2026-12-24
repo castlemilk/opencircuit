@@ -3,7 +3,7 @@
 # Usage:
 #   curl -fsSL https://raw.githubusercontent.com/castlemilk/opencircuit/main/scripts/install.sh | sh
 # Optional env:
-#   OPENCIRCUIT_VERSION=0.10.0   (defaults to latest release tag)
+#   OPENCIRCUIT_VERSION=0.11.0   (defaults to latest release tag)
 #   OPENCIRCUIT_INSTALL_DIR=$HOME/.local/bin
 set -euo pipefail
 
@@ -31,7 +31,7 @@ case "$ARCH_RAW" in
     ;;
 esac
 
-VERSION="${OPENCIRCUIT_VERSION:-0.10.0}"
+VERSION="${OPENCIRCUIT_VERSION:-0.11.0}"
 VERSION="${VERSION#v}"
 TAG="v${VERSION}"
 ARCHIVE="opencircuit-v${VERSION}-${OS}-${ARCH}.tar.gz"

@@ -1,0 +1,245 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>OpenCircuit v0.11.0 Release: 100/100 Parts &amp; CAD Parity</title>
+  <meta name="description" content="OpenCircuit v0.11.0 ships 100/100 measured fab parts with Excellon G85 slots, analytical SPICE &amp; soak CI suites, and Dual-Cursor Scope, Copper Pours, and editable BOMs across Web &amp; Desktop." />
+  <meta name="keywords" content="OpenCircuit v0.11.0, Excellon G85 routed slots, 100 measured PCB footprints, SPICE accuracy test suite, dual cursor oscilloscope, copper pour thermal spokes, Rust PCB CAD" />
+  <meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1" />
+  <meta name="theme-color" content="#060607" />
+  <link rel="canonical" href="https://opencircuit.beneb.systems/blog/opencircuit-v0-11-100-measured-parts-g85-slots-and-studio-parity" />
+  <link rel="manifest" href="/manifest.webmanifest" />
+  <link rel="alternate" type="application/rss+xml" title="OpenCircuit Engineering Blog" href="/rss.xml" />
+  <meta property="og:type" content="article" />
+  <meta property="og:site_name" content="OpenCircuit" />
+  <meta property="og:title" content="OpenCircuit v0.11.0 Release: 100/100 Parts &amp; CAD Parity" />
+  <meta property="og:description" content="OpenCircuit v0.11.0 ships 100/100 measured fab parts with Excellon G85 slots, analytical SPICE &amp; soak CI suites, and Dual-Cursor Scope, Copper Pours, and editable BOMs across Web &amp; Desktop." />
+  <meta property="og:url" content="https://opencircuit.beneb.systems/blog/opencircuit-v0-11-100-measured-parts-g85-slots-and-studio-parity" />
+  <meta property="og:image" content="https://opencircuit.beneb.systems/og/cover-v011-release.webp" />
+  <meta property="og:image:alt" content="Matte-black 4-layer circuit board with bare copper pours, thermal spokes, VSON-14 footprint, and gold-plated USB-C shield slots" />
+  <meta name="twitter:image" content="https://opencircuit.beneb.systems/og/cover-v011-release.webp" />
+  <meta property="article:published_time" content="2026-12-24" />
+  <meta property="article:section" content="Release" />
+  <meta name="twitter:card" content="summary_large_image" />
+  <meta name="twitter:title" content="OpenCircuit v0.11.0 Release: 100/100 Parts &amp; CAD Parity" />
+  <meta name="twitter:description" content="OpenCircuit v0.11.0 ships 100/100 measured fab parts with Excellon G85 slots, analytical SPICE &amp; soak CI suites, and Dual-Cursor Scope, Copper Pours, and editable BOMs across Web &amp; Desktop." />
+  <link rel="icon" type="image/svg+xml" href="../assets/brand/opencircuit-mark.svg" />
+  <link rel="preload" href="../design/fonts/hubot-sans.woff2" as="font" type="font/woff2" crossorigin />
+  <link rel="stylesheet" href="../site/site.css" />
+  <link rel="stylesheet" href="../site/pages.css" />
+  <link rel="stylesheet" href="../site/blog.css" />
+  <link rel="stylesheet" href="../site/mdx.css" />
+  <script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","headline":"OpenCircuit v0.11.0: 100/100 parts, G85 slots, and Studio parity.","description":"OpenCircuit v0.11.0 ships 100/100 measured fab parts with Excellon G85 slots, analytical SPICE & soak CI suites, and Dual-Cursor Scope, Copper Pours, and editable BOMs across Web & Desktop.","datePublished":"2026-12-24","dateModified":"2026-12-24","keywords":"OpenCircuit v0.11.0, Excellon G85 routed slots, 100 measured PCB footprints, SPICE accuracy test suite, dual cursor oscilloscope, copper pour thermal spokes, Rust PCB CAD","mainEntityOfPage":"https://opencircuit.beneb.systems/blog/opencircuit-v0-11-100-measured-parts-g85-slots-and-studio-parity","image":"https://opencircuit.beneb.systems/og/cover-v011-release.webp","author":{"@type":"Organization","name":"OpenCircuit"},"publisher":{"@type":"Organization","name":"OpenCircuit","url":"https://opencircuit.beneb.systems"}}</script>
+  <script type="application/ld+json">{"@context":"https://schema.org","@type":"BreadcrumbList","itemListElement":[{"@type":"ListItem","position":1,"name":"Home","item":"https://opencircuit.beneb.systems/"},{"@type":"ListItem","position":2,"name":"Blog","item":"https://opencircuit.beneb.systems/blog"},{"@type":"ListItem","position":3,"name":"OpenCircuit v0.11.0: 100/100 parts, G85 slots, and Studio parity.","item":"https://opencircuit.beneb.systems/blog/opencircuit-v0-11-100-measured-parts-g85-slots-and-studio-parity"}]}</script>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
+  <symbol id="mark" viewBox="3 4 60 56"><path fill="currentColor" d="M58 24.5V21.2L42.8 6H21.2L6 21.2v21.6L21.2 58h21.6L58 42.8v-3.3h-8L39.5 50h-15L14 39.5v-15L24.5 14h15L50 24.5z"/><circle class="dot" fill="currentColor" cx="54" cy="32" r="5.6"/><path class="bar" fill="currentColor" d="M50 24h8v16h-8z"/></symbol>
+</defs></svg>
+<header class="menubar" id="top"><i class="mb-plate"></i><div class="mb-run" aria-hidden="true"><i></i><b></b></div>
+  <div class="mb-in">
+    <a class="brand" href="../landing.html" aria-label="OpenCircuit home"><svg class="mark" viewBox="3 4 60 56" aria-hidden="true"><path fill="currentColor" d="M58 24.5V21.2L42.8 6H21.2L6 21.2v21.6L21.2 58h21.6L58 42.8v-3.3h-8L39.5 50h-15L14 39.5v-15L24.5 14h15L50 24.5z"/><circle class="dot" fill="currentColor" cx="54" cy="32" r="5.6"/><path class="bar" fill="currentColor" d="M50 24h8v16h-8z"/></svg><span>opencircuit</span></a>
+    <nav aria-label="Main"><ul>
+      <li><a href="../studio.html" data-panel="studio"><span class="mb-word">Studio</span><svg class="mb-i mb-turn" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 6l4 4 4-4"/></svg></a></li><li><a href="../spec.html" data-panel="spec"><span class="mb-word">Spec</span><svg class="mb-i mb-turn" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 6l4 4 4-4"/></svg></a></li><li><a href="../components.html"><span class="mb-word">Parts</span></a></li><li><a href="../mcp.html"><span class="mb-word">Agents</span></a></li><li><a href="../docs.html" data-panel="docs"><span class="mb-word">Docs</span><svg class="mb-i mb-turn" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 6l4 4 4-4"/></svg></a></li><li><a href="../blog.html" aria-current="page"><span class="mb-word">Blog</span></a></li><li><a class="mb-away" href="https://github.com/castlemilk/opencircuit"><span class="mb-word">GitHub</span><svg class="mb-i" viewBox="0 0 16 16" aria-hidden="true"><path d="M4.5 11.5l7-7M6 4.5h5.5V10"/></svg></a></li>
+    </ul></nav>
+    <a class="mb-go" href="../index.html"><span>Open <span class="mb-long">the </span>studio</span><svg class="mb-i" viewBox="0 0 16 16" aria-hidden="true"><path d="M4.5 11.5l7-7M6 4.5h5.5V10"/></svg></a>
+    <button class="mb-toggle" type="button" aria-label="Menu" aria-expanded="false"><i></i></button>
+  </div>
+</header>
+<main class="blog-main">
+  <div class="wrap">
+    <nav class="post-crumb" aria-label="Breadcrumb">
+      <a href="../landing.html">Home</a><span>/</span><a href="../blog.html">Blog</a><span>/</span><span>Release</span>
+    </nav>
+    <header class="post-head">
+      <div class="blog-meta"><span class="blog-cat">Release</span><time datetime="2026-12-24">2026-12-24</time><span>6 min read</span></div>
+      <h1>OpenCircuit v0.11.0: 100/100 parts, G85 slots, and Studio parity.</h1>
+      <p class="lead">OpenCircuit v0.11.0 ships 100/100 measured fab parts with Excellon G85 slots, analytical SPICE &amp; soak CI suites, and Dual-Cursor Scope, Copper Pours, and editable BOMs across Web &amp; Desktop.</p>
+      <figure class="post-hero-media">
+        <img src="../site/blog-media/cover-v011-release.webp" alt="Matte-black 4-layer circuit board with bare copper pours, thermal spokes, VSON-14 footprint, and gold-plated USB-C shield slots" width="1280" height="720" loading="eager" decoding="async" />
+        <figcaption class="post-hero-caption"><span>Every catalog part now carries measured datasheet pads, including Excellon G85 routed shield slots for USB-C.</span><span>OpenCircuit Studio Visual</span></figcaption>
+      </figure>
+    </header>
+
+    <details class="oc-mobile-toc">
+      <summary>On this page (4 sections)</summary>
+      <nav aria-label="Mobile table of contents">
+        <a href="#100-100-fab-ready-parts-and-excellon-g85-slots">100/100 fab-ready parts and Excellon G85 slots.</a>
+        <a href="#analytical-spice-accuracy-and-soak-fuzz-verification">Analytical SPICE accuracy and soak/fuzz verification.</a>
+        <a href="#interactive-cad-parity-across-browser-studio-and-desktop">Interactive CAD parity across Browser Studio and Desktop.</a>
+        <a href="#try-the-live-board-checker-right-here">Try the live board checker right here.</a>
+      </nav>
+    </details>
+
+    <div class="post-shell">
+      <article class="post-body">
+        <aside class="mdx-brief" aria-label="Essay brief">
+      <div class="mdx-kicker">Essay</div>
+      <div class="mdx-brief-body"><p><code>v0.11.0</code> closes the last 4 unmeasured parts in our 100-part catalog, adds routed oblong Excellon <code>G85</code> drill slots, verifies MNA and mixed-signal physics against analytical SPICE equations in CI, and brings interactive CAD parity across both the Browser Studio and Native Desktop app.</p></div>
+      <div class="mdx-brief-meta">
+        <span><strong>Written for</strong>Hardware engineers, firmware teams, and CI maintainers</span>
+        <div class="mdx-prereqs"><strong>Covers</strong><span class="mdx-pill">OpenCircuit v0.11.0 CLI, Desktop App, or Browser Studio</span></div>
+      </div>
+    </aside>
+        <dl class="mdx-stats"><div class="mdx-stat">
+        <dt>Measured catalog</dt>
+        <dd class="mdx-stat-val">100 / 100<i>parts</i></dd>
+        <dd class="mdx-stat-ctx">Zero unmeasured parts left</dd>
+      </div>
+<div class="mdx-stat">
+        <dt>Slot drilling</dt>
+        <dd class="mdx-stat-val">G85<i>Excellon</i></dd>
+        <dd class="mdx-stat-ctx">USB-C shield &amp; oval pads</dd>
+      </div>
+<div class="mdx-stat">
+        <dt>Soak stress board</dt>
+        <dd class="mdx-stat-val">108<i>parts</i></dd>
+        <dd class="mdx-stat-ctx">0 shorts · 250-step fuzz</dd>
+      </div>
+<div class="mdx-stat">
+        <dt>Native targets</dt>
+        <dd class="mdx-stat-val">5<i>platforms</i></dd>
+        <dd class="mdx-stat-ctx">macOS, Linux &amp; Windows</dd>
+      </div></dl>
+        <h2 id="100-100-fab-ready-parts-and-excellon-g85-slots" data-plain="100/100 fab-ready parts and Excellon G85 slots.">100/100 fab-ready parts and Excellon <code>G85</code> slots.</h2>
+        <p>In <code>v0.10.0</code>, 96 of our 100 catalog components carried measured KiCad 7 land patterns while four parts (<code>TPS63020DSJR</code>, <code>BH1750FVI-TR</code>, <code>2N2222A</code>, and <code>USB4105-GF-A</code>) intentionally blocked fabrication export rather than emitting fake pads.</p>
+        <p>In <code>v0.11.0</code>, all four now ship exact datasheet land patterns and pin tables—and <code>USB4105-GF-A</code> drove a real geometry upgrade across the entire fabrication stack: <strong>routed oblong slots</strong>.</p>
+        <div class="mdx-compare">
+      <div class="mdx-compare-pane" data-side="before">
+        <div class="mdx-compare-head"><span class="mdx-compare-tag">Before</span><span>v0.10.0 (96/100 measured)</span></div>
+        <div class="mdx-compare-body"><ul><li>Four catalog parts blocked CAM export until overridden manually with <code>lands:</code>.</li><li>Through-hole drills supported round holes only; USB-C shield tabs could not emit routed slots.</li><li>KiCad import flattened oval slot drills to round holes.</li></ul></div>
+      </div>
+      <div class="mdx-compare-pane" data-side="after">
+        <div class="mdx-compare-head"><span class="mdx-compare-tag">After</span><span>v0.11.0 (100/100 measured)</span></div>
+        <div class="mdx-compare-body"><ul><li>All 100 catalog parts ship measured datasheet pad geometry and canonical pin tables.</li><li><code>opencircuit-core::cam</code> emits native Excellon <strong><code>G85</code></strong> routed slots (<code>X..Y..G85X..Y..</code>).</li><li>KiCad <code>(drill oval w h)</code> round-trips cleanly and <code>audit_copper</code> verifies slot readback.</li></ul></div>
+      </div>
+    </div>
+        <h2 id="analytical-spice-accuracy-and-soak-fuzz-verification" data-plain="Analytical SPICE accuracy and soak/fuzz verification.">Analytical SPICE accuracy and soak/fuzz verification.</h2>
+        <p>A circuit simulator is only useful if you can trust its numbers when you change a resistor or a mixed-signal threshold. <code>v0.11.0</code> adds two permanent test suites wired into Cuttlefish CI:</p>
+        <ul><li><strong><code>spice_accuracy.rs</code></strong>: cross-checks DC Thevenin dividers, RC exponential step response (<code>1 - e^(-t/τ)</code>), AC Bode <code>-3 dB</code> corner &amp; <code>-20 dB/dec</code> slope, nonlinear Shockley diode KCL, and active <code>bridges[]</code> (<code>SchmittComparator</code> hysteresis + integer <code>sample_period_ns</code> + chained <code>DacDriver</code>).</li><li><strong><code>soak_fuzz.rs</code></strong>: routes and simulates a <strong>108-component stress board</strong> with zero shorts, hammers the YAML compiler with <strong>11 corrupt-input panic-safety fixtures</strong>, and runs a <strong>250-step undo/redo &amp; <code>sim_semantic_sha256</code> determinism fuzz</strong>.</li></ul>
+        <aside class="mdx-callout" data-type="spec">
+      <div class="mdx-callout-head">
+        <svg viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M3 2.5h7l3 3v8H3zM10 2.5v3h3M5.5 8.5h5M5.5 11h3.5" stroke="currentColor" stroke-width="1.5"/></svg>
+        <span class="mdx-callout-tag">Measured release benchmark</span>
+        <span>· cargo test --workspace (153/153 passing)</span>
+      </div>
+      <div class="mdx-callout-body"><p>Every accuracy check compares <code>opencircuit-sim</code> output directly against closed-form analytical equations within explicit millivolt and decibel tolerances.</p></div>
+      <div class="mdx-callout-foot"><strong>Limits:</strong> Physical fab-house bring-up of unmodified 2L/4L exports remains a required gate before v1.0.0 GA.</div>
+    </aside>
+        <h2 id="interactive-cad-parity-across-browser-studio-and-desktop" data-plain="Interactive CAD parity across Browser Studio and Desktop.">Interactive CAD parity across Browser Studio and Desktop.</h2>
+        <p>We also cleared nine major interactive workflow gaps between our design specification and both apps:</p>
+        <section class="mdx-steps" aria-label="What you can do interactively in v0.11.0">
+      <div class="mdx-steps-title">What you can do interactively in v0.11.0</div>
+      <ol><li>
+        <span class="mdx-step-num" aria-hidden="true">01</span>
+        <div class="mdx-step-body">
+          <h4>Measure waveforms with dual cursors (T1 / T2)</h4>
+          <p>Drop two vertical cursors on any live waveform in both Browser Studio (<code>web/dso.js</code>, plus Overlaid multi-channel lanes) and Native Desktop (<code>egui_plot</code>) to read exact <code>Δt</code>, frequency <code>f = 1/Δt</code>, and <code>ΔV</code>.</p>
+        </div>
+      </li>
+<li>
+        <span class="mdx-step-num" aria-hidden="true">02</span>
+        <div class="mdx-step-body">
+          <h4>Tune copper pour gap and thermal spokes</h4>
+          <p>Add, edit, or delete copper pours by net and layer (<code>Top</code>, <code>Inner 1</code>, <code>Inner 2</code>, <code>Bottom</code>), dial clearance gap (<code>0.15–2.0 mm</code>), and switch between <strong>Thermal spokes</strong> and <strong>Solid pour</strong> with live 3D, 2D, YAML, and Gerber updates.</p>
+        </div>
+      </li>
+<li>
+        <span class="mdx-step-num" aria-hidden="true">03</span>
+        <div class="mdx-step-body">
+          <h4>Edit parts lists (BOM) in place</h4>
+          <p>Change component values (<code>4.7k</code>, <code>100n</code>, <code>3.3V</code>) directly in the parts table and flip <code>DNP</code> / <code>Fit</code> per part—recalculating fitted BOM cost, simulation, and schematic overlays immediately.</p>
+        </div>
+      </li>
+<li>
+        <span class="mdx-step-num" aria-hidden="true">04</span>
+        <div class="mdx-step-body">
+          <h4>Draw 2D wires with bends &amp; pick up traces</h4>
+          <p>Click empty space while wiring to drop grid-snapped bends, assign a custom net name before finishing, and pick up any existing trace to drag vertices live, switch copper layers, lock copper, or rip up.</p>
+        </div>
+      </li>
+<li>
+        <span class="mdx-step-num" aria-hidden="true">05</span>
+        <div class="mdx-step-body">
+          <h4>Review agent edits, compare side-by-side &amp; drop files</h4>
+          <p>Stage live MCP agent edits behind an Accept / Reject / ECO bar, inspect Before vs Now boards side by side in the Compare modal, rebind single-key shortcuts in Settings, see named peers in collab rooms, and drop <code>.oc.yaml</code> / <code>.kicad_pcb</code> / <code>.kicad_sch</code> / <code>.PcbDoc</code> / <code>.subckt</code> files straight onto either app.</p>
+        </div>
+      </li></ol>
+    </section>
+        <h2 id="try-the-live-board-checker-right-here" data-plain="Try the live board checker right here.">Try the live board checker right here.</h2>
+        <section class="mdx-live-bench" aria-label="Live OpenCircuit v0.11.0 board &amp; rule check">
+      <div class="mdx-kicker">Live OpenCircuit v0.11.0 board &amp; rule check</div>
+      <div class="mdx-bench-host" data-bench-from="lamp"><p class="lead">Loading live opencircuit-spec-wasm engine…</p></div>
+    </section>
+        <aside class="mdx-takeaways" aria-label="Key takeaways">
+      <h2>Key takeaways.</h2>
+      <ul><li>All 100 catalog parts now carry measured datasheet pads, including Excellon <code>G85</code> routed slots for USB-C shield tabs.</li>
+<li>Both Browser Studio and Native Rust Desktop now support Dual-Cursor Scope, Copper Pour gap/spokes, inline editable BOMs, and drag-and-drop CAD opening.</li>
+<li>Install <code>v0.11.0</code> via one-line <code>install.sh</code> / <code>install.ps1</code>, native macOS <code>.dmg</code>, Linux <code>.tar.gz</code>, Windows <code>.zip</code>, Homebrew, or WinGet.</li></ul>
+    </aside>
+        <a class="mdx-gh-link" href="https://github.com/castlemilk/opencircuit/releases/tag/v0.11.0" target="_blank" rel="noopener noreferrer">
+      <svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0016 8c0-4.42-3.58-8-8-8z"/></svg>
+      <span>castlemilk/opencircuit — v0.11.0 binaries, SHA256SUMS &amp; release notes</span><span aria-hidden="true">↗</span>
+    </a>
+        <aside class="mdx-studio-cta">
+      <div class="mdx-studio-cta-copy"><b>Launch OpenCircuit v0.11.0.</b><span>Open the WebGPU Studio in your browser or grab the native macOS, Linux, or Windows build.</span></div>
+      <a class="btn small" href="../index.html">Open the studio</a>
+    </aside>
+      </article>
+      <aside class="post-toc" aria-label="On this page">
+        <div class="post-toc-title">On this page</div>
+        <ul>
+          <li><a href="#100-100-fab-ready-parts-and-excellon-g85-slots">100/100 fab-ready parts and Excellon G85 slots.</a></li>
+          <li><a href="#analytical-spice-accuracy-and-soak-fuzz-verification">Analytical SPICE accuracy and soak/fuzz verification.</a></li>
+          <li><a href="#interactive-cad-parity-across-browser-studio-and-desktop">Interactive CAD parity across Browser Studio and Desktop.</a></li>
+          <li><a href="#try-the-live-board-checker-right-here">Try the live board checker right here.</a></li>
+        </ul>
+        <div class="post-toc-cta">
+          <a class="btn small" href="../index.html">Open the studio</a>
+          <a class="btn small quiet" href="../studio.html">Download v0.11.0</a>
+        </div>
+      </aside>
+    </div>
+
+    <section class="post-related" aria-label="Keep reading">
+      <h2>Keep reading.</h2>
+      <div class="post-related-grid">
+        <a class="blog-card" href="./from-first-mna-step-to-v0-10-the-opencircuit-journey.html">
+          <div class="blog-card-media"><img src="../site/blog-media/cover-journey-mna.webp" alt="Air sensor circuit board rendered in OpenCircuit Thermal Vision mode on a near-black stage" width="1280" height="720" loading="lazy" decoding="async" /></div>
+          <div class="blog-meta"><span class="blog-cat">Journey</span><span>8 min read</span></div>
+          <h2>From the first MNA step to v0.10.0.</h2>
+          <p>How OpenCircuit grew from a single Rust matrix solver and bare WebGPU viewport into a cross-platform PCB studio with real KiCad 7 footprints, a clearance-aware maze router, multi-board systems, and 26 MCP tools.</p>
+          <div class="blog-card-foot"><span>Read article</span><span>→</span></div>
+        </a>
+        <a class="blog-card" href="./why-we-stopped-pretending-placeholder-pads-were-ready-to-order.html">
+          <div class="blog-card-media"><img src="../site/blog-media/cover-fabrication-pads.webp" alt="Six-channel sense and drive PCB in X-Ray Copper view showing bare pads, drill vias, and clearance-checked traces" width="1280" height="720" loading="lazy" decoding="async" /></div>
+          <div class="blog-meta"><span class="blog-cat">Fabrication</span><span>6 min read</span></div>
+          <h2>Why we stopped pretending placeholder pads were ready to order.</h2>
+          <p>How we replaced placeholder pads, naive routing, and unclipped pours with real KiCad 7 land patterns, a clearance-aware maze router, and net-by-net copper audits.</p>
+          <div class="blog-card-foot"><span>Read article</span><span>→</span></div>
+        </a>
+      </div>
+    </section>
+  </div>
+</main>
+<footer class="foot">
+  <div class="scene" aria-hidden="true"><canvas></canvas></div>
+  <div class="wrap">
+    <div><p class="big say">Close the circuit.</p><p>Free, open source and yours to change, under the MIT licence.</p><a class="btn" id="closer" href="../index.html">Open the studio</a></div>
+    <div class="cols">
+      <div><h3>Make</h3><ul><li><a href="../index.html">Browser studio</a></li><li><a href="../studio.html">Desktop app</a></li><li><a href="../components.html">Parts library</a></li></ul></div>
+      <div><h3>Connect</h3><ul><li><a href="../mcp.html">Agent tools</a></li><li><a href="../docs.html#sdks-gateway">Libraries</a></li><li><a href="../docs.html">REST and gRPC</a></li></ul></div>
+      <div><h3>Read</h3><ul><li><a href="../docs.html">Docs</a></li><li><a href="../spec.html">Spec</a></li><li><a href="../blog.html">Blog</a></li><li><a href="https://github.com/castlemilk/opencircuit/blob/main/CHANGELOG.md">Changelog</a></li></ul></div>
+      <div><h3>Take part</h3><ul><li><a href="https://github.com/castlemilk/opencircuit">GitHub</a></li><li><a href="https://github.com/castlemilk/opencircuit/issues">Issues</a></li><li><a href="https://github.com/castlemilk/opencircuit/tree/main/docs/backlog">Backlog</a></li></ul></div>
+    </div>
+    <p class="fine"><span>MIT licence</span><span>v0.11.0</span><span>Set in Hubot Sans and Martian Mono</span></p>
+  </div>
+  <div class="room"></div>
+</footer>
+<script src="../site/mdx.js" defer></script>
+<script src="../site/article-scroll.js" defer></script>
+<script type="module" src="../site/mdx-bench.js"></script>
+<script type="module" src="../site/chrome.js"></script>
+</body>
+</html>

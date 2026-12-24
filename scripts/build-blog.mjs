@@ -329,7 +329,7 @@ export function buildBlog() {
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Engineering Blog — Circuits as Code, Spec, Portability &amp; Design | OpenCircuit</title>
-  <meta name="description" content="Technical essays from the OpenCircuit team: why circuit boards should be written down, the journey to v0.10.0, three versioned schemas, 13-format portability, design tokens, and 26-tool MCP agents." />
+  <meta name="description" content="Engineering essays and PCB guides from OpenCircuit: v0.11.0 release notes, 4-layer copper pours, mixed-signal SPICE co-simulation, KiCad round-trips, hardware CI, and 26-tool MCP agents." />
   <meta name="keywords" content="OpenCircuit blog, circuits as code, open source EDA, Rust PCB engine, KiCad interchange, hardware design IR, MCP server PCB" />
   <meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1" />
   <meta name="theme-color" content="#060607" />

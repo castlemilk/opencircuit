@@ -7,14 +7,14 @@ category: "Guide"
 reading_time: "6 min read"
 summary: "Step-by-step tutorial: author an ESP32-C3 + BME280 4-layer board in opencircuit: v1 with RF antenna keepouts, Hardware TDD assertions, maze routing, and audited Gerber export."
 keywords: "ESP32 PCB design YAML, 4 layer PCB tutorial, RF antenna keepout DRC, BME280 schematic, circuits as code tutorial, OpenCircuit guide"
-cover: "cover-why-written-down.webp"
-cover_alt: "Four-layer circuit board rendered in OpenCircuit Studio PBR mode"
-cover_caption: "A complete 4-layer board with RF keepout, measured datasheet pads, and clearance-aware routing."
-cover_credit: "Rendered by opencircuit-engine (StudioPbr)"
+cover: "cover-esp32-sensor-board.webp"
+cover_alt: "Compact matte-black 4-layer ESP32-C3 and BME280 USB-C sensor PCB on dark obsidian bench"
+cover_caption: "A complete 4-layer ESP32 sensor board with RF keepout, measured datasheet pads, and clearance-aware routing."
+cover_credit: "OpenCircuit Studio Visual"
 related: "inside-the-opencircuit-spec-three-schemas-one-board,hardware-ci-mna-drc-copper-audits-and-eco-diffs"
 ---
 
-<PostBrief kind="guide" audience="Embedded engineers building Wi-Fi / BLE sensor boards" prerequisites="OpenCircuit v0.10.0 CLI or Browser Studio | Basic 3.3V power & I2C">
+<PostBrief kind="guide" audience="Embedded engineers building Wi-Fi / BLE sensor boards" prerequisites="OpenCircuit v0.11.0 CLI or Browser Studio | Basic 3.3V power & I2C">
 Go from an empty `.oc.yaml` file to a simulated, 4-layer routed, copper-audited ESP32-C3 + BME280 sensor board with real KiCad 7 land patterns, an RF antenna keepout zone, and factory CAM files.
 </PostBrief>
 

@@ -233,6 +233,7 @@ pub(crate) struct CopperItem {
     pub kind: ItemKind,
     pub layers: Vec<CopperLayer>,
     pub points: Vec<Vec2>,
+    pub bounds: (f64, f64, f64, f64),
     pub radius: f64,
     /// `points` go round a filled shape rather than along a line.
     pub filled: bool,
@@ -242,6 +243,17 @@ pub(crate) struct CopperItem {
     pub turn_deg: f64,
     /// Label of the pad this one is joined to inside its part.
     pub joined_inside: Option<String>,
+}
+
+fn points_bounds(points: &[Vec2]) -> (f64, f64, f64, f64) {
+    let (mut min_x, mut min_y, mut max_x, mut max_y) = (f64::INFINITY, f64::INFINITY, f64::NEG_INFINITY, f64::NEG_INFINITY);
+    for p in points {
+        min_x = min_x.min(p.x);
+        min_y = min_y.min(p.y);
+        max_x = max_x.max(p.x);
+        max_y = max_y.max(p.y);
+    }
+    (min_x, min_y, max_x, max_y)
 }
 
 impl CopperItem {
@@ -257,7 +269,15 @@ impl CopperItem {
 
     /// Whether `p` lies in the filled middle, which the segments only go round.
     fn core_contains(&self, p: Vec2) -> bool {
-        self.filled && crate::autorouter::point_in_polygon(p, &self.points)
+        if !self.filled
+            || p.x < self.bounds.0
+            || p.x > self.bounds.2
+            || p.y < self.bounds.1
+            || p.y > self.bounds.3
+        {
+            return false;
+        }
+        crate::autorouter::point_in_polygon(p, &self.points)
     }
 
     /// Distance from the copper's edge to `p`; negative inside.
@@ -297,6 +317,7 @@ pub(crate) fn copper_items(circuit: &Circuit) -> Vec<CopperItem> {
             continue;
         }
         let label = format!("trace {}", i + 1);
+        let bounds = points_bounds(&t.points_mm);
         items.push(CopperItem {
             net: own_net(&t.net_name, &label),
             label,
@@ -304,6 +325,7 @@ pub(crate) fn copper_items(circuit: &Circuit) -> Vec<CopperItem> {
             layers: vec![t.layer],
             at: t.points_mm[0],
             points: t.points_mm.clone(),
+            bounds,
             radius: exported_aperture_mm(t.width_mm) * 0.5,
             filled: false,
             turn_deg: 0.0,
@@ -313,6 +335,7 @@ pub(crate) fn copper_items(circuit: &Circuit) -> Vec<CopperItem> {
     for pad in board_pads(circuit) {
         let copper = pad.copper();
         let radius = if pad.is_round() { exported_aperture_mm(pad.size_mm.x) * 0.5 } else { copper.radius };
+        let bounds = points_bounds(&copper.core);
         items.push(CopperItem {
             net: own_net(&pad.net, &pad.label),
             kind: match pad.owner {
@@ -325,6 +348,7 @@ pub(crate) fn copper_items(circuit: &Circuit) -> Vec<CopperItem> {
             filled: copper.core.len() > 2,
             radius,
             points: copper.core,
+            bounds,
             at: pad.position_mm,
             turn_deg: pad.rotation_deg,
             joined_inside: pad.joined_inside,
@@ -338,6 +362,7 @@ pub(crate) fn copper_items(circuit: &Circuit) -> Vec<CopperItem> {
             kind: ItemKind::Via,
             layers: LAYERS.to_vec(),
             points: vec![v.position_mm],
+            bounds: (v.position_mm.x, v.position_mm.y, v.position_mm.x, v.position_mm.y),
             radius: exported_aperture_mm(v.outer_diameter_mm) * 0.5,
             filled: false,
             at: v.position_mm,
@@ -418,15 +443,15 @@ fn capsule(a: Vec2, b: Vec2, r: f64) -> Contour {
     let rr = r / (step * 0.5).cos();
     let dir = if a.dist(b) < 1e-9 { 0.0 } else { (b.y - a.y).atan2(b.x - a.x) };
     // Vertices sit half a step off the normals, which leaves a flat side exactly on each long edge.
-    let mut pts = Vec::with_capacity(n + 2);
+    let mut c: Contour = Vec::with_capacity(n);
     let start = dir - std::f64::consts::FRAC_PI_2;
     for (centre, turn) in [(b, 0), (a, n / 2)] {
         for k in 0..n / 2 {
             let ang = start + step * (turn + k) as f64 + step * 0.5;
-            pts.push(Vec2::new(centre.x + rr * ang.cos(), centre.y + rr * ang.sin()));
+            c.push(grid(Vec2::new(centre.x + rr * ang.cos(), centre.y + rr * ang.sin())));
         }
     }
-    ccw(&pts)
+    c
 }
 
 fn stroke_cuts(points: &[Vec2], r: f64, closed: bool, out: &mut Vec<Contour>) {
@@ -491,14 +516,23 @@ fn to_polygons(shapes: &Shapes) -> Vec<PourPolygon> {
         .collect()
 }
 
-fn point_segment(p: Vec2, a: Vec2, b: Vec2) -> f64 {
+#[inline]
+fn point_segment_sq(p: Vec2, a: Vec2, b: Vec2) -> f64 {
     let (dx, dy) = (b.x - a.x, b.y - a.y);
     let len2 = dx * dx + dy * dy;
     if len2 < 1e-18 {
-        return p.dist(a);
+        let ex = p.x - a.x;
+        let ey = p.y - a.y;
+        return ex * ex + ey * ey;
     }
     let t = (((p.x - a.x) * dx + (p.y - a.y) * dy) / len2).clamp(0.0, 1.0);
-    p.dist(Vec2::new(a.x + t * dx, a.y + t * dy))
+    let ex = p.x - (a.x + t * dx);
+    let ey = p.y - (a.y + t * dy);
+    ex * ex + ey * ey
+}
+
+fn point_segment(p: Vec2, a: Vec2, b: Vec2) -> f64 {
+    point_segment_sq(p, a, b).sqrt()
 }
 
 /// Shortest distance between two segments, and a point near where it occurs.
@@ -510,15 +544,24 @@ fn segment_segment(a: Vec2, b: Vec2, c: Vec2, d: Vec2) -> (f64, Vec2) {
         let t = d1 / (d1 - d2);
         return (0.0, Vec2::new(c.x + (d.x - c.x) * t, c.y + (d.y - c.y) * t));
     }
-    [
-        (point_segment(a, c, d), a),
-        (point_segment(b, c, d), b),
-        (point_segment(c, a, b), c),
-        (point_segment(d, a, b), d),
-    ]
-    .into_iter()
-    .min_by(|x, y| x.0.total_cmp(&y.0))
-    .unwrap_or((f64::INFINITY, a))
+    let mut best_sq = point_segment_sq(a, c, d);
+    let mut best_pt = a;
+    let s1 = point_segment_sq(b, c, d);
+    if s1 < best_sq {
+        best_sq = s1;
+        best_pt = b;
+    }
+    let s2 = point_segment_sq(c, a, b);
+    if s2 < best_sq {
+        best_sq = s2;
+        best_pt = c;
+    }
+    let s3 = point_segment_sq(d, a, b);
+    if s3 < best_sq {
+        best_sq = s3;
+        best_pt = d;
+    }
+    (best_sq.sqrt(), best_pt)
 }
 
 impl Rounded {
@@ -548,16 +591,74 @@ fn item_to_polygon(item: &CopperItem, poly: &PourPolygon) -> f64 {
     if item.points.iter().any(|&p| poly.contains(p)) {
         return -item.radius;
     }
+    let (ix0, iy0, ix1, iy1) = item.bounds;
     let mut best = f64::INFINITY;
     for (a, b) in poly.edges() {
         if item.core_contains(a) {
             return -item.radius;
+        }
+        if best.is_finite()
+            && (a.x.max(b.x) < ix0 - best
+                || a.x.min(b.x) > ix1 + best
+                || a.y.max(b.y) < iy0 - best
+                || a.y.min(b.y) > iy1 + best)
+        {
+            continue;
         }
         for (c, d) in item.segments() {
             best = best.min(segment_segment(a, b, c, d).0);
         }
     }
     best - item.radius
+}
+
+/// Fast threshold check equivalent to `item_to_polygon(item, poly) <= max_gap`.
+fn item_within_polygon(
+    item: &CopperItem,
+    poly: &PourPolygon,
+    idx: &EdgeIndex,
+    poly_bounds: (f64, f64, f64, f64),
+    max_gap: f64,
+) -> bool {
+    let m = item.radius + max_gap;
+    if m < 0.0 {
+        return false;
+    }
+    let (ix0, iy0, ix1, iy1) = item.bounds;
+    if ix1 + m < poly_bounds.0
+        || poly_bounds.2 + m < ix0
+        || iy1 + m < poly_bounds.1
+        || poly_bounds.3 + m < iy0
+    {
+        return false;
+    }
+    if item.points.iter().any(|&p| {
+        p.x >= poly_bounds.0
+            && p.x <= poly_bounds.2
+            && p.y >= poly_bounds.1
+            && p.y <= poly_bounds.3
+            && idx.contains(p)
+    }) {
+        return true;
+    }
+    for (a, b) in poly.edges() {
+        if a.x.max(b.x) < ix0 - m
+            || a.x.min(b.x) > ix1 + m
+            || a.y.max(b.y) < iy0 - m
+            || a.y.min(b.y) > iy1 + m
+        {
+            continue;
+        }
+        if item.core_contains(a) {
+            return true;
+        }
+        for (c, d) in item.segments() {
+            if segment_segment(a, b, c, d).0 <= m {
+                return true;
+            }
+        }
+    }
+    false
 }
 
 // ---------------------------------------------------------------------------------------------------------
@@ -822,7 +923,11 @@ fn resolve_zone(
     //    visible, and let the audit report it as floating.
     let (joined, islands): (Vec<PourPolygon>, Vec<PourPolygon>) = to_polygons(&copper)
         .into_iter()
-        .partition(|poly| own.iter().any(|i| item_to_polygon(i, poly) <= -MIN_JOIN_MM));
+        .partition(|poly| {
+            let pb = poly.bounds();
+            let idx = EdgeIndex::new(std::slice::from_ref(poly));
+            own.iter().any(|i| item_within_polygon(i, poly, &idx, pb, -MIN_JOIN_MM))
+        });
     result.connected = !joined.is_empty();
     if result.connected {
         result.removed_islands = islands.len();
@@ -1021,7 +1126,12 @@ pub fn audit_resolved_copper(circuit: &Circuit, resolved: &ResolvedCopper) -> Co
         });
         // Copper wholly inside the filled middle of a pad touches no side of it.
         for (i, pad) in items.iter().enumerate().filter(|(_, i)| i.filled && i.on(layer)) {
+            let (px0, py0, px1, py1) = pad.bounds;
             for (j, item) in items.iter().enumerate().filter(|(j, o)| *j != i && o.on(layer)) {
+                let (ix0, iy0, ix1, iy1) = item.bounds;
+                if ix1 < px0 || px1 < ix0 || iy1 < py0 || py1 < iy0 {
+                    continue;
+                }
                 if let Some(&p) = item.points.iter().find(|&&p| pad.core_contains(p)) {
                     near.insert((i.min(j), i.max(j)), Near { gap: -pad.radius - item.radius, at: p });
                 }
@@ -1030,10 +1140,12 @@ pub fn audit_resolved_copper(circuit: &Circuit, resolved: &ResolvedCopper) -> Co
         // An item wholly inside pour copper touches no edge of it.
         for &p in &polys {
             let Some(poly) = pieces[p].poly else { continue };
+            let pb = poly.bounds();
             let idx = EdgeIndex::new(std::slice::from_ref(poly));
             for (i, item) in items.iter().enumerate().filter(|(_, i)| i.on(layer)) {
-                if idx.contains(item.points[0]) {
-                    near.insert((i, p), Near { gap: -item.radius, at: item.points[0] });
+                let pt = item.points[0];
+                if pt.x >= pb.0 && pt.x <= pb.2 && pt.y >= pb.1 && pt.y <= pb.3 && idx.contains(pt) {
+                    near.insert((i, p), Near { gap: -item.radius, at: pt });
                 }
             }
         }
@@ -1139,6 +1251,7 @@ pub fn audit_resolved_copper(circuit: &Circuit, resolved: &ResolvedCopper) -> Co
             kind: ItemKind::Pad,
             layers: Vec::new(),
             points: vec![hole.position_mm],
+            bounds: (hole.position_mm.x, hole.position_mm.y, hole.position_mm.x, hole.position_mm.y),
             radius: drill_r,
             filled: false,
             at: hole.position_mm,
@@ -1302,14 +1415,75 @@ fn hole_faults(circuit: &Circuit) -> Vec<(Option<Vec2>, String)> {
 
 /// Calls `f` for every pair of segments whose copper could be within `reach` of each other.
 fn for_each_close_pair(segs: &[(usize, Vec2, Vec2, f64)], reach: f64, mut f: impl FnMut(usize, usize)) {
+    if segs.len() < 2 {
+        return;
+    }
     const CELL_MM: f64 = 1.0;
     let cell = |v: f64| (v / CELL_MM).floor() as i32;
-    let mut cells: HashMap<(i32, i32), Vec<u32>> = HashMap::new();
     let mut boxes = Vec::with_capacity(segs.len());
-    for (k, &(_, a, b, r)) in segs.iter().enumerate() {
+    let (mut cx_min, mut cy_min) = (i32::MAX, i32::MAX);
+    let (mut cx_max, mut cy_max) = (i32::MIN, i32::MIN);
+    for &(_, a, b, r) in segs {
         let m = r + reach * 0.5 + 1e-6;
         let bx = (a.x.min(b.x) - m, a.y.min(b.y) - m, a.x.max(b.x) + m, a.y.max(b.y) + m);
+        cx_min = cx_min.min(cell(bx.0));
+        cx_max = cx_max.max(cell(bx.2));
+        cy_min = cy_min.min(cell(bx.1));
+        cy_max = cy_max.max(cell(bx.3));
         boxes.push(bx);
+    }
+
+    let nx = (cx_max as i64 - cx_min as i64 + 1) as usize;
+    let ny = (cy_max as i64 - cy_min as i64 + 1) as usize;
+    let use_grid = nx.checked_mul(ny).is_some_and(|n| n <= 250_000);
+
+    if use_grid {
+        let mut grid: Vec<Vec<u32>> = vec![Vec::new(); nx * ny];
+        for (k, &bx) in boxes.iter().enumerate() {
+            let x0 = (cell(bx.0) - cx_min) as usize;
+            let x1 = (cell(bx.2) - cx_min) as usize;
+            let y0 = (cell(bx.1) - cy_min) as usize;
+            let y1 = (cell(bx.3) - cy_min) as usize;
+            for ix in x0..=x1 {
+                let col = ix * ny;
+                for iy in y0..=y1 {
+                    grid[col + iy].push(k as u32);
+                }
+            }
+        }
+        for ix in 0..nx {
+            let cx = cx_min + ix as i32;
+            let col = ix * ny;
+            for iy in 0..ny {
+                let list = &grid[col + iy];
+                if list.len() < 2 {
+                    continue;
+                }
+                let cy = cy_min + iy as i32;
+                for (n, &s) in list.iter().enumerate() {
+                    let sb = boxes[s as usize];
+                    let sp = segs[s as usize].0;
+                    for &t in &list[n + 1..] {
+                        if sp == segs[t as usize].0 {
+                            continue;
+                        }
+                        let tb = boxes[t as usize];
+                        if sb.0 > tb.2 || tb.0 > sb.2 || sb.1 > tb.3 || tb.1 > sb.3 {
+                            continue;
+                        }
+                        // Report each pair once, from the cell that holds the corner of their overlap.
+                        if cell(sb.0.max(tb.0)) == cx && cell(sb.1.max(tb.1)) == cy {
+                            f(s as usize, t as usize);
+                        }
+                    }
+                }
+            }
+        }
+        return;
+    }
+
+    let mut cells: HashMap<(i32, i32), Vec<u32>> = HashMap::new();
+    for (k, &bx) in boxes.iter().enumerate() {
         for cx in cell(bx.0)..=cell(bx.2) {
             for cy in cell(bx.1)..=cell(bx.3) {
                 cells.entry((cx, cy)).or_default().push(k as u32);

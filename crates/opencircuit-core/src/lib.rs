@@ -105,7 +105,7 @@ pub use perf::{
     format_benchmark_markdown, run_bench, BenchDiffEntry, BenchEntry, BenchSuiteReport,
     FrameSample, PerfAnomaly, PerfProfiler, PerfSnapshot, TraceEvent,
 };
-pub use presets::{list_presets, load_preset, PresetMetadata};
+pub use presets::{list_presets, load_preset, load_preset_unrouted, PresetMetadata};
 pub use routing::{
     apply_length_tuning_trombone, coupled_microstrip_zdiff, route_differential_pair,
     shove_clear_trace_obstacles, total_net_length_mm, DiffPairReport, LengthTuneReport,

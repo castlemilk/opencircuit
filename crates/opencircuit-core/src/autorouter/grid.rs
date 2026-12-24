@@ -14,7 +14,7 @@
 
 use super::lead_out::lead_out;
 use crate::model::Vec2;
-use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
+use std::collections::{BTreeMap, HashMap, VecDeque};
 
 pub(super) const MAX_LAYERS: usize = 4;
 /// Slack under which two measurements count as equal (0.1 µm).
@@ -482,6 +482,10 @@ struct Path {
     /// Exact pad centres at each end, when that end lands on a pad.
     ends: [Option<Vec2>; 2],
     style: Style,
+    /// Cached simplified track geometry + vias for this path.
+    geo: Geometry,
+    /// Cached bounding box `(min_x, min_y, max_x, max_y)` of `geo`.
+    aabb: (f64, f64, f64, f64),
 }
 
 struct NetState {
@@ -767,7 +771,7 @@ impl<'a> Router<'a> {
         paths
             .iter()
             .map(|p| {
-                let (tracks, vias) = self.geometry(p);
+                let (tracks, vias) = &p.geo;
                 tracks.iter().map(|(_, pts)| pts.windows(2).map(|w| w[0].dist(w[1])).sum::<f64>() + 0.2 * pts.len() as f64).sum::<f64>()
                     + 3.0 * vias.len() as f64
             })
@@ -937,8 +941,7 @@ impl<'a> Router<'a> {
         }
         for (n, net) in self.nets.iter().enumerate() {
             for p in &net.paths {
-                let geo = path_geometry(&self.grid, self.cells, self.pb.manhattan, p);
-                stamp_path(&self.grid, self.cells, self.pb.layer_count, &mut map, &geo, p.style, self.pb.nets[n].styles[0].clearance, 1);
+                stamp_path(&self.grid, self.cells, self.pb.layer_count, &mut map, &p.geo, p.style, self.pb.nets[n].styles[0].clearance, 1);
             }
         }
         self.classes.push(map);
@@ -946,10 +949,9 @@ impl<'a> Router<'a> {
     }
 
     fn occupy(&mut self, n: usize, p: &Path, delta: i32) {
-        let geo = path_geometry(&self.grid, self.cells, self.pb.manhattan, p);
         let clearance = self.pb.nets[n].styles[0].clearance;
         for map in &mut self.classes {
-            stamp_path(&self.grid, self.cells, self.pb.layer_count, map, &geo, p.style, clearance, delta);
+            stamp_path(&self.grid, self.cells, self.pb.layer_count, map, &p.geo, p.style, clearance, delta);
         }
     }
 
@@ -970,11 +972,10 @@ impl<'a> Router<'a> {
     }
 
     fn toggle_path(&mut self, n: usize, class: usize, p: &Path, delta: i32) {
-        let geo = self.geometry(p);
         let map = &mut self.classes[class];
         let (grid, style) = (&self.grid, map.style);
-        stamp_path(grid, self.cells, self.pb.layer_count, map, &geo, p.style, self.pb.nets[n].styles[0].clearance, delta);
-        for &c in &geo.1 {
+        stamp_path(grid, self.cells, self.pb.layer_count, map, &p.geo, p.style, self.pb.nets[n].styles[0].clearance, delta);
+        for &c in &p.geo.1 {
             // Vias of one net may not overlap each other either.
             let reach = (style.via_outer * 0.5).max(style.via_drill * 0.5 + HOLE_TO_HOLE_MM);
             let disc = Shape::Disc { c, r: p.style.via_outer * 0.5 };
@@ -1110,7 +1111,7 @@ impl<'a> Router<'a> {
         let (src, dst) = (cl.find(link.0), cl.find(link.1));
         let mut seeds: Vec<(u32, u32)> = Vec::new();
         let mut goals: Vec<u32> = Vec::new();
-        let mut own_vias: HashSet<usize> = HashSet::new();
+        let mut own_vias: Vec<usize> = Vec::new();
         for i in 0..terms.len() {
             let c = cl.find(i);
             if c == src {
@@ -1127,7 +1128,14 @@ impl<'a> Router<'a> {
             } else if c == dst || any_target {
                 goals.extend(&touch);
             }
-            own_vias.extend(p.nodes.windows(2).filter(|w| w[0] as usize / cells != w[1] as usize / cells).map(|w| w[0] as usize % cells));
+            for w in p.nodes.windows(2) {
+                if w[0] as usize / cells != w[1] as usize / cells {
+                    let vc = w[0] as usize % cells;
+                    if !own_vias.contains(&vc) {
+                        own_vias.push(vc);
+                    }
+                }
+            }
         }
 
         let map = &self.classes[class];
@@ -1149,7 +1157,8 @@ impl<'a> Router<'a> {
         let manhattan = pb.manhattan;
         self.field.spread(manhattan);
         let field = &self.field;
-        let bound = |cell: usize| BOUND_WEIGHT * field.bound(cell % nx, cell / nx);
+        let bound_xy = |x: usize, y: usize| BOUND_WEIGHT * field.bound(x, y);
+        let bound = |cell: usize| bound_xy(cell % nx, cell / nx);
 
         let clear_len = self.buckets.len().min(self.last_max_bucket + 1);
         for b in &mut self.buckets[..clear_len] {
@@ -1251,16 +1260,17 @@ impl<'a> Router<'a> {
                 let seen = &mut self.visit[to];
                 if seen.mark >> 8 != round || c < seen.cost {
                     *seen = Visit { cost: c, mark: round << 8 | d as u32 };
-                    push(&mut self.buckets, &mut max_bucket, i, c, bound(tcell), to as u32);
+                    push(&mut self.buckets, &mut max_bucket, i, c, bound_xy(tx as usize, ty as usize), to as u32);
                 }
             }
             if came >= VIA_FROM && came != START {
                 continue; // one via already spans every layer
             }
-            let reuse = own_vias.contains(&cell);
+            let reuse = !own_vias.is_empty() && own_vias.contains(&cell);
             if !reuse && map.via[cell].blocks(lift) {
                 continue;
             }
+            let via_h = bound_xy(x as usize, y as usize);
             for l in 0..layers {
                 let to = l * cells + cell;
                 if l == layer || map.track[to].blocks(lift) {
@@ -1273,7 +1283,7 @@ impl<'a> Router<'a> {
                 let seen = &mut self.visit[to];
                 if seen.mark >> 8 != round || c < seen.cost {
                     *seen = Visit { cost: c, mark: round << 8 | (VIA_FROM + layer as u8) as u32 };
-                    push(&mut self.buckets, &mut max_bucket, i, c, bound(cell), to as u32);
+                    push(&mut self.buckets, &mut max_bucket, i, c, via_h, to as u32);
                 }
             }
         }
@@ -1307,31 +1317,32 @@ impl<'a> Router<'a> {
             let pad = (0..self.pb.nets[n].terminals.len()).find(|&i| self.legal_nodes(n, class, i).iter().any(|&(x, _)| x == node));
             ends[end] = pad.map(|i| self.pb.nets[n].terminals[i].pos);
         }
-        Path { nodes, ends, style: self.classes[class].style }
-    }
-
-    fn geometry(&self, p: &Path) -> Geometry {
-        path_geometry(&self.grid, self.cells, self.pb.manhattan, p)
+        let geo = path_geometry(&self.grid, self.cells, self.pb.manhattan, &nodes, ends);
+        let aabb = geo_aabb(&geo);
+        Path { nodes, ends, style: self.classes[class].style, geo, aabb }
     }
 
     /// Lifts every path of another net that the new path of `n` would crowd.
     fn lift_conflicts(&mut self, n: usize, path: &Path) -> Vec<usize> {
-        let new = self.geometry(path);
         let clear_n = self.pb.nets[n].styles[0].clearance;
         let mut victims = Vec::new();
         for m in 0..self.nets.len() {
-            if m == n {
+            if m == n || self.nets[m].paths.is_empty() {
                 continue;
             }
             let gap = clear_n.max(self.pb.nets[m].styles[0].clearance);
+            let any_hit = self.nets[m]
+                .paths
+                .iter()
+                .any(|p| crowds(&path.geo, path.aabb, path.style, &p.geo, p.aabb, p.style, gap));
+            if !any_hit {
+                continue;
+            }
             let hit: Vec<bool> = self.nets[m]
                 .paths
                 .iter()
-                .map(|p| crowds(&new, path.style, &self.geometry(p), p.style, gap))
+                .map(|p| crowds(&path.geo, path.aabb, path.style, &p.geo, p.aabb, p.style, gap))
                 .collect();
-            if !hit.contains(&true) {
-                continue;
-            }
             victims.push(m);
             let old = std::mem::take(&mut self.nets[m].paths);
             for (p, hit) in old.into_iter().zip(hit) {
@@ -1395,14 +1406,17 @@ impl<'a> Router<'a> {
             self.occupy(n, &old, -1);
             if let (Some(a), Some(b)) = (a, b) {
                 if b > a {
-                    let mut cut = old.clone();
-                    cut.nodes = old.nodes[a..=b].to_vec();
+                    let cut_nodes = old.nodes[a..=b].to_vec();
+                    let mut cut_ends = old.ends;
                     if a > 0 {
-                        cut.ends[0] = None;
+                        cut_ends[0] = None;
                     }
                     if b + 1 < old.nodes.len() {
-                        cut.ends[1] = None;
+                        cut_ends[1] = None;
                     }
+                    let geo = path_geometry(&self.grid, self.cells, self.pb.manhattan, &cut_nodes, cut_ends);
+                    let aabb = geo_aabb(&geo);
+                    let cut = Path { nodes: cut_nodes, ends: cut_ends, style: old.style, geo, aabb };
                     self.occupy(n, &cut, 1);
                     self.nets[n].paths.insert(k, cut);
                 }
@@ -1417,7 +1431,7 @@ impl<'a> Router<'a> {
         for i in 0..self.pb.nets[n].terminals.len() {
             let t = &self.pb.nets[n].terminals[i];
             let near = t.radius + style.via_outer * 0.5 + 0.05;
-            let already = self.nets[n].paths.iter().any(|p| self.geometry(p).1.iter().any(|v| v.dist(t.pos) < near + 1.5));
+            let already = self.nets[n].paths.iter().any(|p| p.geo.1.iter().any(|v| v.dist(t.pos) < near + 1.5));
             if already || self.pb.layer_count < 2 {
                 continue;
             }
@@ -1510,11 +1524,11 @@ impl<'a> Router<'a> {
         for (n, net) in self.nets.iter().enumerate() {
             let mut placed: BTreeMap<(i64, i64), usize> = BTreeMap::new();
             for p in &net.paths {
-                let (tracks, vias) = self.geometry(p);
+                let (tracks, vias) = &p.geo;
                 for (layer, points) in tracks {
-                    out.tracks.push(RoutedTrack { net: n, layer, width: p.style.width, points });
+                    out.tracks.push(RoutedTrack { net: n, layer: *layer, width: p.style.width, points: points.clone() });
                 }
-                for v in vias {
+                for &v in vias {
                     let key = ((v.x * 1e4).round() as i64, (v.y * 1e4).round() as i64);
                     match placed.get(&key) {
                         Some(&i) => {
@@ -1562,37 +1576,37 @@ pub(super) fn track_gap(shape: &Shape, a: Vec2, b: Vec2) -> f64 {
 }
 
 /// Turns grid nodes into straight runs per layer, plus the vias between them.
-fn path_geometry(grid: &Grid, cells: usize, manhattan: bool, p: &Path) -> Geometry {
+fn path_geometry(grid: &Grid, cells: usize, manhattan: bool, nodes: &[u32], ends: [Option<Vec2>; 2]) -> Geometry {
     let mut tracks: Vec<(usize, Vec<Vec2>)> = Vec::new();
     let mut vias = Vec::new();
     let mut i = 0;
-    while i < p.nodes.len() {
-        let layer = p.nodes[i] as usize / cells;
+    while i < nodes.len() {
+        let layer = nodes[i] as usize / cells;
         let mut j = i;
-        while j + 1 < p.nodes.len() && p.nodes[j + 1] as usize / cells == layer {
+        while j + 1 < nodes.len() && nodes[j + 1] as usize / cells == layer {
             j += 1;
         }
         let mut pts: Vec<Vec2> = Vec::new();
         if i == 0 {
-            if let Some(e) = p.ends[0] {
-                pts.extend(last_hop(grid.pos(p.nodes[0] as usize % cells), e, manhattan).into_iter().skip(1).rev());
+            if let Some(e) = ends[0] {
+                pts.extend(last_hop(grid.pos(nodes[0] as usize % cells), e, manhattan).into_iter().skip(1).rev());
             }
         }
         for k in i..=j {
             let straight = k > i && k < j && {
-                let step = |a: usize, b: usize| p.nodes[b] as i64 - p.nodes[a] as i64;
+                let step = |a: usize, b: usize| nodes[b] as i64 - nodes[a] as i64;
                 step(k - 1, k) == step(k, k + 1)
             };
             if !straight {
-                pts.push(grid.pos(p.nodes[k] as usize % cells));
+                pts.push(grid.pos(nodes[k] as usize % cells));
             }
         }
-        if j + 1 == p.nodes.len() {
-            if let Some(e) = p.ends[1] {
-                pts.extend(last_hop(grid.pos(p.nodes[j] as usize % cells), e, manhattan).into_iter().skip(1));
+        if j + 1 == nodes.len() {
+            if let Some(e) = ends[1] {
+                pts.extend(last_hop(grid.pos(nodes[j] as usize % cells), e, manhattan).into_iter().skip(1));
             }
         } else {
-            vias.push(grid.pos(p.nodes[j] as usize % cells));
+            vias.push(grid.pos(nodes[j] as usize % cells));
         }
         pts.dedup_by(|a, b| a.dist(*b) < 1e-9);
         if pts.len() >= 2 {
@@ -1612,14 +1626,14 @@ fn stamp_obstacle(grid: &Grid, cells: usize, layers: usize, map: &mut ClassMap, 
         let base = active_mask.trailing_zeros() as usize * cells;
         grid.each_cell(&o.shape, reach, &mut |c| bump(&mut map.track[base + c].hard, delta));
     } else if active_mask != 0 {
-        let mut hit: Vec<usize> = Vec::new();
-        grid.each_cell(&o.shape, reach, &mut |c| hit.push(c));
-        for l in (0..layers).filter(|l| active_mask >> l & 1 == 1) {
-            let base = l * cells;
-            for &c in &hit {
-                bump(&mut map.track[base + c].hard, delta);
+        grid.each_cell(&o.shape, reach, &mut |c| {
+            let mut m = active_mask;
+            while m != 0 {
+                let l = m.trailing_zeros() as usize;
+                m &= m - 1;
+                bump(&mut map.track[l * cells + c].hard, delta);
             }
-        }
+        });
     }
     grid.each_cell(&o.shape, map.style.via_outer * 0.5 + gap, &mut |c| bump(&mut map.via[c].hard, delta));
 }
@@ -1631,9 +1645,10 @@ fn stamp_path(grid: &Grid, cells: usize, layers: usize, map: &mut ClassMap, geo:
     let r = style.width * 0.5;
     let reach = grid.guard(r + new_r + gap) - r;
     for (layer, pts) in &geo.0 {
+        let base = layer * cells;
         for s in pts.windows(2) {
             let shape = Shape::Track { a: s[0], b: s[1], r };
-            grid.each_cell(&shape, reach, &mut |c| bump(&mut map.track[layer * cells + c].soft, delta));
+            grid.each_cell(&shape, reach, &mut |c| bump(&mut map.track[base + c].soft, delta));
             grid.each_cell(&shape, new_via + gap, &mut |c| bump(&mut map.via[c].soft, delta));
         }
     }
@@ -1641,14 +1656,12 @@ fn stamp_path(grid: &Grid, cells: usize, layers: usize, map: &mut ClassMap, geo:
     for &c in &geo.1 {
         let disc = Shape::Disc { c, r: vr };
         let reach = grid.guard(vr + new_r + gap) - vr;
-        let mut hit: Vec<usize> = Vec::new();
-        grid.each_cell(&disc, reach, &mut |c| hit.push(c));
-        for l in 0..layers {
-            for &c in &hit {
-                bump(&mut map.track[l * cells + c].soft, delta);
+        grid.each_cell(&disc, reach, &mut |cell| {
+            for l in 0..layers {
+                bump(&mut map.track[l * cells + cell].soft, delta);
             }
-        }
-        grid.each_cell(&disc, new_via + gap, &mut |c| bump(&mut map.via[c].soft, delta));
+        });
+        grid.each_cell(&disc, new_via + gap, &mut |cell| bump(&mut map.via[cell].soft, delta));
     }
 }
 
@@ -1671,11 +1684,17 @@ fn geo_aabb(g: &Geometry) -> (f64, f64, f64, f64) {
     (min_x, min_y, max_x, max_y)
 }
 
-fn crowds(a: &Geometry, sa: Style, b: &Geometry, sb: Style, gap: f64) -> bool {
+fn crowds(
+    a: &Geometry,
+    (ax0, ay0, ax1, ay1): (f64, f64, f64, f64),
+    sa: Style,
+    b: &Geometry,
+    (bx0, by0, bx1, by1): (f64, f64, f64, f64),
+    sb: Style,
+    gap: f64,
+) -> bool {
     let (wa, wb, va, vb) = (sa.width * 0.5, sb.width * 0.5, sa.via_outer * 0.5, sb.via_outer * 0.5);
     let pad = wa.max(va) + wb.max(vb) + gap;
-    let (ax0, ay0, ax1, ay1) = geo_aabb(a);
-    let (bx0, by0, bx1, by1) = geo_aabb(b);
     if ax1 + pad < bx0 || bx1 + pad < ax0 || ay1 + pad < by0 || by1 + pad < ay0 {
         return false;
     }

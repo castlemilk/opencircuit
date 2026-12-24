@@ -26,21 +26,9 @@ pub struct McpServer {
 
 impl McpServer {
     pub fn new() -> Self {
-        let mut circuits = BTreeMap::new();
-        for preset in core::list_presets() {
-            if let Some(mut c) = core::load_preset(preset.id) {
-                c.id = preset.id.to_string();
-                circuits.insert(c.id.clone(), c);
-            }
-        }
-        let active_circuit_id = circuits
-            .contains_key("mosfet_led_driver")
-            .then(|| "mosfet_led_driver".to_string())
-            .or_else(|| circuits.keys().next().cloned())
-            .unwrap_or_default();
         Self {
-            circuits,
-            active_circuit_id,
+            circuits: BTreeMap::new(),
+            active_circuit_id: "mosfet_led_driver".to_string(),
             sim_config: core::SimulationConfig::default(),
         }
     }
@@ -150,14 +138,15 @@ impl McpServer {
         })
     }
 
-    fn resolve_circuit_id(&self, args: &Value) -> Result<String, String> {
+    fn resolve_circuit_id(&mut self, args: &Value) -> Result<String, String> {
         let id = args
             .get("circuit_id")
             .and_then(Value::as_str)
             .filter(|s| !s.is_empty())
-            .unwrap_or(&self.active_circuit_id);
-        if self.circuits.contains_key(id) {
-            return Ok(id.to_string());
+            .unwrap_or(&self.active_circuit_id)
+            .to_string();
+        if self.circuits.contains_key(&id) {
+            return Ok(id);
         }
         let norm = id.replace('-', "_");
         if self.circuits.contains_key(&norm) {
@@ -167,9 +156,22 @@ impl McpServer {
         if self.circuits.contains_key(&hyphen) {
             return Ok(hyphen);
         }
+        for candidate in [&id, &norm] {
+            if let Some(mut c) = core::load_preset(candidate) {
+                c.id = candidate.clone();
+                self.circuits.insert(c.id.clone(), c);
+                return Ok(candidate.clone());
+            }
+        }
+        let mut available: Vec<String> = self.circuits.keys().cloned().collect();
+        for p in core::list_presets() {
+            if !self.circuits.contains_key(p.id) {
+                available.push(p.id.to_string());
+            }
+        }
         Err(format!(
             "Circuit '{id}' not found in MCP workspace. Available: {:?}",
-            self.circuits.keys().collect::<Vec<_>>()
+            available
         ))
     }
 
@@ -1282,7 +1284,7 @@ impl McpServer {
                 Ok(val)
             }
             "diff_circuits" => {
-                let resolve_rev = |yaml_key: &str, preset_key: &str, cid_key: &str, allow_active: bool| -> Result<core::Circuit, String> {
+                let mut resolve_rev = |yaml_key: &str, preset_key: &str, cid_key: &str, allow_active: bool| -> Result<core::Circuit, String> {
                     if let Some(src) = args.get(yaml_key).and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty()) {
                         let c = if src.starts_with("(kicad_sch") {
                             core::import_kicad_sch(src)?
@@ -1375,6 +1377,16 @@ impl McpServer {
                 "mimeType": "text/yaml"
             }));
         }
+        for p in core::list_presets() {
+            if !self.circuits.contains_key(p.id) {
+                res.push(json!({
+                    "uri": format!("opencircuit://workspace/{}/yaml", p.id),
+                    "name": format!("{} (YAML)", p.name),
+                    "description": format!("Declarative OpenCircuit YAML for '{}'", p.id),
+                    "mimeType": "text/yaml"
+                }));
+            }
+        }
         res
     }
 
@@ -1419,6 +1431,12 @@ impl McpServer {
             if let Some(cid) = rest.strip_suffix("/yaml") {
                 if let Some(c) = self.circuits.get(cid) {
                     let yaml = core::export_yaml(c).map_err(|e| (-32603, e.to_string()))?;
+                    return Ok(json!({
+                        "contents": [{ "uri": uri, "mimeType": "text/yaml", "text": yaml }]
+                    }));
+                }
+                if let Some(c) = core::load_preset(cid) {
+                    let yaml = core::export_yaml(&c).map_err(|e| (-32603, e.to_string()))?;
                     return Ok(json!({
                         "contents": [{ "uri": uri, "mimeType": "text/yaml", "text": yaml }]
                     }));

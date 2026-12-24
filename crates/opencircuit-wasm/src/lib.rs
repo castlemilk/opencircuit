@@ -280,7 +280,7 @@ mod browser {
             let list: Vec<PresetDto> = list_presets()
                 .into_iter()
                 .filter_map(|p| {
-                    let c = load_preset(p.id)?;
+                    let c = load_preset_unrouted(p.id)?;
                     Some(PresetDto {
                         id: p.id,
                         name: p.name,

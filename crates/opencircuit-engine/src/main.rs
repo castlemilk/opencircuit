@@ -242,14 +242,8 @@ struct EngineState {
 
 impl EngineState {
     fn new() -> Self {
-        let mut map = BTreeMap::new();
-        for preset in core::list_presets() {
-            if let Some(c) = core::load_preset(preset.id) {
-                map.insert(c.id.clone(), c);
-            }
-        }
         Self {
-            circuits: RwLock::new(map),
+            circuits: RwLock::new(BTreeMap::new()),
             renderer: Mutex::new(None),
         }
     }
@@ -279,7 +273,15 @@ impl EngineState {
             return Ok(c.clone());
         }
         drop(guard);
-        if let Some(preset) = core::load_preset(circuit_id) {
+        let stripped = circuit_id.strip_prefix("preset-").unwrap_or(circuit_id);
+        let norm = stripped.replace('-', "_");
+        if let Some(preset) = core::load_preset(circuit_id).or_else(|| core::load_preset(&norm)) {
+            if let Ok(mut w) = self.circuits.write() {
+                w.insert(preset.id.clone(), preset.clone());
+                if circuit_id != preset.id {
+                    w.insert(circuit_id.to_string(), preset.clone());
+                }
+            }
             return Ok(preset);
         }
         Err(Status::not_found(format!(

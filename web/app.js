@@ -143,6 +143,7 @@ const state = {
   circuit: null,
   lastFrame: null,
   acSweep: [],
+  acSweepDirty: true,
   drcReport: null,
   bom: null,
   camPackage: null,
@@ -2889,7 +2890,7 @@ function refreshCircuitState(warmup = false) {
 
   el("circuit-title").textContent = state.circuit.name;
   syncBoardPlatformUi();
-  state.acSweep = JSON.parse(state.engine.run_ac_sweep_json());
+  state.acSweepDirty = true;
   el("yaml-editor").value = state.engine.export_yaml();
   el("yaml-status").textContent = "Synced";
   updateActiveMaskSwatch();
@@ -6395,7 +6396,7 @@ function bindEvents(canvas) {
 
 function applyComponentPatch(compId, patch) {
   state.circuit = JSON.parse(state.engine.update_component_json(compId, JSON.stringify(patch)));
-  state.acSweep = JSON.parse(state.engine.run_ac_sweep_json());
+  state.acSweepDirty = true;
   el("yaml-editor").value = state.engine.export_yaml();
   syncHistoryButtons();
   populateDsoRefNetDropdown();
@@ -6992,6 +6993,10 @@ function updateLiveDsoCanvases() {
   }
 
   const activeData = state.dsoCapturedWindow || samples;
+  if (state.charMode !== "fft" && state.acSweepDirty && state.engine) {
+    state.acSweep = JSON.parse(state.engine.run_ac_sweep_json());
+    state.acSweepDirty = false;
+  }
   const charMeta = state.charMode === "fft"
     ? drawFftSpectrum(el("char-canvas"), activeData, state.prefs.darkCharts)
     : drawCharacteristicGraph(el("char-canvas"), comp, activeData, state.acSweep, state.lastFrame, state.prefs.darkCharts);

@@ -82,20 +82,39 @@ pub fn list_presets() -> Vec<PresetMetadata> {
 }
 
 pub fn load_preset(preset_id: &str) -> Option<Circuit> {
+    load_preset_inner(preset_id, true)
+}
+
+/// Builds a preset circuit with components, nets, and board metadata without running the autorouter.
+/// Used for instant preset catalog listing in Studio, MCP, and CLI startup.
+pub fn load_preset_unrouted(preset_id: &str) -> Option<Circuit> {
+    load_preset_inner(preset_id, false)
+}
+
+fn load_preset_inner(preset_id: &str, route: bool) -> Option<Circuit> {
     match preset_id {
-        "mosfet_led_driver" => Some(build_mosfet_led_driver()),
-        "rlc_opamp_filter" => Some(build_rlc_opamp_filter()),
-        "cmos_logic_clock" => Some(build_cmos_logic_clock()),
-        "thermal_stress_array" => Some(build_thermal_stress_array()),
-        "buck_converter_stage" => Some(build_buck_converter_stage()),
-        "bjt_amplifier_stage" => Some(build_bjt_amplifier_stage()),
-        "wheatstone_sensor_bridge" => Some(build_wheatstone_sensor_bridge()),
-        "dual_rc_cascade" => Some(build_dual_rc_cascade()),
-        "h_bridge_switch_bench" => Some(build_h_bridge_switch_bench()),
-        "breadboard_logic_switches" => Some(build_breadboard_logic_switches()),
-        "mixed_signal_pvt_dft" => Some(build_mixed_signal_pvt_dft()),
+        "mosfet_led_driver" => Some(build_mosfet_led_driver_inner(route)),
+        "rlc_opamp_filter" => Some(build_rlc_opamp_filter_inner(route)),
+        "cmos_logic_clock" => Some(build_cmos_logic_clock_inner(route)),
+        "thermal_stress_array" => Some(build_thermal_stress_array_inner(route)),
+        "buck_converter_stage" => Some(build_buck_converter_stage_inner(route)),
+        "bjt_amplifier_stage" => Some(build_bjt_amplifier_stage_inner(route)),
+        "wheatstone_sensor_bridge" => Some(build_wheatstone_sensor_bridge_inner(route)),
+        "dual_rc_cascade" => Some(build_dual_rc_cascade_inner(route)),
+        "h_bridge_switch_bench" => Some(build_h_bridge_switch_bench_inner(route)),
+        "breadboard_logic_switches" => Some(build_breadboard_logic_switches_inner(route)),
+        "mixed_signal_pvt_dft" => Some(build_mixed_signal_pvt_dft_inner(route)),
         _ => None,
     }
+}
+
+fn finish_preset(mut c: Circuit, route: bool) -> Circuit {
+    if route {
+        autoroute_board(&mut c);
+    } else {
+        c.rebuild_nets_from_pins();
+    }
+    c
 }
 
 fn bind_pin(comp: &mut Component, pin_name: &str, net: &str) {
@@ -110,6 +129,10 @@ fn bind_pin(comp: &mut Component, pin_name: &str, net: &str) {
 
 /// Showcase #1: MOSFET PWM LED Driver Board (Obsidian Matte PCB + Multi-color glowing LEDs!)
 pub fn build_mosfet_led_driver() -> Circuit {
+    build_mosfet_led_driver_inner(true)
+}
+
+fn build_mosfet_led_driver_inner(route: bool) -> Circuit {
     let mut c = Circuit::new("preset-mosfet-led-driver", "MOSFET PWM LED Driver");
     c.description = "12V power bus with PWM gate drive, IRLZ44N power N-MOSFET low-side switch, 4-channel spectral LED bank, bulk decoupling, and power telemetry.".into();
     c.board = BoardConfig {
@@ -241,12 +264,15 @@ pub fn build_mosfet_led_driver() -> Circuit {
     comps.push(led_pg);
 
     c.components = comps;
-    autoroute_board(&mut c);
-    c
+    finish_preset(c, route)
 }
 
 /// Showcase #2: RLC Low-Pass Filter & LM358 Non-Inverting Op-Amp Stage
 pub fn build_rlc_opamp_filter() -> Circuit {
+    build_rlc_opamp_filter_inner(true)
+}
+
+fn build_rlc_opamp_filter_inner(route: bool) -> Circuit {
     let mut c = Circuit::new("preset-rlc-opamp-filter", "RLC Active Filter & Op-Amp");
     c.description = "2Vpp sine excitation driving a second-order LC filter into an LM358 non-inverting 3.2x gain amplifier with output load and peak LED indicator.".into();
     c.board = BoardConfig {
@@ -340,12 +366,15 @@ pub fn build_rlc_opamp_filter() -> Circuit {
     bind_pin(&mut r_term, "2", "GND");
 
     c.components = vec![vin, r_in, l1, c1, u1, r_fb, r_g, r_load, led, r_term, vcc];
-    autoroute_board(&mut c);
-    c
+    finish_preset(c, route)
 }
 
 /// Showcase #3: Mixed-Signal CMOS Logic Clock & LED Driver
 pub fn build_cmos_logic_clock() -> Circuit {
+    build_cmos_logic_clock_inner(true)
+}
+
+fn build_cmos_logic_clock_inner(route: bool) -> Circuit {
     let mut c = Circuit::new("preset-cmos-logic-clock", "Mixed-Signal CMOS Logic Array");
     c.description = "Dual asynchronous clocks feeding 74HC CMOS XOR, AND, and NAND gates with analog LED output stages.".into();
     c.board = BoardConfig {
@@ -431,12 +460,15 @@ pub fn build_cmos_logic_clock() -> Circuit {
     }
 
     c.components = comps;
-    autoroute_board(&mut c);
-    c
+    finish_preset(c, route)
 }
 
 /// Showcase #4: High-Power Shunt & Thermal Dissipation Lab
 pub fn build_thermal_stress_array() -> Circuit {
+    build_thermal_stress_array_inner(true)
+}
+
+fn build_thermal_stress_array_inner(route: bool) -> Circuit {
     let mut c = Circuit::new("preset-thermal-stress-array", "Thermal Stress & Power Bench");
     c.description = "24V high-current bus driving power shunt resistors and a hot MOSFET switching stage to demonstrate live thermal gradients and over-temp telemetry.".into();
     c.board = BoardConfig {
@@ -534,12 +566,15 @@ pub fn build_thermal_stress_array() -> Circuit {
     bind_pin(&mut led, "K", "GND");
 
     c.components = vec![v1, c1, r1, r2, r3, r4, r_led, led];
-    autoroute_board(&mut c);
-    c
+    finish_preset(c, route)
 }
 
 /// Showcase #5: 12V->5V Buck Power Stage & LC Filter
 pub fn build_buck_converter_stage() -> Circuit {
+    build_buck_converter_stage_inner(true)
+}
+
+fn build_buck_converter_stage_inner(route: bool) -> Circuit {
     let mut c = Circuit::new("preset-buck-converter", "12V→5V Buck Power Stage");
     c.description = "PWM switching buck converter stage with Schottky catch diode, 22mH shielded power inductor, 470µF output cap, and 5V rail status LED.".into();
     c.board = BoardConfig {
@@ -606,12 +641,15 @@ pub fn build_buck_converter_stage() -> Circuit {
     bind_pin(&mut led, "K", "GND");
 
     c.components = vec![vin, d1, l1, cout, rload, rled, led];
-    autoroute_board(&mut c);
-    c
+    finish_preset(c, route)
 }
 
 /// Showcase #6: Common-Emitter 2N2222 BJT Gain Stage
 pub fn build_bjt_amplifier_stage() -> Circuit {
+    build_bjt_amplifier_stage_inner(true)
+}
+
+fn build_bjt_amplifier_stage_inner(route: bool) -> Circuit {
     let mut c = Circuit::new("preset-bjt-amplifier", "2N2222 BJT Common-Emitter Amp");
     c.description = "Voltage-divider biased 2N2222 NPN BJT amplifier stage with collector load, emitter degeneration, and live signal drive.".into();
     c.board = BoardConfig {
@@ -688,12 +726,15 @@ pub fn build_bjt_amplifier_stage() -> Circuit {
     bind_pin(&mut led, "K", "GND");
 
     c.components = vec![vcc, vin, rb, rbias, q1, rc, re, rled, led];
-    autoroute_board(&mut c);
-    c
+    finish_preset(c, route)
 }
 
 /// Showcase #7: Precision Wheatstone Sensor Bridge & Instrumentation Stage
 pub fn build_wheatstone_sensor_bridge() -> Circuit {
+    build_wheatstone_sensor_bridge_inner(true)
+}
+
+fn build_wheatstone_sensor_bridge_inner(route: bool) -> Circuit {
     let mut c = Circuit::new("preset-wheatstone-bridge", "Wheatstone Sensor Bridge + Amp");
     c.description = "4-resistor Wheatstone bridge with 10% sensor imbalance driving an LM358 amplifier stage and threshold indicator LED.".into();
     c.board = BoardConfig {
@@ -775,12 +816,15 @@ pub fn build_wheatstone_sensor_bridge() -> Circuit {
     bind_pin(&mut led, "K", "GND");
 
     c.components = vec![vref, r1, r2, r3, rsns, u1, rfb, rfg, rled, led];
-    autoroute_board(&mut c);
-    c
+    finish_preset(c, route)
 }
 
 /// Showcase #8: 2nd-Order Cascaded RC Filter & Interactive Switch Lab
 pub fn build_dual_rc_cascade() -> Circuit {
+    build_dual_rc_cascade_inner(true)
+}
+
+fn build_dual_rc_cascade_inner(route: bool) -> Circuit {
     let mut c = Circuit::new("preset-dual-rc-cascade", "2nd-Order RC Filter & Switch");
     c.description = "5V square wave driving two cascaded RC low-pass stages with an interactive load switch and smooth LED ramp indicator.".into();
     c.board = BoardConfig {
@@ -843,12 +887,15 @@ pub fn build_dual_rc_cascade() -> Circuit {
     bind_pin(&mut led, "K", "GND");
 
     c.components = vec![clk, r1, c1, r2, c2, sw, led];
-    autoroute_board(&mut c);
-    c
+    finish_preset(c, route)
 }
 
 /// Showcase #9: Interactive 3-Switch Dual-Channel Power & MOSFET Bench (Click switches live!)
 pub fn build_h_bridge_switch_bench() -> Circuit {
+    build_h_bridge_switch_bench_inner(true)
+}
+
+fn build_h_bridge_switch_bench_inner(route: bool) -> Circuit {
     let mut c = Circuit::new("preset-h-bridge-switch-bench", "Interactive 3-Switch Power Bench");
     c.description = "12V power bus gated by a live Master Enable switch plus independent Forward/Channel A and Reverse/Channel B tactile switches driving dual IRLZ44N MOSFET power stages, inductive choke, and status LEDs.".into();
     c.board = BoardConfig {
@@ -972,12 +1019,15 @@ pub fn build_h_bridge_switch_bench() -> Circuit {
         v1, sw_pwr, c_bus, sw_a, r_pda, q_a, r_la, led_a, sw_b, r_pdb, q_b, r_lb, led_b, r_pwr,
         led_pwr,
     ];
-    autoroute_board(&mut c);
-    c
+    finish_preset(c, route)
 }
 
 /// Showcase #10: Breadboard 3-Switch Interactive CMOS Logic & Alarm Lab (Default Breadboard!)
 pub fn build_breadboard_logic_switches() -> Circuit {
+    build_breadboard_logic_switches_inner(true)
+}
+
+fn build_breadboard_logic_switches_inner(route: bool) -> Circuit {
     let mut c = Circuit::new(
         "preset-breadboard-logic-switches",
         "Breadboard 3-Switch Logic Lab",
@@ -1099,12 +1149,15 @@ pub fn build_breadboard_logic_switches() -> Circuit {
     }
 
     c.components = comps;
-    autoroute_board(&mut c);
-    c
+    finish_preset(c, route)
 }
 
 /// Showcase #11: Mixed-Signal Schmitt Sensor + Full Pillar 8 PVT / Monte Carlo Cpk / AC / DFT Suite
 pub fn build_mixed_signal_pvt_dft() -> Circuit {
+    build_mixed_signal_pvt_dft_inner(true)
+}
+
+fn build_mixed_signal_pvt_dft_inner(route: bool) -> Circuit {
     let mut c = Circuit::new(
         "preset-mixed-signal-pvt-dft",
         "Mixed-Signal Schmitt Sensor + PVT/DFT Suite",
@@ -1373,6 +1426,5 @@ pub fn build_mixed_signal_pvt_dft() -> Circuit {
         ],
     }];
 
-    autoroute_board(&mut c);
-    c
+    finish_preset(c, route)
 }

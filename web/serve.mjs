@@ -51,6 +51,8 @@ const ROUTE_ALIASES = {
   "/mcp/": "mcp.html",
   "/blog": "blog.html",
   "/blog/": "blog.html",
+  "/faq": "faq.html",
+  "/faq/": "faq.html",
 };
 
 export function handleRequest(req, res) {

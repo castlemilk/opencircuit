@@ -1,0 +1,213 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>FAQ — PCB Fabrication, MNA Simulation, KiCad &amp; MCP | OpenCircuit</title>
+  <meta name="description" content="Straight engineering answers on OpenCircuit: ordering real boards, 100/100 measured footprints, G85 slots, nonlinear MNA &amp; SPICE, KiCad/Altium interop, and 26-tool MCP." />
+  <meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1" />
+  <meta name="theme-color" content="#060607" />
+  <link rel="canonical" href="https://opencircuit.beneb.systems/faq" />
+  <link rel="manifest" href="/manifest.webmanifest" />
+  <link rel="alternate" type="application/rss+xml" title="OpenCircuit Engineering Blog" href="/rss.xml" />
+  <meta property="og:type" content="website" />
+  <meta property="og:site_name" content="OpenCircuit" />
+  <meta property="og:title" content="OpenCircuit FAQ — PCB Fabrication, Simulation, KiCad &amp; MCP" />
+  <meta property="og:description" content="20 detailed engineering answers covering fabrication safety, 100/100 measured KiCad 7 land patterns, Excellon G85 slots, MNA physics, KiCad round-trips, and MCP agents." />
+  <meta property="og:url" content="https://opencircuit.beneb.systems/faq" />
+  <meta property="og:image" content="https://opencircuit.beneb.systems/og/cover-why-written-down.webp" />
+  <meta name="twitter:card" content="summary_large_image" />
+  <meta name="twitter:title" content="OpenCircuit FAQ — PCB Fabrication, Simulation, KiCad &amp; MCP" />
+  <meta name="twitter:description" content="20 engineering answers on text-first PCB design, real Gerber/G85 fab exports, MNA simulation, KiCad/Altium interop, and MCP agents." />
+  <meta name="twitter:image" content="https://opencircuit.beneb.systems/og/cover-why-written-down.webp" />
+  <link rel="icon" type="image/svg+xml" href="./assets/brand/opencircuit-mark.svg" />
+  <link rel="preload" href="./design/fonts/hubot-sans.woff2" as="font" type="font/woff2" crossorigin />
+  <script type="application/ld+json">{"@context":"https://schema.org","@graph":[{"@type":"FAQPage","mainEntity":[{"@type":"Question","name":"What is OpenCircuit?","acceptedAnswer":{"@type":"Answer","text":"OpenCircuit is an open-source, text-first PCB CAD studio, nonlinear MNA circuit simulator, 13-format fabrication exporter, and 26-tool MCP server built in Rust and WebGPU. One plain-text .oc.yaml file compiles into a live 3D/2D interactive studio, real copper geometry, and audited factory CAM outputs."}},{"@type":"Question","name":"Is OpenCircuit free and open source?","acceptedAnswer":{"@type":"Answer","text":"Yes. OpenCircuit is dual-licensed under MIT OR Apache-2.0 with zero paywalled layers, zero cloud lock-in, and zero per-seat subscription fees. You can run Browser Studio locally in WebAssembly, install native macOS/Linux/Windows binaries, or build from source."}},{"@type":"Question","name":"Does Browser Studio send my circuit files to a cloud server?","acceptedAnswer":{"@type":"Answer","text":"No. Both the Rust/wgpu 3D engine (opencircuit-wasm) and the schema/routing bench (opencircuit-spec-wasm) run 100% locally inside your browser tab via WebAssembly and WebGPU/WebGL2. Projects save locally to your browser or to your local disk via the optional loopback-only opencircuit-server."}},{"@type":"Question","name":"Can I order real PCBs from JLCPCB, PCBWay, or OSH Park using OpenCircuit exports?","acceptedAnswer":{"@type":"Answer","text":"OpenCircuit v0.11.0 ships 100/100 measured datasheet footprints, a clearance-aware maze autorouter, geometrically clipped copper pours with thermal spokes, split plated/unplated Excellon drill files with G85 routed oblong slots, and net-by-net copper/drill readback audits (audit_copper). Because OpenCircuit is pre-1.0, always inspect exported Gerbers in a second independent viewer before ordering copper."}},{"@type":"Question","name":"What are Excellon G85 routed slots and why do they matter?","acceptedAnswer":{"@type":"Answer","text":"Oblong mounting tabs—such as the four mechanical shield legs on a USB4105-GF-A USB-C receptacle—cannot be drilled accurately with round holes. OpenCircuit emits native Excellon G85 slot strokes (X..Y..G85X..Y..) and verifies slot readback in audit_copper so factories mill exact plated slots."}},{"@type":"Question","name":"How does OpenCircuit prevent silent shorts or bad footprints from reaching the factory?","acceptedAnswer":{"@type":"Answer","text":"Every fabrication export runs audit_copper and strict preflight checks over the resolved Gerber copper polygons, drill holes, and pad geometry. Unmeasured custom parts without explicit lands: or boards with net-to-net copper shorts are flagged explicitly and stamped with DO_NOT_FABRICATE warnings."}},{"@type":"Question","name":"Why isn't OpenCircuit v1.0.0 yet?","acceptedAnswer":{"@type":"Answer","text":"OpenCircuit holds v1.0.0 GA until physical 2-layer and 4-layer test boards ordered from unmodified OpenCircuit exports complete real hardware bring-up and the three JSON Schema 2020-12 specifications (opencircuit: v1, opencircuit.design/v2, ocspec: v2) are frozen permanently."}},{"@type":"Question","name":"How accurate is the Rust MNA circuit simulator?","acceptedAnswer":{"@type":"Answer","text":"opencircuit-sim uses Modified Nodal Analysis (MNA) with Newton-Raphson nonlinear iteration for diodes, LEDs, BJTs, and MOSFETs. CI verifies DC Thevenin dividers (<0.5 mV error), RC exponential step response (63.2% at 1 tau), AC Bode (-3.01 dB corner, -20 dB/dec rolloff), Shockley diode KCL, and active mixed-signal bridges[] hysteresis on every commit."}},{"@type":"Question","name":"How does mixed-signal simulation work with domains and bridges?","acceptedAnswer":{"@type":"Answer","text":"You can declare analog and digital timing domains plus explicit bridges[] (SchmittComparator with v_high/v_low hysteresis and DacDriver with finite r_out_ohms) directly inside .oc.yaml. Discrete sample intervals use integer nanoseconds (sample_period_ns) to eliminate floating-point clock drift."}},{"@type":"Question","name":"Can OpenCircuit import and export KiCad 8/9 and Altium files?","acceptedAnswer":{"@type":"Answer","text":"Yes. OpenCircuit supports bidirectional KiCad 8/9 (.kicad_sch and .kicad_pcb including oval slot drills), Altium ASCII (.PcbDoc) import, and SPICE .cir/.SUBCKT import and export. You can drag and drop any of these files straight onto Browser Studio or Desktop."}},{"@type":"Question","name":"How does OpenCircuit compare to KiCad and Altium Designer?","acceptedAnswer":{"@type":"Answer","text":"KiCad and Altium remain the gold standards for massive multi-decade footprint libraries and ultra-dense DDR/high-speed interactive routing. OpenCircuit excels at plain-text Git-native board authoring, real-time integrated MNA + mixed-signal + thermal/EMI simulation, sub-50ms AI agent MCP loops, RFC-8785 dual-hash ECO diffs, and multi-board system verification—and round-trips cleanly with KiCad 8/9."}},{"@type":"Question","name":"What 13 export formats does OpenCircuit produce?","acceptedAnswer":{"@type":"Answer","text":"From one canonical pad and copper model: RS-274X Gerber + split PTH/NPTH Excellon CAM ZIP, IPC-2581 Rev B XML, KiCad 8/9 .kicad_pcb, KiCad 8/9 .kicad_sch, SPICE .cir netlist, hierarchical SPICE .SUBCKT, ISO-10303-21 STEP AP214 3D model, 3-page ISO-32000 PDF Print Pack, standalone offline Interactive HTML BOM (iBOM), ISO-7200 Schematic SVG, ISO-7200 Assembly SVG, BOM & CPL CSV, and RFC-8785 Canonical v2 JSON."}},{"@type":"Question","name":"How do I connect Claude Code or Cursor to OpenCircuit MCP?","acceptedAnswer":{"@type":"Answer","text":"Install OpenCircuit v0.11.0 and run claude mcp add opencircuit -- opencircuit-engine mcp (or add opencircuit-engine mcp to .cursor/mcp.json). It exposes 26 native Rust EDA tools over stdio or Streamable HTTP with zero cloud API keys."}},{"@type":"Question","name":"How do I keep AI agents from silently breaking my PCB layout?","acceptedAnswer":{"@type":"Answer","text":"Write Hardware TDD assertions: (voltage ranges, max temperature, zero DRC errors) in .oc.yaml and enable Stage Mode in Browser Studio. Every incoming MCP edit queues behind an Accept/Reject bar with side-by-side SVG visual diffs and RFC-8785 dual hashes (source_sha256 vs sim_semantic_sha256)."}},{"@type":"Question","name":"What is Structural Hardware ECO Diff and why are there two SHA-256 hashes?","acceptedAnswer":{"@type":"Answer","text":"opencircuit.design/v2 computes both source_sha256 (changes on any edit) and sim_semantic_sha256 (invariant to comments, silkscreen, or cosmetic renaming). In Git PRs and CI, reviewers immediately know whether a change is IDENTICAL, LAYOUT_OR_METADATA_ONLY, or ELECTRICAL_CHANGE."}}]},{"@type":"BreadcrumbList","itemListElement":[{"@type":"ListItem","position":1,"name":"Home","item":"https://opencircuit.beneb.systems/"},{"@type":"ListItem","position":2,"name":"FAQ","item":"https://opencircuit.beneb.systems/faq"}]}]}</script>
+  <link rel="stylesheet" href="./site/site.css" />
+  <link rel="stylesheet" href="./site/docs.css" />
+  <link rel="stylesheet" href="./site/pages.css" />
+  <script src="./site/docs.js" defer></script>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
+  <symbol id="mark" viewBox="3 4 60 56"><path fill="currentColor" d="M58 24.5V21.2L42.8 6H21.2L6 21.2v21.6L21.2 58h21.6L58 42.8v-3.3h-8L39.5 50h-15L14 39.5v-15L24.5 14h15L50 24.5z"/><circle class="dot" fill="currentColor" cx="54" cy="32" r="5.6"/><path class="bar" fill="currentColor" d="M50 24h8v16h-8z"/></symbol>
+</defs></svg>
+<header class="menubar" id="top"><i class="mb-plate"></i><div class="mb-run" aria-hidden="true"><i></i><b></b></div>
+  <div class="mb-in">
+    <a class="brand" href="./landing.html" aria-label="OpenCircuit home"><svg class="mark" viewBox="3 4 60 56" aria-hidden="true"><path fill="currentColor" d="M58 24.5V21.2L42.8 6H21.2L6 21.2v21.6L21.2 58h21.6L58 42.8v-3.3h-8L39.5 50h-15L14 39.5v-15L24.5 14h15L50 24.5z"/><circle class="dot" fill="currentColor" cx="54" cy="32" r="5.6"/><path class="bar" fill="currentColor" d="M50 24h8v16h-8z"/></svg><span>opencircuit</span></a>
+    <nav aria-label="Main"><ul>
+      <li><a href="./studio.html" data-panel="studio"><span class="mb-word">Studio</span><svg class="mb-i mb-turn" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 6l4 4 4-4"/></svg></a></li><li><a href="./spec.html" data-panel="spec"><span class="mb-word">Spec</span><svg class="mb-i mb-turn" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 6l4 4 4-4"/></svg></a></li><li><a href="./components.html"><span class="mb-word">Parts</span></a></li><li><a href="./mcp.html"><span class="mb-word">Agents</span></a></li><li><a href="./docs.html" data-panel="docs"><span class="mb-word">Docs</span><svg class="mb-i mb-turn" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 6l4 4 4-4"/></svg></a></li><li><a href="./blog.html"><span class="mb-word">Blog</span></a></li><li><a class="mb-away" href="https://github.com/castlemilk/opencircuit"><span class="mb-word">GitHub</span><svg class="mb-i" viewBox="0 0 16 16" aria-hidden="true"><path d="M4.5 11.5l7-7M6.5 4.5h5.5V10"/></svg></a></li>
+    </ul></nav>
+    <a class="mb-go" href="./index.html"><span>Open <span class="mb-long">the </span>studio</span><svg class="mb-i" viewBox="0 0 16 16" aria-hidden="true"><path d="M4.5 11.5l7-7M6.5 4.5h5.5V10"/></svg></a>
+    <button class="mb-toggle" type="button" aria-label="Menu" aria-expanded="false"><i></i></button>
+  </div>
+</header>
+
+  <div class="docs-toolbar">
+    <div class="docs-toolbar-inner">
+      <button id="btn-docs-menu" type="button" class="docs-mobile-btn" aria-label="Toggle FAQ topics" aria-expanded="false">Topics</button>
+      <div class="docs-search-wrap">
+        <input id="docs-search" type="search" placeholder="Search FAQ (/) — Gerber, G85, KiCad, MNA, MCP, privacy…" aria-label="Search frequently asked questions" />
+        <span id="docs-search-count" class="docs-search-count" aria-live="polite"></span>
+      </div>
+      <a href="./docs.html" class="docs-toolbar-link">Full Engineering Docs →</a>
+    </div>
+  </div>
+
+  <div class="docs-shell">
+    <aside id="docs-sidebar" class="docs-sidebar" aria-label="FAQ categories">
+      <div class="nav-group">
+        <div class="nav-group-title">FAQ Topics</div>
+        <a href="#general" class="nav-link active">General, License &amp; Privacy</a>
+        <a href="#fabrication" class="nav-link">Fabrication, Pads &amp; G85 Slots</a>
+        <a href="#simulation" class="nav-link">MNA Simulation &amp; SPICE</a>
+        <a href="#interchange" class="nav-link">KiCad, Altium &amp; Comparisons</a>
+        <a href="#agents-ci" class="nav-link">AI Agents (MCP) &amp; Hardware CI</a>
+      </div>
+    </aside>
+
+    <main id="docs-content" class="docs-main">
+      <section id="general" class="doc-section" data-search="what is opencircuit free open source mit license privacy local browser wasm webgpu desktop offline">
+        <h1>Frequently asked questions.</h1>
+        <p class="lead">
+          Direct, verifiable answers on what OpenCircuit v0.11.0 does today, what waits for v1.0.0, and how it fits alongside KiCad, SPICE, Git, and AI coding agents.
+        </p>
+
+        <h2>General, License &amp; Privacy</h2>
+
+        <h3>What is OpenCircuit?</h3>
+        <p>
+          OpenCircuit is an open-source, text-first PCB CAD studio, nonlinear MNA circuit simulator, 13-format fabrication exporter, and 26-tool MCP server built in Rust and WebGPU. One readable <code>.oc.yaml</code> file compiles into interactive 3D/2D hardware, live simulation, copper audits, and factory Gerbers.
+        </p>
+
+        <h3>Is OpenCircuit free and open source?</h3>
+        <p>
+          Yes. OpenCircuit is dual-licensed under <strong>MIT OR Apache-2.0</strong>. There are no layer limits, no pad limits, no cloud lock-in, and no subscription paywalls. Download native binaries for macOS (Apple Silicon &amp; Intel), Linux (x64 &amp; ARM64), and Windows (x64) on the <a href="./studio.html">Studio &amp; Downloads</a> page or launch directly in your browser.
+        </p>
+
+        <h3>Does Browser Studio upload my schematics or boards to a cloud server?</h3>
+        <p>
+          No. Both <code>opencircuit-wasm</code> (3D WebGPU/WebGL2 + MNA + routing + CAM) and <code>opencircuit-spec-wasm</code> execute 100% locally inside your browser tab via WebAssembly. When you connect to the optional local <code>opencircuit-server</code> for disk storage or MCP sync, it binds exclusively to <code>127.0.0.1</code> loopback by default.
+        </p>
+
+        <h3>What is the difference between Browser Studio and the Native Desktop App?</h3>
+        <p>
+          Both run the exact same Rust core, MNA simulator, autorouter, copper auditor, and <code>wgpu</code> 3D renderer. Browser Studio starts in seconds with zero install; the Native Desktop App runs natively on Metal, Vulkan, or DirectX 12 with direct filesystem access and zero browser memory caps.
+        </p>
+      </section>
+
+      <section id="fabrication" class="doc-section" data-search="fabrication gerber jlcpcb pcbway oshpark footprints 100 measured g85 slots copper pour thermal spokes audit_copper v1.0.0">
+        <h2>Fabrication, Pads &amp; Excellon G85 Slots</h2>
+
+        <h3>Can I order real PCBs from JLCPCB, PCBWay, or OSH Park?</h3>
+        <p>
+          OpenCircuit <code>v0.11.0</code> exports standard RS-274X Gerbers, split plated (<code>*.drl</code>) and unplated (<code>*.npth.drl</code>) Excellon drill files, pick-and-place CPL CSVs, and BOM CSVs with LCSC/DigiKey SKUs. All <strong>100/100</strong> catalog parts now carry measured datasheet land patterns, copper pours clip geometrically with thermal relief spokes, and <code>audit_copper</code> checks for shorts and opens before export. Because OpenCircuit is pre-1.0, always inspect exported Gerbers in a second independent viewer before ordering copper.
+        </p>
+
+        <h3>What are Excellon G85 routed slots?</h3>
+        <p>
+          Connectors like the <code>USB4105-GF-A</code> USB-C receptacle use four rectangular mechanical shield tabs that require plated oblong slots rather than round drill holes. OpenCircuit models oblong slots natively (<code>slot_mm</code>), emits Excellon <code>G85</code> strokes (<code>X..Y..G85X..Y..</code>), round-trips KiCad <code>(drill oval w h)</code>, and verifies slot readback in <code>audit_copper</code>. See the <a href="./blog/usb-c-power-and-buck-boost-regulator-guide.html">USB-C Power &amp; G85 Slots Guide</a>.
+        </p>
+
+        <h3>How does OpenCircuit stop unmeasured pads or copper shorts from shipping?</h3>
+        <p>
+          Custom packages without explicit measured <code>lands:</code> block fabrication export rather than guessing placeholder pads. Every CAM export also runs <code>audit_copper</code> net-by-net across resolved pours, traces, pads, and drills; any net-to-net short or unrouted open emits an explicit fault and stamps a <code>DO_NOT_FABRICATE</code> warning.
+        </p>
+
+        <h3>Why isn't OpenCircuit v1.0.0 yet?</h3>
+        <p>
+          <code>v1.0.0</code> GA is intentionally held until physical 2-layer and 4-layer test boards ordered from unmodified OpenCircuit exports complete real bench bring-up and all three versioned specs freeze permanently. Track every gate in <a href="https://github.com/castlemilk/opencircuit/blob/main/docs/releases/PROGRESSION.md">PROGRESSION.md</a>.
+        </p>
+      </section>
+
+      <section id="simulation" class="doc-section" data-search="simulation mna spice nonlinear diode mosfet bjt bode ac transient mixed signal domains bridges schmitt hysteresis thermal fem pvt monte carlo cpk noise emi">
+        <h2>MNA Simulation, Mixed-Signal &amp; Physics</h2>
+
+        <h3>How accurate is the built-in Rust MNA simulator?</h3>
+        <p>
+          <code>opencircuit-sim</code> solves Modified Nodal Analysis (MNA) matrices with Newton-Raphson nonlinear convergence for diodes, LEDs, BJTs, and MOSFETs. On every CI run, <code>spice_accuracy.rs</code> checks DC Thevenin dividers (<code>&lt; 0.5 mV</code> error), RC transient steps (<code>63.2%</code> at <code>1τ</code>), AC Bode sweeps (<code>-3.01 dB</code> corner, <code>-20 dB/dec</code> rolloff), Shockley diode KCL, and active mixed-signal bridges. Read the <a href="./blog/mixed-signal-co-simulation-and-spice-accuracy-in-rust.html">Mixed-Signal &amp; SPICE Accuracy deep dive</a>.
+        </p>
+
+        <h3>How do mixed-signal <code>domains:</code> and <code>bridges[]</code> work?</h3>
+        <p>
+          Declare analog and digital domains alongside <code>SchmittComparator</code> (configurable <code>v_high</code>/<code>v_low</code> hysteresis) and <code>DacDriver</code> (configurable output voltage and <code>r_out_ohms</code>) directly in <code>.oc.yaml</code>. Discrete sample cadence uses integer nanoseconds (<code>sample_period_ns</code>) so long transient runs never suffer floating-point clock drift.
+        </p>
+
+        <h3>Can I import manufacturer SPICE <code>.MODEL</code> and <code>.SUBCKT</code> files?</h3>
+        <p>
+          Yes. Paste any vendor <code>.MODEL</code> card onto a component in Studio, drop a <code>.subckt</code> / <code>.cir</code> file directly onto the canvas to turn it into a live 3D autorouted board, or export your board as a standard SPICE <code>.cir</code> netlist or reusable hierarchical <code>.SUBCKT</code> block for LTspice and ngspice.
+        </p>
+
+        <h3>What EMI, thermal, and tolerance analyses are included?</h3>
+        <p>
+          Drop movable spatial noise probes (<code>emi_ripple</code>, <code>ground_bounce</code>, <code>esd_zap</code>, <code>thermal_hotspot</code>) directly on the 3D/2D board to observe distance-weighted coupling on live dual-cursor scopes, switch to 2D Thermal/PDN FEM and S-parameter VNA views, and run declarative <code>pvt_corners</code> and 12-bin Monte Carlo <code>Cpk</code> sweeps.
+        </p>
+      </section>
+
+      <section id="interchange" class="doc-section" data-search="kicad altium flux easyeda comparison migration export formats ipc-2581 step pdf ibom svg">
+        <h2>KiCad, Altium, Comparisons &amp; Export Formats</h2>
+
+        <h3>How does OpenCircuit compare to KiCad 8/9 and Altium Designer?</h3>
+        <p>
+          KiCad and Altium have decades of mature library coverage and ultra-high-density interactive routing (such as multi-gigabit DDR buses). OpenCircuit focuses on readable plain-text <code>.oc.yaml</code> Git workflows, integrated real-time MNA + mixed-signal + thermal/EMI simulation, native 26-tool MCP agent loops, dual-hash structural ECO diffs, and multi-board system verification—and interoperates with KiCad 8/9 cleanly. See the full <a href="./blog/opencircuit-vs-kicad-vs-altium-vs-flux-technical-comparison.html">Technical Comparison Research Report</a>.
+        </p>
+
+        <h3>Can I migrate existing KiCad or Altium boards into OpenCircuit?</h3>
+        <p>
+          Yes. Drag and drop any KiCad 6/7/8/9 <code>.kicad_pcb</code> or <code>.kicad_sch</code> file—or an Altium ASCII <code>.PcbDoc</code>—directly onto Browser Studio or Native Desktop, or convert via CLI. You can export back to KiCad 8/9 <code>.kicad_sch</code> and <code>.kicad_pcb</code> anytime without lock-in.
+        </p>
+
+        <h3>Which 13 export formats are supported?</h3>
+        <p>
+          RS-274X Gerber + split PTH/NPTH Excellon CAM ZIP, IPC-2581 Rev B XML, KiCad 8/9 <code>.kicad_pcb</code>, KiCad 8/9 <code>.kicad_sch</code>, SPICE <code>.cir</code>, hierarchical SPICE <code>.SUBCKT</code>, ISO-10303-21 STEP AP214 3D CAD, 3-page ISO-32000 PDF Print Pack, standalone offline Interactive HTML BOM (<code>iBOM</code>), ISO-7200 Schematic SVG, ISO-7200 Assembly SVG, BOM &amp; Pick-and-Place CPL CSV, and RFC-8785 Canonical v2 JSON—plus deterministic 47-file multi-board System Release ZIPs.
+        </p>
+      </section>
+
+      <section id="agents-ci" class="doc-section" data-search="mcp claude code cursor ai agent staged review hardware ci eco diff sha256 assertions tdd">
+        <h2>AI Agents (MCP) &amp; Hardware CI</h2>
+
+        <h3>How do I use OpenCircuit with Claude Code or Cursor?</h3>
+        <p>
+          Run <code>claude mcp add opencircuit -- opencircuit-engine mcp</code> (or configure <code>.cursor/mcp.json</code>). The single static Rust binary exposes 26 native EDA tools over MCP 2025-03-26 with zero external runtime dependencies or cloud keys. Visit <a href="./mcp.html">Agent Tools (MCP)</a> or read the <a href="./blog/opencircuit-mcp-cookbook-26-tools-and-real-prompts.html">26-Tool MCP Cookbook</a>.
+        </p>
+
+        <h3>How do I prevent an AI agent from silently breaking my layout?</h3>
+        <p>
+          Declare Hardware TDD <code>assertions:</code> (node voltage ranges, thermal limits, zero DRC errors) in <code>.oc.yaml</code> and turn on <strong>Stage Mode</strong> in Browser Studio. Incoming agent proposals pause behind an <strong>Accept / Reject / Compare ECO</strong> review bar with side-by-side SVG diffs before modifying your board.
+        </p>
+
+        <h3>What is Structural Hardware ECO Diff and dual RFC-8785 hashing?</h3>
+        <p>
+          <code>opencircuit.design/v2</code> stamps two deterministic hashes on every board: <code>source_sha256</code> (any textual or layout change) and <code>sim_semantic_sha256</code> (invariant to comments, formatting, and cosmetic renames). Running <code>opencircuit-engine diff</code> classifies PRs into <code>IDENTICAL</code>, <code>LAYOUT_OR_METADATA_ONLY</code>, or <code>ELECTRICAL_CHANGE</code> and generates PR-ready Markdown tables with BOM cost, copper length, via count, and DRC deltas.
+        </p>
+
+        <h3>Can I run OpenCircuit in CI without a GPU?</h3>
+        <p>
+          Yes. <code>opencircuit-engine verify</code>, <code>diff</code>, <code>export</code>, <code>system verify</code>, and <code>system release-zip</code> are completely headless native Rust commands that run cleanly on Linux CI runners (including Cuttlefish self-hosted runners) in milliseconds.
+        </p>
+      </section>
+    </main>
+
+    <aside class="docs-toc" aria-label="On this page">
+      <div class="toc-title">On this page</div>
+      <nav id="docs-toc-nav"></nav>
+    </aside>
+  </div>
+
+<footer class="foot">
+  <div class="scene" aria-hidden="true"><canvas></canvas></div>
+  <div class="wrap">
+    <div><p class="big say">Close the circuit.</p><p>Free, open source and yours to change, under the MIT licence.</p><a class="btn" id="closer" href="./index.html">Open the studio</a></div>
+    <div class="cols">
+      <div><h3>Make</h3><ul><li><a href="./index.html">Browser studio</a></li><li><a href="./studio.html">Desktop app</a></li><li><a href="./components.html">Parts library</a></li></ul></div>
+      <div><h3>Connect</h3><ul><li><a href="./mcp.html">Agent tools</a></li><li><a href="./docs.html#sdks-gateway">Libraries</a></li><li><a href="./docs.html">REST and gRPC</a></li></ul></div>
+      <div><h3>Read</h3><ul><li><a href="./docs.html">Docs</a></li><li><a href="./faq.html">FAQ</a></li><li><a href="./spec.html">Spec</a></li><li><a href="./blog.html">Blog</a></li></ul></div>
+      <div><h3>Take part</h3><ul><li><a href="https://github.com/castlemilk/opencircuit">GitHub</a></li><li><a href="https://github.com/castlemilk/opencircuit/issues">Issues</a></li><li><a href="https://github.com/castlemilk/opencircuit/tree/main/docs/backlog">Backlog</a></li></ul></div>
+    </div>
+    <p class="fine"><span>MIT licence</span><span>v0.11.0</span><span>Set in Hubot Sans and Martian Mono</span></p>
+  </div>
+  <div class="room"></div>
+</footer>
+  <script type="module" src="./site/chrome.js"></script>
+</body>
+</html>

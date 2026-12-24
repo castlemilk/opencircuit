@@ -104,7 +104,7 @@
         <h2 id="step-1-never-share-one-5-1-k-resistor-across-cc1-and-cc2" data-plain="Step 1: Never share one 5.1 kΩ resistor across CC1 and CC2.">Step 1: Never share one <code>5.1 kΩ</code> resistor across <code>CC1</code> and <code>CC2</code>.</h2>
         <p>A USB-C power sink requires <strong>two independent <code>5.1 kΩ</code> (1%) resistors</strong>—one from <code>CC1</code> to <code>GND</code> and one from <code>CC2</code> to <code>GND</code>. Sharing a single resistor breaks electronically marked (<code>eMarker</code>) USB-C cables.</p>
         <p>In OpenCircuit <code>v0.11.0</code>, <code>usb4105_5v</code> ships the complete measured GCT <code>USB4105-GF-A</code> land pattern—including all 12 signal/power SMD fingers (<code>VBUS</code>, <code>GND</code>, <code>CC1</code>, <code>CC2</code>, <code>DP1/2</code>, <code>DN1/2</code>, <code>SBU1/2</code>) and all four plated oblong shield slots (<code>S1..S4</code>).</p>
-        <div class="mdx-codetabs" data-group="14">
+        <div class="mdx-codetabs" data-group="16">
       <div class="mdx-codetabs-bar">
         <div class="mdx-codetabs-list" role="tablist">
           <button type="button" class="mdx-codetab-btn" role="tab" data-tab="0" aria-selected="true">usbc_power.oc.yaml</button><button type="button" class="mdx-codetab-btn" role="tab" data-tab="1" aria-selected="false">Verify G85 Slots &amp; Copper</button>
@@ -238,7 +238,7 @@ grep G85 ./fab/*.drl
     <div class="cols">
       <div><h3>Make</h3><ul><li><a href="../index.html">Browser studio</a></li><li><a href="../studio.html">Desktop app</a></li><li><a href="../components.html">Parts library</a></li></ul></div>
       <div><h3>Connect</h3><ul><li><a href="../mcp.html">Agent tools</a></li><li><a href="../docs.html#sdks-gateway">Libraries</a></li><li><a href="../docs.html">REST and gRPC</a></li></ul></div>
-      <div><h3>Read</h3><ul><li><a href="../docs.html">Docs</a></li><li><a href="../spec.html">Spec</a></li><li><a href="../blog.html">Blog</a></li><li><a href="https://github.com/castlemilk/opencircuit/blob/main/CHANGELOG.md">Changelog</a></li></ul></div>
+      <div><h3>Read</h3><ul><li><a href="../docs.html">Docs</a></li><li><a href="../faq.html">FAQ</a></li><li><a href="../spec.html">Spec</a></li><li><a href="../blog.html">Blog</a></li><li><a href="https://github.com/castlemilk/opencircuit/blob/main/CHANGELOG.md">Changelog</a></li></ul></div>
       <div><h3>Take part</h3><ul><li><a href="https://github.com/castlemilk/opencircuit">GitHub</a></li><li><a href="https://github.com/castlemilk/opencircuit/issues">Issues</a></li><li><a href="https://github.com/castlemilk/opencircuit/tree/main/docs/backlog">Backlog</a></li></ul></div>
     </div>
     <p class="fine"><span>MIT licence</span><span>v0.11.0</span><span>Set in Hubot Sans and Martian Mono</span></p>

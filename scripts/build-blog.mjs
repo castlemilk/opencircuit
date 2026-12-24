@@ -242,7 +242,7 @@ function renderFooter(prefix) {
     <div class="cols">
       <div><h3>Make</h3><ul><li><a href="${prefix}index.html">Browser studio</a></li><li><a href="${prefix}studio.html">Desktop app</a></li><li><a href="${prefix}components.html">Parts library</a></li></ul></div>
       <div><h3>Connect</h3><ul><li><a href="${prefix}mcp.html">Agent tools</a></li><li><a href="${prefix}docs.html#sdks-gateway">Libraries</a></li><li><a href="${prefix}docs.html">REST and gRPC</a></li></ul></div>
-      <div><h3>Read</h3><ul><li><a href="${prefix}docs.html">Docs</a></li><li><a href="${prefix}spec.html">Spec</a></li><li><a href="${prefix}blog.html">Blog</a></li><li><a href="https://github.com/castlemilk/opencircuit/blob/main/CHANGELOG.md">Changelog</a></li></ul></div>
+      <div><h3>Read</h3><ul><li><a href="${prefix}docs.html">Docs</a></li><li><a href="${prefix}faq.html">FAQ</a></li><li><a href="${prefix}spec.html">Spec</a></li><li><a href="${prefix}blog.html">Blog</a></li><li><a href="https://github.com/castlemilk/opencircuit/blob/main/CHANGELOG.md">Changelog</a></li></ul></div>
       <div><h3>Take part</h3><ul><li><a href="https://github.com/castlemilk/opencircuit">GitHub</a></li><li><a href="https://github.com/castlemilk/opencircuit/issues">Issues</a></li><li><a href="https://github.com/castlemilk/opencircuit/tree/main/docs/backlog">Backlog</a></li></ul></div>
     </div>
     <p class="fine"><span>MIT licence</span><span>v${esc(VERSION)}</span><span>Set in Hubot Sans and Martian Mono</span></p>

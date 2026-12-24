@@ -1,0 +1,259 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Author Custom ocspec v2 Components &amp; Padstacks | OpenCircuit</title>
+  <meta name="description" content="How to turn any manufacturer PDF datasheet into a validated ocspec: v2 YAML component with multi-unit symbols, measured padstacks, exposed thermal pads, and SPICE models." />
+  <meta name="keywords" content="ocspec v2 component schema, custom PCB footprint YAML, datasheet to padstack, QFN exposed thermal pad YAML, multi-unit schematic symbol, OpenCircuit component spec" />
+  <meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1" />
+  <meta name="theme-color" content="#060607" />
+  <link rel="canonical" href="https://opencircuit.beneb.systems/blog/writing-custom-ocspec-v2-components-from-datasheets" />
+  <link rel="manifest" href="/manifest.webmanifest" />
+  <link rel="alternate" type="application/rss+xml" title="OpenCircuit Engineering Blog" href="/rss.xml" />
+  <meta property="og:type" content="article" />
+  <meta property="og:site_name" content="OpenCircuit" />
+  <meta property="og:title" content="Author Custom ocspec v2 Components &amp; Padstacks | OpenCircuit" />
+  <meta property="og:description" content="How to turn any manufacturer PDF datasheet into a validated ocspec: v2 YAML component with multi-unit symbols, measured padstacks, exposed thermal pads, and SPICE models." />
+  <meta property="og:url" content="https://opencircuit.beneb.systems/blog/writing-custom-ocspec-v2-components-from-datasheets" />
+  <meta property="og:image" content="https://opencircuit.beneb.systems/og/cover-ocspec-datasheet.webp" />
+  <meta property="og:image:alt" content="Extreme macro photograph of an unpopulated matte-black PCB showing ENIG gold QFN-48 and SOIC-8 roundrect SMD pads and segmented central thermal pad" />
+  <meta name="twitter:image" content="https://opencircuit.beneb.systems/og/cover-ocspec-datasheet.webp" />
+  <meta property="article:published_time" content="2026-12-24" />
+  <meta property="article:section" content="Spec" />
+  <meta name="twitter:card" content="summary_large_image" />
+  <meta name="twitter:title" content="Author Custom ocspec v2 Components &amp; Padstacks | OpenCircuit" />
+  <meta name="twitter:description" content="How to turn any manufacturer PDF datasheet into a validated ocspec: v2 YAML component with multi-unit symbols, measured padstacks, exposed thermal pads, and SPICE models." />
+  <link rel="icon" type="image/svg+xml" href="../assets/brand/opencircuit-mark.svg" />
+  <link rel="preload" href="../design/fonts/hubot-sans.woff2" as="font" type="font/woff2" crossorigin />
+  <link rel="stylesheet" href="../site/site.css" />
+  <link rel="stylesheet" href="../site/pages.css" />
+  <link rel="stylesheet" href="../site/blog.css" />
+  <link rel="stylesheet" href="../site/mdx.css" />
+  <script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","headline":"Writing custom ocspec v2 components from datasheets.","description":"How to turn any manufacturer PDF datasheet into a validated ocspec: v2 YAML component with multi-unit symbols, measured padstacks, exposed thermal pads, and SPICE models.","datePublished":"2026-12-24","dateModified":"2026-12-24","keywords":"ocspec v2 component schema, custom PCB footprint YAML, datasheet to padstack, QFN exposed thermal pad YAML, multi-unit schematic symbol, OpenCircuit component spec","mainEntityOfPage":"https://opencircuit.beneb.systems/blog/writing-custom-ocspec-v2-components-from-datasheets","image":"https://opencircuit.beneb.systems/og/cover-ocspec-datasheet.webp","author":{"@type":"Organization","name":"OpenCircuit"},"publisher":{"@type":"Organization","name":"OpenCircuit","url":"https://opencircuit.beneb.systems"}}</script>
+  <script type="application/ld+json">{"@context":"https://schema.org","@type":"BreadcrumbList","itemListElement":[{"@type":"ListItem","position":1,"name":"Home","item":"https://opencircuit.beneb.systems/"},{"@type":"ListItem","position":2,"name":"Blog","item":"https://opencircuit.beneb.systems/blog"},{"@type":"ListItem","position":3,"name":"Writing custom ocspec v2 components from datasheets.","item":"https://opencircuit.beneb.systems/blog/writing-custom-ocspec-v2-components-from-datasheets"}]}</script>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
+  <symbol id="mark" viewBox="3 4 60 56"><path fill="currentColor" d="M58 24.5V21.2L42.8 6H21.2L6 21.2v21.6L21.2 58h21.6L58 42.8v-3.3h-8L39.5 50h-15L14 39.5v-15L24.5 14h15L50 24.5z"/><circle class="dot" fill="currentColor" cx="54" cy="32" r="5.6"/><path class="bar" fill="currentColor" d="M50 24h8v16h-8z"/></symbol>
+</defs></svg>
+<header class="menubar" id="top"><i class="mb-plate"></i><div class="mb-run" aria-hidden="true"><i></i><b></b></div>
+  <div class="mb-in">
+    <a class="brand" href="../landing.html" aria-label="OpenCircuit home"><svg class="mark" viewBox="3 4 60 56" aria-hidden="true"><path fill="currentColor" d="M58 24.5V21.2L42.8 6H21.2L6 21.2v21.6L21.2 58h21.6L58 42.8v-3.3h-8L39.5 50h-15L14 39.5v-15L24.5 14h15L50 24.5z"/><circle class="dot" fill="currentColor" cx="54" cy="32" r="5.6"/><path class="bar" fill="currentColor" d="M50 24h8v16h-8z"/></svg><span>opencircuit</span></a>
+    <nav aria-label="Main"><ul>
+      <li><a href="../studio.html" data-panel="studio"><span class="mb-word">Studio</span><svg class="mb-i mb-turn" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 6l4 4 4-4"/></svg></a></li><li><a href="../spec.html" data-panel="spec"><span class="mb-word">Spec</span><svg class="mb-i mb-turn" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 6l4 4 4-4"/></svg></a></li><li><a href="../components.html"><span class="mb-word">Parts</span></a></li><li><a href="../mcp.html"><span class="mb-word">Agents</span></a></li><li><a href="../docs.html" data-panel="docs"><span class="mb-word">Docs</span><svg class="mb-i mb-turn" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 6l4 4 4-4"/></svg></a></li><li><a href="../blog.html" aria-current="page"><span class="mb-word">Blog</span></a></li><li><a class="mb-away" href="https://github.com/castlemilk/opencircuit"><span class="mb-word">GitHub</span><svg class="mb-i" viewBox="0 0 16 16" aria-hidden="true"><path d="M4.5 11.5l7-7M6 4.5h5.5V10"/></svg></a></li>
+    </ul></nav>
+    <a class="mb-go" href="../index.html"><span>Open <span class="mb-long">the </span>studio</span><svg class="mb-i" viewBox="0 0 16 16" aria-hidden="true"><path d="M4.5 11.5l7-7M6 4.5h5.5V10"/></svg></a>
+    <button class="mb-toggle" type="button" aria-label="Menu" aria-expanded="false"><i></i></button>
+  </div>
+</header>
+<main class="blog-main">
+  <div class="wrap">
+    <nav class="post-crumb" aria-label="Breadcrumb">
+      <a href="../landing.html">Home</a><span>/</span><a href="../blog.html">Blog</a><span>/</span><span>Spec</span>
+    </nav>
+    <header class="post-head">
+      <div class="blog-meta"><span class="blog-cat">Spec</span><time datetime="2026-12-24">2026-12-24</time><span>6 min read</span></div>
+      <h1>Writing custom ocspec v2 components from datasheets.</h1>
+      <p class="lead">How to turn any manufacturer PDF datasheet into a validated ocspec: v2 YAML component with multi-unit symbols, measured padstacks, exposed thermal pads, and SPICE models.</p>
+      <figure class="post-hero-media">
+        <img src="../site/blog-media/cover-ocspec-datasheet.webp" alt="Extreme macro photograph of an unpopulated matte-black PCB showing ENIG gold QFN-48 and SOIC-8 roundrect SMD pads and segmented central thermal pad" width="1280" height="720" loading="eager" decoding="async" />
+        <figcaption class="post-hero-caption"><span>Measured datasheet land patterns, segmented thermal pads, and multi-unit pins live cleanly in one ocspec: v2 YAML file.</span><span>OpenCircuit Spec Visual</span></figcaption>
+      </figure>
+    </header>
+
+    <details class="oc-mobile-toc">
+      <summary>On this page (3 sections)</summary>
+      <nav aria-label="Mobile table of contents">
+        <a href="#anatomy-of-an-ocspec-v2-component-file">Anatomy of an ocspec: v2 component file.</a>
+        <a href="#four-rules-ocspec-v2-checks-automatically">Four rules ocspec: v2 checks automatically.</a>
+        <a href="#need-a-quick-one-off-override-inside-a-board-file">Need a quick one-off override inside a board file?</a>
+      </nav>
+    </details>
+
+    <div class="post-shell">
+      <article class="post-body">
+        <aside class="mdx-brief" aria-label="Practical guide brief">
+      <div class="mdx-kicker">Practical guide</div>
+      <div class="mdx-brief-body"><p>OpenCircuit ships 100/100 measured catalog parts out of the box—and when your board needs a specialized ASIC, automotive sensor, or custom connector, <code>ocspec: v2</code> lets you define its exact pads, drills, slots, ratings, and SPICE model in plain, Git-reviewable YAML.</p></div>
+      <div class="mdx-brief-meta">
+        <span><strong>Written for</strong>Component librarians and hardware engineers adding custom ICs, connectors, and sensors</span>
+        <div class="mdx-prereqs"><strong>Covers</strong><span class="mdx-pill">Manufacturer datasheet mechanical drawing</span><span class="mdx-pill">OpenCircuit v0.11.0</span></div>
+      </div>
+    </aside>
+        <p>Why does <code>ocspec: v2</code> reject vague package strings like <code>&quot;some_qfn&quot;</code> during fabrication export? Because a wrong pad pitch of <code>0.05 mm</code> ruins an entire production run. Every custom part in <code>ocspec: v2</code> declares explicit millimetre geometry traced directly to the manufacturer's recommended land pattern.</p>
+        <dl class="mdx-stats"><div class="mdx-stat">
+        <dt>Schema</dt>
+        <dd class="mdx-stat-val">ocspec: v2<i>2020-12</i></dd>
+        <dd class="mdx-stat-ctx">JSON Schema validated</dd>
+      </div>
+<div class="mdx-stat">
+        <dt>Units</dt>
+        <dd class="mdx-stat-val">mm<i>exact</i></dd>
+        <dd class="mdx-stat-ctx">Pad centers, radii &amp; slots</dd>
+      </div>
+<div class="mdx-stat">
+        <dt>Multi-unit</dt>
+        <dd class="mdx-stat-val">symbol_units[]<i>split ICs</i></dd>
+        <dd class="mdx-stat-ctx">Dual op-amps &amp; power gates</dd>
+      </div>
+<div class="mdx-stat">
+        <dt>Validation</dt>
+        <dd class="mdx-stat-val">13<i>checks</i></dd>
+        <dd class="mdx-stat-ctx">Pin-to-pad &amp; thermal EP guards</dd>
+      </div></dl>
+        <h2 id="anatomy-of-an-ocspec-v2-component-file" data-plain="Anatomy of an ocspec: v2 component file.">Anatomy of an <code>ocspec: v2</code> component file.</h2>
+        <p>A complete <code>ocspec: v2</code> component separates <strong>logical symbol units</strong> (how you wire it in schematic) from <strong>physical padstacks</strong> (what copper, solder mask, paste, and drills go to the factory):</p>
+        <div class="mdx-codetabs" data-group="17">
+      <div class="mdx-codetabs-bar">
+        <div class="mdx-codetabs-list" role="tablist">
+          <button type="button" class="mdx-codetab-btn" role="tab" data-tab="0" aria-selected="true">custom_reg.ocspec.yaml</button><button type="button" class="mdx-codetab-btn" role="tab" data-tab="1" aria-selected="false">Validate with Spec Bench or CLI</button>
+        </div>
+        <button type="button" class="mdx-copy-btn" style="position:static">Copy</button>
+      </div>
+      <div class="mdx-codetab-panel" role="tabpanel" data-tab="0"><pre><code class="language-yaml">```yaml
+ocspec: v2
+id: custom_ldo_qfn8
+part_number: ACME-LDO33-QFN8
+manufacturer: Acme Semiconductor
+description: 3.3V 500mA Ultra-Low-Noise LDO with Exposed Thermal Pad
+kind: voltage_regulator
+
+package:
+  name: QFN-8-EP
+  body_mm: [3.0, 3.0, 0.8]
+  pin1_corner: top_left
+
+symbol_units:
+  - id: U_PWR
+    name: Power
+    pins:
+      - { number: &quot;1&quot;, name: VIN,  electrical: power_in }
+      - { number: &quot;2&quot;, name: EN,   electrical: input }
+      - { number: &quot;4&quot;, name: GND,  electrical: power_in }
+      - { number: &quot;8&quot;, name: VOUT, electrical: power_out }
+      - { number: &quot;9&quot;, name: EP,   electrical: power_in }
+
+padstacks:
+  - { pad: &quot;1&quot;, x_mm: -1.40, y_mm: -0.975, w_mm: 0.75, h_mm: 0.30, shape: roundrect, corner_radius_mm: 0.05 }
+  - { pad: &quot;2&quot;, x_mm: -1.40, y_mm: -0.325, w_mm: 0.75, h_mm: 0.30, shape: roundrect, corner_radius_mm: 0.05 }
+  - { pad: &quot;4&quot;, x_mm: -1.40, y_mm:  0.975, w_mm: 0.75, h_mm: 0.30, shape: roundrect, corner_radius_mm: 0.05 }
+  - { pad: &quot;8&quot;, x_mm:  1.40, y_mm: -0.975, w_mm: 0.75, h_mm: 0.30, shape: roundrect, corner_radius_mm: 0.05 }
+  - { pad: &quot;9&quot;, x_mm:  0.00, y_mm:  0.000, w_mm: 1.65, h_mm: 2.20, shape: rect, thermal_pad: true }
+
+ratings:
+  max_voltage_v: 6.5
+  max_current_a: 0.5
+  r_theta_ja_c_per_w: 48.0
+  rated_power_w: 1.2
+```</code></pre></div><div class="mdx-codetab-panel" role="tabpanel" data-tab="1" hidden><pre><code class="language-bash">```bash
+# Validate any ocspec: v2 component against the frozen JSON Schema
+opencircuit-engine spec validate custom_reg.ocspec.yaml
+
+# Or test interactively in the browser on https://opencircuit.beneb.systems/spec
+```</code></pre></div>
+    </div>
+        <h2 id="four-rules-ocspec-v2-checks-automatically" data-plain="Four rules ocspec: v2 checks automatically.">Four rules <code>ocspec: v2</code> checks automatically.</h2>
+        <section class="mdx-steps" aria-label="Built-in component safety checks">
+      <div class="mdx-steps-title">Built-in component safety checks</div>
+      <ol><li>
+        <span class="mdx-step-num" aria-hidden="true">01</span>
+        <div class="mdx-step-body">
+          <h4>Every logical pin maps to a real pad</h4>
+          <p>Catches dangling pin numbers, duplicated pad IDs, and mismatches between <code>symbol_units[]</code> and <code>padstacks[]</code>.</p>
+        </div>
+      </li>
+<li>
+        <span class="mdx-step-num" aria-hidden="true">02</span>
+        <div class="mdx-step-body">
+          <h4>Non-overlapping copper pads</h4>
+          <p>Verifies minimum pad-to-pad clearance inside the footprint itself so fine-pitch QFNs never short during paste printing.</p>
+        </div>
+      </li>
+<li>
+        <span class="mdx-step-num" aria-hidden="true">03</span>
+        <div class="mdx-step-body">
+          <h4>Slot and drill annular ring checks</h4>
+          <p>For through-hole parts and oblong shield legs (<code>slot_mm</code>), verifies pad outer dimensions exceed drill/slot width with fab-safe annular rings.</p>
+        </div>
+      </li>
+<li>
+        <span class="mdx-step-num" aria-hidden="true">04</span>
+        <div class="mdx-step-body">
+          <h4>Thermal &amp; electrical rating bounds</h4>
+          <p>Ensures <code>r_theta_ja</code>, <code>rated_power_w</code>, and tolerance ratios are finite and positive so MNA and thermal FEM never receive silent defaults.</p>
+        </div>
+      </li></ol>
+    </section>
+        <h2 id="need-a-quick-one-off-override-inside-a-board-file" data-plain="Need a quick one-off override inside a board file?">Need a quick one-off override inside a board file?</h2>
+        <p>If you only need a single custom mechanical land pattern for one board without creating a standalone library file, declare <code>lands:</code> directly on the component in <code>.oc.yaml</code>—OpenCircuit validates and emits those exact copper pads straight into Gerber, KiCad, and <code>audit_copper</code>.</p>
+        <section class="mdx-live-bench" aria-label="Validate OpenCircuit YAML schemas live in your browser">
+      <div class="mdx-kicker">Validate OpenCircuit YAML schemas live in your browser</div>
+      <div class="mdx-bench-host" data-bench-from="lamp"><p class="lead">Loading live opencircuit-spec-wasm engine…</p></div>
+    </section>
+        <aside class="mdx-takeaways" aria-label="Key takeaways">
+      <h2>Key takeaways.</h2>
+      <ul><li><code>ocspec: v2</code> puts datasheet pin tables, multi-unit symbols, measured padstacks, thermal EPs, and ratings into one diffable YAML file.</li>
+<li>Explicit millimetre geometry prevents silent placeholder pads from reaching your PCB fabricator.</li>
+<li>Browse all 100/100 built-in measured parts as reference templates on <code>/components</code> or validate custom specs live on <code>/spec</code>.</li></ul>
+    </aside>
+        <aside class="mdx-studio-cta">
+      <div class="mdx-studio-cta-copy"><b>Explore the live Spec Bench.</b><span>Test opencircuit: v1, opencircuit.design/v2, and ocspec: v2 schemas interactively in WASM.</span></div>
+      <a class="btn small" href="../spec.html">Open Spec Bench</a>
+    </aside>
+      </article>
+      <aside class="post-toc" aria-label="On this page">
+        <div class="post-toc-title">On this page</div>
+        <ul>
+          <li><a href="#anatomy-of-an-ocspec-v2-component-file">Anatomy of an ocspec: v2 component file.</a></li>
+          <li><a href="#four-rules-ocspec-v2-checks-automatically">Four rules ocspec: v2 checks automatically.</a></li>
+          <li><a href="#need-a-quick-one-off-override-inside-a-board-file">Need a quick one-off override inside a board file?</a></li>
+        </ul>
+        <div class="post-toc-cta">
+          <a class="btn small" href="../index.html">Open the studio</a>
+          <a class="btn small quiet" href="../studio.html">Download v0.11.0</a>
+        </div>
+      </aside>
+    </div>
+
+    <section class="post-related" aria-label="Keep reading">
+      <h2>Keep reading.</h2>
+      <div class="post-related-grid">
+        <a class="blog-card" href="./inside-the-opencircuit-spec-three-schemas-one-board.html">
+          <div class="blog-card-media"><img src="../site/blog-media/cover-spec.webp" alt="Exploded isometric technical diagram of three obsidian layers: QFN thermal padstack, copper trace layer, and geometric blueprint wireframe" width="1280" height="720" loading="lazy" decoding="async" /></div>
+          <div class="blog-meta"><span class="blog-cat">Spec</span><span>7 min read</span></div>
+          <h2>Inside the OpenCircuit spec: three schemas, one board.</h2>
+          <p>Why OpenCircuit separates human authoring (opencircuit: v1), deterministic hashing (opencircuit.design/v2), and datasheet parts (ocspec: v2)—with JSON Schema Draft 2020-12 contracts and SHA-256 verification.</p>
+          <div class="blog-card-foot"><span>Read article</span><span>→</span></div>
+        </a>
+        <a class="blog-card" href="./why-we-stopped-pretending-placeholder-pads-were-ready-to-order.html">
+          <div class="blog-card-media"><img src="../site/blog-media/cover-fabrication-pads.webp" alt="Six-channel sense and drive PCB in X-Ray Copper view showing bare pads, drill vias, and clearance-checked traces" width="1280" height="720" loading="lazy" decoding="async" /></div>
+          <div class="blog-meta"><span class="blog-cat">Fabrication</span><span>6 min read</span></div>
+          <h2>Why we stopped pretending placeholder pads were ready to order.</h2>
+          <p>How we replaced placeholder pads, naive routing, and unclipped pours with real KiCad 7 land patterns, a clearance-aware maze router, and net-by-net copper audits.</p>
+          <div class="blog-card-foot"><span>Read article</span><span>→</span></div>
+        </a>
+      </div>
+    </section>
+  </div>
+</main>
+<footer class="foot">
+  <div class="scene" aria-hidden="true"><canvas></canvas></div>
+  <div class="wrap">
+    <div><p class="big say">Close the circuit.</p><p>Free, open source and yours to change, under the MIT licence.</p><a class="btn" id="closer" href="../index.html">Open the studio</a></div>
+    <div class="cols">
+      <div><h3>Make</h3><ul><li><a href="../index.html">Browser studio</a></li><li><a href="../studio.html">Desktop app</a></li><li><a href="../components.html">Parts library</a></li></ul></div>
+      <div><h3>Connect</h3><ul><li><a href="../mcp.html">Agent tools</a></li><li><a href="../docs.html#sdks-gateway">Libraries</a></li><li><a href="../docs.html">REST and gRPC</a></li></ul></div>
+      <div><h3>Read</h3><ul><li><a href="../docs.html">Docs</a></li><li><a href="../faq.html">FAQ</a></li><li><a href="../spec.html">Spec</a></li><li><a href="../blog.html">Blog</a></li><li><a href="https://github.com/castlemilk/opencircuit/blob/main/CHANGELOG.md">Changelog</a></li></ul></div>
+      <div><h3>Take part</h3><ul><li><a href="https://github.com/castlemilk/opencircuit">GitHub</a></li><li><a href="https://github.com/castlemilk/opencircuit/issues">Issues</a></li><li><a href="https://github.com/castlemilk/opencircuit/tree/main/docs/backlog">Backlog</a></li></ul></div>
+    </div>
+    <p class="fine"><span>MIT licence</span><span>v0.11.0</span><span>Set in Hubot Sans and Martian Mono</span></p>
+  </div>
+  <div class="room"></div>
+</footer>
+<script src="../site/mdx.js" defer></script>
+<script src="../site/article-scroll.js" defer></script>
+<script type="module" src="../site/mdx-bench.js"></script>
+<script type="module" src="../site/chrome.js"></script>
+</body>
+</html>

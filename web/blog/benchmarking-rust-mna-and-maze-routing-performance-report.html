@@ -1,0 +1,215 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Rust MNA Simulator &amp; PCB Autorouter Benchmarks | OpenCircuit</title>
+  <meta name="description" content="Measured performance report for OpenCircuit v0.11.0: 6.8 µs/step MNA, 39.0 ms/brief MCP synthesis, 108-part zero-short soak routing, and 4 KB zero-GC WebGPU telemetry." />
+  <meta name="keywords" content="Rust MNA simulation benchmark, PCB maze autorouter performance, WebGPU EDA frame pacing, 108 component soak test, MCP hardware benchmark, OpenCircuit performance" />
+  <meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1" />
+  <meta name="theme-color" content="#060607" />
+  <link rel="canonical" href="https://opencircuit.beneb.systems/blog/benchmarking-rust-mna-and-maze-routing-performance-report" />
+  <link rel="manifest" href="/manifest.webmanifest" />
+  <link rel="alternate" type="application/rss+xml" title="OpenCircuit Engineering Blog" href="/rss.xml" />
+  <meta property="og:type" content="article" />
+  <meta property="og:site_name" content="OpenCircuit" />
+  <meta property="og:title" content="Rust MNA Simulator &amp; PCB Autorouter Benchmarks | OpenCircuit" />
+  <meta property="og:description" content="Measured performance report for OpenCircuit v0.11.0: 6.8 µs/step MNA, 39.0 ms/brief MCP synthesis, 108-part zero-short soak routing, and 4 KB zero-GC WebGPU telemetry." />
+  <meta property="og:url" content="https://opencircuit.beneb.systems/blog/benchmarking-rust-mna-and-maze-routing-performance-report" />
+  <meta property="og:image" content="https://opencircuit.beneb.systems/og/cover-benchmark-research.webp" />
+  <meta property="og:image:alt" content="Dense matte-black 4-layer circuit board packed with microcontrollers, SMD passives, and tightly routed 45-degree bare copper and brass trace buses" />
+  <meta name="twitter:image" content="https://opencircuit.beneb.systems/og/cover-benchmark-research.webp" />
+  <meta property="article:published_time" content="2026-12-24" />
+  <meta property="article:section" content="Research" />
+  <meta name="twitter:card" content="summary_large_image" />
+  <meta name="twitter:title" content="Rust MNA Simulator &amp; PCB Autorouter Benchmarks | OpenCircuit" />
+  <meta name="twitter:description" content="Measured performance report for OpenCircuit v0.11.0: 6.8 µs/step MNA, 39.0 ms/brief MCP synthesis, 108-part zero-short soak routing, and 4 KB zero-GC WebGPU telemetry." />
+  <link rel="icon" type="image/svg+xml" href="../assets/brand/opencircuit-mark.svg" />
+  <link rel="preload" href="../design/fonts/hubot-sans.woff2" as="font" type="font/woff2" crossorigin />
+  <link rel="stylesheet" href="../site/site.css" />
+  <link rel="stylesheet" href="../site/pages.css" />
+  <link rel="stylesheet" href="../site/blog.css" />
+  <link rel="stylesheet" href="../site/mdx.css" />
+  <script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","headline":"Benchmarking Rust MNA, maze routing, and WebGPU.","description":"Measured performance report for OpenCircuit v0.11.0: 6.8 µs/step MNA, 39.0 ms/brief MCP synthesis, 108-part zero-short soak routing, and 4 KB zero-GC WebGPU telemetry.","datePublished":"2026-12-24","dateModified":"2026-12-24","keywords":"Rust MNA simulation benchmark, PCB maze autorouter performance, WebGPU EDA frame pacing, 108 component soak test, MCP hardware benchmark, OpenCircuit performance","mainEntityOfPage":"https://opencircuit.beneb.systems/blog/benchmarking-rust-mna-and-maze-routing-performance-report","image":"https://opencircuit.beneb.systems/og/cover-benchmark-research.webp","author":{"@type":"Organization","name":"OpenCircuit"},"publisher":{"@type":"Organization","name":"OpenCircuit","url":"https://opencircuit.beneb.systems"}}</script>
+  <script type="application/ld+json">{"@context":"https://schema.org","@type":"BreadcrumbList","itemListElement":[{"@type":"ListItem","position":1,"name":"Home","item":"https://opencircuit.beneb.systems/"},{"@type":"ListItem","position":2,"name":"Blog","item":"https://opencircuit.beneb.systems/blog"},{"@type":"ListItem","position":3,"name":"Benchmarking Rust MNA, maze routing, and WebGPU.","item":"https://opencircuit.beneb.systems/blog/benchmarking-rust-mna-and-maze-routing-performance-report"}]}</script>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
+  <symbol id="mark" viewBox="3 4 60 56"><path fill="currentColor" d="M58 24.5V21.2L42.8 6H21.2L6 21.2v21.6L21.2 58h21.6L58 42.8v-3.3h-8L39.5 50h-15L14 39.5v-15L24.5 14h15L50 24.5z"/><circle class="dot" fill="currentColor" cx="54" cy="32" r="5.6"/><path class="bar" fill="currentColor" d="M50 24h8v16h-8z"/></symbol>
+</defs></svg>
+<header class="menubar" id="top"><i class="mb-plate"></i><div class="mb-run" aria-hidden="true"><i></i><b></b></div>
+  <div class="mb-in">
+    <a class="brand" href="../landing.html" aria-label="OpenCircuit home"><svg class="mark" viewBox="3 4 60 56" aria-hidden="true"><path fill="currentColor" d="M58 24.5V21.2L42.8 6H21.2L6 21.2v21.6L21.2 58h21.6L58 42.8v-3.3h-8L39.5 50h-15L14 39.5v-15L24.5 14h15L50 24.5z"/><circle class="dot" fill="currentColor" cx="54" cy="32" r="5.6"/><path class="bar" fill="currentColor" d="M50 24h8v16h-8z"/></svg><span>opencircuit</span></a>
+    <nav aria-label="Main"><ul>
+      <li><a href="../studio.html" data-panel="studio"><span class="mb-word">Studio</span><svg class="mb-i mb-turn" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 6l4 4 4-4"/></svg></a></li><li><a href="../spec.html" data-panel="spec"><span class="mb-word">Spec</span><svg class="mb-i mb-turn" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 6l4 4 4-4"/></svg></a></li><li><a href="../components.html"><span class="mb-word">Parts</span></a></li><li><a href="../mcp.html"><span class="mb-word">Agents</span></a></li><li><a href="../docs.html" data-panel="docs"><span class="mb-word">Docs</span><svg class="mb-i mb-turn" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 6l4 4 4-4"/></svg></a></li><li><a href="../blog.html" aria-current="page"><span class="mb-word">Blog</span></a></li><li><a class="mb-away" href="https://github.com/castlemilk/opencircuit"><span class="mb-word">GitHub</span><svg class="mb-i" viewBox="0 0 16 16" aria-hidden="true"><path d="M4.5 11.5l7-7M6 4.5h5.5V10"/></svg></a></li>
+    </ul></nav>
+    <a class="mb-go" href="../index.html"><span>Open <span class="mb-long">the </span>studio</span><svg class="mb-i" viewBox="0 0 16 16" aria-hidden="true"><path d="M4.5 11.5l7-7M6 4.5h5.5V10"/></svg></a>
+    <button class="mb-toggle" type="button" aria-label="Menu" aria-expanded="false"><i></i></button>
+  </div>
+</header>
+<main class="blog-main">
+  <div class="wrap">
+    <nav class="post-crumb" aria-label="Breadcrumb">
+      <a href="../landing.html">Home</a><span>/</span><a href="../blog.html">Blog</a><span>/</span><span>Research</span>
+    </nav>
+    <header class="post-head">
+      <div class="blog-meta"><span class="blog-cat">Research</span><time datetime="2026-12-24">2026-12-24</time><span>6 min read</span></div>
+      <h1>Benchmarking Rust MNA, maze routing, and WebGPU.</h1>
+      <p class="lead">Measured performance report for OpenCircuit v0.11.0: 6.8 µs/step MNA, 39.0 ms/brief MCP synthesis, 108-part zero-short soak routing, and 4 KB zero-GC WebGPU telemetry.</p>
+      <figure class="post-hero-media">
+        <img src="../site/blog-media/cover-benchmark-research.webp" alt="Dense matte-black 4-layer circuit board packed with microcontrollers, SMD passives, and tightly routed 45-degree bare copper and brass trace buses" width="1280" height="720" loading="eager" decoding="async" />
+        <figcaption class="post-hero-caption"><span>Every release gate measures MNA step latency, maze routing on 108-part boards, and 20-brief MCP wall time.</span><span>OpenCircuit Research Visual</span></figcaption>
+      </figure>
+    </header>
+
+    <details class="oc-mobile-toc">
+      <summary>On this page (4 sections)</summary>
+      <nav aria-label="Mobile table of contents">
+        <a href="#1-nonlinear-mna-mixed-signal-solver-scaling">1. Nonlinear MNA &amp; Mixed-Signal Solver Scaling</a>
+        <a href="#2-108-part-stress-board-routing-copper-audit">2. 108-Part Stress Board Routing &amp; Copper Audit</a>
+        <a href="#3-20-brief-mcp-hardware-synthesis-benchmark">3. 20-Brief MCP Hardware Synthesis Benchmark</a>
+        <a href="#4-zero-gc-browser-webgpu-telemetry-loop">4. Zero-GC Browser WebGPU Telemetry Loop</a>
+      </nav>
+    </details>
+
+    <div class="post-shell">
+      <article class="post-body">
+        <aside class="mdx-brief" aria-label="Engineering deep dive brief">
+      <div class="mdx-kicker">Engineering deep dive</div>
+      <div class="mdx-brief-body"><p>Interactive PCB CAD feels effortless only when simulation, routing, DRC, and 3D rendering stay inside tight latency budgets. Here are the exact measured benchmarks we enforce across native Rust, WebAssembly, and Cuttlefish CI in <code>v0.11.0</code>.</p></div>
+      <div class="mdx-brief-meta">
+        <span><strong>Written for</strong>Systems programmers, EDA performance engineers, and browser WebGPU developers</span>
+        <div class="mdx-prereqs"><strong>Covers</strong><span class="mdx-pill">OpenCircuit v0.11.0 CLI (opencircuit-engine bench)</span></div>
+      </div>
+    </aside>
+        <p>Slow feedback loops kill hardware iteration. If editing a resistor value stalls the UI for two seconds, or running an AI agent turn takes ten seconds to verify DRC, engineers stop running checks continuously and fall back to end-of-day batch runs.</p>
+        <p>OpenCircuit enforces speed as a <strong>continuous CI release gate</strong> across four layers: MNA physics, maze routing, MCP tool synthesis, and browser WebGPU frame memory.</p>
+        <dl class="mdx-stats"><div class="mdx-stat">
+        <dt>MNA (12 parts)</dt>
+        <dd class="mdx-stat-val">6.8<i>µs/step</i></dd>
+        <dd class="mdx-stat-ctx">Newton-Raphson DC/transient</dd>
+      </div>
+<div class="mdx-stat">
+        <dt>MNA (102 parts)</dt>
+        <dd class="mdx-stat-val">66<i>µs/step</i></dd>
+        <dd class="mdx-stat-ctx">Sub-millisecond real-time</dd>
+      </div>
+<div class="mdx-stat">
+        <dt>20-brief MCP</dt>
+        <dd class="mdx-stat-val">39.0<i>ms/brief</i></dd>
+        <dd class="mdx-stat-ctx">779.9 ms total · 20/20 pass</dd>
+      </div>
+<div class="mdx-stat">
+        <dt>GPU telemetry</dt>
+        <dd class="mdx-stat-val">4 KB<i>uniform</i></dd>
+        <dd class="mdx-stat-ctx">Zero vertex rebuild per frame</dd>
+      </div></dl>
+        <aside class="mdx-callout" data-type="spec">
+      <div class="mdx-callout-head">
+        <svg viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M3 2.5h7l3 3v8H3zM10 2.5v3h3M5.5 8.5h5M5.5 11h3.5" stroke="currentColor" stroke-width="1.5"/></svg>
+        <span class="mdx-callout-tag">Measured release benchmark</span>
+        <span>· scripts/release-check.sh (v0.11.0) &amp; crates/opencircuit-sim/tests/soak_fuzz.rs</span>
+      </div>
+      <div class="mdx-callout-body"><p>Every number below comes directly from reproducible commands in this repository (<code>opencircuit-engine bench</code>, <code>benchmarks/mcp_llm_bench.mjs</code>, and <code>cargo test --test soak_fuzz</code>).</p></div>
+      <div class="mdx-callout-foot"><strong>Limits:</strong> Timings measured on Apple Silicon release builds; browser WASM runs roughly 1.8–2.4× slower than native Rust while holding 60 FPS.</div>
+    </aside>
+        <h2 id="1-nonlinear-mna-mixed-signal-solver-scaling" data-plain="1. Nonlinear MNA &amp; Mixed-Signal Solver Scaling">1. Nonlinear MNA &amp; Mixed-Signal Solver Scaling</h2>
+        <p>Because <code>opencircuit-sim</code> compiles cleanly to both native Rust and <code>wasm32-unknown-unknown</code>, avoiding heap allocation inside the inner Newton-Raphson loop pays dividends everywhere:</p>
+        <ul><li><strong>Small analog/switching stages (12 components)</strong>: <code>6.8 µs</code> per transient substep—fast enough to run real-time audio-rate transient waveforms inside a 16.6 ms 60 FPS browser frame budget.</li><li><strong>Large multi-block boards (102 components)</strong>: <code>66 µs</code> per substep, leaving ample headroom for live scope buffering, thermal coupling, and UI interaction.</li><li><strong>250-step undo/redo &amp; semantic hash fuzz (<code>soak_fuzz.rs</code>)</strong>: mutates component values, positions, and nets across 250 steps and verifies bit-identical <code>sim_semantic_sha256</code> round-trip restoration with zero drift.</li></ul>
+        <h2 id="2-108-part-stress-board-routing-copper-audit" data-plain="2. 108-Part Stress Board Routing &amp; Copper Audit">2. 108-Part Stress Board Routing &amp; Copper Audit</h2>
+        <p>A fast autorouter is worthless if it cuts corners on clearances. Our <code>soak_fuzz.rs</code> stress test builds a <strong>108-component multi-net board</strong>, runs the clearance-aware maze router (<code>opencircuit-core::autorouter</code>), solves MNA, and executes <code>audit_copper</code>:</p>
+        <ul><li><strong>Zero net-to-net copper shorts</strong> (<code>audit.shorts == 0</code>).</li><li><strong>Deterministic output</strong>: re-running on identical YAML yields byte-identical trace coordinates and Gerber checksums.</li><li><strong>Corrupt-input panic safety</strong>: 11 adversarial/malformed YAML payloads (missing fields, cycles, NaN/Inf values, invalid pin syntax) return structured diagnostics without panicking.</li></ul>
+        <h2 id="3-20-brief-mcp-hardware-synthesis-benchmark" data-plain="3. 20-Brief MCP Hardware Synthesis Benchmark">3. 20-Brief MCP Hardware Synthesis Benchmark</h2>
+        <p>Across all 20 end-to-end MCP synthesis briefs (<code>benchmarks/mcp_llm_bench.mjs</code>)—covering 4-layer ESP32 RF keepouts, controlled <code>50 Ω</code> differential pairs, FMEA faults, Hardware TDD assertions, assembly variants, mixed-signal domains/bridges, PVT/Cpk, harnesses, multi-board 47-file Release ZIPs, and 13-format interchange:</p>
+        <ul><li><strong>20 / 20 briefs passed</strong> with <strong>0 DRC errors</strong>.</li><li><strong>Total wall time</strong>: <code>779.9 ms</code> (<code>39.0 ms</code> average per full multi-turn synthesis brief over stdio JSON-RPC).</li></ul>
+        <h2 id="4-zero-gc-browser-webgpu-telemetry-loop" data-plain="4. Zero-GC Browser WebGPU Telemetry Loop">4. Zero-GC Browser WebGPU Telemetry Loop</h2>
+        <p>In Browser Studio (<code>web/app.js</code> + <code>crates/opencircuit-render</code>), frame drops usually come from JavaScript GC spikes or rebuilding GPU vertex buffers every tick:</p>
+        <ul><li><strong>4 KB Uniform Patching</strong>: live node voltages, trace currents, LED bloom luminance, and 24×16 thermal grid values upload in a single 4 KB uniform buffer—zero geometry rebuild while simulating.</li><li><strong>Pre-allocated <code>RingHistory</code> Buffers</strong>: eliminates per-frame <code>Array.shift()</code> allocations in the oscilloscope.</li><li><strong>In-place 2D SVG Telemetry Patching</strong>: updates trace colors and current labels at 10 Hz without touching <code>innerHTML</code>.</li><li><strong>Built-in Profiler HUD (<code>P</code>)</strong>: press <code>P</code> inside Browser Studio anytime to inspect live FPS, WASM heap, JS heap, DOM node count, or export a Chrome Perfetto trace (<code>ui.perfetto.dev</code>).</li></ul>
+        <div class="mdx-codetabs" data-group="7">
+      <div class="mdx-codetabs-bar">
+        <div class="mdx-codetabs-list" role="tablist">
+          <button type="button" class="mdx-codetab-btn" role="tab" data-tab="0" aria-selected="true">Reproduce Locally</button>
+        </div>
+        <button type="button" class="mdx-copy-btn" style="position:static">Copy</button>
+      </div>
+      <div class="mdx-codetab-panel" role="tabpanel" data-tab="0"><pre><code class="language-bash">```bash
+# 32-benchmark native Rust performance suite
+cargo run --manifest-path crates/Cargo.toml --release -p opencircuit-engine -- bench --label local
+
+# 20-brief MCP synthesis benchmark
+node benchmarks/mcp_llm_bench.mjs
+
+# 108-part soak, corrupt YAML &amp; 250-step fuzz suite
+cargo test --manifest-path crates/Cargo.toml -p opencircuit-sim --test soak_fuzz
+```</code></pre></div>
+    </div>
+        <aside class="mdx-takeaways" aria-label="Key takeaways">
+      <h2>Key takeaways.</h2>
+      <ul><li>Single-digit microsecond MNA substeps keep real-time simulation smooth in both native Desktop and browser WASM.</li>
+<li>39 ms average MCP brief latency makes multi-turn AI hardware verification practical without waiting minutes per iteration.</li>
+<li>Press <code>P</code> in Browser Studio to profile live FPS, WASM memory, and DOM stability on your own boards.</li></ul>
+    </aside>
+        <a class="mdx-gh-link" href="https://github.com/castlemilk/opencircuit/blob/main/crates/opencircuit-sim/tests/soak_fuzz.rs" target="_blank" rel="noopener noreferrer">
+      <svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0016 8c0-4.42-3.58-8-8-8z"/></svg>
+      <span>crates/opencircuit-sim/tests/soak_fuzz.rs — 108-part stress &amp; 250-step fuzz suite</span><span aria-hidden="true">↗</span>
+    </a>
+        <aside class="mdx-studio-cta">
+      <div class="mdx-studio-cta-copy"><b>Open the live Engine Profiler (P).</b><span>Launch Browser Studio and press P to inspect real-time FPS, WASM memory, and Perfetto traces.</span></div>
+      <a class="btn small" href="../index.html">Launch Studio</a>
+    </aside>
+      </article>
+      <aside class="post-toc" aria-label="On this page">
+        <div class="post-toc-title">On this page</div>
+        <ul>
+          <li><a href="#1-nonlinear-mna-mixed-signal-solver-scaling">1. Nonlinear MNA &amp; Mixed-Signal Solver Scaling</a></li>
+          <li><a href="#2-108-part-stress-board-routing-copper-audit">2. 108-Part Stress Board Routing &amp; Copper Audit</a></li>
+          <li><a href="#3-20-brief-mcp-hardware-synthesis-benchmark">3. 20-Brief MCP Hardware Synthesis Benchmark</a></li>
+          <li><a href="#4-zero-gc-browser-webgpu-telemetry-loop">4. Zero-GC Browser WebGPU Telemetry Loop</a></li>
+        </ul>
+        <div class="post-toc-cta">
+          <a class="btn small" href="../index.html">Open the studio</a>
+          <a class="btn small quiet" href="../studio.html">Download v0.11.0</a>
+        </div>
+      </aside>
+    </div>
+
+    <section class="post-related" aria-label="Keep reading">
+      <h2>Keep reading.</h2>
+      <div class="post-related-grid">
+        <a class="blog-card" href="./mixed-signal-co-simulation-and-spice-accuracy-in-rust.html">
+          <div class="blog-card-media"><img src="../site/blog-media/cover-mixed-signal-scope.webp" alt="Minimal dark studio macro of micro-probes on copper and brass PCB traces with crisp oscilloscope reflections" width="1280" height="720" loading="lazy" decoding="async" /></div>
+          <div class="blog-meta"><span class="blog-cat">Guide</span><span>7 min read</span></div>
+          <h2>Mixed-signal co-simulation and SPICE accuracy in Rust.</h2>
+          <p>How opencircuit-sim runs nonlinear MNA alongside discrete bridges[] with Schmitt hysteresis and integer sample periods—and verifies RC, Bode, and Shockley diode physics in CI.</p>
+          <div class="blog-card-foot"><span>Read article</span><span>→</span></div>
+        </a>
+        <a class="blog-card" href="./hardware-ci-mna-drc-copper-audits-and-eco-diffs.html">
+          <div class="blog-card-media"><img src="../site/blog-media/cover-mcp-agents.webp" alt="Four spring-loaded test probes contacting gold ENIG testpoints on a matte-black 4-layer PCB" width="1280" height="720" loading="lazy" decoding="async" /></div>
+          <div class="blog-meta"><span class="blog-cat">Guide</span><span>5 min read</span></div>
+          <h2>Hardware CI in 60 seconds: MNA, DRC, copper audits &amp; ECO diffs.</h2>
+          <p>How to run deterministic PCB continuous integration on every pull request: nonlinear MNA assertions, copper/drill readback audits, dual-hash ECO diff summaries, and 47-file release ZIPs.</p>
+          <div class="blog-card-foot"><span>Read article</span><span>→</span></div>
+        </a>
+      </div>
+    </section>
+  </div>
+</main>
+<footer class="foot">
+  <div class="scene" aria-hidden="true"><canvas></canvas></div>
+  <div class="wrap">
+    <div><p class="big say">Close the circuit.</p><p>Free, open source and yours to change, under the MIT licence.</p><a class="btn" id="closer" href="../index.html">Open the studio</a></div>
+    <div class="cols">
+      <div><h3>Make</h3><ul><li><a href="../index.html">Browser studio</a></li><li><a href="../studio.html">Desktop app</a></li><li><a href="../components.html">Parts library</a></li></ul></div>
+      <div><h3>Connect</h3><ul><li><a href="../mcp.html">Agent tools</a></li><li><a href="../docs.html#sdks-gateway">Libraries</a></li><li><a href="../docs.html">REST and gRPC</a></li></ul></div>
+      <div><h3>Read</h3><ul><li><a href="../docs.html">Docs</a></li><li><a href="../faq.html">FAQ</a></li><li><a href="../spec.html">Spec</a></li><li><a href="../blog.html">Blog</a></li><li><a href="https://github.com/castlemilk/opencircuit/blob/main/CHANGELOG.md">Changelog</a></li></ul></div>
+      <div><h3>Take part</h3><ul><li><a href="https://github.com/castlemilk/opencircuit">GitHub</a></li><li><a href="https://github.com/castlemilk/opencircuit/issues">Issues</a></li><li><a href="https://github.com/castlemilk/opencircuit/tree/main/docs/backlog">Backlog</a></li></ul></div>
+    </div>
+    <p class="fine"><span>MIT licence</span><span>v0.11.0</span><span>Set in Hubot Sans and Martian Mono</span></p>
+  </div>
+  <div class="room"></div>
+</footer>
+<script src="../site/mdx.js" defer></script>
+<script src="../site/article-scroll.js" defer></script>
+<script type="module" src="../site/chrome.js"></script>
+</body>
+</html>

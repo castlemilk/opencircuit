@@ -22,7 +22,7 @@
   <meta name="twitter:image" content="https://opencircuit.beneb.systems/og/cover-mcp-agents.webp" />
   <link rel="icon" type="image/svg+xml" href="./assets/brand/opencircuit-mark.svg" />
   <link rel="preload" href="./design/fonts/hubot-sans.woff2" as="font" type="font/woff2" crossorigin />
-  <script type="application/ld+json">{"@context":"https://schema.org","@graph":[{"@type":"TechArticle","headline":"OpenCircuit MCP Server — 26 Native Rust EDA Tools","description":"Setup guide and tool reference for connecting Claude Code, Cursor, and HTTP agents to OpenCircuit over Model Context Protocol 2025-03-26.","url":"https://opencircuit.beneb.systems/mcp","image":"https://opencircuit.beneb.systems/og/cover-mcp-agents.webp","author":{"@type":"Organization","name":"OpenCircuit"}},{"@type":"BreadcrumbList","itemListElement":[{"@type":"ListItem","position":1,"name":"Home","item":"https://opencircuit.beneb.systems/"},{"@type":"ListItem","position":2,"name":"Agent Tools (MCP)","item":"https://opencircuit.beneb.systems/mcp"}]}]}</script>
+  <script type="application/ld+json">{"@context":"https://schema.org","@graph":[{"@type":"TechArticle","headline":"OpenCircuit MCP Server — 26 Native Rust EDA Tools","description":"Setup guide and tool reference for connecting Claude Code, Cursor, and HTTP agents to OpenCircuit over Model Context Protocol 2025-03-26.","url":"https://opencircuit.beneb.systems/mcp","image":"https://opencircuit.beneb.systems/og/cover-mcp-agents.webp","author":{"@type":"Organization","name":"OpenCircuit"}},{"@type":"FAQPage","mainEntity":[{"@type":"Question","name":"How do I install OpenCircuit MCP for Claude Code or Cursor?","acceptedAnswer":{"@type":"Answer","text":"Install OpenCircuit v0.11.0 and run claude mcp add opencircuit -- opencircuit-engine mcp (or configure opencircuit-engine mcp in .cursor/mcp.json). It starts a single static Rust binary over stdio with all 26 EDA tools."}},{"@type":"Question","name":"How does Staged Agent Review protect my PCB layout?","acceptedAnswer":{"@type":"Answer","text":"Enable Stage Mode in Browser Studio while connected to live MCP sync. Incoming agent changes pause behind an Accept/Reject bar with side-by-side 2D SVG visual diffs and RFC-8785 dual-hash ECO inspection before modifying your board."}},{"@type":"Question","name":"Does OpenCircuit MCP require cloud API keys or external simulators?","acceptedAnswer":{"@type":"Answer","text":"No. MNA simulation, clearance-aware maze autorouting, copper/drill auditing, 13-format export, and ECO diffing all run locally inside the native Rust opencircuit-engine binary on loopback."}}]},{"@type":"BreadcrumbList","itemListElement":[{"@type":"ListItem","position":1,"name":"Home","item":"https://opencircuit.beneb.systems/"},{"@type":"ListItem","position":2,"name":"Agent Tools (MCP)","item":"https://opencircuit.beneb.systems/mcp"}]}]}</script>
   <link rel="stylesheet" href="./site/motion.css" />
   <link rel="stylesheet" href="./site/site.css" />
   <link rel="stylesheet" href="./site/mcp.css" />
@@ -371,6 +371,35 @@
       </div>
     </section>
 
+    <!-- 6b. PROMPT COOKBOOK & STAGED HUMAN REVIEW -->
+    <section class="mcp-section" id="cookbook" aria-labelledby="cb-h">
+      <div class="mcp-container">
+        <div class="mcp-section-head">
+          <h2 id="cb-h" class="ts-title">Prompt cookbook &amp; staged human review</h2>
+          <p>Proven tool chains for Claude Code and Cursor—paired with Studio Stage Mode so engineers review every proposed board change before accepting copper.</p>
+        </div>
+
+        <div class="mcp-trouble-grid">
+          <div class="mcp-trouble-card">
+            <h3>1. Hardware TDD synthesis loop</h3>
+            <p>Chain <code>search_catalog</code> → <code>build_and_verify_circuit</code> with <code>assertions:</code> (rail voltage bounds, max °C, <code>drc_zero_errors</code>). Benchmarked at <strong>20/20 pass (39.0 ms/brief)</strong>.</p>
+          </div>
+          <div class="mcp-trouble-card">
+            <h3>2. EMI, thermal &amp; PVT corner hardening</h3>
+            <p>Chain <code>inject_spatial_noise</code> → <code>analyze_si_and_thermal_fem</code> → <code>run_declared_analyses</code> to catch switching-node coupling and 12-bin Monte Carlo Cpk drops before ordering copper.</p>
+          </div>
+          <div class="mcp-trouble-card">
+            <h3>3. Staged Review &amp; dual-hash ECO diff</h3>
+            <p>Turn on <strong>Stage agent edits</strong> in Browser Studio, then run <code>diff_circuits</code> to verify whether <code>sim_semantic_sha256</code> changed and inspect Before vs Now SVG layouts side by side.</p>
+          </div>
+          <div class="mcp-trouble-card">
+            <h3>4. Read the full recipes &amp; FAQ</h3>
+            <p>Explore copy-paste prompts in the <a href="./blog/opencircuit-mcp-cookbook-26-tools-and-real-prompts.html">26-Tool MCP Cookbook</a>, <a href="./blog/ai-assisted-pcb-workflow-with-claude-code-and-cursor.html">Claude Code &amp; Cursor Workflow</a>, and <a href="./faq.html">Engineering FAQ</a>.</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
     <!-- 7. TROUBLESHOOTING & OPERATIONS -->
     <section class="mcp-section" id="troubleshooting" aria-labelledby="ts-h">
       <div class="mcp-container">
@@ -408,7 +437,7 @@
     <div class="cols">
       <div><h3>Make</h3><ul><li><a href="./index.html">Browser studio</a></li><li><a href="./studio.html">Desktop app</a></li><li><a href="./components.html">Parts library</a></li></ul></div>
       <div><h3>Connect</h3><ul><li><a href="./mcp.html">Agent tools</a></li><li><a href="./docs.html#sdks-gateway">Libraries</a></li><li><a href="./docs.html">REST and gRPC</a></li></ul></div>
-      <div><h3>Read</h3><ul><li><a href="./docs.html">Docs</a></li><li><a href="./spec.html">Spec</a></li><li><a href="./blog.html">Blog</a></li><li><a href="https://github.com/castlemilk/opencircuit/blob/main/CHANGELOG.md">Changelog</a></li></ul></div>
+      <div><h3>Read</h3><ul><li><a href="./docs.html">Docs</a></li><li><a href="./faq.html">FAQ</a></li><li><a href="./spec.html">Spec</a></li><li><a href="./blog.html">Blog</a></li><li><a href="https://github.com/castlemilk/opencircuit/blob/main/CHANGELOG.md">Changelog</a></li></ul></div>
       <div><h3>Take part</h3><ul><li><a href="https://github.com/castlemilk/opencircuit">GitHub</a></li><li><a href="https://github.com/castlemilk/opencircuit/issues">Issues</a></li><li><a href="https://github.com/castlemilk/opencircuit/tree/main/docs/backlog">Backlog</a></li></ul></div>
     </div>
     <p class="fine"><span>MIT licence</span><span>v0.11.0</span><span>Set in Hubot Sans and Martian Mono</span></p>

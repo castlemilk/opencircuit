@@ -1,0 +1,205 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>OpenCircuit MCP Cookbook: 26 EDA Tools &amp; Prompts</title>
+  <meta name="description" content="Copy-paste Model Context Protocol recipes for Claude Code and Cursor: chaining all 26 OpenCircuit Rust EDA tools for board synthesis, EMI audits, ECO diffs, and CAM export." />
+  <meta name="keywords" content="OpenCircuit MCP cookbook, 26 MCP hardware tools, Model Context Protocol PCB prompts, build_and_verify_circuit, diff_circuits MCP, export_fabrication MCP, Claude Code EDA" />
+  <meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1" />
+  <meta name="theme-color" content="#060607" />
+  <link rel="canonical" href="https://opencircuit.beneb.systems/blog/opencircuit-mcp-cookbook-26-tools-and-real-prompts" />
+  <link rel="manifest" href="/manifest.webmanifest" />
+  <link rel="alternate" type="application/rss+xml" title="OpenCircuit Engineering Blog" href="/rss.xml" />
+  <meta property="og:type" content="article" />
+  <meta property="og:site_name" content="OpenCircuit" />
+  <meta property="og:title" content="OpenCircuit MCP Cookbook: 26 EDA Tools &amp; Prompts" />
+  <meta property="og:description" content="Copy-paste Model Context Protocol recipes for Claude Code and Cursor: chaining all 26 OpenCircuit Rust EDA tools for board synthesis, EMI audits, ECO diffs, and CAM export." />
+  <meta property="og:url" content="https://opencircuit.beneb.systems/blog/opencircuit-mcp-cookbook-26-tools-and-real-prompts" />
+  <meta property="og:image" content="https://opencircuit.beneb.systems/og/cover-mcp-cookbook.webp" />
+  <meta property="og:image:alt" content="Minimalist dark studio macro of a matte-black modular PCB with gleaming copper bus lines feeding geometric brass and verdigris sensor breakouts" />
+  <meta name="twitter:image" content="https://opencircuit.beneb.systems/og/cover-mcp-cookbook.webp" />
+  <meta property="article:published_time" content="2026-12-24" />
+  <meta property="article:section" content="Agents" />
+  <meta name="twitter:card" content="summary_large_image" />
+  <meta name="twitter:title" content="OpenCircuit MCP Cookbook: 26 EDA Tools &amp; Prompts" />
+  <meta name="twitter:description" content="Copy-paste Model Context Protocol recipes for Claude Code and Cursor: chaining all 26 OpenCircuit Rust EDA tools for board synthesis, EMI audits, ECO diffs, and CAM export." />
+  <link rel="icon" type="image/svg+xml" href="../assets/brand/opencircuit-mark.svg" />
+  <link rel="preload" href="../design/fonts/hubot-sans.woff2" as="font" type="font/woff2" crossorigin />
+  <link rel="stylesheet" href="../site/site.css" />
+  <link rel="stylesheet" href="../site/pages.css" />
+  <link rel="stylesheet" href="../site/blog.css" />
+  <link rel="stylesheet" href="../site/mdx.css" />
+  <script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","headline":"OpenCircuit MCP cookbook: 26 tools and real prompts.","description":"Copy-paste Model Context Protocol recipes for Claude Code and Cursor: chaining all 26 OpenCircuit Rust EDA tools for board synthesis, EMI audits, ECO diffs, and CAM export.","datePublished":"2026-12-24","dateModified":"2026-12-24","keywords":"OpenCircuit MCP cookbook, 26 MCP hardware tools, Model Context Protocol PCB prompts, build_and_verify_circuit, diff_circuits MCP, export_fabrication MCP, Claude Code EDA","mainEntityOfPage":"https://opencircuit.beneb.systems/blog/opencircuit-mcp-cookbook-26-tools-and-real-prompts","image":"https://opencircuit.beneb.systems/og/cover-mcp-cookbook.webp","author":{"@type":"Organization","name":"OpenCircuit"},"publisher":{"@type":"Organization","name":"OpenCircuit","url":"https://opencircuit.beneb.systems"}}</script>
+  <script type="application/ld+json">{"@context":"https://schema.org","@type":"BreadcrumbList","itemListElement":[{"@type":"ListItem","position":1,"name":"Home","item":"https://opencircuit.beneb.systems/"},{"@type":"ListItem","position":2,"name":"Blog","item":"https://opencircuit.beneb.systems/blog"},{"@type":"ListItem","position":3,"name":"OpenCircuit MCP cookbook: 26 tools and real prompts.","item":"https://opencircuit.beneb.systems/blog/opencircuit-mcp-cookbook-26-tools-and-real-prompts"}]}</script>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
+  <symbol id="mark" viewBox="3 4 60 56"><path fill="currentColor" d="M58 24.5V21.2L42.8 6H21.2L6 21.2v21.6L21.2 58h21.6L58 42.8v-3.3h-8L39.5 50h-15L14 39.5v-15L24.5 14h15L50 24.5z"/><circle class="dot" fill="currentColor" cx="54" cy="32" r="5.6"/><path class="bar" fill="currentColor" d="M50 24h8v16h-8z"/></symbol>
+</defs></svg>
+<header class="menubar" id="top"><i class="mb-plate"></i><div class="mb-run" aria-hidden="true"><i></i><b></b></div>
+  <div class="mb-in">
+    <a class="brand" href="../landing.html" aria-label="OpenCircuit home"><svg class="mark" viewBox="3 4 60 56" aria-hidden="true"><path fill="currentColor" d="M58 24.5V21.2L42.8 6H21.2L6 21.2v21.6L21.2 58h21.6L58 42.8v-3.3h-8L39.5 50h-15L14 39.5v-15L24.5 14h15L50 24.5z"/><circle class="dot" fill="currentColor" cx="54" cy="32" r="5.6"/><path class="bar" fill="currentColor" d="M50 24h8v16h-8z"/></svg><span>opencircuit</span></a>
+    <nav aria-label="Main"><ul>
+      <li><a href="../studio.html" data-panel="studio"><span class="mb-word">Studio</span><svg class="mb-i mb-turn" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 6l4 4 4-4"/></svg></a></li><li><a href="../spec.html" data-panel="spec"><span class="mb-word">Spec</span><svg class="mb-i mb-turn" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 6l4 4 4-4"/></svg></a></li><li><a href="../components.html"><span class="mb-word">Parts</span></a></li><li><a href="../mcp.html"><span class="mb-word">Agents</span></a></li><li><a href="../docs.html" data-panel="docs"><span class="mb-word">Docs</span><svg class="mb-i mb-turn" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 6l4 4 4-4"/></svg></a></li><li><a href="../blog.html" aria-current="page"><span class="mb-word">Blog</span></a></li><li><a class="mb-away" href="https://github.com/castlemilk/opencircuit"><span class="mb-word">GitHub</span><svg class="mb-i" viewBox="0 0 16 16" aria-hidden="true"><path d="M4.5 11.5l7-7M6 4.5h5.5V10"/></svg></a></li>
+    </ul></nav>
+    <a class="mb-go" href="../index.html"><span>Open <span class="mb-long">the </span>studio</span><svg class="mb-i" viewBox="0 0 16 16" aria-hidden="true"><path d="M4.5 11.5l7-7M6 4.5h5.5V10"/></svg></a>
+    <button class="mb-toggle" type="button" aria-label="Menu" aria-expanded="false"><i></i></button>
+  </div>
+</header>
+<main class="blog-main">
+  <div class="wrap">
+    <nav class="post-crumb" aria-label="Breadcrumb">
+      <a href="../landing.html">Home</a><span>/</span><a href="../blog.html">Blog</a><span>/</span><span>Agents</span>
+    </nav>
+    <header class="post-head">
+      <div class="blog-meta"><span class="blog-cat">Agents</span><time datetime="2026-12-24">2026-12-24</time><span>7 min read</span></div>
+      <h1>OpenCircuit MCP cookbook: 26 tools and real prompts.</h1>
+      <p class="lead">Copy-paste Model Context Protocol recipes for Claude Code and Cursor: chaining all 26 OpenCircuit Rust EDA tools for board synthesis, EMI audits, ECO diffs, and CAM export.</p>
+      <figure class="post-hero-media">
+        <img src="../site/blog-media/cover-mcp-cookbook.webp" alt="Minimalist dark studio macro of a matte-black modular PCB with gleaming copper bus lines feeding geometric brass and verdigris sensor breakouts" width="1280" height="720" loading="eager" decoding="async" />
+        <figcaption class="post-hero-caption"><span>Real prompt recipes and tool-chaining sequences for all 26 native Rust MCP tools.</span><span>OpenCircuit Studio Visual</span></figcaption>
+      </figure>
+    </header>
+
+    <details class="oc-mobile-toc">
+      <summary>On this page (6 sections)</summary>
+      <nav aria-label="Mobile table of contents">
+        <a href="#recipe-1-synthesize-verify-a-new-board-from-scratch">Recipe 1: Synthesize &amp; Verify a New Board from Scratch</a>
+        <a href="#recipe-2-emi-thermal-fem-worst-case-corner-audit">Recipe 2: EMI, Thermal FEM &amp; Worst-Case Corner Audit</a>
+        <a href="#recipe-3-structural-eco-pr-review-before-merging">Recipe 3: Structural ECO PR Review Before Merging</a>
+        <a href="#recipe-4-multi-board-system-harness-release-check">Recipe 4: Multi-Board System &amp; Harness Release Check</a>
+        <a href="#recipe-5-fault-isolation-fmea-bring-up-simulation">Recipe 5: Fault Isolation &amp; FMEA Bring-Up Simulation</a>
+        <a href="#quick-reference-all-26-tool-categories">Quick Reference: All 26 Tool Categories</a>
+      </nav>
+    </details>
+
+    <div class="post-shell">
+      <article class="post-body">
+        <aside class="mdx-brief" aria-label="Practical guide brief">
+      <div class="mdx-kicker">Practical guide</div>
+      <div class="mdx-brief-body"><p>Stop writing vague prompts and hoping for valid schematics. Use these proven prompt patterns and exact JSON-RPC tool chains across OpenCircuit's 26 native Rust MCP tools (<code>MCP 2025-03-26</code>).</p></div>
+      <div class="mdx-brief-meta">
+        <span><strong>Written for</strong>Developers building AI hardware workflows with Claude Code, Cursor, or custom MCP clients</span>
+        <div class="mdx-prereqs"><strong>Covers</strong><span class="mdx-pill">OpenCircuit v0.11.0 (opencircuit-engine mcp)</span></div>
+      </div>
+    </aside>
+        <p>Every OpenCircuit MCP session follows one golden rule: <strong>discover the spec and measured catalog first, author declarative YAML with <code>assertions:</code>, then loop on real MNA + DRC + <code>audit_copper</code> diagnostics until zero errors remain.</strong></p>
+        <h2 id="recipe-1-synthesize-verify-a-new-board-from-scratch" data-plain="Recipe 1: Synthesize &amp; Verify a New Board from Scratch">Recipe 1: Synthesize &amp; Verify a New Board from Scratch</h2>
+        <p><strong>Tool chain:</strong> <code>get_opencircuit_spec</code> → <code>search_catalog</code> → <code>build_and_verify_circuit</code> → <code>generate_design_review</code></p>
+        <blockquote><p><strong>Prompt for Claude Code / Cursor:</strong> &quot;Use <code>search_catalog</code> to find an ESP32-C3 module, BME280 sensor, AMS1117-3.3 LDO, and USB-C power connector. Author a 4-layer <code>.oc.yaml</code> board with an RF antenna keepout and <code>assertions:</code> requiring <code>3V3</code> between <code>3.20 V</code> and <code>3.40 V</code>, max temperature under <code>65 °C</code>, and <code>drc_zero_errors</code>. Run <code>build_and_verify_circuit</code> and fix any DRC/ERC faults until all checks pass, then return <code>generate_design_review</code>.&quot;</p></blockquote>
+        <div class="mdx-codetabs" data-group="14">
+      <div class="mdx-codetabs-bar">
+        <div class="mdx-codetabs-list" role="tablist">
+          <button type="button" class="mdx-codetab-btn" role="tab" data-tab="0" aria-selected="true">JSON-RPC: build_and_verify_circuit</button><button type="button" class="mdx-codetab-btn" role="tab" data-tab="1" aria-selected="false">Local stdio Test</button>
+        </div>
+        <button type="button" class="mdx-copy-btn" style="position:static">Copy</button>
+      </div>
+      <div class="mdx-codetab-panel" role="tabpanel" data-tab="0"><pre><code class="language-json">```json
+{
+  &quot;jsonrpc&quot;: &quot;2.0&quot;,
+  &quot;id&quot;: 1,
+  &quot;method&quot;: &quot;tools/call&quot;,
+  &quot;params&quot;: {
+    &quot;name&quot;: &quot;build_and_verify_circuit&quot;,
+    &quot;arguments&quot;: {
+      &quot;yaml&quot;: &quot;opencircuit: v1\nid: temp_node\nname: ESP32-C3 Sensor Node\n...&quot;,
+      &quot;auto_fix_drc&quot;: true,
+      &quot;run_simulation&quot;: true
+    }
+  }
+}
+```</code></pre></div><div class="mdx-codetab-panel" role="tabpanel" data-tab="1" hidden><pre><code class="language-bash">```bash
+printf '{&quot;jsonrpc&quot;:&quot;2.0&quot;,&quot;id&quot;:1,&quot;method&quot;:&quot;tools/list&quot;}\n' | opencircuit-engine mcp
+```</code></pre></div>
+    </div>
+        <h2 id="recipe-2-emi-thermal-fem-worst-case-corner-audit" data-plain="Recipe 2: EMI, Thermal FEM &amp; Worst-Case Corner Audit">Recipe 2: EMI, Thermal FEM &amp; Worst-Case Corner Audit</h2>
+        <p><strong>Tool chain:</strong> <code>inject_spatial_noise</code> → <code>analyze_si_and_thermal_fem</code> → <code>run_declared_analyses</code> → <code>run_monte_carlo</code></p>
+        <blockquote><p><strong>Prompt:</strong> &quot;Place an <code>emi_ripple</code> probe at <code>(4, 0)</code> with <code>radius_mm: 12</code> over the switching inductor using <code>inject_spatial_noise</code>. Run <code>analyze_si_and_thermal_fem</code> and <code>run_declared_analyses</code> across <code>-20 °C / 25 °C / 70 °C</code>, report the hottest component and worst <code>S11</code> return loss, and recommend decoupling or layout spacing improvements.&quot;</p></blockquote>
+        <h2 id="recipe-3-structural-eco-pr-review-before-merging" data-plain="Recipe 3: Structural ECO PR Review Before Merging">Recipe 3: Structural ECO PR Review Before Merging</h2>
+        <p><strong>Tool chain:</strong> <code>diff_circuits</code> → <code>export_fabrication</code></p>
+        <blockquote><p><strong>Prompt:</strong> &quot;Run <code>diff_circuits</code> comparing our <code>baseline</code> board against the updated <code>.oc.yaml</code>. Confirm whether <code>sim_semantic_sha256</code> changed (<code>LAYOUT_OR_METADATA_ONLY</code> vs <code>ELECTRICAL_CHANGE</code>), summarize the BOM cost delta and DRC delta in Markdown, and export a 3-page <code>printpack_pdf</code> and offline <code>ibom_html</code> via <code>export_fabrication</code>.&quot;</p></blockquote>
+        <h2 id="recipe-4-multi-board-system-harness-release-check" data-plain="Recipe 4: Multi-Board System &amp; Harness Release Check">Recipe 4: Multi-Board System &amp; Harness Release Check</h2>
+        <p><strong>Tool chain:</strong> <code>inspect_harness_wirelist</code> → <code>verify_system_assembly</code></p>
+        <blockquote><p><strong>Prompt:</strong> &quot;Verify our stacked carrier + sensor <code>opencircuit_system: v1</code> manifest with <code>verify_system_assembly</code>. Check <code>SYS-501..504</code>, report worst ASTM B258 harness IR drop in millivolts and max conductor ampacity %, and generate the 47-file SHA256SUMS Release ZIP if all 5 gates pass.&quot;</p></blockquote>
+        <h2 id="recipe-5-fault-isolation-fmea-bring-up-simulation" data-plain="Recipe 5: Fault Isolation &amp; FMEA Bring-Up Simulation">Recipe 5: Fault Isolation &amp; FMEA Bring-Up Simulation</h2>
+        <p><strong>Tool chain:</strong> <code>inject_component_fault</code> → <code>probe_circuit</code></p>
+        <blockquote><p><strong>Prompt:</strong> &quot;Our lab bench prototype reads <code>0.0 V</code> on <code>VOUT</code> while <code>VIN</code> is <code>5.0 V</code>. Use <code>inject_component_fault</code> to test <code>open</code> and <code>short</code> failure modes on <code>R1</code>, <code>Q1</code>, and <code>D1</code>, and tell me which single solder defect reproduces our multimeter readings.&quot;</p></blockquote>
+        <aside class="mdx-callout" data-type="spec">
+      <div class="mdx-callout-head">
+        <svg viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M3 2.5h7l3 3v8H3zM10 2.5v3h3M5.5 8.5h5M5.5 11h3.5" stroke="currentColor" stroke-width="1.5"/></svg>
+        <span class="mdx-callout-tag">Specification</span>
+        <span>· Always pair Streamable HTTP MCP with Stage Mode</span>
+      </div>
+      <div class="mdx-callout-body"><p>When running <code>opencircuit-server</code> (<code>http://127.0.0.1:8080/mcp</code>) connected to Browser Studio, enable <strong>Stage agent edits</strong> so every mutating tool call pauses for your visual review and one-click Accept/Reject.</p></div>
+    </aside>
+        <h2 id="quick-reference-all-26-tool-categories" data-plain="Quick Reference: All 26 Tool Categories">Quick Reference: All 26 Tool Categories</h2>
+        <ul><li><strong>Discovery &amp; Spec</strong>: <code>get_opencircuit_spec</code>, <code>search_catalog</code>, <code>ingest_datasheet</code></li><li><strong>Build, Edit &amp; Route</strong>: <code>build_and_verify_circuit</code>, <code>compile_yaml</code>, <code>add_component</code>, <code>update_component</code>, <code>remove_component</code>, <code>connect_pins</code>, <code>optimize_layout_and_drc</code>, <code>auto_fix_drc</code></li><li><strong>Simulation, SI &amp; Faults</strong>: <code>probe_circuit</code>, <code>run_ac_sweep</code>, <code>run_monte_carlo</code>, <code>run_declared_analyses</code>, <code>analyze_si_and_thermal_fem</code>, <code>inject_spatial_noise</code>, <code>inject_component_fault</code></li><li><strong>Review, Diff &amp; Systems</strong>: <code>diff_circuits</code>, <code>generate_design_review</code>, <code>inspect_harness_wirelist</code>, <code>verify_system_assembly</code></li><li><strong>Interchange &amp; Export</strong>: <code>export_fabrication</code> (13 formats), <code>import_cad</code>, <code>list_presets</code>, <code>load_preset</code></li></ul>
+        <aside class="mdx-takeaways" aria-label="Key takeaways">
+      <h2>Key takeaways.</h2>
+      <ul><li>Start every agent prompt with <code>search_catalog</code> + <code>assertions:</code> + <code>build_and_verify_circuit</code> so the LLM never guesses pin names or skips DRC.</li>
+<li>Use <code>diff_circuits</code> in PR reviews to verify whether an agent edit touched electrical physics (<code>sim_semantic_sha256</code>) or only copper layout.</li>
+<li>Test every tool interactively in the live JSON-RPC runner on the <code>/mcp</code> page.</li></ul>
+    </aside>
+        <aside class="mdx-studio-cta">
+      <div class="mdx-studio-cta-copy"><b>Try the interactive MCP runner.</b><span>Copy Claude Code / Cursor configs and test live JSON-RPC calls on the Agent Tools page.</span></div>
+      <a class="btn small" href="../mcp.html">Open Agent Tools</a>
+    </aside>
+      </article>
+      <aside class="post-toc" aria-label="On this page">
+        <div class="post-toc-title">On this page</div>
+        <ul>
+          <li><a href="#recipe-1-synthesize-verify-a-new-board-from-scratch">Recipe 1: Synthesize &amp; Verify a New Board from Scratch</a></li>
+          <li><a href="#recipe-2-emi-thermal-fem-worst-case-corner-audit">Recipe 2: EMI, Thermal FEM &amp; Worst-Case Corner Audit</a></li>
+          <li><a href="#recipe-3-structural-eco-pr-review-before-merging">Recipe 3: Structural ECO PR Review Before Merging</a></li>
+          <li><a href="#recipe-4-multi-board-system-harness-release-check">Recipe 4: Multi-Board System &amp; Harness Release Check</a></li>
+          <li><a href="#recipe-5-fault-isolation-fmea-bring-up-simulation">Recipe 5: Fault Isolation &amp; FMEA Bring-Up Simulation</a></li>
+          <li><a href="#quick-reference-all-26-tool-categories">Quick Reference: All 26 Tool Categories</a></li>
+        </ul>
+        <div class="post-toc-cta">
+          <a class="btn small" href="../index.html">Open the studio</a>
+          <a class="btn small quiet" href="../studio.html">Download v0.11.0</a>
+        </div>
+      </aside>
+    </div>
+
+    <section class="post-related" aria-label="Keep reading">
+      <h2>Keep reading.</h2>
+      <div class="post-related-grid">
+        <a class="blog-card" href="./ai-assisted-pcb-workflow-with-claude-code-and-cursor.html">
+          <div class="blog-card-media"><img src="../site/blog-media/cover-ai-agent-review.webp" alt="Matte-black 4-layer PCB divided diagonally along a 45-degree chamfer between warm bare copper and crisp highlighted proposed traces" width="1280" height="720" loading="lazy" decoding="async" /></div>
+          <div class="blog-meta"><span class="blog-cat">Agents</span><span>6 min read</span></div>
+          <h2>AI-assisted PCB design with Claude Code and Cursor.</h2>
+          <p>Practical human-in-the-loop workflow: connect Claude Code or Cursor to OpenCircuit's 26 MCP tools, write Hardware TDD assertions, and review staged agent diffs side-by-side.</p>
+          <div class="blog-card-foot"><span>Read article</span><span>→</span></div>
+        </a>
+        <a class="blog-card" href="./giving-ai-agents-a-real-physics-and-drc-loop-with-mcp.html">
+          <div class="blog-card-media"><img src="../site/blog-media/cover-mcp-agents.webp" alt="Macro photograph of a matte-black 4-layer PCB with RF module and four metallic spring-loaded pogo test probes contacting gold ENIG testpoints" width="1280" height="720" loading="lazy" decoding="async" /></div>
+          <div class="blog-meta"><span class="blog-cat">Agents</span><span>7 min read</span></div>
+          <h2>Giving AI agents a real physics and DRC loop with MCP.</h2>
+          <p>Why ungrounded LLM hardware generation fails on real boards, and how OpenCircuit's 26-tool native Rust MCP server turns Claude Code and Cursor into closed-loop hardware engineers verified in 97.8 ms per brief.</p>
+          <div class="blog-card-foot"><span>Read article</span><span>→</span></div>
+        </a>
+      </div>
+    </section>
+  </div>
+</main>
+<footer class="foot">
+  <div class="scene" aria-hidden="true"><canvas></canvas></div>
+  <div class="wrap">
+    <div><p class="big say">Close the circuit.</p><p>Free, open source and yours to change, under the MIT licence.</p><a class="btn" id="closer" href="../index.html">Open the studio</a></div>
+    <div class="cols">
+      <div><h3>Make</h3><ul><li><a href="../index.html">Browser studio</a></li><li><a href="../studio.html">Desktop app</a></li><li><a href="../components.html">Parts library</a></li></ul></div>
+      <div><h3>Connect</h3><ul><li><a href="../mcp.html">Agent tools</a></li><li><a href="../docs.html#sdks-gateway">Libraries</a></li><li><a href="../docs.html">REST and gRPC</a></li></ul></div>
+      <div><h3>Read</h3><ul><li><a href="../docs.html">Docs</a></li><li><a href="../faq.html">FAQ</a></li><li><a href="../spec.html">Spec</a></li><li><a href="../blog.html">Blog</a></li><li><a href="https://github.com/castlemilk/opencircuit/blob/main/CHANGELOG.md">Changelog</a></li></ul></div>
+      <div><h3>Take part</h3><ul><li><a href="https://github.com/castlemilk/opencircuit">GitHub</a></li><li><a href="https://github.com/castlemilk/opencircuit/issues">Issues</a></li><li><a href="https://github.com/castlemilk/opencircuit/tree/main/docs/backlog">Backlog</a></li></ul></div>
+    </div>
+    <p class="fine"><span>MIT licence</span><span>v0.11.0</span><span>Set in Hubot Sans and Martian Mono</span></p>
+  </div>
+  <div class="room"></div>
+</footer>
+<script src="../site/mdx.js" defer></script>
+<script src="../site/article-scroll.js" defer></script>
+<script type="module" src="../site/chrome.js"></script>
+</body>
+</html>

@@ -21,7 +21,7 @@ const SITE_ORIGIN = "https://opencircuit.beneb.systems";
 const blogPosts = buildBlog();
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), ".."), WEB = path.join(ROOT, "web"), OUT = path.join(ROOT, "dist/site");
-const PAGES = { "landing.html": "index", "index.html": "studio", "studio.html": "studio-features", "components.html": "components", "spec.html": "spec", "docs.html": "docs", "mcp.html": "mcp", "blog.html": "blog" };
+const PAGES = { "landing.html": "index", "index.html": "studio", "studio.html": "studio-features", "components.html": "components", "spec.html": "spec", "docs.html": "docs", "mcp.html": "mcp", "blog.html": "blog", "faq.html": "faq" };
 const LOADED = ["app.js", "dso.js", "icons.js", "shadcn.js", "tooltips.js", "styles.css", "assets", "design", "site", "src"];
 const LEFT_OUT = [/^design\/(README\.md|screens\.html|live\.js|elements\.(js|css)|ahead\.js)$/, /\.d\.ts$/, /\.DS_Store$/, /\.map$/]; // the design system's own sheets and notes
 const REDIRECTS = { "/landing": "/", "/library": "/components", "/download": "/studio-features", "/product": "/studio-features" };
@@ -94,6 +94,7 @@ const sitemapUrls = [
   ["/components", "0.8", today, "cover-fabrication-pads.webp", "OpenCircuit 100-part hardware vault"],
   ["/mcp", "0.9", today, "cover-mcp-agents.webp", "OpenCircuit 26-tool MCP server"],
   ["/docs", "0.9", today, "cover-portability.webp", "OpenCircuit engineering documentation"],
+  ["/faq", "0.9", today, "cover-why-written-down.webp", "OpenCircuit frequently asked questions"],
   ["/blog", "0.9", today, "cover-why-written-down.webp", "OpenCircuit Engineering Blog"],
   ...blogPosts.map((p) => [`/blog/${p.slug}`, "0.8", p.date, p.cover, p.title]),
 ];
@@ -149,6 +150,7 @@ put(
 - [Parts Library](${SITE_ORIGIN}/components): 100 electronic components (100/100 measured KiCad 7 land patterns & datasheet pin tables).
 - [Agent Tools (MCP)](${SITE_ORIGIN}/mcp): 26 native Rust EDA tools over Model Context Protocol 2025-03-26 for Claude Code & Cursor.
 - [Documentation](${SITE_ORIGIN}/docs): Engine internals, CLI, REST/gRPC API, TypeScript/Python/Go SDKs, DRC/CAM, and profiling.
+- [FAQ](${SITE_ORIGIN}/faq): Engineering answers on real PCB fabrication, Excellon G85 slots, nonlinear MNA accuracy, KiCad/Altium interop, and 26-tool MCP agents.
 - [Engineering Blog](${SITE_ORIGIN}/blog): Architecture, specification, portability, design principles, and fabrication deep dives.
 
 ## Engineering Blog Articles

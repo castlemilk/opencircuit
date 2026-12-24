@@ -82,7 +82,7 @@ assert.equal(partsData.known, partsData.all, `Expected 100% measured catalog par
 assert.ok(partsData.all >= 100, `Expected >= 100 catalog parts, got ${partsData.all}`);
 
 // 3. Static HTML local asset link check
-const routePrefixes = ["/api/", "/studio", "/landing", "/docs", "/mcp", "/spec", "/components", "/download", "/library", "/product", "/blog", "/rss.xml", "/manifest.webmanifest"];
+const routePrefixes = ["/api/", "/studio", "/landing", "/docs", "/faq", "/mcp", "/spec", "/components", "/download", "/library", "/product", "/blog", "/rss.xml", "/manifest.webmanifest"];
 for (const htmlFile of fs.readdirSync(WEB_DIR).filter((f) => f.endsWith(".html"))) {
   const html = fs.readFileSync(path.join(WEB_DIR, htmlFile), "utf8");
   for (const m of html.matchAll(/(?:src|href)="(\.?\/[^"#?]+)"/g)) {
@@ -124,7 +124,7 @@ const ready = await invokeServe("/_opencircuit_web_ready");
 assert.equal(ready.status, 200);
 assert.equal(JSON.parse(ready.body.toString()).ok, true);
 
-for (const route of ["/", "/studio", "/landing", "/docs", "/mcp", "/spec", "/components", "/studio-features", "/blog", "/blog/why-circuit-boards-should-be-written-down"]) {
+for (const route of ["/", "/studio", "/landing", "/docs", "/faq", "/mcp", "/spec", "/components", "/studio-features", "/blog", "/blog/why-circuit-boards-should-be-written-down"]) {
   const r = await invokeServe(route);
   assert.equal(r.status, 200, `Expected 200 for ${route}, got ${r.status}`);
   assert.equal(r.headers["cross-origin-opener-policy"], "same-origin", `Missing COOP on ${route}`);

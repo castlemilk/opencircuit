@@ -1,0 +1,176 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>OpenCircuit vs KiCad vs Altium Technical Comparison</title>
+  <meta name="description" content="An honest engineering comparison of OpenCircuit v0.11.0, KiCad 8/9, Altium Designer, and web-first EDA tools across file format, simulation, AI/MCP automation, and fab maturity." />
+  <meta name="keywords" content="OpenCircuit vs KiCad, OpenCircuit vs Altium Designer, open source PCB CAD comparison, text-first EDA vs GUI CAD, KiCad round trip YAML, hardware CI comparison" />
+  <meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1" />
+  <meta name="theme-color" content="#060607" />
+  <link rel="canonical" href="https://opencircuit.beneb.systems/blog/opencircuit-vs-kicad-vs-altium-vs-flux-technical-comparison" />
+  <link rel="manifest" href="/manifest.webmanifest" />
+  <link rel="alternate" type="application/rss+xml" title="OpenCircuit Engineering Blog" href="/rss.xml" />
+  <meta property="og:type" content="article" />
+  <meta property="og:site_name" content="OpenCircuit" />
+  <meta property="og:title" content="OpenCircuit vs KiCad vs Altium Technical Comparison" />
+  <meta property="og:description" content="An honest engineering comparison of OpenCircuit v0.11.0, KiCad 8/9, Altium Designer, and web-first EDA tools across file format, simulation, AI/MCP automation, and fab maturity." />
+  <meta property="og:url" content="https://opencircuit.beneb.systems/blog/opencircuit-vs-kicad-vs-altium-vs-flux-technical-comparison" />
+  <meta property="og:image" content="https://opencircuit.beneb.systems/og/cover-eda-comparison-research.webp" />
+  <meta property="og:image:alt" content="Three matte-black circuit boards stepped geometrically on obsidian slate linked by bare copper, brass, and verdigris bridge traces" />
+  <meta name="twitter:image" content="https://opencircuit.beneb.systems/og/cover-eda-comparison-research.webp" />
+  <meta property="article:published_time" content="2026-12-24" />
+  <meta property="article:section" content="Research" />
+  <meta name="twitter:card" content="summary_large_image" />
+  <meta name="twitter:title" content="OpenCircuit vs KiCad vs Altium Technical Comparison" />
+  <meta name="twitter:description" content="An honest engineering comparison of OpenCircuit v0.11.0, KiCad 8/9, Altium Designer, and web-first EDA tools across file format, simulation, AI/MCP automation, and fab maturity." />
+  <link rel="icon" type="image/svg+xml" href="../assets/brand/opencircuit-mark.svg" />
+  <link rel="preload" href="../design/fonts/hubot-sans.woff2" as="font" type="font/woff2" crossorigin />
+  <link rel="stylesheet" href="../site/site.css" />
+  <link rel="stylesheet" href="../site/pages.css" />
+  <link rel="stylesheet" href="../site/blog.css" />
+  <link rel="stylesheet" href="../site/mdx.css" />
+  <script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","headline":"OpenCircuit vs KiCad vs Altium: a technical comparison.","description":"An honest engineering comparison of OpenCircuit v0.11.0, KiCad 8/9, Altium Designer, and web-first EDA tools across file format, simulation, AI/MCP automation, and fab maturity.","datePublished":"2026-12-24","dateModified":"2026-12-24","keywords":"OpenCircuit vs KiCad, OpenCircuit vs Altium Designer, open source PCB CAD comparison, text-first EDA vs GUI CAD, KiCad round trip YAML, hardware CI comparison","mainEntityOfPage":"https://opencircuit.beneb.systems/blog/opencircuit-vs-kicad-vs-altium-vs-flux-technical-comparison","image":"https://opencircuit.beneb.systems/og/cover-eda-comparison-research.webp","author":{"@type":"Organization","name":"OpenCircuit"},"publisher":{"@type":"Organization","name":"OpenCircuit","url":"https://opencircuit.beneb.systems"}}</script>
+  <script type="application/ld+json">{"@context":"https://schema.org","@type":"BreadcrumbList","itemListElement":[{"@type":"ListItem","position":1,"name":"Home","item":"https://opencircuit.beneb.systems/"},{"@type":"ListItem","position":2,"name":"Blog","item":"https://opencircuit.beneb.systems/blog"},{"@type":"ListItem","position":3,"name":"OpenCircuit vs KiCad vs Altium: a technical comparison.","item":"https://opencircuit.beneb.systems/blog/opencircuit-vs-kicad-vs-altium-vs-flux-technical-comparison"}]}</script>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
+  <symbol id="mark" viewBox="3 4 60 56"><path fill="currentColor" d="M58 24.5V21.2L42.8 6H21.2L6 21.2v21.6L21.2 58h21.6L58 42.8v-3.3h-8L39.5 50h-15L14 39.5v-15L24.5 14h15L50 24.5z"/><circle class="dot" fill="currentColor" cx="54" cy="32" r="5.6"/><path class="bar" fill="currentColor" d="M50 24h8v16h-8z"/></symbol>
+</defs></svg>
+<header class="menubar" id="top"><i class="mb-plate"></i><div class="mb-run" aria-hidden="true"><i></i><b></b></div>
+  <div class="mb-in">
+    <a class="brand" href="../landing.html" aria-label="OpenCircuit home"><svg class="mark" viewBox="3 4 60 56" aria-hidden="true"><path fill="currentColor" d="M58 24.5V21.2L42.8 6H21.2L6 21.2v21.6L21.2 58h21.6L58 42.8v-3.3h-8L39.5 50h-15L14 39.5v-15L24.5 14h15L50 24.5z"/><circle class="dot" fill="currentColor" cx="54" cy="32" r="5.6"/><path class="bar" fill="currentColor" d="M50 24h8v16h-8z"/></svg><span>opencircuit</span></a>
+    <nav aria-label="Main"><ul>
+      <li><a href="../studio.html" data-panel="studio"><span class="mb-word">Studio</span><svg class="mb-i mb-turn" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 6l4 4 4-4"/></svg></a></li><li><a href="../spec.html" data-panel="spec"><span class="mb-word">Spec</span><svg class="mb-i mb-turn" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 6l4 4 4-4"/></svg></a></li><li><a href="../components.html"><span class="mb-word">Parts</span></a></li><li><a href="../mcp.html"><span class="mb-word">Agents</span></a></li><li><a href="../docs.html" data-panel="docs"><span class="mb-word">Docs</span><svg class="mb-i mb-turn" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 6l4 4 4-4"/></svg></a></li><li><a href="../blog.html" aria-current="page"><span class="mb-word">Blog</span></a></li><li><a class="mb-away" href="https://github.com/castlemilk/opencircuit"><span class="mb-word">GitHub</span><svg class="mb-i" viewBox="0 0 16 16" aria-hidden="true"><path d="M4.5 11.5l7-7M6 4.5h5.5V10"/></svg></a></li>
+    </ul></nav>
+    <a class="mb-go" href="../index.html"><span>Open <span class="mb-long">the </span>studio</span><svg class="mb-i" viewBox="0 0 16 16" aria-hidden="true"><path d="M4.5 11.5l7-7M6 4.5h5.5V10"/></svg></a>
+    <button class="mb-toggle" type="button" aria-label="Menu" aria-expanded="false"><i></i></button>
+  </div>
+</header>
+<main class="blog-main">
+  <div class="wrap">
+    <nav class="post-crumb" aria-label="Breadcrumb">
+      <a href="../landing.html">Home</a><span>/</span><a href="../blog.html">Blog</a><span>/</span><span>Research</span>
+    </nav>
+    <header class="post-head">
+      <div class="blog-meta"><span class="blog-cat">Research</span><time datetime="2026-12-24">2026-12-24</time><span>8 min read</span></div>
+      <h1>OpenCircuit vs KiCad vs Altium: a technical comparison.</h1>
+      <p class="lead">An honest engineering comparison of OpenCircuit v0.11.0, KiCad 8/9, Altium Designer, and web-first EDA tools across file format, simulation, AI/MCP automation, and fab maturity.</p>
+      <figure class="post-hero-media">
+        <img src="../site/blog-media/cover-eda-comparison-research.webp" alt="Three matte-black circuit boards stepped geometrically on obsidian slate linked by bare copper, brass, and verdigris bridge traces" width="1280" height="720" loading="eager" decoding="async" />
+        <figcaption class="post-hero-caption"><span>OpenCircuit is built to complement mature GUI EDA suites—never trap your board inside a proprietary folder.</span><span>OpenCircuit Research Visual</span></figcaption>
+      </figure>
+    </header>
+
+    <details class="oc-mobile-toc">
+      <summary>On this page (4 sections)</summary>
+      <nav aria-label="Mobile table of contents">
+        <a href="#feature-architecture-matrix">Feature &amp; Architecture Matrix</a>
+        <a href="#where-kicad-8-9-and-altium-win-today">Where KiCad 8/9 and Altium win today.</a>
+        <a href="#where-opencircuit-changes-the-engineering-loop">Where OpenCircuit changes the engineering loop.</a>
+        <a href="#the-best-workflow-for-many-teams-use-both">The best workflow for many teams: use both.</a>
+      </nav>
+    </details>
+
+    <div class="post-shell">
+      <article class="post-body">
+        <aside class="mdx-brief" aria-label="Essay brief">
+      <div class="mdx-kicker">Essay</div>
+      <div class="mdx-brief-body"><p>Every EDA tool makes hard architectural trade-offs. Here is an objective, engineering-first breakdown of where KiCad 8/9 and Altium Designer lead today, where OpenCircuit <code>v0.11.0</code> opens new workflows, and how teams combine them without lock-in.</p></div>
+      <div class="mdx-brief-meta">
+        <span><strong>Written for</strong>Hardware leads, staff engineers, and teams evaluating EDA toolchains</span>
+        <div class="mdx-prereqs"><strong>Covers</strong><span class="mdx-pill">Familiarity with PCB schematic/layout workflows</span></div>
+      </div>
+    </aside>
+        <p>Marketing comparison charts usually check every green box for the author's tool and put red Xs everywhere else. Hardware engineers see through that in five seconds.</p>
+        <p>Instead, let's evaluate <strong>OpenCircuit <code>v0.11.0</code></strong>, <strong>KiCad 8/9</strong>, and <strong>Altium Designer</strong> strictly on verifiable engineering properties—including where mature GUI suites remain the right choice today.</p>
+        <h2 id="feature-architecture-matrix" data-plain="Feature &amp; Architecture Matrix">Feature &amp; Architecture Matrix</h2>
+        <table><thead><tr><th>Dimension</th><th>OpenCircuit <code>v0.11.0</code></th><th>KiCad 8 / 9</th><th>Altium Designer</th></tr></thead><tbody><tr><td><strong>License &amp; Cost</strong></td><td>MIT OR Apache-2.0 (Free)</td><td>GPL v3 (Free)</td><td>Commercial seat subscription</td></tr><tr><td><strong>Source of Truth</strong></td><td>Single plain-text <code>.oc.yaml</code> + RFC-8785 Canonical IR</td><td>Multi-file S-expressions (<code>.kicad_sch</code> + <code>.kicad_pcb</code>)</td><td>Binary <code>.SchDoc</code> / <code>.PcbDoc</code> + cloud Vault</td></tr><tr><td><strong>Built-In Live Simulation</strong></td><td>Native Rust MNA + nonlinear diodes/BJTs/MOSFETs + mixed-signal <code>bridges[]</code> + Thermal FEM + spatial EMI</td><td>External ngspice integration</td><td>Mixed-signal SPICE + paid SI/PDN extensions</td></tr><tr><td><strong>Footprint Library Depth</strong></td><td>100/100 measured core parts + <code>ocspec: v2</code> + KiCad import</td><td>10,000+ community-verified footprints</td><td>Massive manufacturer &amp; Octopart library</td></tr><tr><td><strong>High-Density Manual Layout</strong></td><td>2L/4L maze router, 2D wire bends, picked trace vertex edit, diff pairs &amp; meanders</td><td>World-class interactive push-and-shove router, 32 copper layers</td><td>Industry benchmark for DDR5/HDI/rigid-flex</td></tr><tr><td><strong>AI Agent &amp; CLI Automation</strong></td><td>Native 26-tool Rust MCP (<code>opencircuit-engine mcp</code>), 39 ms/brief, Staged Review</td><td>Python scripting / IPC API</td><td>Scripting &amp; proprietary cloud features</td></tr><tr><td><strong>Structural Git PR Diffs</strong></td><td>Dual-hash RFC-8785 (<code>source_sha256</code> vs <code>sim_semantic_sha256</code>) + PR Markdown</td><td>Visual diff via external <code>kidiff</code> / KiCanvas</td><td>Altium 365 cloud comparison</td></tr><tr><td><strong>Multi-Board Systems</strong></td><td>Native <code>opencircuit_system: v1</code>, ASTM B258 harness IR/ampacity, 47-file Release ZIP</td><td>Manual project coordination</td><td>Native multi-board assembly (Enterprise)</td></tr><tr><td><strong>Production Fab Maturity</strong></td><td>Pre-1.0 (<code>audit_copper</code> + <code>G85</code> slots; verify in 2nd viewer)</td><td>Decades of millions of fabricated boards</td><td>Decades of aerospace/enterprise boards</td></tr></tbody></table>
+        <h2 id="where-kicad-8-9-and-altium-win-today" data-plain="Where KiCad 8/9 and Altium win today.">Where KiCad 8/9 and Altium win today.</h2>
+        <p>Be explicit about constraints before picking a tool for a tape-out:</p>
+        <ul><li><strong>Ultra-high-layer HDI, blind/buried microvias, and DDR4/DDR5 length-matched fanout</strong>: use KiCad 8/9 or Altium Designer. OpenCircuit targets 2-layer and 4-layer boards cleanly today and does not yet model 12-layer blind/buried via stacks.</li><li><strong>Massive off-the-shelf part catalogs</strong>: KiCad's community library has tens of thousands of symbols and footprints. OpenCircuit ships 100 carefully measured parts (all 100/100 fab-verified) plus <code>ocspec: v2</code> and KiCad footprint import.</li><li><strong>Decades of physical factory history</strong>: KiCad and Altium have proven Gerber pipelines across millions of shipped boards. OpenCircuit holds <code>v1.0.0</code> until unmodified OpenCircuit test boards clear physical bring-up.</li></ul>
+        <h2 id="where-opencircuit-changes-the-engineering-loop" data-plain="Where OpenCircuit changes the engineering loop.">Where OpenCircuit changes the engineering loop.</h2>
+        <div class="mdx-compare">
+      <div class="mdx-compare-pane" data-side="before">
+        <div class="mdx-compare-head"><span class="mdx-compare-tag">Before</span><span>Traditional GUI-first EDA workflow</span></div>
+        <div class="mdx-compare-body"><ul><li>Schematic, simulation, BOM, DRC, and multi-board harness spreadsheets live in separate tools.</li><li>Reviewing a pull request means squinting at screenshots or 8,000-line coordinate diffs.</li><li>Giving an AI coding agent access to a board risks hallucinated pins and unverified copper.</li></ul></div>
+      </div>
+      <div class="mdx-compare-pane" data-side="after">
+        <div class="mdx-compare-head"><span class="mdx-compare-tag">After</span><span>OpenCircuit text-first + live physics workflow</span></div>
+        <div class="mdx-compare-body"><ul><li>One readable <code>.oc.yaml</code> file drives 3D/2D CAD, live MNA + mixed-signal simulation, DRC, and 13 open export formats.</li><li><code>opencircuit-engine diff</code> proves via <code>sim_semantic_sha256</code> whether a PR changed electrical behavior or only routing/silkscreen.</li><li>26 native Rust MCP tools let Claude Code or Cursor iterate against real physics and <code>assertions:</code> behind a Staged Review bar.</li></ul></div>
+      </div>
+    </div>
+        <h2 id="the-best-workflow-for-many-teams-use-both" data-plain="The best workflow for many teams: use both.">The best workflow for many teams: use both.</h2>
+        <p>Because OpenCircuit exports and imports <strong>KiCad 8/9 <code>.kicad_sch</code> and <code>.kicad_pcb</code></strong> cleanly (preserving measured footprints, zones, thermal spokes, and <code>(drill oval w h)</code> slots), you do not have to choose one forever:</p>
+        <ol><li><strong>Prototype, simulate, and review in OpenCircuit</strong>: rapidly author power stages, ESP32/RP2040/STM32 sensor boards, run MNA + PVT + spatial EMI checks, and review Git PRs with structural ECO diffs.</li><li><strong>Hand off to KiCad 8/9 whenever needed</strong>: run <code>opencircuit-engine export board.oc.yaml --format kicad_pcb</code> for final mechanical tweaks, panelization, or custom corporate fab templates—and diff any KiCad edits right back into OpenCircuit.</li></ol>
+        <section class="mdx-live-bench" aria-label="Inspect a live OpenCircuit board &amp; schema right here">
+      <div class="mdx-kicker">Inspect a live OpenCircuit board &amp; schema right here</div>
+      <div class="mdx-bench-host" data-bench-from="lamp"><p class="lead">Loading live opencircuit-spec-wasm engine…</p></div>
+    </section>
+        <aside class="mdx-takeaways" aria-label="Key takeaways">
+      <h2>Key takeaways.</h2>
+      <ul><li>Choose KiCad 8/9 or Altium when you need 8+ layer HDI, blind/buried vias, or a 10,000-part out-of-the-box library.</li>
+<li>Choose OpenCircuit when you want plain-text Git/CI hardware workflows, integrated real-time MNA + mixed-signal + EMI simulation, structural dual-hash ECO diffs, or verified AI agent MCP loops.</li>
+<li>Bidirectional KiCad 8/9 and SPICE <code>.SUBCKT</code> support means zero lock-in between tools.</li></ul>
+    </aside>
+        <aside class="mdx-studio-cta">
+      <div class="mdx-studio-cta-copy"><b>Compare it hands-on in your browser.</b><span>Open Browser Studio or drop an existing .kicad_pcb file straight onto the canvas.</span></div>
+      <a class="btn small" href="../index.html">Open Studio</a>
+    </aside>
+      </article>
+      <aside class="post-toc" aria-label="On this page">
+        <div class="post-toc-title">On this page</div>
+        <ul>
+          <li><a href="#feature-architecture-matrix">Feature &amp; Architecture Matrix</a></li>
+          <li><a href="#where-kicad-8-9-and-altium-win-today">Where KiCad 8/9 and Altium win today.</a></li>
+          <li><a href="#where-opencircuit-changes-the-engineering-loop">Where OpenCircuit changes the engineering loop.</a></li>
+          <li><a href="#the-best-workflow-for-many-teams-use-both">The best workflow for many teams: use both.</a></li>
+        </ul>
+        <div class="post-toc-cta">
+          <a class="btn small" href="../index.html">Open the studio</a>
+          <a class="btn small quiet" href="../studio.html">Download v0.11.0</a>
+        </div>
+      </aside>
+    </div>
+
+    <section class="post-related" aria-label="Keep reading">
+      <h2>Keep reading.</h2>
+      <div class="post-related-grid">
+        <a class="blog-card" href="./portability-without-lock-in-kicad-spice-gerber-step-and-ipc-2581.html">
+          <div class="blog-card-media"><img src="../site/blog-media/cover-portability.webp" alt="Six-channel sense and drive PCB rendered in OpenCircuit Technical Blueprint mode on an obsidian stage" width="1280" height="720" loading="lazy" decoding="async" /></div>
+          <div class="blog-meta"><span class="blog-cat">Fabrication</span><span>6 min read</span></div>
+          <h2>Portability without lock-in: 13 open formats from one pad list.</h2>
+          <p>How OpenCircuit eliminates EDA vendor lock-in by driving 13 manufacturing, simulation, mechanical, and CAD interchange formats from one canonical pad, hole, and copper model.</p>
+          <div class="blog-card-foot"><span>Read article</span><span>→</span></div>
+        </a>
+        <a class="blog-card" href="./round-tripping-kicad-8-and-9-boards-with-opencircuit.html">
+          <div class="blog-card-media"><img src="../site/blog-media/cover-portability.webp" alt="Technical blueprint view of a multi-channel PCB exported identically across KiCad and Gerber" width="1280" height="720" loading="lazy" decoding="async" /></div>
+          <div class="blog-meta"><span class="blog-cat">Guide</span><span>5 min read</span></div>
+          <h2>Round-tripping KiCad 8 &amp; 9 boards with OpenCircuit.</h2>
+          <p>How to import existing KiCad 8/9 .kicad_pcb and .kicad_sch files into OpenCircuit for MNA simulation, 3D inspection, and CI verification—and export them back without losing zones, drills, or inner layers.</p>
+          <div class="blog-card-foot"><span>Read article</span><span>→</span></div>
+        </a>
+      </div>
+    </section>
+  </div>
+</main>
+<footer class="foot">
+  <div class="scene" aria-hidden="true"><canvas></canvas></div>
+  <div class="wrap">
+    <div><p class="big say">Close the circuit.</p><p>Free, open source and yours to change, under the MIT licence.</p><a class="btn" id="closer" href="../index.html">Open the studio</a></div>
+    <div class="cols">
+      <div><h3>Make</h3><ul><li><a href="../index.html">Browser studio</a></li><li><a href="../studio.html">Desktop app</a></li><li><a href="../components.html">Parts library</a></li></ul></div>
+      <div><h3>Connect</h3><ul><li><a href="../mcp.html">Agent tools</a></li><li><a href="../docs.html#sdks-gateway">Libraries</a></li><li><a href="../docs.html">REST and gRPC</a></li></ul></div>
+      <div><h3>Read</h3><ul><li><a href="../docs.html">Docs</a></li><li><a href="../faq.html">FAQ</a></li><li><a href="../spec.html">Spec</a></li><li><a href="../blog.html">Blog</a></li><li><a href="https://github.com/castlemilk/opencircuit/blob/main/CHANGELOG.md">Changelog</a></li></ul></div>
+      <div><h3>Take part</h3><ul><li><a href="https://github.com/castlemilk/opencircuit">GitHub</a></li><li><a href="https://github.com/castlemilk/opencircuit/issues">Issues</a></li><li><a href="https://github.com/castlemilk/opencircuit/tree/main/docs/backlog">Backlog</a></li></ul></div>
+    </div>
+    <p class="fine"><span>MIT licence</span><span>v0.11.0</span><span>Set in Hubot Sans and Martian Mono</span></p>
+  </div>
+  <div class="room"></div>
+</footer>
+<script src="../site/mdx.js" defer></script>
+<script src="../site/article-scroll.js" defer></script>
+<script type="module" src="../site/mdx-bench.js"></script>
+<script type="module" src="../site/chrome.js"></script>
+</body>
+</html>

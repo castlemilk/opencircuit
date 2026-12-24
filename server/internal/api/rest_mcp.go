@@ -676,7 +676,7 @@ func (g *GatewayAPI) handleMCP(w http.ResponseWriter, r *http.Request) {
 
 	sourceClient := strings.TrimSpace(r.Header.Get("X-OpenCircuit-Source"))
 
-	// Prefer native 20-tool Rust MCP bridge when local opencircuit-engine binary is present
+	// Prefer native Rust MCP bridge when local opencircuit-engine binary is present
 	if g.nativeMCP != nil {
 		if respBytes, bErr := g.nativeMCP.ForwardRaw(rawBody); bErr == nil {
 			if req.Method == "tools/call" && !strings.Contains(string(respBytes), `"isError":true`) {

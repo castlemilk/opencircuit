@@ -5,7 +5,7 @@
 
 html {
   scroll-behavior: smooth;
-  scroll-padding-top: 96px;
+  scroll-padding-top: 100px;
   background: var(--void);
   color: var(--ink);
   font-family: var(--face);
@@ -22,7 +22,8 @@ body {
 
 /* Compact Docs Search Sub-bar under Floating Pill Masthead */
 .docs-toolbar {
-  padding: 1.15rem clamp(1rem, 2.5vw, 2rem) 0;
+  margin-top: 84px;
+  padding: 0 clamp(1rem, 2.5vw, 2rem) 0;
 }
 
 .docs-toolbar-inner {
@@ -110,7 +111,7 @@ body {
 
 .docs-sidebar {
   position: sticky;
-  top: 90px;
+  top: 96px;
   display: flex;
   flex-direction: column;
   gap: 1.35rem;
@@ -361,7 +362,7 @@ body {
 /* Right TOC */
 .docs-toc {
   position: sticky;
-  top: 90px;
+  top: 96px;
   font-size: 0.84rem;
 }
 

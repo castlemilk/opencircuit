@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Circuit MCP — Setup, Docs &amp; Usage for OpenCircuit's 25-Tool MCP Server</title>
+  <title>Circuit MCP — Setup, Docs &amp; Usage for OpenCircuit's 26-Tool MCP Server</title>
   <meta name="description" content="Connect Claude Code, Codex, or Cursor to OpenCircuit's 26 native Rust EDA tools over stdio or Streamable HTTP with live 3D WebGPU Studio sync, LLM circuit synthesis, resources, and prompts." />
   <link rel="icon" type="image/svg+xml" href="./assets/brand/opencircuit-mark.svg" />
   <link rel="stylesheet" href="./site/motion.css" />
@@ -17,14 +17,14 @@
 <svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
   <symbol id="mark" viewBox="3 4 60 56"><path fill="currentColor" d="M58 24.5V21.2L42.8 6H21.2L6 21.2v21.6L21.2 58h21.6L58 42.8v-3.3h-8L39.5 50h-15L14 39.5v-15L24.5 14h15L50 24.5z"/><circle class="dot" fill="currentColor" cx="54" cy="32" r="5.6"/><path class="bar" fill="currentColor" d="M50 24h8v16h-8z"/></symbol>
 </defs></svg>
-  <header class="top" id="top">
-  <div class="wrap">
+<header class="menubar" id="top"><i class="mb-plate"></i><div class="mb-run" aria-hidden="true"><i></i><b></b></div>
+  <div class="mb-in">
     <a class="brand" href="./landing.html" aria-label="OpenCircuit home"><svg class="mark" viewBox="3 4 60 56" aria-hidden="true"><path fill="currentColor" d="M58 24.5V21.2L42.8 6H21.2L6 21.2v21.6L21.2 58h21.6L58 42.8v-3.3h-8L39.5 50h-15L14 39.5v-15L24.5 14h15L50 24.5z"/><circle class="dot" fill="currentColor" cx="54" cy="32" r="5.6"/><path class="bar" fill="currentColor" d="M50 24h8v16h-8z"/></svg><span>opencircuit</span></a>
-    <nav aria-label="Main">
-      <a href="./studio.html">Studio</a><a href="./components.html">Parts</a><a href="./spec.html">Spec</a><a href="./mcp.html" aria-current="page">Agents</a><a href="./docs.html">Docs</a><a href="https://github.com/castlemilk/opencircuit">GitHub</a>
-    </nav>
-    <a class="btn small" href="./index.html">Open the studio</a>
-    <button class="menu" type="button" aria-label="Menu" aria-expanded="false" aria-controls="top"><i></i></button>
+    <nav aria-label="Main"><ul>
+      <li><a href="./studio.html" data-panel="studio"><span class="mb-word">Studio</span><svg class="mb-i mb-turn" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 6l4 4 4-4"/></svg></a></li><li><a href="./spec.html" data-panel="spec"><span class="mb-word">Spec</span><svg class="mb-i mb-turn" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 6l4 4 4-4"/></svg></a></li><li><a href="./components.html"><span class="mb-word">Parts</span></a></li><li><a href="./mcp.html" aria-current="page"><span class="mb-word">Agents</span></a></li><li><a href="./docs.html" data-panel="docs"><span class="mb-word">Docs</span><svg class="mb-i mb-turn" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 6l4 4 4-4"/></svg></a></li><li><a class="mb-away" href="https://github.com/castlemilk/opencircuit"><span class="mb-word">GitHub</span><svg class="mb-i" viewBox="0 0 16 16" aria-hidden="true"><path d="M4.5 11.5l7-7M6 4.5h5.5V10"/></svg></a></li>
+    </ul></nav>
+    <a class="mb-go" href="./index.html">Open the studio<svg class="mb-i" viewBox="0 0 16 16" aria-hidden="true"><path d="M4.5 11.5l7-7M6 4.5h5.5V10"/></svg></a>
+    <button class="mb-toggle" type="button" aria-label="Menu" aria-expanded="false"><i></i></button>
   </div>
 </header>
 
@@ -33,7 +33,6 @@
     <section class="mcp-hero" aria-labelledby="mcp-hero-h">
       <div class="mcp-hero-inner">
         <div class="mcp-hero-copy">
-          <a href="./landing.html#platform" class="mcp-back-link">← OpenCircuit platform</a>
           <h1 id="mcp-hero-h" class="ts-title">Hand your board to an agent</h1>
           <p class="mcp-lead">OpenCircuit has its own MCP server. Claude Code, Codex, Cursor and others get 26 tools to build, check, measure and export a board, and see the same numbers you do.</p>
           <div class="mcp-hero-actions">

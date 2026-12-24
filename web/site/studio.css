@@ -42,22 +42,6 @@ body {
   align-items: center;
 }
 
-.st-back-link {
-  display: inline-block;
-  margin-bottom: 1rem;
-  color: var(--ink-3);
-  text-decoration: none;
-  font-size: 0.9rem;
-  border-bottom: 1px solid var(--wash-4);
-  padding-bottom: 2px;
-  transition: color 150ms ease, border-color 150ms ease;
-}
-
-.st-back-link:hover {
-  color: var(--ink);
-  border-color: var(--ink);
-}
-
 .st-hero h1 {
   margin: 0 0 0.9rem;
   font-size: clamp(2.15rem, 4.6vw, 3.85rem);
@@ -125,7 +109,7 @@ body {
   overflow: hidden;
 }
 
-.st-hero-media video {
+.st-hero-media :is(img, video) {
   display: block;
   width: 100%;
   height: auto;
@@ -164,7 +148,7 @@ body {
 
 /* Sections */
 .st-section {
-  scroll-margin-top: 86px;
+  scroll-margin-top: 8px;
   padding: clamp(3rem, 6vw, 4.75rem) clamp(1.25rem, 4vw, 4rem);
 }
 

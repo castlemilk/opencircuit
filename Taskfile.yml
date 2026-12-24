@@ -138,7 +138,7 @@ tasks:
       - cargo run --manifest-path crates/Cargo.toml --release --bin opencircuit-engine -- export {{.CLI_ARGS | default "mixed_signal_pvt_dft"}} --format kicad-pcb
 
   diff:
-    desc: Structural Hardware ECO Diff & Dual RFC-8785 Hash Impact Report between two designs (usage: task diff -- base.yaml head.yaml --markdown)
+    desc: "Structural Hardware ECO Diff & Dual RFC-8785 Hash Impact Report between two designs (usage: task diff -- base.yaml head.yaml --markdown)"
     cmds:
       - cargo run --manifest-path crates/Cargo.toml --release --bin opencircuit-engine -- diff {{.CLI_ARGS}}
 

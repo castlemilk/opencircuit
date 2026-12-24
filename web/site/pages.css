@@ -13,4 +13,4 @@ main h3 { font-size: 20px; font-weight: 600; font-stretch: 108%; letter-spacing:
 main :is(pre, pre code) { color: var(--ink-2); background: none; } main pre { background: linear-gradient(var(--plate-top), var(--plate-low) 220px); border: 1px solid var(--plate-edge); padding: 18px 20px; overflow-x: auto; font-size: 13.5px; line-height: 1.65; }
 main :is(.spec-lead, .mcp-lead, .lib-lead, .st-lead, .lead) { font-size: clamp(18px, 1.5vw, 23px); line-height: 1.45; color: var(--ink-2); max-width: 36em; }
 main :is(.spec-btn-light, .mcp-btn-light, .lib-btn-light, .st-btn-light) { background: var(--ink); color: var(--on-ink); border: 0; clip-path: polygon(10px 0, 100% 0, 100% 100%, 0 100%, 0 10px); padding-left: 24px; font-weight: 600; } main :is(.spec-btn-light, .mcp-btn-light, .lib-btn-light, .st-btn-light):hover { background: var(--live); }
-main button:not([class*=btn], .lab *):is([aria-pressed=true], [aria-selected=true], .active) { background: var(--ink); color: var(--on-ink); }
+main button:not([class*=btn], .comp-row, .lab *):is([aria-pressed=true], [aria-selected=true], .active) { background: var(--ink); color: var(--on-ink); }

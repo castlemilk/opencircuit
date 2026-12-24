@@ -65,7 +65,7 @@ export async function bench(box, { from = "lamp" } = {}) {
     <div class="lab-top"><div class="oc-files" role="tablist" aria-label="The three formats">${FORMATS.map(([k, n, s]) => `<button type="button" role="tab" data-tab="${k}"><b>${n}</b><code>${k === "part" ? "ocspec: v1, v2" : SPECS[s].identifier}</code></button>`).join("")}</div>
       <div class="lab-acts"><label class="oc-box pick start"><span></span>${icon("down")}<select aria-label="Start from"></select></label>
         <button type="button" class="oc-btn bare" data-act="undo" aria-label="Undo">${icon("undo")}</button><button type="button" class="oc-btn bare" data-act="redo" aria-label="Redo">${icon("redo")}</button>
-        <button type="button" class="oc-btn" data-act="copy">${icon("copy")}<span>Copy</span></button><button type="button" class="oc-btn" data-act="save">${icon("export")}<span>Save</span></button><button type="button" class="oc-btn main" data-act="open">Open in the studio</button></div></div>
+        <button type="button" class="oc-btn" data-act="copy" aria-label="Copy the file">${icon("copy")}<span>Copy</span></button><button type="button" class="oc-btn" data-act="save" aria-label="Save the file">${icon("export")}<span>Save</span></button><button type="button" class="oc-btn main" data-act="open">Open in the studio</button></div></div>
     <ol class="trail"></ol>
     <div class="oc-seg wide views" role="group" aria-label="Show"><button type="button" data-view="board">Board</button><button type="button" data-view="build">Build</button><button type="button" data-view="file">File</button></div>
     <div class="lab-in"><div class="lab-build"></div>
@@ -285,7 +285,7 @@ export async function bench(box, { from = "lamp" } = {}) {
     S.start = s[0]; if (S.tab !== "board") S.tab = "board"; S.sel = ""; S.stage = ""; S.key = "board"; sheet.scrollTop = 0; change(t); });
 
   // The wall of parts further down the page can open one here.
-  box.addEventListener("part", (e) => { S.tab = "part"; S.stage = ""; S.sel = ""; S.key = "ratings"; sheet.scrollTop = 0; S.part = ""; api.load(e.detail); });
+  box.addEventListener("part", (e) => { S.tab = "part"; S.stage = ""; S.sel = ""; S.key = "ratings"; sheet.scrollTop = 0; S.part = ""; lab.dataset.view = "file"; tabs(); api.load(e.detail); });
   let seen = true; new IntersectionObserver(([e]) => { seen = e.isIntersecting; if (seen && !held) held = requestAnimationFrame(live); }).observe(lab);
   paint(); tabs(); lab.classList.add("waking");
   try { E = await engine(); } catch (e) { console.warn("The engine didn't load", e); failed = "The engine didn't load, so nothing here is checked. You can still read the format and copy the file."; }

@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>OpenCircuit Documentation — Engine, Studio, SDKs &amp; MCP</title>
-  <meta name="description" content="Complete engineering reference for OpenCircuit: Rust/WebGPU engine architecture, YAML DSL, ocspec/v1 datasheet ingest, MNA simulation, DRC/CAM, polyglot SDKs, and 20-tool MCP." />
+  <meta name="description" content="Complete engineering reference for OpenCircuit: Rust/WebGPU engine architecture, YAML DSL, ocspec/v1 datasheet ingest, MNA simulation, DRC/CAM, polyglot SDKs, and 26-tool MCP." />
   <link rel="icon" type="image/svg+xml" href="./assets/brand/opencircuit-mark.svg" />
   <link rel="stylesheet" href="./site/site.css" />
   <link rel="stylesheet" href="./site/docs.css" />
@@ -15,14 +15,14 @@
 <svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
   <symbol id="mark" viewBox="3 4 60 56"><path fill="currentColor" d="M58 24.5V21.2L42.8 6H21.2L6 21.2v21.6L21.2 58h21.6L58 42.8v-3.3h-8L39.5 50h-15L14 39.5v-15L24.5 14h15L50 24.5z"/><circle class="dot" fill="currentColor" cx="54" cy="32" r="5.6"/><path class="bar" fill="currentColor" d="M50 24h8v16h-8z"/></symbol>
 </defs></svg>
-  <header class="top" id="top">
-  <div class="wrap">
+<header class="menubar" id="top"><i class="mb-plate"></i><div class="mb-run" aria-hidden="true"><i></i><b></b></div>
+  <div class="mb-in">
     <a class="brand" href="./landing.html" aria-label="OpenCircuit home"><svg class="mark" viewBox="3 4 60 56" aria-hidden="true"><path fill="currentColor" d="M58 24.5V21.2L42.8 6H21.2L6 21.2v21.6L21.2 58h21.6L58 42.8v-3.3h-8L39.5 50h-15L14 39.5v-15L24.5 14h15L50 24.5z"/><circle class="dot" fill="currentColor" cx="54" cy="32" r="5.6"/><path class="bar" fill="currentColor" d="M50 24h8v16h-8z"/></svg><span>opencircuit</span></a>
-    <nav aria-label="Main">
-      <a href="./studio.html">Studio</a><a href="./components.html">Parts</a><a href="./spec.html">Spec</a><a href="./mcp.html">Agents</a><a href="./docs.html" aria-current="page">Docs</a><a href="https://github.com/castlemilk/opencircuit">GitHub</a>
-    </nav>
-    <a class="btn small" href="./index.html">Open the studio</a>
-    <button class="menu" type="button" aria-label="Menu" aria-expanded="false" aria-controls="top"><i></i></button>
+    <nav aria-label="Main"><ul>
+      <li><a href="./studio.html" data-panel="studio"><span class="mb-word">Studio</span><svg class="mb-i mb-turn" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 6l4 4 4-4"/></svg></a></li><li><a href="./spec.html" data-panel="spec"><span class="mb-word">Spec</span><svg class="mb-i mb-turn" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 6l4 4 4-4"/></svg></a></li><li><a href="./components.html"><span class="mb-word">Parts</span></a></li><li><a href="./mcp.html"><span class="mb-word">Agents</span></a></li><li><a href="./docs.html" data-panel="docs" aria-current="page"><span class="mb-word">Docs</span><svg class="mb-i mb-turn" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 6l4 4 4-4"/></svg></a></li><li><a class="mb-away" href="https://github.com/castlemilk/opencircuit"><span class="mb-word">GitHub</span><svg class="mb-i" viewBox="0 0 16 16" aria-hidden="true"><path d="M4.5 11.5l7-7M6 4.5h5.5V10"/></svg></a></li>
+    </ul></nav>
+    <a class="mb-go" href="./index.html">Open the studio<svg class="mb-i" viewBox="0 0 16 16" aria-hidden="true"><path d="M4.5 11.5l7-7M6 4.5h5.5V10"/></svg></a>
+    <button class="mb-toggle" type="button" aria-label="Menu" aria-expanded="false"><i></i></button>
   </div>
 </header>
 
@@ -58,7 +58,7 @@
       <div class="nav-group">
         <div class="nav-group-title">APIs &amp; AI Agents</div>
         <a href="#sdks-gateway" class="nav-link">SDKs, Connect-Go &amp; REST</a>
-        <a href="#mcp-server" class="nav-link">MCP Server (20 Tools) &amp; Live Sync</a>
+        <a href="#mcp-server" class="nav-link">MCP Server (26 Tools) &amp; Live Sync</a>
       </div>
       <div class="nav-group">
         <div class="nav-group-title">Performance</div>
@@ -103,7 +103,7 @@ task bench</code></pre>
             <tr><td><code>http://127.0.0.1:5178/studio-features</code></td><td>Studio capabilities, native desktop downloads &amp; OS/browser support matrix</td></tr>
             <tr><td><code>http://127.0.0.1:5178/components</code></td><td>100-part normalized hardware component vault &amp; live <code>ocspec/v1</code> explorer</td></tr>
             <tr><td><code>http://127.0.0.1:5178/spec</code></td><td>Formal <code>opencircuit: v1</code> &amp; <code>ocspec/v1</code> specification with interactive validator</td></tr>
-            <tr><td><code>http://127.0.0.1:5178/mcp</code></td><td>Circuit MCP setup, usage recipes, 20-tool docs, resources &amp; live JSON-RPC runner</td></tr>
+            <tr><td><code>http://127.0.0.1:5178/mcp</code></td><td>Circuit MCP setup, usage recipes, 26-tool docs, resources &amp; live JSON-RPC runner</td></tr>
             <tr><td><code>http://127.0.0.1:5178/docs</code></td><td>Searchable engineering documentation portal</td></tr>
             <tr><td><code>http://127.0.0.1:8080/docs</code></td><td>Connect-Go Gateway interactive REST &amp; OpenAPI 3.1 reference</td></tr>
             <tr><td><code>http://127.0.0.1:8080/mcp</code></td><td>Streamable HTTP MCP JSON-RPC 2.0 endpoint (26 tools)</td></tr>
@@ -130,7 +130,7 @@ task bench</code></pre>
             <tr><td><code>crates/opencircuit-sim</code></td><td>Modified Nodal Analysis (MNA) DC/transient Newton-Raphson solver, coupled thermal model, PVT corner &amp; 12-bin Monte Carlo Cpk suite, AC Bode sweep, 2D Thermal/PDN FEM, VNA S-parameters, TDR, Eye diagrams, spatial EMI coupling, FMEA faults, and 6-gate sign-off reports.</td></tr>
             <tr><td><code>crates/opencircuit-render</code></td><td>Stylized PBR <code>wgpu</code> renderer (Studio, Stipple, Thermal, X-Ray, Blueprint), procedural 3D packages (PCB, Breadboard, Perfboard, Flex FPC, 3D Stacked Multi-Board Systems with M3 standoffs &amp; Bezier cables), 4 KB zero-vertex-write GPU telemetry uniform patching, and smooth 24×16 surface thermal/PDN heatmaps.</td></tr>
             <tr><td><code>crates/opencircuit-wasm</code></td><td><code>wasm-bindgen</code> bridge compiling <code>core + sim + render</code> directly to WebGPU/WebGL2 inside modern browsers with exact linear-memory introspection.</td></tr>
-            <tr><td><code>crates/opencircuit-engine</code></td><td>Native gRPC server, unified CLI (<code>export</code> across 12 formats, <code>system verify|step|spice|dossier|release-zip</code>, <code>bench</code>, <code>review</code>), and native 25-tool stdio MCP server (<code>opencircuit-engine mcp</code>).</td></tr>
+            <tr><td><code>crates/opencircuit-engine</code></td><td>Native gRPC server, unified CLI (<code>export</code> across 12 formats, <code>system verify|step|spice|dossier|release-zip</code>, <code>bench</code>, <code>review</code>), and native 26-tool stdio MCP server (<code>opencircuit-engine mcp</code>).</td></tr>
             <tr><td><code>server/</code></td><td>Connect-Go HTTP/2 gateway exposing Connect-RPC, gRPC-Web, REST <code>/api/v1/*</code>, OpenAPI 3.1, Streamable HTTP MCP, and live SSE collaboration &amp; AI sync rooms (<code>/collab/stream</code>).</td></tr>
           </tbody>
         </table>
@@ -280,7 +280,7 @@ simulation:
           <li><strong>DSO Signal Sampler:</strong> Click any component to inspect synchronized voltage (CH1), current (CH2), optional reference net (CH3), Auto/Normal/Single-Shot edge triggering, persistence trails, Hann-windowed FFT spectrum, and device I–V characteristic curves.</li>
           <li><strong>Multi-Channel Scope Bench (<code>S</code>):</strong> Watch up to four board nets stacked simultaneously along the bottom of the viewport.</li>
           <li><strong>Movable Board Noise Components:</strong> Place <code>EMI</code>, <code>THM</code>, <code>GBN</code>, or <code>ESD</code> components anywhere on the PCB (<code>N</code> or Components tab). Coupling into nearby nets uses inverse-square near-field distance attenuation directly inside the MNA right-hand side.</li>
-          <li><strong>FMEA Fault Injection:</strong> Right-click any component (or invoke MCP Tool #17) to inject <code>normal</code>, <code>open</code> (1 GΩ disconnect), or <code>short</code> (0.05 Ω bridge) failures and observe live thermal/current cascades.</li>
+          <li><strong>FMEA Fault Injection:</strong> Right-click any component (or use the MCP tool <code>inject_component_fault</code>) to inject <code>normal</code>, <code>open</code> (1 GΩ disconnect), or <code>short</code> (0.05 Ω bridge) failures and observe live thermal/current cascades.</li>
           <li><strong>Signal Integrity &amp; Thermal FEM:</strong> Solve 36×24 2D heat diffusion and PDN IR-drop PDEs, 1 MHz–5 GHz S11/S21 VNA curves, 50 ps TDR impedance profiles, PRBS-7 Eye diagrams, and 25-trial tolerance Monte Carlo sweeps.</li>
         </ul>
 

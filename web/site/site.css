@@ -1,4 +1,5 @@
 /* Everything a page of the site needs, in one link. The landing page links the three side by side, which is quicker. */
 @import url("../design/tokens.css");
 @import url("../design/fonts.css");
+@import url("../design/menu.css");
 @import url("./base.css");

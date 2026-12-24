@@ -146,6 +146,7 @@ const state = {
   drcReport: null,
   bom: null,
   camPackage: null,
+  camDirty: true,
   stackupAnalysis: null,
   femResult: null,
   femMode: "thermal",
@@ -3270,12 +3271,19 @@ function populateSpiceTargetDropdown() {
 function refreshEngineeringReports() {
   state.drcReport = JSON.parse(state.engine.run_drc_erc_json());
   state.bom = JSON.parse(state.engine.get_bom_json());
-  state.camPackage = JSON.parse(state.engine.get_cam_package_json());
-  state.stackupAnalysis = JSON.parse(state.engine.get_stackup_analysis_json());
+  if (state.activeToolTab === "bom") {
+    state.camPackage = JSON.parse(state.engine.get_cam_package_json());
+    state.camDirty = false;
+    renderCamPanel();
+  } else {
+    state.camDirty = true;
+  }
+  if (state.activeToolTab === "nets" || state.highlightedNet || !state.stackupAnalysis) {
+    state.stackupAnalysis = JSON.parse(state.engine.get_stackup_analysis_json());
+    renderStackupAndNetsPanel();
+  }
   renderDrcPanel();
-  renderCamPanel();
   renderBomPanel();
-  renderStackupAndNetsPanel();
   renderCopperZonesPanel();
   renderEcoDiffPanel();
   renderEnclosureFitPanel();

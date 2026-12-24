@@ -11,11 +11,11 @@ tasks:
       - cargo install wasm-bindgen-cli --version 0.2.130 --locked
 
   build:
-    desc: Compile opencircuit-wasm (release) and emit JS/TS + .wasm bindings into web/src/wasm/
+    desc: Compile opencircuit-wasm (wasm-studio profile) and emit JS/TS + .wasm bindings into web/src/wasm/
     cmds:
       - mkdir -p {{.WASM_OUT}}
-      - cd crates && cargo build --release --target wasm32-unknown-unknown -p opencircuit-wasm {{.CARGO_FLAGS}}
-      - wasm-bindgen --target web --remove-name-section --out-dir {{.WASM_OUT}} crates/target/wasm32-unknown-unknown/release/opencircuit_wasm.wasm
+      - cd crates && cargo build --profile wasm-studio --target wasm32-unknown-unknown -p opencircuit-wasm {{.CARGO_FLAGS}}
+      - wasm-bindgen --target web --remove-name-section --out-dir {{.WASM_OUT}} crates/target/wasm32-unknown-unknown/wasm-studio/opencircuit_wasm.wasm
       - task: bench
 
   bench:

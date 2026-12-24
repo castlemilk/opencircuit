@@ -57,3 +57,12 @@ lto = true
 codegen-units = 1
 panic = "abort"
 strip = "debuginfo"
+
+# For Browser Studio WASM: compact download size with thin LTO and fast runtime speed.
+[profile.wasm-studio]
+inherits = "release"
+opt-level = "s"
+lto = "thin"
+codegen-units = 1
+panic = "abort"
+strip = "debuginfo"

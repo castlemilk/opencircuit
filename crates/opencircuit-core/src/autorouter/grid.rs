@@ -312,40 +312,129 @@ impl Grid {
     }
     /// Calls `f` for every cell whose centre is closer than `reach` to `shape`.
     fn each_cell(&self, shape: &Shape, reach: f64, f: &mut impl FnMut(usize)) {
-        let mut fill = |min: Vec2, max: Vec2, dist: &dyn Fn(Vec2) -> f64, lim: f64| {
-            for iy in self.span(min.y - lim, max.y + lim, self.y0, self.ny) {
-                let y = self.y0 + iy as f64 * self.h;
-                for ix in self.span(min.x - lim, max.x + lim, self.x0, self.nx) {
-                    let p = Vec2::new(self.x0 + ix as f64 * self.h, y);
-                    if dist(p) < lim - TOL {
-                        f(iy * self.nx + ix);
+        match *shape {
+            Shape::Disc { c, r } => {
+                let lim = r + reach - TOL;
+                if lim <= 0.0 {
+                    return;
+                }
+                let lim2 = lim * lim;
+                for iy in self.span(c.y - lim, c.y + lim, self.y0, self.ny) {
+                    let dy = self.y0 + iy as f64 * self.h - c.y;
+                    let rem = lim2 - dy * dy;
+                    if rem <= 0.0 {
+                        continue;
+                    }
+                    let dx_max = rem.sqrt();
+                    let row = iy * self.nx;
+                    for ix in self.span(c.x - dx_max, c.x + dx_max, self.x0, self.nx) {
+                        let dx = self.x0 + ix as f64 * self.h - c.x;
+                        if dx * dx + dy * dy < lim2 {
+                            f(row + ix);
+                        }
                     }
                 }
             }
-        };
-        match *shape {
-            Shape::Disc { c, r } => fill(c, c, &|p| p.dist(c), r + reach),
-            Shape::Rect { min, max } => fill(min, max, &|p| rect_dist(p, min, max), reach),
+            Shape::Rect { min, max } => {
+                let lim = reach - TOL;
+                if lim <= 0.0 {
+                    return;
+                }
+                let lim2 = lim * lim;
+                for iy in self.span(min.y - lim, max.y + lim, self.y0, self.ny) {
+                    let y = self.y0 + iy as f64 * self.h;
+                    let dy = (min.y - y).max(y - max.y).max(0.0);
+                    let dy2 = dy * dy;
+                    if dy2 >= lim2 {
+                        continue;
+                    }
+                    let row = iy * self.nx;
+                    for ix in self.span(min.x - lim, max.x + lim, self.x0, self.nx) {
+                        let x = self.x0 + ix as f64 * self.h;
+                        let dx = (min.x - x).max(x - max.x).max(0.0);
+                        if dx * dx + dy2 < lim2 {
+                            f(row + ix);
+                        }
+                    }
+                }
+            }
             Shape::Pad { core, r } => {
-                let along = |f: fn(f64, f64) -> f64, v: fn(&Vec2) -> f64| core.iter().map(v).reduce(f).unwrap_or(0.0);
-                let min = Vec2::new(along(f64::min, |p| p.x), along(f64::min, |p| p.y));
-                let max = Vec2::new(along(f64::max, |p| p.x), along(f64::max, |p| p.y));
-                fill(min, max, &|p| core_dist(&core, p, p), r + reach)
+                let lim = r + reach - TOL;
+                if lim <= 0.0 {
+                    return;
+                }
+                let lim2 = lim * lim;
+                let min_x = core[0].x.min(core[1].x).min(core[2].x).min(core[3].x);
+                let max_x = core[0].x.max(core[1].x).max(core[2].x).max(core[3].x);
+                let min_y = core[0].y.min(core[1].y).min(core[2].y).min(core[3].y);
+                let max_y = core[0].y.max(core[1].y).max(core[2].y).max(core[3].y);
+                let mut edges = [(Vec2::new(0.0, 0.0), 0.0f64, 0.0f64, 0.0f64); 4];
+                for i in 0..4 {
+                    let a = core[i];
+                    let b = core[(i + 1) & 3];
+                    let (dx, dy) = (b.x - a.x, b.y - a.y);
+                    let len2 = dx * dx + dy * dy;
+                    edges[i] = (a, dx, dy, if len2 > 0.0 { 1.0 / len2 } else { 0.0 });
+                }
+                for iy in self.span(min_y - lim, max_y + lim, self.y0, self.ny) {
+                    let y = self.y0 + iy as f64 * self.h;
+                    let row = iy * self.nx;
+                    for ix in self.span(min_x - lim, max_x + lim, self.x0, self.nx) {
+                        let x = self.x0 + ix as f64 * self.h;
+                        let p = Vec2::new(x, y);
+                        if point_in_polygon(p, &core) {
+                            f(row + ix);
+                            continue;
+                        }
+                        let mut best2 = f64::INFINITY;
+                        for &(a, dx, dy, inv) in &edges {
+                            let t = if inv > 0.0 { ((x - a.x) * dx + (y - a.y) * dy) * inv } else { 0.0 }.clamp(0.0, 1.0);
+                            let ex = x - (a.x + t * dx);
+                            let ey = y - (a.y + t * dy);
+                            best2 = best2.min(ex * ex + ey * ey);
+                        }
+                        if best2 < lim2 {
+                            f(row + ix);
+                        }
+                    }
+                }
             }
             Shape::Track { a, b, r } => {
+                let lim = r + reach - TOL;
+                if lim <= 0.0 {
+                    return;
+                }
+                let lim2 = lim * lim;
                 // Short pieces keep the bounding boxes of long diagonals small. Pieces overlap, so a
                 // cell can be visited twice; adding and removing visit the same cells, so counts balance.
                 let axis_aligned = (a.x - b.x).abs() < 1e-9 || (a.y - b.y).abs() < 1e-9;
                 let n = if axis_aligned { 1 } else { (a.dist(b) / 3.0).ceil().max(1.0) as usize };
-                let at = |k: usize| {
-                    let t = k as f64 / n as f64;
-                    Vec2::new(a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t)
-                };
+                let inv_n = 1.0 / n as f64;
                 for k in 0..n {
-                    let (s, e) = (at(k), at(k + 1));
-                    let min = Vec2::new(s.x.min(e.x), s.y.min(e.y));
-                    let max = Vec2::new(s.x.max(e.x), s.y.max(e.y));
-                    fill(min, max, &|p| point_segment_dist(p, s, e), r + reach);
+                    let t0 = k as f64 * inv_n;
+                    let t1 = (k + 1) as f64 * inv_n;
+                    let s = Vec2::new(a.x + (b.x - a.x) * t0, a.y + (b.y - a.y) * t0);
+                    let e = Vec2::new(a.x + (b.x - a.x) * t1, a.y + (b.y - a.y) * t1);
+                    let (dx, dy) = (e.x - s.x, e.y - s.y);
+                    let len2 = dx * dx + dy * dy;
+                    let inv_len2 = if len2 > 0.0 { 1.0 / len2 } else { 0.0 };
+                    let min_x = s.x.min(e.x);
+                    let max_x = s.x.max(e.x);
+                    let min_y = s.y.min(e.y);
+                    let max_y = s.y.max(e.y);
+                    for iy in self.span(min_y - lim, max_y + lim, self.y0, self.ny) {
+                        let y = self.y0 + iy as f64 * self.h;
+                        let row = iy * self.nx;
+                        for ix in self.span(min_x - lim, max_x + lim, self.x0, self.nx) {
+                            let x = self.x0 + ix as f64 * self.h;
+                            let t = if inv_len2 > 0.0 { ((x - s.x) * dx + (y - s.y) * dy) * inv_len2 } else { 0.0 }.clamp(0.0, 1.0);
+                            let ex = x - (s.x + t * dx);
+                            let ey = y - (s.y + t * dy);
+                            if ex * ex + ey * ey < lim2 {
+                                f(row + ix);
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -424,6 +513,7 @@ struct Router<'a> {
     goal: Vec<u32>,
     round: u32,
     buckets: Vec<Vec<(u32, u32)>>,
+    last_max_bucket: usize,
     field: GoalField,
     flood: Vec<u32>,
     flooded: Vec<u32>,
@@ -541,6 +631,7 @@ pub(super) fn solve(pb: &mut Problem) -> Solution {
         goal: vec![0; nodes],
         round: 0,
         buckets: Vec::new(),
+        last_max_bucket: 0,
         field: GoalField::default(),
         flood: Vec::new(),
         flooded: vec![0; nodes],
@@ -789,14 +880,11 @@ impl<'a> Router<'a> {
         let g = self.grid;
         // Round an outside corner the middle of a diagonal step runs closer than its ends.
         let need = if plain { need } else { g.guard(need) };
-        for iy in 0..g.ny {
-            let y = g.y0 + iy as f64 * g.h;
-            for ix in 0..g.nx {
-                let x = g.x0 + ix as f64 * g.h;
-                if plain && self.pb.half_w - x.abs() > widest && self.pb.half_h - y.abs() > widest {
-                    continue;
-                }
-                let d = self.pb.edge_distance(Vec2::new(x, y)) + TOL;
+        if plain {
+            let inner_x_lo = self.pb.half_w - widest;
+            let inner_y_lo = self.pb.half_h - widest;
+            let mut mark_border_cell = |ix: usize, iy: usize, x: f64, y: f64| {
+                let d = (self.pb.half_w - x.abs()).min(self.pb.half_h - y.abs()) + TOL;
                 let cell = iy * g.nx + ix;
                 if d < need {
                     map.edge[cell] = true;
@@ -806,6 +894,41 @@ impl<'a> Router<'a> {
                 }
                 if d < via_need {
                     map.via[cell].hard += 1;
+                }
+            };
+            let left_end = g.span(-self.pb.half_w - g.h, -inner_x_lo, g.x0, g.nx).end;
+            let right_start = g.span(inner_x_lo, self.pb.half_w + g.h, g.x0, g.nx).start.max(left_end);
+            for iy in 0..g.ny {
+                let y = g.y0 + iy as f64 * g.h;
+                if y.abs() >= inner_y_lo {
+                    for ix in 0..g.nx {
+                        mark_border_cell(ix, iy, g.x0 + ix as f64 * g.h, y);
+                    }
+                } else {
+                    for ix in 0..left_end {
+                        mark_border_cell(ix, iy, g.x0 + ix as f64 * g.h, y);
+                    }
+                    for ix in right_start..g.nx {
+                        mark_border_cell(ix, iy, g.x0 + ix as f64 * g.h, y);
+                    }
+                }
+            }
+        } else {
+            for iy in 0..g.ny {
+                let y = g.y0 + iy as f64 * g.h;
+                for ix in 0..g.nx {
+                    let x = g.x0 + ix as f64 * g.h;
+                    let d = self.pb.edge_distance(Vec2::new(x, y)) + TOL;
+                    let cell = iy * g.nx + ix;
+                    if d < need {
+                        map.edge[cell] = true;
+                        for l in 0..self.pb.layer_count {
+                            map.track[l * self.cells + cell].hard += 1;
+                        }
+                    }
+                    if d < via_need {
+                        map.via[cell].hard += 1;
+                    }
                 }
             }
         }
@@ -1028,9 +1151,11 @@ impl<'a> Router<'a> {
         let field = &self.field;
         let bound = |cell: usize| BOUND_WEIGHT * field.bound(cell % nx, cell / nx);
 
-        for b in &mut self.buckets {
+        let clear_len = self.buckets.len().min(self.last_max_bucket + 1);
+        for b in &mut self.buckets[..clear_len] {
             b.clear();
         }
+        self.last_max_bucket = 0;
         let mut base = u32::MAX;
         for &(s, extra) in &seeds {
             let cell = s as usize % cells;
@@ -1042,10 +1167,14 @@ impl<'a> Router<'a> {
             return None;
         }
         // `at` is the bucket being drained: the weighted bound can dip, and nothing may land behind it.
-        let push = |buckets: &mut Vec<Vec<(u32, u32)>>, at: usize, g: u32, h: u32, node: u32| {
+        let mut max_bucket = 0usize;
+        let push = |buckets: &mut Vec<Vec<(u32, u32)>>, max_b: &mut usize, at: usize, g: u32, h: u32, node: u32| {
             let i = ((g + h).saturating_sub(base) as usize).max(at);
             if i >= buckets.len() {
                 buckets.resize_with(i + 1, Vec::new);
+            }
+            if i > *max_b {
+                *max_b = i;
             }
             buckets[i].push((node, g));
         };
@@ -1054,13 +1183,13 @@ impl<'a> Router<'a> {
             let cell = node % cells;
             if free(node) && (self.visit[node].mark >> 8 != round || extra < self.visit[node].cost) {
                 self.visit[node] = Visit { cost: extra, mark: round << 8 | START as u32 };
-                push(&mut self.buckets, 0, extra, bound(cell), s);
+                push(&mut self.buckets, &mut max_bucket, 0, extra, bound(cell), s);
             }
         }
 
         let mut expanded = 0u32;
         let mut i = 0;
-        while i < self.buckets.len() {
+        while i <= max_bucket {
             let Some((node, g)) = self.buckets[i].pop() else {
                 i += 1;
                 continue;
@@ -1071,16 +1200,19 @@ impl<'a> Router<'a> {
                 continue; // superseded by a cheaper visit
             }
             if self.goal[node] == round {
+                self.last_max_bucket = max_bucket;
                 return Some(self.trace_back(node));
             }
             self.spent += 1;
             expanded += 1;
             if self.spent > pb.budget {
+                self.last_max_bucket = max_bucket;
                 return None;
             }
             // A search this wide is often hunting for a target nothing can reach. Look out from the
             // target's side once: if that is sealed in, stop before flooding the whole board.
             if expanded == ESCAPE_CHECK_AFTER && sealed(map, &goals, &mut self.flood, &mut self.flooded, round, self.grid.nx, cells, layers, lift) {
+                self.last_max_bucket = max_bucket;
                 return None;
             }
             let layer = node / cells;
@@ -1119,7 +1251,7 @@ impl<'a> Router<'a> {
                 let seen = &mut self.visit[to];
                 if seen.mark >> 8 != round || c < seen.cost {
                     *seen = Visit { cost: c, mark: round << 8 | d as u32 };
-                    push(&mut self.buckets, i, c, bound(tcell), to as u32);
+                    push(&mut self.buckets, &mut max_bucket, i, c, bound(tcell), to as u32);
                 }
             }
             if came >= VIA_FROM && came != START {
@@ -1141,10 +1273,11 @@ impl<'a> Router<'a> {
                 let seen = &mut self.visit[to];
                 if seen.mark >> 8 != round || c < seen.cost {
                     *seen = Visit { cost: c, mark: round << 8 | (VIA_FROM + layer as u8) as u32 };
-                    push(&mut self.buckets, i, c, bound(cell), to as u32);
+                    push(&mut self.buckets, &mut max_bucket, i, c, bound(cell), to as u32);
                 }
             }
         }
+        self.last_max_bucket = max_bucket;
         None
     }
 
@@ -1474,11 +1607,18 @@ fn stamp_obstacle(grid: &Grid, cells: usize, layers: usize, map: &mut ClassMap, 
     let gap = map.style.clearance.max(o.clearance);
     let radius = o.shape.radius();
     let reach = grid.guard(radius + map.style.width * 0.5 + gap) - radius;
-    let mut hit: Vec<usize> = Vec::new();
-    grid.each_cell(&o.shape, reach, &mut |c| hit.push(c));
-    for l in (0..layers).filter(|l| o.layers >> l & 1 == 1) {
-        for &c in &hit {
-            bump(&mut map.track[l * cells + c].hard, delta);
+    let active_mask = o.layers & ((1u8 << layers) - 1);
+    if active_mask.count_ones() == 1 {
+        let base = active_mask.trailing_zeros() as usize * cells;
+        grid.each_cell(&o.shape, reach, &mut |c| bump(&mut map.track[base + c].hard, delta));
+    } else if active_mask != 0 {
+        let mut hit: Vec<usize> = Vec::new();
+        grid.each_cell(&o.shape, reach, &mut |c| hit.push(c));
+        for l in (0..layers).filter(|l| active_mask >> l & 1 == 1) {
+            let base = l * cells;
+            for &c in &hit {
+                bump(&mut map.track[base + c].hard, delta);
+            }
         }
     }
     grid.each_cell(&o.shape, map.style.via_outer * 0.5 + gap, &mut |c| bump(&mut map.via[c].hard, delta));
@@ -1512,8 +1652,33 @@ fn stamp_path(grid: &Grid, cells: usize, layers: usize, map: &mut ClassMap, geo:
     }
 }
 
+fn geo_aabb(g: &Geometry) -> (f64, f64, f64, f64) {
+    let (mut min_x, mut min_y, mut max_x, mut max_y) = (f64::INFINITY, f64::INFINITY, f64::NEG_INFINITY, f64::NEG_INFINITY);
+    for (_, pts) in &g.0 {
+        for p in pts {
+            min_x = min_x.min(p.x);
+            min_y = min_y.min(p.y);
+            max_x = max_x.max(p.x);
+            max_y = max_y.max(p.y);
+        }
+    }
+    for v in &g.1 {
+        min_x = min_x.min(v.x);
+        min_y = min_y.min(v.y);
+        max_x = max_x.max(v.x);
+        max_y = max_y.max(v.y);
+    }
+    (min_x, min_y, max_x, max_y)
+}
+
 fn crowds(a: &Geometry, sa: Style, b: &Geometry, sb: Style, gap: f64) -> bool {
     let (wa, wb, va, vb) = (sa.width * 0.5, sb.width * 0.5, sa.via_outer * 0.5, sb.via_outer * 0.5);
+    let pad = wa.max(va) + wb.max(vb) + gap;
+    let (ax0, ay0, ax1, ay1) = geo_aabb(a);
+    let (bx0, by0, bx1, by1) = geo_aabb(b);
+    if ax1 + pad < bx0 || bx1 + pad < ax0 || ay1 + pad < by0 || by1 + pad < ay0 {
+        return false;
+    }
     let near = |d: f64, need: f64| d < need - TOL;
     for (la, pa) in &a.0 {
         for (lb, pb) in &b.0 {

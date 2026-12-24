@@ -83,7 +83,22 @@ impl PourPolygon {
         })
     }
 
+    fn bounds(&self) -> (f64, f64, f64, f64) {
+        let (mut min_x, mut min_y, mut max_x, mut max_y) = (f64::INFINITY, f64::INFINITY, f64::NEG_INFINITY, f64::NEG_INFINITY);
+        for &[x, y] in &self.outer {
+            min_x = min_x.min(x);
+            min_y = min_y.min(y);
+            max_x = max_x.max(x);
+            max_y = max_y.max(y);
+        }
+        (min_x, min_y, max_x, max_y)
+    }
+
     fn contains(&self, p: Vec2) -> bool {
+        let (min_x, min_y, max_x, max_y) = self.bounds();
+        if p.x < min_x || p.x > max_x || p.y < min_y || p.y > max_y {
+            return false;
+        }
         let mut inside = false;
         for (a, b) in self.edges() {
             if (a.y > p.y) != (b.y > p.y) && p.x < (b.x - a.x) * (p.y - a.y) / (b.y - a.y) + a.x {
@@ -1015,8 +1030,9 @@ pub fn audit_resolved_copper(circuit: &Circuit, resolved: &ResolvedCopper) -> Co
         // An item wholly inside pour copper touches no edge of it.
         for &p in &polys {
             let Some(poly) = pieces[p].poly else { continue };
+            let idx = EdgeIndex::new(std::slice::from_ref(poly));
             for (i, item) in items.iter().enumerate().filter(|(_, i)| i.on(layer)) {
-                if poly.contains(item.points[0]) {
+                if idx.contains(item.points[0]) {
                     near.insert((i, p), Near { gap: -item.radius, at: item.points[0] });
                 }
             }

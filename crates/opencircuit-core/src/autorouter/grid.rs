@@ -159,7 +159,8 @@ pub(super) struct Solution {
 // Geometry
 // ---------------------------------------------------------------------------------------------
 
-pub(super) fn point_segment_dist(p: Vec2, a: Vec2, b: Vec2) -> f64 {
+#[inline]
+fn point_segment_dist_sq(p: Vec2, a: Vec2, b: Vec2) -> f64 {
     let (dx, dy) = (b.x - a.x, b.y - a.y);
     let len2 = dx * dx + dy * dy;
     let t = if len2 > 0.0 {
@@ -167,7 +168,13 @@ pub(super) fn point_segment_dist(p: Vec2, a: Vec2, b: Vec2) -> f64 {
     } else {
         0.0
     };
-    (p.x - a.x - t * dx).hypot(p.y - a.y - t * dy)
+    let ex = p.x - a.x - t * dx;
+    let ey = p.y - a.y - t * dy;
+    ex * ex + ey * ey
+}
+
+pub(super) fn point_segment_dist(p: Vec2, a: Vec2, b: Vec2) -> f64 {
+    point_segment_dist_sq(p, a, b).sqrt()
 }
 
 pub(super) fn segment_segment_dist(a: Vec2, b: Vec2, c: Vec2, d: Vec2) -> f64 {
@@ -177,10 +184,11 @@ pub(super) fn segment_segment_dist(a: Vec2, b: Vec2, c: Vec2, d: Vec2) -> f64 {
     if d1 * d2 < 0.0 && d3 * d4 < 0.0 {
         return 0.0;
     }
-    point_segment_dist(a, c, d)
-        .min(point_segment_dist(b, c, d))
-        .min(point_segment_dist(c, a, b))
-        .min(point_segment_dist(d, a, b))
+    point_segment_dist_sq(a, c, d)
+        .min(point_segment_dist_sq(b, c, d))
+        .min(point_segment_dist_sq(c, a, b))
+        .min(point_segment_dist_sq(d, a, b))
+        .sqrt()
 }
 
 /// Distance from the line `a`-`b` to a filled four-cornered shape; 0 when they meet.
@@ -532,6 +540,7 @@ struct GoalField {
     by: usize,
     dist: Vec<u32>,
     exact: Vec<(usize, usize)>,
+    dist_ready: bool,
 }
 
 const BLOCK: usize = 4;
@@ -540,18 +549,31 @@ impl GoalField {
     fn begin(&mut self, nx: usize, ny: usize) {
         self.bx = nx.div_ceil(BLOCK);
         self.by = ny.div_ceil(BLOCK);
-        self.dist.clear();
-        self.dist.resize(self.bx * self.by, u32::MAX / 2);
         self.exact.clear();
+        self.dist_ready = false;
     }
     fn add(&mut self, x: usize, y: usize) {
-        self.dist[y / BLOCK * self.bx + x / BLOCK] = 0;
-        if self.exact.len() <= 4 && !self.exact.contains(&(x, y)) {
+        if !self.dist_ready {
+            if self.exact.contains(&(x, y)) {
+                return;
+            }
+            if self.exact.len() < 4 {
+                self.exact.push((x, y));
+                return;
+            }
+            // Transition to block distance field when more than 4 distinct goal cells exist.
+            self.dist.clear();
+            self.dist.resize(self.bx * self.by, u32::MAX / 2);
+            for &(gx, gy) in &self.exact {
+                self.dist[(gy / BLOCK) * self.bx + (gx / BLOCK)] = 0;
+            }
             self.exact.push((x, y));
+            self.dist_ready = true;
         }
+        self.dist[(y / BLOCK) * self.bx + (x / BLOCK)] = 0;
     }
     fn spread(&mut self, manhattan: bool) {
-        if self.exact.len() <= 4 {
+        if !self.dist_ready {
             return;
         }
         let (ortho, diag) = (STEP_ORTHO, if manhattan { 2 * STEP_ORTHO } else { STEP_DIAG });
@@ -595,23 +617,41 @@ impl GoalField {
             }
         }
     }
+    #[inline]
     fn bound(&self, x: usize, y: usize) -> u32 {
-        if self.exact.len() <= 4 {
-            let octile = |&(gx, gy): &(usize, usize)| {
-                let (dx, dy) = (x.abs_diff(gx) as u32, y.abs_diff(gy) as u32);
-                STEP_ORTHO * dx.max(dy) + (STEP_DIAG - STEP_ORTHO) * dx.min(dy)
-            };
-            return self.exact.iter().map(octile).min().unwrap_or(0);
+        if !self.dist_ready {
+            let mut best = u32::MAX;
+            for &(gx, gy) in &self.exact {
+                let dx = x.abs_diff(gx) as u32;
+                let dy = y.abs_diff(gy) as u32;
+                let (hi, lo) = if dx >= dy { (dx, dy) } else { (dy, dx) };
+                let d = STEP_ORTHO * hi + (STEP_DIAG - STEP_ORTHO) * lo;
+                if d < best {
+                    best = d;
+                }
+            }
+            return if best == u32::MAX { 0 } else { best };
         }
-        let blocks = self.dist[y / BLOCK * self.bx + x / BLOCK];
+        let blocks = self.dist[(y >> 2) * self.bx + (x >> 2)];
         (blocks * BLOCK as u32).saturating_sub((BLOCK as u32 - 1) * STEP_DIAG)
     }
 }
 
-const NO_DIR: u8 = 8;
 const VIA_FROM: u8 = 16;
 const START: u8 = 255;
 const DIRS: [(i32, i32); 8] = [(1, 0), (1, 1), (0, 1), (-1, 1), (-1, 0), (-1, -1), (0, -1), (1, -1)];
+/// Legal `(dir, turn)` transitions with `turn <= 2` in ascending `dir` order (bit-identical to `0..8` loop).
+const LEGAL_TURNS: [[(u8, u8); 5]; 8] = [
+    [(0, 0), (1, 1), (2, 2), (6, 2), (7, 1)],
+    [(0, 1), (1, 0), (2, 1), (3, 2), (7, 2)],
+    [(0, 2), (1, 1), (2, 0), (3, 1), (4, 2)],
+    [(1, 2), (2, 1), (3, 0), (4, 1), (5, 2)],
+    [(2, 2), (3, 1), (4, 0), (5, 1), (6, 2)],
+    [(3, 2), (4, 1), (5, 0), (6, 1), (7, 2)],
+    [(0, 2), (4, 2), (5, 1), (6, 0), (7, 1)],
+    [(0, 1), (1, 2), (5, 2), (6, 1), (7, 0)],
+];
+const ALL_DIRS: [(u8, u8); 8] = [(0, 0), (1, 0), (2, 0), (3, 0), (4, 0), (5, 0), (6, 0), (7, 0)];
 
 pub(super) fn solve(pb: &mut Problem) -> Solution {
     let grid = Grid::new(pb.half_w, pb.half_h);
@@ -629,7 +669,7 @@ pub(super) fn solve(pb: &mut Problem) -> Solution {
             .iter()
             .map(|n| NetState { paths: Vec::new(), links: spanning_links(&n.terminals), lifted: 0, failures: Vec::new() })
             .collect(),
-        history: vec![0; nodes],
+        history: Vec::new(),
         pad_nodes: HashMap::new(),
         visit: vec![Visit::default(); nodes],
         goal: vec![0; nodes],
@@ -638,7 +678,7 @@ pub(super) fn solve(pb: &mut Problem) -> Solution {
         last_max_bucket: 0,
         field: GoalField::default(),
         flood: Vec::new(),
-        flooded: vec![0; nodes],
+        flooded: Vec::new(),
         spent: 0,
     };
     r.run();
@@ -1014,8 +1054,16 @@ impl<'a> Router<'a> {
         nodes.retain(|&(node, _)| {
             let (layer, at) = (node as usize / self.cells, self.grid.pos(node as usize % self.cells));
             let hop = last_hop(at, t.pos, self.pb.manhattan);
+            let hmin_x = at.x.min(t.pos.x);
+            let hmax_x = at.x.max(t.pos.x);
+            let hmin_y = at.y.min(t.pos.y);
+            let hmax_y = at.y.max(t.pos.y);
             self.pb.obstacles.iter().filter(|o| o.net != Some(n) && o.layers >> layer & 1 == 1).all(|o| {
                 let need = style.width * 0.5 + style.clearance.max(o.clearance) - TOL;
+                let (ox0, oy0, ox1, oy1) = shape_bounds(&o.shape);
+                if ox1 + need < hmin_x || hmax_x + need < ox0 || oy1 + need < hmin_y || hmax_y + need < oy0 {
+                    return true;
+                }
                 hop.windows(2).all(|s| track_gap(&o.shape, s[0], s[1]) >= need)
             })
         });
@@ -1198,13 +1246,14 @@ impl<'a> Router<'a> {
 
         let mut expanded = 0u32;
         let mut i = 0;
+        let ny_i32 = self.grid.ny as i32;
+        let nx_i32 = nx as i32;
         while i <= max_bucket {
             let Some((node, g)) = self.buckets[i].pop() else {
                 i += 1;
                 continue;
             };
             let node = node as usize;
-            let cell = node % cells;
             if g != self.visit[node].cost {
                 continue; // superseded by a cheaper visit
             }
@@ -1220,42 +1269,46 @@ impl<'a> Router<'a> {
             }
             // A search this wide is often hunting for a target nothing can reach. Look out from the
             // target's side once: if that is sealed in, stop before flooding the whole board.
-            if expanded == ESCAPE_CHECK_AFTER && sealed(map, &goals, &mut self.flood, &mut self.flooded, round, self.grid.nx, cells, layers, lift) {
-                self.last_max_bucket = max_bucket;
-                return None;
-            }
-            let layer = node / cells;
-            let came = self.visit[node].mark as u8;
-            let dir = if came < 8 { came } else { NO_DIR };
-            let (x, y) = ((cell % nx) as i32, (cell / nx) as i32);
-            for d in 0..8u8 {
-                if manhattan && d % 2 == 1 {
-                    continue;
+            if expanded == ESCAPE_CHECK_AFTER {
+                if self.flooded.is_empty() {
+                    self.flooded.resize(cells * layers, 0);
                 }
-                let turn = if dir == NO_DIR {
-                    0
-                } else {
-                    let t = (d + 8 - dir) % 8;
-                    t.min(8 - t)
-                };
-                if turn > 2 {
-                    continue; // never fold back into an acute (acid-trap) corner
+                if sealed(map, &goals, &mut self.flood, &mut self.flooded, round, nx, cells, layers, lift) {
+                    self.last_max_bucket = max_bucket;
+                    return None;
+                }
+            }
+            let mut layer = 0usize;
+            let mut cell = node;
+            while cell >= cells {
+                cell -= cells;
+                layer += 1;
+            }
+            let layer_base = layer * cells;
+            let came = self.visit[node].mark as u8;
+            let turns: &[(u8, u8)] = if came < 8 { &LEGAL_TURNS[came as usize] } else { &ALL_DIRS };
+            let (x, y) = ((cell % nx) as i32, (cell / nx) as i32);
+            let layer_step_mult = mult[layer];
+            for &(d, turn) in turns {
+                if manhattan && d & 1 == 1 {
+                    continue;
                 }
                 let (dx, dy) = DIRS[d as usize];
                 let (tx, ty) = (x + dx, y + dy);
-                if tx < 0 || ty < 0 || tx >= nx as i32 || ty >= self.grid.ny as i32 {
+                if tx < 0 || ty < 0 || tx >= nx_i32 || ty >= ny_i32 {
                     continue;
                 }
                 let tcell = ty as usize * nx + tx as usize;
-                let to = layer * cells + tcell;
+                let to = layer_base + tcell;
                 let there = map.track[to];
                 if there.blocks(lift) {
                     continue;
                 }
-                let step = if d % 2 == 0 { STEP_ORTHO } else { STEP_DIAG };
-                let mut c = g + step * mult[layer] + [0, BEND_45, BEND_90][turn as usize];
+                let step = if d & 1 == 0 { STEP_ORTHO } else { STEP_DIAG };
+                let mut c = g + step * layer_step_mult + [0, BEND_45, BEND_90][turn as usize];
                 if there.soft > 0 {
-                    c += RIP_COST + RIP_HISTORY_COST * self.history[to] as u32;
+                    let h_val = if self.history.is_empty() { 0 } else { self.history[to] as u32 };
+                    c += RIP_COST + RIP_HISTORY_COST * h_val;
                 }
                 let seen = &mut self.visit[to];
                 if seen.mark >> 8 != round || c < seen.cost {
@@ -1271,14 +1324,19 @@ impl<'a> Router<'a> {
                 continue;
             }
             let via_h = bound_xy(x as usize, y as usize);
+            let via_soft = !reuse && map.via[cell].soft > 0;
             for l in 0..layers {
+                if l == layer {
+                    continue;
+                }
                 let to = l * cells + cell;
-                if l == layer || map.track[to].blocks(lift) {
+                if map.track[to].blocks(lift) {
                     continue;
                 }
                 let mut c = g + if reuse { 0 } else { VIA_COST };
-                if !reuse && map.via[cell].soft > 0 {
-                    c += 6 * (RIP_COST + RIP_HISTORY_COST * self.history[to] as u32);
+                if via_soft {
+                    let h_val = if self.history.is_empty() { 0 } else { self.history[to] as u32 };
+                    c += 6 * (RIP_COST + RIP_HISTORY_COST * h_val);
                 }
                 let seen = &mut self.visit[to];
                 if seen.mark >> 8 != round || c < seen.cost {
@@ -1344,6 +1402,9 @@ impl<'a> Router<'a> {
                 .map(|p| crowds(&path.geo, path.aabb, path.style, &p.geo, p.aabb, p.style, gap))
                 .collect();
             victims.push(m);
+            if self.history.is_empty() {
+                self.history.resize(self.cells * self.pb.layer_count, 0);
+            }
             let old = std::mem::take(&mut self.nets[m].paths);
             for (p, hit) in old.into_iter().zip(hit) {
                 if hit {
@@ -1561,6 +1622,22 @@ fn last_hop(node: Vec2, pad: Vec2, manhattan: bool) -> Vec<Vec2> {
         vec![node, Vec2::new(pad.x, node.y), pad]
     } else {
         vec![node, pad]
+    }
+}
+
+#[inline]
+fn shape_bounds(shape: &Shape) -> (f64, f64, f64, f64) {
+    match *shape {
+        Shape::Disc { c, r } => (c.x - r, c.y - r, c.x + r, c.y + r),
+        Shape::Track { a, b, r } => (a.x.min(b.x) - r, a.y.min(b.y) - r, a.x.max(b.x) + r, a.y.max(b.y) + r),
+        Shape::Pad { ref core, r } => {
+            let min_x = core[0].x.min(core[1].x).min(core[2].x).min(core[3].x) - r;
+            let max_x = core[0].x.max(core[1].x).max(core[2].x).max(core[3].x) + r;
+            let min_y = core[0].y.min(core[1].y).min(core[2].y).min(core[3].y) - r;
+            let max_y = core[0].y.max(core[1].y).max(core[2].y).max(core[3].y) + r;
+            (min_x, min_y, max_x, max_y)
+        }
+        Shape::Rect { min, max } => (min.x, min.y, max.x, max.y),
     }
 }
 

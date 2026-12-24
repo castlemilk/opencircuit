@@ -1,7 +1,60 @@
-use nalgebra::Complex;
 use opencircuit_core::*;
 use std::collections::BTreeMap;
 use std::f64::consts::PI;
+use std::ops::{AddAssign, Mul, SubAssign};
+
+/// Lightweight zero-dependency IEEE-754 complex number for AC small-signal MNA.
+#[derive(Clone, Copy, Debug)]
+struct Complex {
+    re: f64,
+    im: f64,
+}
+
+impl Complex {
+    #[inline]
+    const fn new(re: f64, im: f64) -> Self {
+        Self { re, im }
+    }
+    #[inline]
+    fn norm_sqr(self) -> f64 {
+        self.re * self.re + self.im * self.im
+    }
+    #[inline]
+    fn norm(self) -> f64 {
+        self.re.hypot(self.im)
+    }
+    #[inline]
+    fn arg(self) -> f64 {
+        self.im.atan2(self.re)
+    }
+}
+
+impl AddAssign for Complex {
+    #[inline]
+    fn add_assign(&mut self, rhs: Self) {
+        self.re += rhs.re;
+        self.im += rhs.im;
+    }
+}
+
+impl SubAssign for Complex {
+    #[inline]
+    fn sub_assign(&mut self, rhs: Self) {
+        self.re -= rhs.re;
+        self.im -= rhs.im;
+    }
+}
+
+impl Mul for Complex {
+    type Output = Self;
+    #[inline]
+    fn mul(self, rhs: Self) -> Self {
+        Self {
+            re: self.re * rhs.re - self.im * rhs.im,
+            im: self.re * rhs.im + self.im * rhs.re,
+        }
+    }
+}
 
 #[derive(Clone, Copy)]
 enum AcElem {
@@ -256,7 +309,7 @@ pub fn run_ac_sweep(circuit: &Circuit, config: &SimulationConfig) -> Vec<AcFrequ
 }
 
 #[inline]
-fn stamp_real(m: &mut [Complex<f64>], dim: usize, n1: usize, n2: usize, g: f64) {
+fn stamp_real(m: &mut [Complex], dim: usize, n1: usize, n2: usize, g: f64) {
     if n1 > 0 {
         m[(n1 - 1) * dim + (n1 - 1)].re += g;
     }
@@ -270,7 +323,7 @@ fn stamp_real(m: &mut [Complex<f64>], dim: usize, n1: usize, n2: usize, g: f64) 
 }
 
 #[inline]
-fn stamp_c(m: &mut [Complex<f64>], dim: usize, n1: usize, n2: usize, y: Complex<f64>) {
+fn stamp_c(m: &mut [Complex], dim: usize, n1: usize, n2: usize, y: Complex) {
     if n1 > 0 {
         m[(n1 - 1) * dim + (n1 - 1)] += y;
     }
@@ -285,9 +338,9 @@ fn stamp_c(m: &mut [Complex<f64>], dim: usize, n1: usize, n2: usize, y: Complex<
 
 /// Zero-allocation sparse-aware complex Gaussian elimination with partial pivoting.
 fn solve_complex_in_place(
-    a: &mut [Complex<f64>],
-    rhs: &mut [Complex<f64>],
-    out: &mut [Complex<f64>],
+    a: &mut [Complex],
+    rhs: &mut [Complex],
+    out: &mut [Complex],
     nz_cols: &mut Vec<usize>,
     n: usize,
 ) -> bool {

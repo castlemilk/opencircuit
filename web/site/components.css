@@ -54,6 +54,22 @@ body {
   align-items: end;
 }
 
+.lib-back-link {
+  display: inline-block;
+  margin-bottom: 1rem;
+  color: var(--ink-3);
+  text-decoration: none;
+  font-size: 0.9rem;
+  border-bottom: 1px solid var(--wash-4);
+  padding-bottom: 2px;
+  transition: color 150ms ease, border-color 150ms ease;
+}
+
+.lib-back-link:hover {
+  color: var(--ink);
+  border-color: var(--ink);
+}
+
 .lib-hero h1 {
   margin: 0 0 0.9rem;
   font-size: clamp(2.1rem, 4.4vw, 3.6rem);

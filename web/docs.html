@@ -69,7 +69,7 @@
     <main id="docs-content" class="docs-main">
       <!-- 1. QUICKSTART -->
       <section id="quickstart" class="doc-section" data-search="quickstart install taskfile local environment cli wasm desktop web studio">
-        <h1>Documentation</h1>
+        <h1>Documentation.</h1>
         <p class="lead">
           OpenCircuit is one engine with several ways in: a browser studio, a desktop app, a command line, an API and an agent server. These pages cover all of them.
         </p>
@@ -86,7 +86,7 @@ task web:dev
 # Launch native Rust desktop workstation (winit + wgpu)
 task desktop
 
-# Run the 22-benchmark release performance gate
+# Run the 32-benchmark release performance gate
 task bench</code></pre>
 
         <h3>Direct studio routes</h3>
@@ -130,7 +130,7 @@ task bench</code></pre>
             <tr><td><code>crates/opencircuit-sim</code></td><td>Modified Nodal Analysis (MNA) DC/transient Newton-Raphson solver, coupled thermal model, PVT corner &amp; 12-bin Monte Carlo Cpk suite, AC Bode sweep, 2D Thermal/PDN FEM, VNA S-parameters, TDR, Eye diagrams, spatial EMI coupling, FMEA faults, and 6-gate sign-off reports.</td></tr>
             <tr><td><code>crates/opencircuit-render</code></td><td>Stylized PBR <code>wgpu</code> renderer (Studio, Stipple, Thermal, X-Ray, Blueprint), procedural 3D packages (PCB, Breadboard, Perfboard, Flex FPC, 3D Stacked Multi-Board Systems with M3 standoffs &amp; Bezier cables), 4 KB zero-vertex-write GPU telemetry uniform patching, and smooth 24×16 surface thermal/PDN heatmaps.</td></tr>
             <tr><td><code>crates/opencircuit-wasm</code></td><td><code>wasm-bindgen</code> bridge compiling <code>core + sim + render</code> directly to WebGPU/WebGL2 inside modern browsers with exact linear-memory introspection.</td></tr>
-            <tr><td><code>crates/opencircuit-engine</code></td><td>Native gRPC server, unified CLI (<code>export</code> across 12 formats, <code>system verify|step|spice|dossier|release-zip</code>, <code>bench</code>, <code>review</code>), and native 26-tool stdio MCP server (<code>opencircuit-engine mcp</code>).</td></tr>
+            <tr><td><code>crates/opencircuit-engine</code></td><td>Native gRPC server, unified CLI (<code>export</code> across 13 formats, <code>diff</code>, <code>system verify|step|spice|dossier|release-zip</code>, <code>bench</code>, <code>review</code>), and native 26-tool stdio MCP server (<code>opencircuit-engine mcp</code>).</td></tr>
             <tr><td><code>server/</code></td><td>Connect-Go HTTP/2 gateway exposing Connect-RPC, gRPC-Web, REST <code>/api/v1/*</code>, OpenAPI 3.1, Streamable HTTP MCP, and live SSE collaboration &amp; AI sync rooms (<code>/collab/stream</code>).</td></tr>
           </tbody>
         </table>
@@ -145,7 +145,7 @@ task bench</code></pre>
       <section id="projects-yaml" class="doc-section" data-search="projects circuits bootstrap blank default library yaml dsl keepouts mounting holes spatial noise">
         <h2>Projects &amp; OpenCircuit YAML DSL (v1)</h2>
         <p>
-          The Studio uses a project-first workspace stored locally under <code>opencircuit_projects_v2</code>. Open the <strong>Project</strong> tab in the left sidebar or click the top-left project breadcrumb to switch projects, initialize a new blank project or 10-circuit default library project, or bootstrap circuits from blank substrates, starter templates, or imported CAD files.
+          The Studio uses a project-first workspace stored locally under <code>opencircuit_projects_v2</code>. Open the <strong>Project</strong> tab in the left sidebar or click the top-left project breadcrumb to switch projects, initialize a new blank project or 11-circuit default library project, or bootstrap circuits from blank substrates, starter templates, or imported CAD files.
         </p>
 
         <h3>Declarative circuit format</h3>
@@ -316,14 +316,17 @@ simulation:
           </tbody>
         </table>
 
-        <h3>CLI Sign-Off, 12-Format Export &amp; Multi-Board Release Bundles</h3>
+        <h3>CLI Sign-Off, 13-Format Export, ECO Diff &amp; Multi-Board Release Bundles</h3>
         <pre><code># Generate 6-gate fabrication sign-off report (Electrical, Thermal, EMC, DRC, BOM, CAM)
 opencircuit-engine review mosfet_led_driver
 
-# Export any YAML/KiCad/SPICE circuit or preset (pdf, schematic-svg, assembly-svg, kicad-sch, kicad-pcb, spice-subckt, step, cam-zip, ...)
+# Export any YAML/KiCad/SPICE circuit or preset (pdf, ibom, schematic-svg, assembly-svg, kicad-sch, kicad-pcb, spice-subckt, step, cam-zip, ...)
 opencircuit-engine export mixed_signal_pvt_dft --format pdf -o board.printpack.pdf
 
-# Verify a multi-board system (SYS-501..504, strict DRC) &amp; emit a 45-file SHA256SUMS release bundle
+# Structural Hardware ECO Diff &amp; Dual RFC-8785 hash impact report (Markdown / JSON)
+opencircuit-engine diff mosfet_led_driver mixed_signal_pvt_dft --markdown
+
+# Verify a multi-board system (SYS-501..504, strict DRC) &amp; emit a 47-file SHA256SUMS release bundle
 opencircuit-engine system verify stacked --strict
 opencircuit-engine system release-zip stacked --require-pass -o stacked.release.zip</code></pre>
       </section>
@@ -347,6 +350,8 @@ opencircuit-engine system release-zip stacked --require-pass -o stacked.release.
             <tr><td><code>POST /api/v1/circuits/compile</code></td><td>Compile and autoroute OpenCircuit YAML</td></tr>
             <tr><td><code>POST /api/v1/simulate</code></td><td>Run MNA DC, transient, or AC sweep simulation</td></tr>
             <tr><td><code>POST /api/v1/impedance</code></td><td>IPC-2141 microstrip/stripline Z₀, Zdiff &amp; IPC-2221 ampacity</td></tr>
+            <tr><td><code>POST /api/v1/diff</code></td><td>Structural Hardware ECO Diff &amp; Dual RFC-8785 hash impact report (JSON or PR Markdown)</td></tr>
+            <tr><td><code>POST /api/v1/export</code></td><td>Export any of 13 production formats (PDF, iBOM, SVGs, KiCad 8/9, SPICE, STEP, IPC-2581, BOM, CAM ZIP, Canonical v2) with <code>X-OpenCircuit-Sha256</code></td></tr>
             <tr><td><code>POST /api/v1/mcp/tools/{tool}</code></td><td>Invoke any of the 26 MCP tools over REST (auto-broadcasts SSE sync)</td></tr>
             <tr><td><code>GET /collab/stream?room=studio-live</code></td><td>Server-Sent Events live stream for multi-user &amp; AI agent sync</td></tr>
             <tr><td><code>GET /openapi.json</code></td><td>Machine-readable OpenAPI 3.1.0 schema</td></tr>
@@ -394,11 +399,12 @@ opencircuit-engine system release-zip stacked --require-pass -o stacked.release.
             <tr><td><code>analyze_si_and_thermal_fem</code></td><td>2D Thermal/PDN FEM, S11/S21 VNA, TDR profile &amp; PRBS-7 Eye diagram</td></tr>
             <tr><td><code>optimize_layout_and_drc</code> / <code>auto_fix_drc</code></td><td>Force-directed placement optimization, keepout-aware routing &amp; Smart DRC Auto-Fix</td></tr>
             <tr><td><code>inject_component_fault</code></td><td>FMEA hardware failure injector (<code>normal</code> / <code>open</code> / <code>short</code>)</td></tr>
-            <tr><td><code>export_fabrication</code></td><td>Gerber/Excellon/CPL manifest, BOM CSV, 3-page <code>printpack_pdf</code>, <code>schematic_svg</code>, <code>assembly_svg</code>, KiCad 8/9 (<code>kicad_sch</code>/<code>kicad_pcb</code>), SPICE <code>.cir</code> &amp; <code>.SUBCKT</code>, IPC-2581 XML, STEP AP214, Canonical v2 JSON</td></tr>
+            <tr><td><code>export_fabrication</code></td><td>13 production formats: Gerber/Excellon/CPL manifest, BOM CSV, 3-page <code>printpack_pdf</code>, offline <code>ibom_html</code>, <code>schematic_svg</code>, <code>assembly_svg</code>, KiCad 8/9 (<code>kicad_sch</code>/<code>kicad_pcb</code>), SPICE <code>.cir</code> &amp; <code>.SUBCKT</code>, IPC-2581 XML, STEP AP214, Canonical v2 JSON</td></tr>
             <tr><td><code>generate_design_review</code></td><td>6-gate Engineering Design Sign-Off Dossier with Markdown report</td></tr>
             <tr><td><code>get_opencircuit_spec</code> / <code>build_and_verify_circuit</code></td><td>Machine-readable spec discovery + single-call YAML compile, autoroute, autofix, MNA sim &amp; Hardware TDD assertion verification</td></tr>
             <tr><td><code>run_declared_analyses</code> / <code>inspect_harness_wirelist</code></td><td>Execute declared PVT corners, 12-bin Monte Carlo Cpk &amp; AC Bode suites, and audit connector/cable harness ERC-408 / DRC-306 wirelists</td></tr>
-            <tr><td><code>verify_system_assembly</code></td><td>Verify multi-board <code>opencircuit_system: v1</code> manifests (<code>SYS-501..504</code>) with optional combined AP214 STEP, 5-gate Dossier, hierarchical System SPICE <code>.cir</code>, and 45-file SHA256SUMS Release <code>.zip</code></td></tr>
+            <tr><td><code>verify_system_assembly</code></td><td>Verify multi-board <code>opencircuit_system: v1</code> manifests (<code>SYS-501..504</code>) with optional combined AP214 STEP, 5-gate Dossier, hierarchical System SPICE <code>.cir</code>, and 47-file SHA256SUMS Release <code>.zip</code></td></tr>
+            <tr><td><code>diff_circuits</code></td><td>Compute a Structural Hardware ECO Diff &amp; Dual RFC-8785 hash impact report between presets, workspace circuits, or inline YAML/KiCad/Altium/SPICE with SI deltas and PR Markdown</td></tr>
           </tbody>
         </table>
       </section>
@@ -411,7 +417,7 @@ opencircuit-engine system release-zip stacked --require-pass -o stacked.release.
         </p>
 
         <ul>
-          <li><strong>Native 30-Benchmark &amp; 20-Brief MCP Gate (Cuttlefish CI):</strong> Runs on every isolated Cuttlefish CI commit (<code>cuttlefish.yaml</code>) covering MNA scaling up to 102 components, PVT/Cpk, FEM/RF, 3D single/multi-board meshes, GPU 4 KB telemetry patches, autorouting, DRC, 3-page PDF/SVG print packs, bidirectional KiCad 8/9, SPICE <code>.SUBCKT</code>, 45-file System Release <code>.zip</code>, and 20 end-to-end MCP synthesis briefs.</li>
+          <li><strong>Native 32-Benchmark &amp; 20-Brief MCP Gate (Cuttlefish CI):</strong> Runs on every isolated Cuttlefish CI commit (<code>cuttlefish.yaml</code>) covering MNA scaling up to 102 components, PVT/Cpk, FEM/RF, 3D single/multi-board meshes, GPU 4 KB telemetry patches, autorouting, DRC, 3-page PDF/SVG print packs, offline iBOM HTML, full ECO diff, bidirectional KiCad 8/9, SPICE <code>.SUBCKT</code>, 47-file System Release <code>.zip</code>, and 20 end-to-end MCP synthesis briefs.</li>
           <li><strong>Zero-GC Browser Studio Loop:</strong> Pre-allocated <code>RingHistory</code> buffers eliminate per-frame <code>Array.shift()</code> and object churn; paused frames skip WASM→JS JSON serialization; SVG 2D schematic &amp; sidebar readouts patch in-place; <code>wgpu::Buffer</code> and resize render textures explicitly call <code>.destroy()</code>; <code>visibilitychange</code> pauses background tabs and <code>pagehide</code> deterministically releases WebGPU &amp; SSE handles.</li>
           <li><strong>Built-In Engine Profiler HUD (<code>P</code>):</strong> Click the live telemetry bar in Studio (or press <code>P</code>) to inspect real-time FPS, WASM+GPU P50/P95, JS loop P50/P95, frame pacing, WASM linear memory, JS heap, DOM node count, export Perfetto Chrome traces, or run the built-in multi-preset <strong>Leak Check</strong> (<code>window.__opencircuitProfile()</code>).</li>
         </ul>

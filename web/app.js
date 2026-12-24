@@ -1254,7 +1254,7 @@ function initWorkspaceProjects() {
     const starterProj = {
       id: "proj_starter",
       name: "Starter Workspace",
-      description: "Initialized with the default library of 10 reference circuits",
+      description: `Initialized with the default library of ${defaultCircuits.length} reference circuits`,
       storyId: "rf_keepout",
       createdAt: now,
       updatedAt: now,
@@ -1435,7 +1435,7 @@ function createProject({ name, description = "", initMode = "blank", firstCircui
     description:
       (description || "").trim() ||
       (initMode === "default_library"
-        ? "Initialized with the default library of 10 reference circuits"
+        ? `Initialized with the default library of ${circuits.length} reference circuits`
         : storyId
           ? `Guided Builder Story: ${getBuilderStory(storyId)?.title || storyId}`
           : "Custom hardware engineering project"),

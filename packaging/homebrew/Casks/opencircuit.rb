@@ -1,9 +1,9 @@
 cask "opencircuit" do
   arch arm: "arm64", intel: "x64"
 
-  version "0.10.0"
-  sha256 arm:   "376cc0b0cdb3ea7aaa3d3b68914f9be6c4b16729c63d7148f57a4a5893bd1c50",
-         intel: "d28f5b634998e6bf465d929a632309562ba937fce40dbfbd6eee33a77ca4a2e1"
+  version "0.11.0"
+  sha256 arm:   "809e707357df509f3da9d44c2f439e53fb3bb7efb83ffbd943f4d8aa9c9d73f8",
+         intel: "3a046869c57d1848d8ca126a14c8bf22a2794a86c4c7d45172a83ff18af149d1"
 
   url "https://github.com/castlemilk/opencircuit/releases/download/v#{version}/opencircuit-v#{version}-macos-#{arch}.dmg"
   name "OpenCircuit"

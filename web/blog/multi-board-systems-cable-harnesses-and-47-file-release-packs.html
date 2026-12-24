@@ -1,0 +1,271 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Multi-Board PCB Systems &amp; Harness Verification | OpenCircuit</title>
+  <meta name="description" content="How opencircuit_system: v1 models stacked PCBs, board-to-board wire harnesses, ASTM B258 IR drop, 3D STEP assemblies, hierarchical SPICE netlists, and 47-file signed release ZIPs." />
+  <meta name="keywords" content="multi-board PCB design, wire harness IR drop ASTM B258, opencircuit_system v1, 3D STEP PCB assembly, hierarchical SPICE subcircuit, hardware release zip SHA256" />
+  <meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1" />
+  <meta name="theme-color" content="#060607" />
+  <link rel="canonical" href="https://opencircuit.beneb.systems/blog/multi-board-systems-cable-harnesses-and-47-file-release-packs" />
+  <link rel="manifest" href="/manifest.webmanifest" />
+  <link rel="alternate" type="application/rss+xml" title="OpenCircuit Engineering Blog" href="/rss.xml" />
+  <meta property="og:type" content="article" />
+  <meta property="og:site_name" content="OpenCircuit" />
+  <meta property="og:title" content="Multi-Board PCB Systems &amp; Harness Verification | OpenCircuit" />
+  <meta property="og:description" content="How opencircuit_system: v1 models stacked PCBs, board-to-board wire harnesses, ASTM B258 IR drop, 3D STEP assemblies, hierarchical SPICE netlists, and 47-file signed release ZIPs." />
+  <meta property="og:url" content="https://opencircuit.beneb.systems/blog/multi-board-systems-cable-harnesses-and-47-file-release-packs" />
+  <meta property="og:image" content="https://opencircuit.beneb.systems/og/cover-multiboard-system.webp" />
+  <meta property="og:image:alt" content="Two matte-black 4-layer PCBs stacked on brass M3 standoffs and connected by a shielded edge wire harness on dark obsidian" />
+  <meta name="twitter:image" content="https://opencircuit.beneb.systems/og/cover-multiboard-system.webp" />
+  <meta property="article:published_time" content="2026-12-24" />
+  <meta property="article:section" content="Guide" />
+  <meta name="twitter:card" content="summary_large_image" />
+  <meta name="twitter:title" content="Multi-Board PCB Systems &amp; Harness Verification | OpenCircuit" />
+  <meta name="twitter:description" content="How opencircuit_system: v1 models stacked PCBs, board-to-board wire harnesses, ASTM B258 IR drop, 3D STEP assemblies, hierarchical SPICE netlists, and 47-file signed release ZIPs." />
+  <link rel="icon" type="image/svg+xml" href="../assets/brand/opencircuit-mark.svg" />
+  <link rel="preload" href="../design/fonts/hubot-sans.woff2" as="font" type="font/woff2" crossorigin />
+  <link rel="stylesheet" href="../site/site.css" />
+  <link rel="stylesheet" href="../site/pages.css" />
+  <link rel="stylesheet" href="../site/blog.css" />
+  <link rel="stylesheet" href="../site/mdx.css" />
+  <script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","headline":"Multi-board systems, harnesses, and release packs.","description":"How opencircuit_system: v1 models stacked PCBs, board-to-board wire harnesses, ASTM B258 IR drop, 3D STEP assemblies, hierarchical SPICE netlists, and 47-file signed release ZIPs.","datePublished":"2026-12-24","dateModified":"2026-12-24","keywords":"multi-board PCB design, wire harness IR drop ASTM B258, opencircuit_system v1, 3D STEP PCB assembly, hierarchical SPICE subcircuit, hardware release zip SHA256","mainEntityOfPage":"https://opencircuit.beneb.systems/blog/multi-board-systems-cable-harnesses-and-47-file-release-packs","image":"https://opencircuit.beneb.systems/og/cover-multiboard-system.webp","author":{"@type":"Organization","name":"OpenCircuit"},"publisher":{"@type":"Organization","name":"OpenCircuit","url":"https://opencircuit.beneb.systems"}}</script>
+  <script type="application/ld+json">{"@context":"https://schema.org","@type":"BreadcrumbList","itemListElement":[{"@type":"ListItem","position":1,"name":"Home","item":"https://opencircuit.beneb.systems/"},{"@type":"ListItem","position":2,"name":"Blog","item":"https://opencircuit.beneb.systems/blog"},{"@type":"ListItem","position":3,"name":"Multi-board systems, harnesses, and release packs.","item":"https://opencircuit.beneb.systems/blog/multi-board-systems-cable-harnesses-and-47-file-release-packs"}]}</script>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
+  <symbol id="mark" viewBox="3 4 60 56"><path fill="currentColor" d="M58 24.5V21.2L42.8 6H21.2L6 21.2v21.6L21.2 58h21.6L58 42.8v-3.3h-8L39.5 50h-15L14 39.5v-15L24.5 14h15L50 24.5z"/><circle class="dot" fill="currentColor" cx="54" cy="32" r="5.6"/><path class="bar" fill="currentColor" d="M50 24h8v16h-8z"/></symbol>
+</defs></svg>
+<header class="menubar" id="top"><i class="mb-plate"></i><div class="mb-run" aria-hidden="true"><i></i><b></b></div>
+  <div class="mb-in">
+    <a class="brand" href="../landing.html" aria-label="OpenCircuit home"><svg class="mark" viewBox="3 4 60 56" aria-hidden="true"><path fill="currentColor" d="M58 24.5V21.2L42.8 6H21.2L6 21.2v21.6L21.2 58h21.6L58 42.8v-3.3h-8L39.5 50h-15L14 39.5v-15L24.5 14h15L50 24.5z"/><circle class="dot" fill="currentColor" cx="54" cy="32" r="5.6"/><path class="bar" fill="currentColor" d="M50 24h8v16h-8z"/></svg><span>opencircuit</span></a>
+    <nav aria-label="Main"><ul>
+      <li><a href="../studio.html" data-panel="studio"><span class="mb-word">Studio</span><svg class="mb-i mb-turn" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 6l4 4 4-4"/></svg></a></li><li><a href="../spec.html" data-panel="spec"><span class="mb-word">Spec</span><svg class="mb-i mb-turn" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 6l4 4 4-4"/></svg></a></li><li><a href="../components.html"><span class="mb-word">Parts</span></a></li><li><a href="../mcp.html"><span class="mb-word">Agents</span></a></li><li><a href="../docs.html" data-panel="docs"><span class="mb-word">Docs</span><svg class="mb-i mb-turn" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 6l4 4 4-4"/></svg></a></li><li><a href="../blog.html" aria-current="page"><span class="mb-word">Blog</span></a></li><li><a class="mb-away" href="https://github.com/castlemilk/opencircuit"><span class="mb-word">GitHub</span><svg class="mb-i" viewBox="0 0 16 16" aria-hidden="true"><path d="M4.5 11.5l7-7M6 4.5h5.5V10"/></svg></a></li>
+    </ul></nav>
+    <a class="mb-go" href="../index.html"><span>Open <span class="mb-long">the </span>studio</span><svg class="mb-i" viewBox="0 0 16 16" aria-hidden="true"><path d="M4.5 11.5l7-7M6 4.5h5.5V10"/></svg></a>
+    <button class="mb-toggle" type="button" aria-label="Menu" aria-expanded="false"><i></i></button>
+  </div>
+</header>
+<main class="blog-main">
+  <div class="wrap">
+    <nav class="post-crumb" aria-label="Breadcrumb">
+      <a href="../landing.html">Home</a><span>/</span><a href="../blog.html">Blog</a><span>/</span><span>Guide</span>
+    </nav>
+    <header class="post-head">
+      <div class="blog-meta"><span class="blog-cat">Guide</span><time datetime="2026-12-24">2026-12-24</time><span>6 min read</span></div>
+      <h1>Multi-board systems, harnesses, and release packs.</h1>
+      <p class="lead">How opencircuit_system: v1 models stacked PCBs, board-to-board wire harnesses, ASTM B258 IR drop, 3D STEP assemblies, hierarchical SPICE netlists, and 47-file signed release ZIPs.</p>
+      <figure class="post-hero-media">
+        <img src="../site/blog-media/cover-multiboard-system.webp" alt="Two matte-black 4-layer PCBs stacked on brass M3 standoffs and connected by a shielded edge wire harness on dark obsidian" width="1280" height="720" loading="eager" decoding="async" />
+        <figcaption class="post-hero-caption"><span>Stacked carrier and sensor daughterboard modeled as one verifiable opencircuit_system: v1 manifest.</span><span>OpenCircuit Studio Visual</span></figcaption>
+      </figure>
+    </header>
+
+    <details class="oc-mobile-toc">
+      <summary>On this page (3 sections)</summary>
+      <nav aria-label="Mobile table of contents">
+        <a href="#declaring-boards-transforms-and-cable-harnesses">Declaring boards, transforms, and cable harnesses.</a>
+        <a href="#what-sys-501-through-sys-504-catch-before-fab">What SYS-501 through SYS-504 catch before fab.</a>
+        <a href="#inspecting-a-live-board-before-adding-it-to-a-system">Inspecting a live board before adding it to a system.</a>
+      </nav>
+    </details>
+
+    <div class="post-shell">
+      <article class="post-body">
+        <aside class="mdx-brief" aria-label="Practical guide brief">
+      <div class="mdx-kicker">Practical guide</div>
+      <div class="mdx-brief-body"><p>Real products rarely live on a single rectangle of FR4. OpenCircuit's <code>opencircuit_system: v1</code> schema ties multiple boards, mating connectors, cable harnesses, and mechanical standoffs into one deterministic verification and release pipeline.</p></div>
+      <div class="mdx-brief-meta">
+        <span><strong>Written for</strong>Systems engineers shipping multi-PCB enclosures and harnesses</span>
+        <div class="mdx-prereqs"><strong>Covers</strong><span class="mdx-pill">OpenCircuit v0.11.0 CLI or Browser Studio</span></div>
+      </div>
+    </aside>
+        <p>Most EDA tools stop at the edge of one PCB. The moment a carrier board connects to a sensor daughterboard through a 250 mm cable harness, pin swaps, wire-gauge voltage drops, and enclosure collisions fall back into spreadsheets.</p>
+        <p><code>opencircuit_system: v1</code> treats the entire multi-board assembly as code—running electrical, thermal, and mechanical sign-off across every board and wire simultaneously.</p>
+        <dl class="mdx-stats"><div class="mdx-stat">
+        <dt>System gates</dt>
+        <dd class="mdx-stat-val">5<i>checks</i></dd>
+        <dd class="mdx-stat-ctx">Board DRC + SYS-501..504</dd>
+      </div>
+<div class="mdx-stat">
+        <dt>Wire physics</dt>
+        <dd class="mdx-stat-val">ASTM B258<i>AWG</i></dd>
+        <dd class="mdx-stat-ctx">IR drop &amp; ampacity @ T_amb</dd>
+      </div>
+<div class="mdx-stat">
+        <dt>3D assembly</dt>
+        <dd class="mdx-stat-val">AP214<i>.step</i></dd>
+        <dd class="mdx-stat-ctx">PCBs + parts + M3 standoffs</dd>
+      </div>
+<div class="mdx-stat">
+        <dt>Release pack</dt>
+        <dd class="mdx-stat-val">47+<i>files</i></dd>
+        <dd class="mdx-stat-ctx">Deterministic SHA256SUMS</dd>
+      </div></dl>
+        <h2 id="declaring-boards-transforms-and-cable-harnesses" data-plain="Declaring boards, transforms, and cable harnesses.">Declaring boards, transforms, and cable harnesses.</h2>
+        <p>Each board in a system references a standard <code>.oc.yaml</code> design (with explicit 3D translation and rotation in millimetres) plus typed cable harnesses linking mating connector pins:</p>
+        <div class="mdx-codetabs" data-group="10">
+      <div class="mdx-codetabs-bar">
+        <div class="mdx-codetabs-list" role="tablist">
+          <button type="button" class="mdx-codetab-btn" role="tab" data-tab="0" aria-selected="true">system.oc.yaml</button><button type="button" class="mdx-codetab-btn" role="tab" data-tab="1" aria-selected="false">CLI Sign-Off &amp; Release ZIP</button>
+        </div>
+        <button type="button" class="mdx-copy-btn" style="position:static">Copy</button>
+      </div>
+      <div class="mdx-codetab-panel" role="tabpanel" data-tab="0"><pre><code class="language-yaml">```yaml
+opencircuit_system: v1
+id: sensor_stack_rev_a
+name: Stacked Power + Sensor Assembly
+ambient_temp_c: 45
+
+boards:
+  - id: carrier
+    file: ./carrier.oc.yaml
+    position_mm: [0, 0, 0]
+  - id: sensor
+    file: ./sensor.oc.yaml
+    position_mm: [0, 0, 26]
+
+harnesses:
+  - id: H_BUS
+    length_mm: 120
+    shielded: true
+    wires:
+      - { id: W1, from: carrier.J1.1, to: sensor.J1.1, net: 3V3, awg: 24, color: RD }
+      - { id: W2, from: carrier.J1.2, to: sensor.J1.2, net: GND, awg: 24, color: BK }
+      - { id: W3, from: carrier.J1.3, to: sensor.J1.3, net: SDA, awg: 26, color: BU }
+      - { id: W4, from: carrier.J1.4, to: sensor.J1.4, net: SCL, awg: 26, color: YE }
+```</code></pre></div><div class="mdx-codetab-panel" role="tabpanel" data-tab="1" hidden><pre><code class="language-bash">```bash
+# Run all 5 system gates (Board DRC + SYS-501..504)
+opencircuit-engine system verify stacked --strict
+
+# Export combined 3D AP214 STEP assembly + hierarchical SPICE netlist
+opencircuit-engine system step stacked -o ./out/stacked.step
+opencircuit-engine system spice stacked -o ./out/stacked.system.cir
+
+# Build deterministic 47-file Release ZIP with embedded SHA256SUMS.txt
+opencircuit-engine system release-zip stacked --require-pass -o ./out/stacked.release.zip
+```</code></pre></div>
+    </div>
+        <h2 id="what-sys-501-through-sys-504-catch-before-fab" data-plain="What SYS-501 through SYS-504 catch before fab.">What <code>SYS-501</code> through <code>SYS-504</code> catch before fab.</h2>
+        <section class="mdx-steps" aria-label="Five automated multi-board sign-off gates">
+      <div class="mdx-steps-title">Five automated multi-board sign-off gates</div>
+      <ol><li>
+        <span class="mdx-step-num" aria-hidden="true">01</span>
+        <div class="mdx-step-body">
+          <h4>Per-board DRC, ERC &amp; copper audit</h4>
+          <p>Every member board must pass electrical rules, footprint checks, and net-by-net <code>audit_copper</code> independently.</p>
+        </div>
+      </li>
+<li>
+        <span class="mdx-step-num" aria-hidden="true">02</span>
+        <div class="mdx-step-body">
+          <h4>SYS-501: Connector &amp; pin continuity</h4>
+          <p>Verifies every harness endpoint names a real board, connector, and pin number—eliminating reversed cables and dangling pins.</p>
+        </div>
+      </li>
+<li>
+        <span class="mdx-step-num" aria-hidden="true">03</span>
+        <div class="mdx-step-body">
+          <h4>SYS-502: Harness IR drop &amp; copper loss</h4>
+          <p>Computes wire resistance from length, AWG (ASTM B258), and <code>ambient_temp_c</code> copper temperature coefficient, flagging excessive supply droop.</p>
+        </div>
+      </li>
+<li>
+        <span class="mdx-step-num" aria-hidden="true">04</span>
+        <div class="mdx-step-body">
+          <h4>SYS-503: Conductor ampacity margin</h4>
+          <p>Checks steady-state branch current against derated harness ampacity so thin ribbon wires never overheat inside sealed enclosures.</p>
+        </div>
+      </li>
+<li>
+        <span class="mdx-step-num" aria-hidden="true">05</span>
+        <div class="mdx-step-body">
+          <h4>SYS-504: 3D mechanical clearance &amp; BOM rollup</h4>
+          <p>Checks board-to-board Z clearance, standoff alignment, and merges all boards + cable parts into one unified SKU bill of materials.</p>
+        </div>
+      </li></ol>
+    </section>
+        <aside class="mdx-callout" data-type="note">
+      <div class="mdx-callout-head">
+        <svg viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M2.5 2.5h11v11h-11zM8 7v3.5M8 4.8v.8" stroke="currentColor" stroke-width="1.5"/></svg>
+        <span class="mdx-callout-tag">Note</span>
+        <span>· One reproducible archive for contract manufacturers</span>
+      </div>
+      <div class="mdx-callout-body"><p><code>system release-zip --require-pass</code> bundles every board's Gerber + Excellon CAM pack, the combined AP214 <code>.step</code> assembly, hierarchical <code>.system.cir</code> SPICE netlist, unified BOM CSV, ASTM B258 <code>wirelist.csv</code>, executive sign-off dossier, and <code>SHA256SUMS.txt</code> into a single byte-reproducible ZIP.</p></div>
+    </aside>
+        <h2 id="inspecting-a-live-board-before-adding-it-to-a-system" data-plain="Inspecting a live board before adding it to a system.">Inspecting a live board before adding it to a system.</h2>
+        <section class="mdx-live-bench" aria-label="Validate a single board file live in WASM">
+      <div class="mdx-kicker">Validate a single board file live in WASM</div>
+      <div class="mdx-bench-host" data-bench-from="lamp"><p class="lead">Loading live opencircuit-spec-wasm engine…</p></div>
+    </section>
+        <aside class="mdx-takeaways" aria-label="Key takeaways">
+      <h2>Key takeaways.</h2>
+      <ul><li><code>opencircuit_system: v1</code> checks board-to-board connectivity, ASTM B258 harness IR drop, ampacity, and 3D stack clearance in one command.</li>
+<li>Both Browser Studio (&quot;See it assembled&quot;) and CLI export combined STEP AP214 assemblies and hierarchical <code>.SUBCKT</code> SPICE netlists.</li>
+<li><code>system release-zip --require-pass</code> fails closed if any board or system gate breaks.</li></ul>
+    </aside>
+        <a class="mdx-gh-link" href="https://github.com/castlemilk/opencircuit/blob/main/crates/opencircuit-core/src/system.rs" target="_blank" rel="noopener noreferrer">
+      <svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0016 8c0-4.42-3.58-8-8-8z"/></svg>
+      <span>crates/opencircuit-core/src/system.rs — multi-board verification &amp; release ZIP engine</span><span aria-hidden="true">↗</span>
+    </a>
+        <aside class="mdx-studio-cta">
+      <div class="mdx-studio-cta-copy"><b>Explore multi-board assembly in Studio.</b><span>Click See it assembled in the Design record panel to inspect stacked boards, harnesses, and 3D standoffs.</span></div>
+      <a class="btn small" href="../index.html">Open Studio</a>
+    </aside>
+      </article>
+      <aside class="post-toc" aria-label="On this page">
+        <div class="post-toc-title">On this page</div>
+        <ul>
+          <li><a href="#declaring-boards-transforms-and-cable-harnesses">Declaring boards, transforms, and cable harnesses.</a></li>
+          <li><a href="#what-sys-501-through-sys-504-catch-before-fab">What SYS-501 through SYS-504 catch before fab.</a></li>
+          <li><a href="#inspecting-a-live-board-before-adding-it-to-a-system">Inspecting a live board before adding it to a system.</a></li>
+        </ul>
+        <div class="post-toc-cta">
+          <a class="btn small" href="../index.html">Open the studio</a>
+          <a class="btn small quiet" href="../studio.html">Download v0.11.0</a>
+        </div>
+      </aside>
+    </div>
+
+    <section class="post-related" aria-label="Keep reading">
+      <h2>Keep reading.</h2>
+      <div class="post-related-grid">
+        <a class="blog-card" href="./hardware-ci-mna-drc-copper-audits-and-eco-diffs.html">
+          <div class="blog-card-media"><img src="../site/blog-media/cover-mcp-agents.webp" alt="Four spring-loaded test probes contacting gold ENIG testpoints on a matte-black 4-layer PCB" width="1280" height="720" loading="lazy" decoding="async" /></div>
+          <div class="blog-meta"><span class="blog-cat">Guide</span><span>5 min read</span></div>
+          <h2>Hardware CI in 60 seconds: MNA, DRC, copper audits &amp; ECO diffs.</h2>
+          <p>How to run deterministic PCB continuous integration on every pull request: nonlinear MNA assertions, copper/drill readback audits, dual-hash ECO diff summaries, and 47-file release ZIPs.</p>
+          <div class="blog-card-foot"><span>Read article</span><span>→</span></div>
+        </a>
+        <a class="blog-card" href="./portability-without-lock-in-kicad-spice-gerber-step-and-ipc-2581.html">
+          <div class="blog-card-media"><img src="../site/blog-media/cover-portability.webp" alt="Six-channel sense and drive PCB rendered in OpenCircuit Technical Blueprint mode on an obsidian stage" width="1280" height="720" loading="lazy" decoding="async" /></div>
+          <div class="blog-meta"><span class="blog-cat">Fabrication</span><span>6 min read</span></div>
+          <h2>Portability without lock-in: 13 open formats from one pad list.</h2>
+          <p>How OpenCircuit eliminates EDA vendor lock-in by driving 13 manufacturing, simulation, mechanical, and CAD interchange formats from one canonical pad, hole, and copper model.</p>
+          <div class="blog-card-foot"><span>Read article</span><span>→</span></div>
+        </a>
+      </div>
+    </section>
+  </div>
+</main>
+<footer class="foot">
+  <div class="scene" aria-hidden="true"><canvas></canvas></div>
+  <div class="wrap">
+    <div><p class="big say">Close the circuit.</p><p>Free, open source and yours to change, under the MIT licence.</p><a class="btn" id="closer" href="../index.html">Open the studio</a></div>
+    <div class="cols">
+      <div><h3>Make</h3><ul><li><a href="../index.html">Browser studio</a></li><li><a href="../studio.html">Desktop app</a></li><li><a href="../components.html">Parts library</a></li></ul></div>
+      <div><h3>Connect</h3><ul><li><a href="../mcp.html">Agent tools</a></li><li><a href="../docs.html#sdks-gateway">Libraries</a></li><li><a href="../docs.html">REST and gRPC</a></li></ul></div>
+      <div><h3>Read</h3><ul><li><a href="../docs.html">Docs</a></li><li><a href="../spec.html">Spec</a></li><li><a href="../blog.html">Blog</a></li><li><a href="https://github.com/castlemilk/opencircuit/blob/main/CHANGELOG.md">Changelog</a></li></ul></div>
+      <div><h3>Take part</h3><ul><li><a href="https://github.com/castlemilk/opencircuit">GitHub</a></li><li><a href="https://github.com/castlemilk/opencircuit/issues">Issues</a></li><li><a href="https://github.com/castlemilk/opencircuit/tree/main/docs/backlog">Backlog</a></li></ul></div>
+    </div>
+    <p class="fine"><span>MIT licence</span><span>v0.11.0</span><span>Set in Hubot Sans and Martian Mono</span></p>
+  </div>
+  <div class="room"></div>
+</footer>
+<script src="../site/mdx.js" defer></script>
+<script src="../site/article-scroll.js" defer></script>
+<script type="module" src="../site/mdx-bench.js"></script>
+<script type="module" src="../site/chrome.js"></script>
+</body>
+</html>

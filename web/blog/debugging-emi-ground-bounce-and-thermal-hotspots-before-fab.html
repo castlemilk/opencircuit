@@ -1,0 +1,229 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>PCB EMI, Ground Bounce &amp; Thermal Hotspot Simulation Guide</title>
+  <meta name="description" content="How to place spatial EMI, ground-bounce, ESD, and thermal probes directly on a board in OpenCircuit—and combine PVT corners with Monte Carlo Cpk to find weak nets before fab." />
+  <meta name="keywords" content="PCB EMI simulation, ground bounce debugging, spatial noise probe, thermal hotspot PCB FEM, PVT corners Monte Carlo Cpk, OpenCircuit noise injection" />
+  <meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1" />
+  <meta name="theme-color" content="#060607" />
+  <link rel="canonical" href="https://opencircuit.beneb.systems/blog/debugging-emi-ground-bounce-and-thermal-hotspots-before-fab" />
+  <link rel="manifest" href="/manifest.webmanifest" />
+  <link rel="alternate" type="application/rss+xml" title="OpenCircuit Engineering Blog" href="/rss.xml" />
+  <meta property="og:type" content="article" />
+  <meta property="og:site_name" content="OpenCircuit" />
+  <meta property="og:title" content="PCB EMI, Ground Bounce &amp; Thermal Hotspot Simulation Guide" />
+  <meta property="og:description" content="How to place spatial EMI, ground-bounce, ESD, and thermal probes directly on a board in OpenCircuit—and combine PVT corners with Monte Carlo Cpk to find weak nets before fab." />
+  <meta property="og:url" content="https://opencircuit.beneb.systems/blog/debugging-emi-ground-bounce-and-thermal-hotspots-before-fab" />
+  <meta property="og:image" content="https://opencircuit.beneb.systems/og/cover-emi-thermal-bench.webp" />
+  <meta property="og:image:alt" content="Matte-black power electronics PCB with shielded inductor, MOSFETs, and RF near-field loop probe hovering above switching copper" />
+  <meta name="twitter:image" content="https://opencircuit.beneb.systems/og/cover-emi-thermal-bench.webp" />
+  <meta property="article:published_time" content="2026-12-24" />
+  <meta property="article:section" content="Guide" />
+  <meta name="twitter:card" content="summary_large_image" />
+  <meta name="twitter:title" content="PCB EMI, Ground Bounce &amp; Thermal Hotspot Simulation Guide" />
+  <meta name="twitter:description" content="How to place spatial EMI, ground-bounce, ESD, and thermal probes directly on a board in OpenCircuit—and combine PVT corners with Monte Carlo Cpk to find weak nets before fab." />
+  <link rel="icon" type="image/svg+xml" href="../assets/brand/opencircuit-mark.svg" />
+  <link rel="preload" href="../design/fonts/hubot-sans.woff2" as="font" type="font/woff2" crossorigin />
+  <link rel="stylesheet" href="../site/site.css" />
+  <link rel="stylesheet" href="../site/pages.css" />
+  <link rel="stylesheet" href="../site/blog.css" />
+  <link rel="stylesheet" href="../site/mdx.css" />
+  <script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","headline":"Debugging EMI, ground bounce, and thermal hotspots.","description":"How to place spatial EMI, ground-bounce, ESD, and thermal probes directly on a board in OpenCircuit—and combine PVT corners with Monte Carlo Cpk to find weak nets before fab.","datePublished":"2026-12-24","dateModified":"2026-12-24","keywords":"PCB EMI simulation, ground bounce debugging, spatial noise probe, thermal hotspot PCB FEM, PVT corners Monte Carlo Cpk, OpenCircuit noise injection","mainEntityOfPage":"https://opencircuit.beneb.systems/blog/debugging-emi-ground-bounce-and-thermal-hotspots-before-fab","image":"https://opencircuit.beneb.systems/og/cover-emi-thermal-bench.webp","author":{"@type":"Organization","name":"OpenCircuit"},"publisher":{"@type":"Organization","name":"OpenCircuit","url":"https://opencircuit.beneb.systems"}}</script>
+  <script type="application/ld+json">{"@context":"https://schema.org","@type":"BreadcrumbList","itemListElement":[{"@type":"ListItem","position":1,"name":"Home","item":"https://opencircuit.beneb.systems/"},{"@type":"ListItem","position":2,"name":"Blog","item":"https://opencircuit.beneb.systems/blog"},{"@type":"ListItem","position":3,"name":"Debugging EMI, ground bounce, and thermal hotspots.","item":"https://opencircuit.beneb.systems/blog/debugging-emi-ground-bounce-and-thermal-hotspots-before-fab"}]}</script>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
+  <symbol id="mark" viewBox="3 4 60 56"><path fill="currentColor" d="M58 24.5V21.2L42.8 6H21.2L6 21.2v21.6L21.2 58h21.6L58 42.8v-3.3h-8L39.5 50h-15L14 39.5v-15L24.5 14h15L50 24.5z"/><circle class="dot" fill="currentColor" cx="54" cy="32" r="5.6"/><path class="bar" fill="currentColor" d="M50 24h8v16h-8z"/></symbol>
+</defs></svg>
+<header class="menubar" id="top"><i class="mb-plate"></i><div class="mb-run" aria-hidden="true"><i></i><b></b></div>
+  <div class="mb-in">
+    <a class="brand" href="../landing.html" aria-label="OpenCircuit home"><svg class="mark" viewBox="3 4 60 56" aria-hidden="true"><path fill="currentColor" d="M58 24.5V21.2L42.8 6H21.2L6 21.2v21.6L21.2 58h21.6L58 42.8v-3.3h-8L39.5 50h-15L14 39.5v-15L24.5 14h15L50 24.5z"/><circle class="dot" fill="currentColor" cx="54" cy="32" r="5.6"/><path class="bar" fill="currentColor" d="M50 24h8v16h-8z"/></svg><span>opencircuit</span></a>
+    <nav aria-label="Main"><ul>
+      <li><a href="../studio.html" data-panel="studio"><span class="mb-word">Studio</span><svg class="mb-i mb-turn" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 6l4 4 4-4"/></svg></a></li><li><a href="../spec.html" data-panel="spec"><span class="mb-word">Spec</span><svg class="mb-i mb-turn" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 6l4 4 4-4"/></svg></a></li><li><a href="../components.html"><span class="mb-word">Parts</span></a></li><li><a href="../mcp.html"><span class="mb-word">Agents</span></a></li><li><a href="../docs.html" data-panel="docs"><span class="mb-word">Docs</span><svg class="mb-i mb-turn" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 6l4 4 4-4"/></svg></a></li><li><a href="../blog.html" aria-current="page"><span class="mb-word">Blog</span></a></li><li><a class="mb-away" href="https://github.com/castlemilk/opencircuit"><span class="mb-word">GitHub</span><svg class="mb-i" viewBox="0 0 16 16" aria-hidden="true"><path d="M4.5 11.5l7-7M6 4.5h5.5V10"/></svg></a></li>
+    </ul></nav>
+    <a class="mb-go" href="../index.html"><span>Open <span class="mb-long">the </span>studio</span><svg class="mb-i" viewBox="0 0 16 16" aria-hidden="true"><path d="M4.5 11.5l7-7M6 4.5h5.5V10"/></svg></a>
+    <button class="mb-toggle" type="button" aria-label="Menu" aria-expanded="false"><i></i></button>
+  </div>
+</header>
+<main class="blog-main">
+  <div class="wrap">
+    <nav class="post-crumb" aria-label="Breadcrumb">
+      <a href="../landing.html">Home</a><span>/</span><a href="../blog.html">Blog</a><span>/</span><span>Guide</span>
+    </nav>
+    <header class="post-head">
+      <div class="blog-meta"><span class="blog-cat">Guide</span><time datetime="2026-12-24">2026-12-24</time><span>6 min read</span></div>
+      <h1>Debugging EMI, ground bounce, and thermal hotspots.</h1>
+      <p class="lead">How to place spatial EMI, ground-bounce, ESD, and thermal probes directly on a board in OpenCircuit—and combine PVT corners with Monte Carlo Cpk to find weak nets before fab.</p>
+      <figure class="post-hero-media">
+        <img src="../site/blog-media/cover-emi-thermal-bench.webp" alt="Matte-black power electronics PCB with shielded inductor, MOSFETs, and RF near-field loop probe hovering above switching copper" width="1280" height="720" loading="eager" decoding="async" />
+        <figcaption class="post-hero-caption"><span>Movable spatial noise emitters couple into nearby nets by distance, letting you test layout sensitivity before ordering copper.</span><span>OpenCircuit Studio Visual</span></figcaption>
+      </figure>
+    </header>
+
+    <details class="oc-mobile-toc">
+      <summary>On this page (3 sections)</summary>
+      <nav aria-label="Mobile table of contents">
+        <a href="#four-spatial-disturbances-you-can-drag-across-the-board">Four spatial disturbances you can drag across the board.</a>
+        <a href="#pairing-spatial-noise-with-pvt-corners-and-monte-carlo-cpk">Pairing spatial noise with PVT corners and Monte Carlo Cpk.</a>
+        <a href="#verify-your-board-rules-interactively">Verify your board rules interactively.</a>
+      </nav>
+    </details>
+
+    <div class="post-shell">
+      <article class="post-body">
+        <aside class="mdx-brief" aria-label="Practical guide brief">
+      <div class="mdx-kicker">Practical guide</div>
+      <div class="mdx-brief-body"><p>Boards rarely fail in an ideal room-temperature DC schematic. They fail when a switching inductor couples into a high-impedance feedback node, a ground return bounces under a load step, or a regulator cooks an adjacent passive. Here is how to test those failure modes directly on the board.</p></div>
+      <div class="mdx-brief-meta">
+        <span><strong>Written for</strong>Hardware engineers debugging power stages, sensors, and noisy layouts</span>
+        <div class="mdx-prereqs"><strong>Covers</strong><span class="mdx-pill">OpenCircuit v0.11.0 Browser Studio or CLI</span></div>
+      </div>
+    </aside>
+        <p>Classic schematic simulators assume every wire is immune to its physical neighbors. That leaves a blind spot between schematic simulation and lab bring-up: <strong>where a trace sits on the board changes how much noise and heat it picks up.</strong></p>
+        <p>OpenCircuit models spatial disturbances as first-class movable board objects (<code>spatial_noise_probes[]</code>) alongside 2D thermal FEM and declarative PVT/Monte Carlo sweeps.</p>
+        <dl class="mdx-stats"><div class="mdx-stat">
+        <dt>Probe kinds</dt>
+        <dd class="mdx-stat-val">4<i>modes</i></dd>
+        <dd class="mdx-stat-ctx">EMI, Ground bounce, ESD, Thermal</dd>
+      </div>
+<div class="mdx-stat">
+        <dt>Coupling</dt>
+        <dd class="mdx-stat-val">1 / r²<i>spatial</i></dd>
+        <dd class="mdx-stat-ctx">Distance-weighted to nearby nets</dd>
+      </div>
+<div class="mdx-stat">
+        <dt>Yield analysis</dt>
+        <dd class="mdx-stat-val">Cpk<i>12-bin</i></dd>
+        <dd class="mdx-stat-ctx">Tolerance Monte Carlo histogram</dd>
+      </div>
+<div class="mdx-stat">
+        <dt>Scope readout</dt>
+        <dd class="mdx-stat-val">T1 / T2<i>ΔV · f</i></dd>
+        <dd class="mdx-stat-ctx">Dual-cursor live peak-to-peak</dd>
+      </div></dl>
+        <h2 id="four-spatial-disturbances-you-can-drag-across-the-board" data-plain="Four spatial disturbances you can drag across the board.">Four spatial disturbances you can drag across the board.</h2>
+        <p>In Browser Studio, press <strong><code>N</code></strong> (or click <strong>Noise</strong> in the toolbar) and drop a probe anywhere on the 3D PCB or 2D schematic. Drag it closer to a sensitive analog net and watch the oscilloscope react immediately:</p>
+        <ul><li><strong>EMI Ripple (<code>emi_ripple</code>)</strong>: injects narrowband switching ripple into nearby high-impedance traces weighted by physical distance and radius (<code>radius_mm</code>).</li><li><strong>Ground Bounce (<code>ground_bounce</code>)</strong>: perturbs return-path reference voltages during switching edges to expose fragile comparator thresholds.</li><li><strong>ESD Zap (<code>esd_zap</code>)</strong>: fires transient high-voltage spikes onto exposed edge connectors and I/O traces.</li><li><strong>Thermal Hotspot (<code>thermal_hotspot</code>)</strong>: injects localized heat onto the board surface, shifting temperature-dependent semiconductor parameters and showing up live in <strong>Thermal</strong> render mode.</li></ul>
+        <div class="mdx-compare">
+      <div class="mdx-compare-pane" data-side="before">
+        <div class="mdx-compare-head"><span class="mdx-compare-tag">Before</span><span>Schematic-only noise analysis</span></div>
+        <div class="mdx-compare-body"><ul><li>Requires hand-editing fake voltage sources onto every suspect net one by one.</li><li>Completely blind to component placement, inductor proximity, or thermal neighbors.</li><li>Moving a noisy switching part across the board changes nothing in simulation.</li></ul></div>
+      </div>
+      <div class="mdx-compare-pane" data-side="after">
+        <div class="mdx-compare-head"><span class="mdx-compare-tag">After</span><span>Spatial board-aware probing</span></div>
+        <div class="mdx-compare-body"><ul><li>Drop one movable emitter onto the board and drag it across sensitive regions live.</li><li>Moving a sensor away from a hot regulator or noisy choke visibly reduces coupled ripple on the scope.</li><li>Persists right inside <code>.oc.yaml</code> so teams can reproduce fault scenarios in Git and CI.</li></ul></div>
+      </div>
+    </div>
+        <h2 id="pairing-spatial-noise-with-pvt-corners-and-monte-carlo-cpk" data-plain="Pairing spatial noise with PVT corners and Monte Carlo Cpk.">Pairing spatial noise with PVT corners and Monte Carlo Cpk.</h2>
+        <p>Once your nominal layout survives localized noise, declare a repeatable <code>analyses:</code> block in <code>.oc.yaml</code> to sweep ambient temperature, supply tolerance, and component part-to-part spread automatically:</p>
+        <div class="mdx-codetabs" data-group="6">
+      <div class="mdx-codetabs-bar">
+        <div class="mdx-codetabs-list" role="tablist">
+          <button type="button" class="mdx-codetab-btn" role="tab" data-tab="0" aria-selected="true">analyses in .oc.yaml</button><button type="button" class="mdx-codetab-btn" role="tab" data-tab="1" aria-selected="false">Studio &amp; CLI Workflow</button>
+        </div>
+        <button type="button" class="mdx-copy-btn" style="position:static">Copy</button>
+      </div>
+      <div class="mdx-codetab-panel" role="tabpanel" data-tab="0"><pre><code class="language-yaml">```yaml
+analyses:
+  pvt_corners:
+    - { name: cold_low,  ambient_temp_c: -20, supply_scale: 0.90 }
+    - { name: nom_room,  ambient_temp_c:  25, supply_scale: 1.00 }
+    - { name: hot_high,  ambient_temp_c:  70, supply_scale: 1.10 }
+  monte_carlo:
+    trials: 64
+    seed: 42
+    target_net: VOUT
+    min_v: 3.15
+    max_v: 3.45
+```</code></pre></div><div class="mdx-codetab-panel" role="tabpanel" data-tab="1" hidden><pre><code class="language-bash">```bash
+# Run every declared corner and Monte Carlo trial from CLI
+opencircuit-engine verify board.oc.yaml --strict
+
+# Or click &quot;Run every corner&quot; inside Browser Studio's Design record panel
+```</code></pre></div>
+    </div>
+        <aside class="mdx-callout" data-type="warning">
+      <div class="mdx-callout-head">
+        <svg viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M8 2.2L14 13.5H2zM8 6.5v3.2M8 11.2v.8" stroke="currentColor" stroke-width="1.5"/></svg>
+        <span class="mdx-callout-tag">Caution</span>
+        <span>· Don't mask layout noise with software averaging</span>
+      </div>
+      <div class="mdx-callout-body"><p>If moving an EMI emitter 10 mm closer to an ADC input flips your comparator output, fix the return plane (<code>Inner 1</code> unbroken <code>GND</code> pour) and shorten the high-impedance trace before relying on firmware filtering.</p></div>
+    </aside>
+        <h2 id="verify-your-board-rules-interactively" data-plain="Verify your board rules interactively.">Verify your board rules interactively.</h2>
+        <section class="mdx-live-bench" aria-label="Run live rules on a board in your browser">
+      <div class="mdx-kicker">Run live rules on a board in your browser</div>
+      <div class="mdx-bench-host" data-bench-from="lamp"><p class="lead">Loading live opencircuit-spec-wasm engine…</p></div>
+    </section>
+        <aside class="mdx-takeaways" aria-label="Key takeaways">
+      <h2>Key takeaways.</h2>
+      <ul><li>Drop movable <code>emi_ripple</code>, <code>ground_bounce</code>, <code>esd_zap</code>, and <code>thermal_hotspot</code> probes anywhere on the 3D/2D board to see distance-coupled effects live.</li>
+<li>Use <strong>Thermal</strong> render mode + Dual-Cursor Scope (<code>T1</code>/<code>T2</code>) to quantify coupled peak-to-peak ripple and temperature rise immediately.</li>
+<li>Back interactive probing with declarative <code>pvt_corners</code> and <code>monte_carlo</code> Cpk blocks so worst-case margins stay enforced in CI.</li></ul>
+    </aside>
+        <a class="mdx-gh-link" href="https://github.com/castlemilk/opencircuit/blob/main/crates/opencircuit-sim/src/lib.rs" target="_blank" rel="noopener noreferrer">
+      <svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0016 8c0-4.42-3.58-8-8-8z"/></svg>
+      <span>crates/opencircuit-sim/src/lib.rs — spatial noise coupling, thermal FEM &amp; PVT analyses</span><span aria-hidden="true">↗</span>
+    </a>
+        <aside class="mdx-studio-cta">
+      <div class="mdx-studio-cta-copy"><b>Drop a noise probe on a live board.</b><span>Press N in Browser Studio, drag an EMI or thermal emitter near any net, and watch the scope react.</span></div>
+      <a class="btn small" href="../index.html">Try it in Studio</a>
+    </aside>
+      </article>
+      <aside class="post-toc" aria-label="On this page">
+        <div class="post-toc-title">On this page</div>
+        <ul>
+          <li><a href="#four-spatial-disturbances-you-can-drag-across-the-board">Four spatial disturbances you can drag across the board.</a></li>
+          <li><a href="#pairing-spatial-noise-with-pvt-corners-and-monte-carlo-cpk">Pairing spatial noise with PVT corners and Monte Carlo Cpk.</a></li>
+          <li><a href="#verify-your-board-rules-interactively">Verify your board rules interactively.</a></li>
+        </ul>
+        <div class="post-toc-cta">
+          <a class="btn small" href="../index.html">Open the studio</a>
+          <a class="btn small quiet" href="../studio.html">Download v0.11.0</a>
+        </div>
+      </aside>
+    </div>
+
+    <section class="post-related" aria-label="Keep reading">
+      <h2>Keep reading.</h2>
+      <div class="post-related-grid">
+        <a class="blog-card" href="./mixed-signal-co-simulation-and-spice-accuracy-in-rust.html">
+          <div class="blog-card-media"><img src="../site/blog-media/cover-mixed-signal-scope.webp" alt="Minimal dark studio macro of micro-probes on copper and brass PCB traces with crisp oscilloscope reflections" width="1280" height="720" loading="lazy" decoding="async" /></div>
+          <div class="blog-meta"><span class="blog-cat">Guide</span><span>7 min read</span></div>
+          <h2>Mixed-signal co-simulation and SPICE accuracy in Rust.</h2>
+          <p>How opencircuit-sim runs nonlinear MNA alongside discrete bridges[] with Schmitt hysteresis and integer sample periods—and verifies RC, Bode, and Shockley diode physics in CI.</p>
+          <div class="blog-card-foot"><span>Read article</span><span>→</span></div>
+        </a>
+        <a class="blog-card" href="./copper-pours-thermal-spokes-and-4-layer-stackup-guide.html">
+          <div class="blog-card-media"><img src="../site/blog-media/cover-copper-pours.webp" alt="Exploded isometric 4-layer matte-black PCB showing top copper traces, brass ground pour with thermal spokes, verdigris power plane, and cobalt bottom traces" width="1280" height="720" loading="lazy" decoding="async" /></div>
+          <div class="blog-meta"><span class="blog-cat">Fabrication</span><span>6 min read</span></div>
+          <h2>Copper pours, thermal spokes, and 4-layer stackups.</h2>
+          <p>Practical PCB guide to 4-layer return planes, copper pour clearance gaps, thermal relief spokes vs solid fills, and automated net-by-net copper auditing in OpenCircuit.</p>
+          <div class="blog-card-foot"><span>Read article</span><span>→</span></div>
+        </a>
+      </div>
+    </section>
+  </div>
+</main>
+<footer class="foot">
+  <div class="scene" aria-hidden="true"><canvas></canvas></div>
+  <div class="wrap">
+    <div><p class="big say">Close the circuit.</p><p>Free, open source and yours to change, under the MIT licence.</p><a class="btn" id="closer" href="../index.html">Open the studio</a></div>
+    <div class="cols">
+      <div><h3>Make</h3><ul><li><a href="../index.html">Browser studio</a></li><li><a href="../studio.html">Desktop app</a></li><li><a href="../components.html">Parts library</a></li></ul></div>
+      <div><h3>Connect</h3><ul><li><a href="../mcp.html">Agent tools</a></li><li><a href="../docs.html#sdks-gateway">Libraries</a></li><li><a href="../docs.html">REST and gRPC</a></li></ul></div>
+      <div><h3>Read</h3><ul><li><a href="../docs.html">Docs</a></li><li><a href="../spec.html">Spec</a></li><li><a href="../blog.html">Blog</a></li><li><a href="https://github.com/castlemilk/opencircuit/blob/main/CHANGELOG.md">Changelog</a></li></ul></div>
+      <div><h3>Take part</h3><ul><li><a href="https://github.com/castlemilk/opencircuit">GitHub</a></li><li><a href="https://github.com/castlemilk/opencircuit/issues">Issues</a></li><li><a href="https://github.com/castlemilk/opencircuit/tree/main/docs/backlog">Backlog</a></li></ul></div>
+    </div>
+    <p class="fine"><span>MIT licence</span><span>v0.11.0</span><span>Set in Hubot Sans and Martian Mono</span></p>
+  </div>
+  <div class="room"></div>
+</footer>
+<script src="../site/mdx.js" defer></script>
+<script src="../site/article-scroll.js" defer></script>
+<script type="module" src="../site/mdx-bench.js"></script>
+<script type="module" src="../site/chrome.js"></script>
+</body>
+</html>

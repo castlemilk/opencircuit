@@ -445,6 +445,24 @@ cargo run --manifest-path crates/Cargo.toml --release -p opencircuit-engine -- b
 # Run live Browser Leak &amp; Performance Soak from Chrome DevTools Console
 await window.__opencircuitProfile(100)</code></pre>
       </section>
+
+      <!-- 10. HANDS-ON GUIDES & ESSAYS -->
+      <section id="guides" class="doc-section" data-search="guides tutorials esp32 copper pours thermal spokes mixed signal spice kicad hardware ci multiboard emi">
+        <h2>Hands-On Guides &amp; Engineering Deep Dives</h2>
+        <p>
+          Step-by-step tutorials and architectural essays with live interactive board checks and verified CLI commands:
+        </p>
+        <ul>
+          <li><a href="./blog/opencircuit-v0-11-100-measured-parts-g85-slots-and-studio-parity.html"><strong>OpenCircuit v0.11.0 Release Notes</strong></a> — 100/100 measured catalog parts, Excellon <code>G85</code> slots, SPICE &amp; soak CI suites, and Browser/Desktop CAD parity.</li>
+          <li><a href="./blog/design-a-4-layer-esp32-sensor-board-in-10-minutes.html"><strong>Designing a 4-layer ESP32 sensor board in 10 minutes</strong></a> — RF antenna keepouts, datasheet pin names, maze routing, and audited Gerbers.</li>
+          <li><a href="./blog/copper-pours-thermal-spokes-and-4-layer-stackup-guide.html"><strong>Copper pours, thermal spokes, and 4-layer stackups</strong></a> — Return planes, clearance gaps (<code>0.15–2.0 mm</code>), thermal relief spokes vs solid fills, and <code>audit_copper</code>.</li>
+          <li><a href="./blog/mixed-signal-co-simulation-and-spice-accuracy-in-rust.html"><strong>Mixed-signal co-simulation and SPICE accuracy in Rust</strong></a> — Nonlinear MNA, discrete <code>bridges[]</code> hysteresis, integer <code>sample_period_ns</code>, and analytical Bode/RC/Shockley checks.</li>
+          <li><a href="./blog/multi-board-systems-cable-harnesses-and-47-file-release-packs.html"><strong>Multi-board systems, harnesses, and release packs</strong></a> — <code>opencircuit_system: v1</code>, ASTM B258 IR drop &amp; ampacity (<code>SYS-501..504</code>), AP214 STEP, and 47-file <code>.release.zip</code>.</li>
+          <li><a href="./blog/debugging-emi-ground-bounce-and-thermal-hotspots-before-fab.html"><strong>Debugging EMI, ground bounce, and thermal hotspots</strong></a> — Movable spatial noise probes, Thermal render mode, PVT corners, and Monte Carlo Cpk.</li>
+          <li><a href="./blog/round-tripping-kicad-8-and-9-boards-with-opencircuit.html"><strong>Round-tripping KiCad 8 and 9 boards</strong></a> — Bidirectional <code>.kicad_sch</code> / <code>.kicad_pcb</code> import, oval drills, and structural ECO diffs.</li>
+          <li><a href="./blog/hardware-ci-mna-drc-copper-audits-and-eco-diffs.html"><strong>Hardware CI: MNA, DRC, copper audits, and ECO diffs</strong></a> — Running deterministic hardware gates in Git and PR summaries.</li>
+        </ul>
+      </section>
     </main>
 
     <aside class="docs-toc" aria-label="On this page">

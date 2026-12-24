@@ -1,18 +1,18 @@
 # yaml-language-server: $schema=https://aka.ms/winget-manifest.installer.1.6.0.schema.json
 PackageIdentifier: OpenCircuit.OpenCircuit
-PackageVersion: 0.10.0
+PackageVersion: 0.11.0
 InstallerType: zip
 NestedInstallerType: portable
 NestedInstallerFiles:
-  - RelativeFilePath: opencircuit-v0.10.0-windows-x64\opencircuit-desktop.exe
+  - RelativeFilePath: opencircuit-v0.11.0-windows-x64\opencircuit-desktop.exe
     PortableCommandAlias: opencircuit-desktop
-  - RelativeFilePath: opencircuit-v0.10.0-windows-x64\opencircuit-engine.exe
+  - RelativeFilePath: opencircuit-v0.11.0-windows-x64\opencircuit-engine.exe
     PortableCommandAlias: opencircuit-engine
-  - RelativeFilePath: opencircuit-v0.10.0-windows-x64\opencircuit-server.exe
+  - RelativeFilePath: opencircuit-v0.11.0-windows-x64\opencircuit-server.exe
     PortableCommandAlias: opencircuit-server
 Installers:
   - Architecture: x64
-    InstallerUrl: https://github.com/castlemilk/opencircuit/releases/download/v0.10.0/opencircuit-v0.10.0-windows-x64.zip
-    InstallerSha256: 6FE2718C28B23A5B9649C328DC41DFB9F2242513528C425B9F8FC1A57159DD83
+    InstallerUrl: https://github.com/castlemilk/opencircuit/releases/download/v0.11.0/opencircuit-v0.11.0-windows-x64.zip
+    InstallerSha256: 7B69C967492C91ED57F91A9AEDBC861B9EA05589315E2063BFB1FBFC9098FA05
 ManifestType: installer
 ManifestVersion: 1.6.0

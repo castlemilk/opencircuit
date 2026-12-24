@@ -1,0 +1,239 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>PCB Bench Bring-Up, Offline iBOM &amp; Print Packs | OpenCircuit</title>
+  <meta name="description" content="Hardware bring-up user journey: add ENIG DFT testpoints, manage DNP SKU variants inline, print 3-page ISO-32000 PDF packets, and solder faster with offline Interactive HTML BOMs." />
+  <meta name="keywords" content="PCB bench bring-up checklist, interactive HTML BOM iBOM, ENIG DFT testpoints, DNP assembly variants, ISO-32000 PDF print pack, FMEA fault injection PCB" />
+  <meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1" />
+  <meta name="theme-color" content="#060607" />
+  <link rel="canonical" href="https://opencircuit.beneb.systems/blog/bench-bring-up-ibom-testpoints-and-print-packs" />
+  <link rel="manifest" href="/manifest.webmanifest" />
+  <link rel="alternate" type="application/rss+xml" title="OpenCircuit Engineering Blog" href="/rss.xml" />
+  <meta property="og:type" content="article" />
+  <meta property="og:site_name" content="OpenCircuit" />
+  <meta property="og:title" content="PCB Bench Bring-Up, Offline iBOM &amp; Print Packs | OpenCircuit" />
+  <meta property="og:description" content="Hardware bring-up user journey: add ENIG DFT testpoints, manage DNP SKU variants inline, print 3-page ISO-32000 PDF packets, and solder faster with offline Interactive HTML BOMs." />
+  <meta property="og:url" content="https://opencircuit.beneb.systems/blog/bench-bring-up-ibom-testpoints-and-print-packs" />
+  <meta property="og:image" content="https://opencircuit.beneb.systems/og/cover-bench-bringup-ibom.webp" />
+  <meta property="og:image:alt" content="Overhead dark studio macro of matte-black assembled PCB with gleaming ENIG gold testpoints and precision matte-black test probe needles" />
+  <meta name="twitter:image" content="https://opencircuit.beneb.systems/og/cover-bench-bringup-ibom.webp" />
+  <meta property="article:published_time" content="2026-12-24" />
+  <meta property="article:section" content="Guide" />
+  <meta name="twitter:card" content="summary_large_image" />
+  <meta name="twitter:title" content="PCB Bench Bring-Up, Offline iBOM &amp; Print Packs | OpenCircuit" />
+  <meta name="twitter:description" content="Hardware bring-up user journey: add ENIG DFT testpoints, manage DNP SKU variants inline, print 3-page ISO-32000 PDF packets, and solder faster with offline Interactive HTML BOMs." />
+  <link rel="icon" type="image/svg+xml" href="../assets/brand/opencircuit-mark.svg" />
+  <link rel="preload" href="../design/fonts/hubot-sans.woff2" as="font" type="font/woff2" crossorigin />
+  <link rel="stylesheet" href="../site/site.css" />
+  <link rel="stylesheet" href="../site/pages.css" />
+  <link rel="stylesheet" href="../site/blog.css" />
+  <link rel="stylesheet" href="../site/mdx.css" />
+  <script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","headline":"Bench bring-up: testpoints, iBOM, and print packs.","description":"Hardware bring-up user journey: add ENIG DFT testpoints, manage DNP SKU variants inline, print 3-page ISO-32000 PDF packets, and solder faster with offline Interactive HTML BOMs.","datePublished":"2026-12-24","dateModified":"2026-12-24","keywords":"PCB bench bring-up checklist, interactive HTML BOM iBOM, ENIG DFT testpoints, DNP assembly variants, ISO-32000 PDF print pack, FMEA fault injection PCB","mainEntityOfPage":"https://opencircuit.beneb.systems/blog/bench-bring-up-ibom-testpoints-and-print-packs","image":"https://opencircuit.beneb.systems/og/cover-bench-bringup-ibom.webp","author":{"@type":"Organization","name":"OpenCircuit"},"publisher":{"@type":"Organization","name":"OpenCircuit","url":"https://opencircuit.beneb.systems"}}</script>
+  <script type="application/ld+json">{"@context":"https://schema.org","@type":"BreadcrumbList","itemListElement":[{"@type":"ListItem","position":1,"name":"Home","item":"https://opencircuit.beneb.systems/"},{"@type":"ListItem","position":2,"name":"Blog","item":"https://opencircuit.beneb.systems/blog"},{"@type":"ListItem","position":3,"name":"Bench bring-up: testpoints, iBOM, and print packs.","item":"https://opencircuit.beneb.systems/blog/bench-bring-up-ibom-testpoints-and-print-packs"}]}</script>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
+  <symbol id="mark" viewBox="3 4 60 56"><path fill="currentColor" d="M58 24.5V21.2L42.8 6H21.2L6 21.2v21.6L21.2 58h21.6L58 42.8v-3.3h-8L39.5 50h-15L14 39.5v-15L24.5 14h15L50 24.5z"/><circle class="dot" fill="currentColor" cx="54" cy="32" r="5.6"/><path class="bar" fill="currentColor" d="M50 24h8v16h-8z"/></symbol>
+</defs></svg>
+<header class="menubar" id="top"><i class="mb-plate"></i><div class="mb-run" aria-hidden="true"><i></i><b></b></div>
+  <div class="mb-in">
+    <a class="brand" href="../landing.html" aria-label="OpenCircuit home"><svg class="mark" viewBox="3 4 60 56" aria-hidden="true"><path fill="currentColor" d="M58 24.5V21.2L42.8 6H21.2L6 21.2v21.6L21.2 58h21.6L58 42.8v-3.3h-8L39.5 50h-15L14 39.5v-15L24.5 14h15L50 24.5z"/><circle class="dot" fill="currentColor" cx="54" cy="32" r="5.6"/><path class="bar" fill="currentColor" d="M50 24h8v16h-8z"/></svg><span>opencircuit</span></a>
+    <nav aria-label="Main"><ul>
+      <li><a href="../studio.html" data-panel="studio"><span class="mb-word">Studio</span><svg class="mb-i mb-turn" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 6l4 4 4-4"/></svg></a></li><li><a href="../spec.html" data-panel="spec"><span class="mb-word">Spec</span><svg class="mb-i mb-turn" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 6l4 4 4-4"/></svg></a></li><li><a href="../components.html"><span class="mb-word">Parts</span></a></li><li><a href="../mcp.html"><span class="mb-word">Agents</span></a></li><li><a href="../docs.html" data-panel="docs"><span class="mb-word">Docs</span><svg class="mb-i mb-turn" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 6l4 4 4-4"/></svg></a></li><li><a href="../blog.html" aria-current="page"><span class="mb-word">Blog</span></a></li><li><a class="mb-away" href="https://github.com/castlemilk/opencircuit"><span class="mb-word">GitHub</span><svg class="mb-i" viewBox="0 0 16 16" aria-hidden="true"><path d="M4.5 11.5l7-7M6 4.5h5.5V10"/></svg></a></li>
+    </ul></nav>
+    <a class="mb-go" href="../index.html"><span>Open <span class="mb-long">the </span>studio</span><svg class="mb-i" viewBox="0 0 16 16" aria-hidden="true"><path d="M4.5 11.5l7-7M6 4.5h5.5V10"/></svg></a>
+    <button class="mb-toggle" type="button" aria-label="Menu" aria-expanded="false"><i></i></button>
+  </div>
+</header>
+<main class="blog-main">
+  <div class="wrap">
+    <nav class="post-crumb" aria-label="Breadcrumb">
+      <a href="../landing.html">Home</a><span>/</span><a href="../blog.html">Blog</a><span>/</span><span>Guide</span>
+    </nav>
+    <header class="post-head">
+      <div class="blog-meta"><span class="blog-cat">Guide</span><time datetime="2026-12-24">2026-12-24</time><span>6 min read</span></div>
+      <h1>Bench bring-up: testpoints, iBOM, and print packs.</h1>
+      <p class="lead">Hardware bring-up user journey: add ENIG DFT testpoints, manage DNP SKU variants inline, print 3-page ISO-32000 PDF packets, and solder faster with offline Interactive HTML BOMs.</p>
+      <figure class="post-hero-media">
+        <img src="../site/blog-media/cover-bench-bringup-ibom.webp" alt="Overhead dark studio macro of matte-black assembled PCB with gleaming ENIG gold testpoints and precision matte-black test probe needles" width="1280" height="720" loading="eager" decoding="async" />
+        <figcaption class="post-hero-caption"><span>Dedicated ENIG testpoints, offline interactive BOMs, and deterministic 3-page PDF print packs turn chaotic bring-up into a repeatable checklist.</span><span>OpenCircuit Studio Visual</span></figcaption>
+      </figure>
+    </header>
+
+    <details class="oc-mobile-toc">
+      <summary>On this page (2 sections)</summary>
+      <nav aria-label="Mobile table of contents">
+        <a href="#step-1-add-probe-friendly-enig-testpoints-before-ordering">Step 1: Add probe-friendly ENIG testpoints before ordering.</a>
+        <a href="#step-2-assemble-with-the-offline-interactive-bom-ibom">Step 2: Assemble with the offline Interactive BOM (iBOM).</a>
+      </nav>
+    </details>
+
+    <div class="post-shell">
+      <article class="post-body">
+        <aside class="mdx-brief" aria-label="Practical guide brief">
+      <div class="mdx-kicker">Practical guide</div>
+      <div class="mdx-brief-body"><p>When bare boards arrive from the fab, your CAD tool should not disappear. Here is the complete bench bring-up journey—from placing probe-friendly ENIG testpoints and managing <code>DNP</code> variants to hand-assembling with an offline Interactive BOM and debugging faults with FMEA simulation.</p></div>
+      <div class="mdx-brief-meta">
+        <span><strong>Written for</strong>Electronics engineers, prototype technicians, and contract assembly teams</span>
+        <div class="mdx-prereqs"><strong>Covers</strong><span class="mdx-pill">OpenCircuit v0.11.0 Studio, Desktop App, or CLI</span></div>
+      </div>
+    </aside>
+        <p>Nothing slows down lab bring-up faster than balancing a scope probe on a <code>0.4 mm</code> QFN pin while flipping through four PDF tabs to figure out whether <code>R14</code> is <code>4.7 kΩ</code> or Do-Not-Populate (<code>DNP</code>).</p>
+        <p>OpenCircuit builds bring-up artifacts directly into the same canonical board model as simulation and Gerbers.</p>
+        <dl class="mdx-stats"><div class="mdx-stat">
+        <dt>Print pack</dt>
+        <dd class="mdx-stat-val">3 pages<i>PDF 1.4</i></dd>
+        <dd class="mdx-stat-ctx">Schematic + Assembly + BOM</dd>
+      </div>
+<div class="mdx-stat">
+        <dt>Offline iBOM</dt>
+        <dd class="mdx-stat-val">1 file<i>.html</i></dd>
+        <dd class="mdx-stat-ctx">Zero internet · tick-off board</dd>
+      </div>
+<div class="mdx-stat">
+        <dt>Testpoints</dt>
+        <dd class="mdx-stat-val">ENIG<i>DFT</i></dd>
+        <dd class="mdx-stat-ctx">ERC-407 / DRC-305 + CSV</dd>
+      </div>
+<div class="mdx-stat">
+        <dt>SKU variants</dt>
+        <dd class="mdx-stat-val">DNP<i>inline</i></dd>
+        <dd class="mdx-stat-ctx">1-click Fit/DNP BOM sync</dd>
+      </div></dl>
+        <h2 id="step-1-add-probe-friendly-enig-testpoints-before-ordering" data-plain="Step 1: Add probe-friendly ENIG testpoints before ordering.">Step 1: Add probe-friendly ENIG testpoints before ordering.</h2>
+        <p>In Studio's <strong>Design record</strong> panel (or in <code>.oc.yaml</code> under <code>board.testpoints[]</code>), drop dedicated <code>1.2–1.5 mm</code> ENIG gold testpoints on every rail (<code>5V</code>, <code>3V3</code>, <code>GND</code>) and key debug signal (<code>RESET</code>, <code>SDA</code>, <code>SCL</code>, <code>V_SENSE</code>):</p>
+        <div class="mdx-codetabs" data-group="6">
+      <div class="mdx-codetabs-bar">
+        <div class="mdx-codetabs-list" role="tablist">
+          <button type="button" class="mdx-codetab-btn" role="tab" data-tab="0" aria-selected="true">board.testpoints &amp; variants</button><button type="button" class="mdx-codetab-btn" role="tab" data-tab="1" aria-selected="false">Export Bring-Up Packet</button>
+        </div>
+        <button type="button" class="mdx-copy-btn" style="position:static">Copy</button>
+      </div>
+      <div class="mdx-codetab-panel" role="tabpanel" data-tab="0"><pre><code class="language-yaml">```yaml
+board:
+  testpoints:
+    - { id: TP1, net: 3V3,  position_mm: [-18, 16], diameter_mm: 1.3, side: top, kind: ict_nail }
+    - { id: TP2, net: GND,  position_mm: [-12, 16], diameter_mm: 1.3, side: top, kind: ict_nail }
+    - { id: TP3, net: VOUT, position_mm: [ -6, 16], diameter_mm: 1.3, side: top, kind: lab_probe }
+
+variants:
+  bringup_debug:
+    dnp: []
+  production_rev_a:
+    dnp: [R_DBG, LED_DBG]
+```</code></pre></div><div class="mdx-codetab-panel" role="tabpanel" data-tab="1" hidden><pre><code class="language-bash">```bash
+# 3-page ISO-32000 PDF Print Pack (Schematic + Assembly + BOM &amp; RFC-8785 hashes)
+opencircuit-engine export board.oc.yaml --format printpack_pdf -o ./bench/board.printpack.pdf
+
+# Standalone offline Interactive HTML BOM (open on any tablet or bench laptop)
+opencircuit-engine export board.oc.yaml --format ibom_html -o ./bench/board.ibom.html
+
+# Standard BOM CSV &amp; Testpoint coordinate list
+opencircuit-engine export board.oc.yaml --format bom -o ./bench/board.bom.csv
+```</code></pre></div>
+    </div>
+        <h2 id="step-2-assemble-with-the-offline-interactive-bom-ibom" data-plain="Step 2: Assemble with the offline Interactive BOM (iBOM).">Step 2: Assemble with the offline Interactive BOM (<code>iBOM</code>).</h2>
+        <p>Open <code>board.ibom.html</code> on any laptop or tablet next to your soldering iron—it requires zero network access and zero plugins:</p>
+        <section class="mdx-steps" aria-label="Workbench assembly &amp; bring-up flow">
+      <div class="mdx-steps-title">Workbench assembly &amp; bring-up flow</div>
+      <ol><li>
+        <span class="mdx-step-num" aria-hidden="true">01</span>
+        <div class="mdx-step-body">
+          <h4>Group and place parts line by line</h4>
+          <p>Click any BOM line (<code>10 kΩ 0603</code>) to highlight every matching footprint simultaneously on the board drawing. Tick off <strong>Sourced</strong> and <strong>Placed</strong> checkboxes as you solder; progress persists locally in the browser.</p>
+        </div>
+      </li>
+<li>
+        <span class="mdx-step-num" aria-hidden="true">02</span>
+        <div class="mdx-step-body">
+          <h4>Spot DNP parts instantly</h4>
+          <p>Parts marked <code>DNP</code> (either via <code>variants:</code> or toggled inline in Studio/Desktop's editable BOM) render crossed-out and excluded from fitted BOM totals—so you never accidentally stuff a debug jumper on production units.</p>
+        </div>
+      </li>
+<li>
+        <span class="mdx-step-num" aria-hidden="true">03</span>
+        <div class="mdx-step-body">
+          <h4>Power up against known-good FMEA voltages</h4>
+          <p>Measure <code>TP1..TP3</code> against the simulated node voltages printed on Sheet 1 of <code>board.printpack.pdf</code>. If a rail reads wrong, inject an <code>open</code> or <code>short</code> fault on suspect parts inside Studio's Inspector (FMEA mode) to pinpoint which failed solder joint matches your multimeter reading.</p>
+        </div>
+      </li></ol>
+    </section>
+        <aside class="mdx-callout" data-type="note">
+      <div class="mdx-callout-head">
+        <svg viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M2.5 2.5h11v11h-11zM8 7v3.5M8 4.8v.8" stroke="currentColor" stroke-width="1.5"/></svg>
+        <span class="mdx-callout-tag">Note</span>
+        <span>· Deterministic provenance on every printed sheet</span>
+      </div>
+      <div class="mdx-callout-body"><p>Every PDF Print Pack and ISO-7200 SVG title block stamps the board's RFC-8785 <code>source_sha256</code> and <code>sim_semantic_sha256</code> fingerprints—so nobody on the lab bench ever debugs a board using last week's schematic printout.</p></div>
+    </aside>
+        <section class="mdx-live-bench" aria-label="Check a board's rules and BOM structure live">
+      <div class="mdx-kicker">Check a board's rules and BOM structure live</div>
+      <div class="mdx-bench-host" data-bench-from="lamp"><p class="lead">Loading live opencircuit-spec-wasm engine…</p></div>
+    </section>
+        <aside class="mdx-takeaways" aria-label="Key takeaways">
+      <h2>Key takeaways.</h2>
+      <ul><li>Add <code>board.testpoints[]</code> before fab so you can clip probes cleanly without risking shorts on fine-pitch IC pins.</li>
+<li>Toggle <code>DNP</code> / <code>Fit</code> inline inside Browser Studio or Native Desktop to keep assembly variants, fitted cost, iBOM, and KiCad exports synchronized.</li>
+<li>Export the 3-page PDF Print Pack and single-file offline <code>iBOM</code> alongside every Gerber ZIP for repeatable bench bring-up.</li></ul>
+    </aside>
+        <aside class="mdx-studio-cta">
+      <div class="mdx-studio-cta-copy"><b>Export a Print Pack and offline iBOM.</b><span>Open any board in Browser Studio → Make tab to generate PDF, iBOM HTML, and Gerber packs in one click.</span></div>
+      <a class="btn small" href="../index.html">Open Studio</a>
+    </aside>
+      </article>
+      <aside class="post-toc" aria-label="On this page">
+        <div class="post-toc-title">On this page</div>
+        <ul>
+          <li><a href="#step-1-add-probe-friendly-enig-testpoints-before-ordering">Step 1: Add probe-friendly ENIG testpoints before ordering.</a></li>
+          <li><a href="#step-2-assemble-with-the-offline-interactive-bom-ibom">Step 2: Assemble with the offline Interactive BOM (iBOM).</a></li>
+        </ul>
+        <div class="post-toc-cta">
+          <a class="btn small" href="../index.html">Open the studio</a>
+          <a class="btn small quiet" href="../studio.html">Download v0.11.0</a>
+        </div>
+      </aside>
+    </div>
+
+    <section class="post-related" aria-label="Keep reading">
+      <h2>Keep reading.</h2>
+      <div class="post-related-grid">
+        <a class="blog-card" href="./from-blank-slate-to-first-factory-gerber-pack.html">
+          <div class="blog-card-media"><img src="../site/blog-media/cover-blank-slate-to-fab.webp" alt="Compact matte-black prototype PCB with glowing indicator LED, 0603 resistors, tactile switch, and 45-degree bare copper traces" width="1280" height="720" loading="lazy" decoding="async" /></div>
+          <div class="blog-meta"><span class="blog-cat">Guide</span><span>7 min read</span></div>
+          <h2>From a blank slate to your first factory Gerber pack.</h2>
+          <p>Complete beginner user journey: start a blank project in OpenCircuit Studio, place measured parts, draw wires with bends, probe live signals, inject noise, and export audited Gerbers.</p>
+          <div class="blog-card-foot"><span>Read article</span><span>→</span></div>
+        </a>
+        <a class="blog-card" href="./portability-without-lock-in-kicad-spice-gerber-step-and-ipc-2581.html">
+          <div class="blog-card-media"><img src="../site/blog-media/cover-portability.webp" alt="Six-channel sense and drive PCB rendered in OpenCircuit Technical Blueprint mode on an obsidian stage" width="1280" height="720" loading="lazy" decoding="async" /></div>
+          <div class="blog-meta"><span class="blog-cat">Fabrication</span><span>6 min read</span></div>
+          <h2>Portability without lock-in: 13 open formats from one pad list.</h2>
+          <p>How OpenCircuit eliminates EDA vendor lock-in by driving 13 manufacturing, simulation, mechanical, and CAD interchange formats from one canonical pad, hole, and copper model.</p>
+          <div class="blog-card-foot"><span>Read article</span><span>→</span></div>
+        </a>
+      </div>
+    </section>
+  </div>
+</main>
+<footer class="foot">
+  <div class="scene" aria-hidden="true"><canvas></canvas></div>
+  <div class="wrap">
+    <div><p class="big say">Close the circuit.</p><p>Free, open source and yours to change, under the MIT licence.</p><a class="btn" id="closer" href="../index.html">Open the studio</a></div>
+    <div class="cols">
+      <div><h3>Make</h3><ul><li><a href="../index.html">Browser studio</a></li><li><a href="../studio.html">Desktop app</a></li><li><a href="../components.html">Parts library</a></li></ul></div>
+      <div><h3>Connect</h3><ul><li><a href="../mcp.html">Agent tools</a></li><li><a href="../docs.html#sdks-gateway">Libraries</a></li><li><a href="../docs.html">REST and gRPC</a></li></ul></div>
+      <div><h3>Read</h3><ul><li><a href="../docs.html">Docs</a></li><li><a href="../spec.html">Spec</a></li><li><a href="../blog.html">Blog</a></li><li><a href="https://github.com/castlemilk/opencircuit/blob/main/CHANGELOG.md">Changelog</a></li></ul></div>
+      <div><h3>Take part</h3><ul><li><a href="https://github.com/castlemilk/opencircuit">GitHub</a></li><li><a href="https://github.com/castlemilk/opencircuit/issues">Issues</a></li><li><a href="https://github.com/castlemilk/opencircuit/tree/main/docs/backlog">Backlog</a></li></ul></div>
+    </div>
+    <p class="fine"><span>MIT licence</span><span>v0.11.0</span><span>Set in Hubot Sans and Martian Mono</span></p>
+  </div>
+  <div class="room"></div>
+</footer>
+<script src="../site/mdx.js" defer></script>
+<script src="../site/article-scroll.js" defer></script>
+<script type="module" src="../site/mdx-bench.js"></script>
+<script type="module" src="../site/chrome.js"></script>
+</body>
+</html>

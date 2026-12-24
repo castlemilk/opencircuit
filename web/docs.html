@@ -59,6 +59,8 @@
       <div class="nav-group">
         <div class="nav-group-title">Start</div>
         <a href="#quickstart" class="nav-link active">Quickstart &amp; Local Environment</a>
+        <a href="#user-journeys" class="nav-link">User Journeys</a>
+        <a href="#studio-workflows" class="nav-link">Studio &amp; Desktop Workflows</a>
         <a href="#architecture" class="nav-link">Engine Architecture</a>
       </div>
       <div class="nav-group">
@@ -78,8 +80,9 @@
         <a href="#mcp-server" class="nav-link">MCP Server (26 Tools) &amp; Live Sync</a>
       </div>
       <div class="nav-group">
-        <div class="nav-group-title">Performance</div>
+        <div class="nav-group-title">Performance &amp; Guides</div>
         <a href="#profiling" class="nav-link">Benchmarks &amp; Browser Profiling</a>
+        <a href="#guides" class="nav-link">Hands-On Guides &amp; Deep Dives</a>
       </div>
     </aside>
 
@@ -124,6 +127,143 @@ task bench</code></pre>
             <tr><td><code>http://127.0.0.1:5178/docs</code></td><td>Searchable engineering documentation portal</td></tr>
             <tr><td><code>http://127.0.0.1:8080/docs</code></td><td>Connect-Go Gateway interactive REST &amp; OpenAPI 3.1 reference</td></tr>
             <tr><td><code>http://127.0.0.1:8080/mcp</code></td><td>Streamable HTTP MCP JSON-RPC 2.0 endpoint (26 tools)</td></tr>
+          </tbody>
+        </table>
+      </section>
+
+      <!-- 1b. USER JOURNEYS -->
+      <section id="user-journeys" class="doc-section" data-search="user journeys workflows tutorial beginner first board usb-c power kicad migration claude code cursor hardware ci bench bringup ibom multiboard">
+        <h2>End-to-End User Journeys</h2>
+        <p>
+          Pick the workflow that matches how you build hardware. Every journey uses the same plain-text <code>.oc.yaml</code> source of truth and runs identically across Browser Studio, Native Desktop, CLI, and MCP.
+        </p>
+
+        <table class="doc-table">
+          <thead>
+            <tr>
+              <th>Journey</th>
+              <th>Who it is for</th>
+              <th>Core flow</th>
+              <th>Full walkthrough</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><strong>1. Blank Slate → First Fab Pack</strong></td>
+              <td>First-time users &amp; makers</td>
+              <td>New project → pick 100/100 measured parts (<code>B</code>) → draw wires with bends → tune pours &amp; BOM → dual-cursor scope → Gerber viewer → CAM ZIP + offline iBOM</td>
+              <td><a href="./blog/from-blank-slate-to-first-factory-gerber-pack.html">Read guide →</a></td>
+            </tr>
+            <tr>
+              <td><strong>2. 4-Layer Wireless &amp; USB-C Power</strong></td>
+              <td>Embedded &amp; power engineers</td>
+              <td>Declare 4L stackup (<code>Inner1</code> GND / <code>Inner2</code> PWR) → RF keepout + <code>USB4105-GF-A</code> (<code>G85</code> slots + 5.1 kΩ CC1/CC2) + <code>TPS63020</code> → thermal &amp; copper audit</td>
+              <td><a href="./blog/usb-c-power-and-buck-boost-regulator-guide.html">USB-C Power →</a> · <a href="./blog/design-a-4-layer-esp32-sensor-board-in-10-minutes.html">ESP32 4L →</a></td>
+            </tr>
+            <tr>
+              <td><strong>3. Mixed-Signal &amp; EMI Debugging</strong></td>
+              <td>Analog &amp; validation engineers</td>
+              <td>Declare <code>domains:</code> + <code>bridges[]</code> hysteresis → drop movable spatial EMI/thermal probes (<code>N</code>) → run PVT corners &amp; Monte Carlo Cpk → measure with <code>T1/T2</code> cursors</td>
+              <td><a href="./blog/mixed-signal-co-simulation-and-spice-accuracy-in-rust.html">SPICE &amp; Bridges →</a> · <a href="./blog/debugging-emi-ground-bounce-and-thermal-hotspots-before-fab.html">EMI &amp; Thermal →</a></td>
+            </tr>
+            <tr>
+              <td><strong>4. AI Agent + Staged Human Review</strong></td>
+              <td>Teams using Claude Code / Cursor</td>
+              <td>Attach <code>opencircuit-engine mcp</code> (26 tools) → write <code>assertions:</code> → enable Studio <strong>Stage Mode</strong> → inspect side-by-side SVG &amp; ECO diff → Accept or Reject</td>
+              <td><a href="./blog/ai-assisted-pcb-workflow-with-claude-code-and-cursor.html">Read guide →</a></td>
+            </tr>
+            <tr>
+              <td><strong>5. KiCad Migration &amp; Hardware CI</strong></td>
+              <td>Existing EDA teams &amp; CI maintainers</td>
+              <td>Drag-and-drop <code>.kicad_pcb</code> / <code>.kicad_sch</code> / <code>.PcbDoc</code> → run <code>opencircuit-engine verify --strict</code> &amp; <code>diff</code> in CI → export KiCad 8/9 or PR ECO Markdown</td>
+              <td><a href="./blog/round-tripping-kicad-8-and-9-boards-with-opencircuit.html">KiCad Round-Trip →</a> · <a href="./blog/hardware-ci-mna-drc-copper-audits-and-eco-diffs.html">Hardware CI →</a></td>
+            </tr>
+            <tr>
+              <td><strong>6. Bench Bring-Up &amp; Multi-Board Release</strong></td>
+              <td>Assembly, test &amp; systems teams</td>
+              <td>Place ENIG <code>testpoints[]</code> → toggle <code>DNP</code> variants inline → export 3-page PDF Print Pack &amp; offline <code>iBOM</code> → verify <code>opencircuit_system: v1</code> (<code>SYS-501..504</code>) &amp; 47-file Release ZIP</td>
+              <td><a href="./blog/bench-bring-up-ibom-testpoints-and-print-packs.html">Bench Bring-Up →</a> · <a href="./blog/multi-board-systems-cable-harnesses-and-47-file-release-packs.html">Multi-Board →</a></td>
+            </tr>
+          </tbody>
+        </table>
+      </section>
+
+      <!-- 1c. STUDIO & DESKTOP WORKFLOWS -->
+      <section id="studio-workflows" class="doc-section" data-search="studio desktop workflows shortcuts wire bends trace vertex drag copper pour thermal spokes editable bom dnp dual cursor scope drop file agent review visual diff collab presence">
+        <h2>Interactive Studio &amp; Desktop Reference (<code>v0.11.0</code>)</h2>
+        <p>
+          Every interactive edit in Browser Studio and the Native Rust Desktop App updates the canonical circuit model, live MNA simulation, 3D WebGPU copper, 2D schematic, YAML buffer, and fabrication exports simultaneously.
+        </p>
+
+        <table class="doc-table">
+          <thead>
+            <tr>
+              <th>Feature</th>
+              <th>How to use it</th>
+              <th>Surfaces</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><strong>Drag-and-Drop File Open</strong></td>
+              <td>Drag any <code>.oc.yaml</code>, <code>.kicad_pcb</code>, <code>.kicad_sch</code>, <code>.PcbDoc</code>, or <code>.subckt</code> file directly onto the window to open, simulate, and diff it.</td>
+              <td>Web Studio &amp; Desktop</td>
+            </tr>
+            <tr>
+              <td><strong>2D Wire Bends &amp; Net Naming</strong></td>
+              <td>Click any pin in 2D schematic, enter an optional custom net name and copper layer in the wire bar, click empty space to drop grid-snapped bends (<code>Backspace</code> undoes a bend, <code>Esc</code> cancels), then click the target pin.</td>
+              <td>Web Studio</td>
+            </tr>
+            <tr>
+              <td><strong>Picked Trace Editing</strong></td>
+              <td>Click any trace segment in 2D to pick it up: drag vertex handles live to reshape copper, switch layer (<code>Top</code> / <code>Inner 1</code> / <code>Inner 2</code> / <code>Bottom</code>), toggle <code>Lock</code> copper, or rip up (<code>Backspace</code> / <code>Delete</code>).</td>
+              <td>Web Studio</td>
+            </tr>
+            <tr>
+              <td><strong>Copper Pour Gap &amp; Thermal Spokes</strong></td>
+              <td>Add, edit, or delete polygon copper pours with explicit net, layer, clearance gap (<code>0.15–2.0 mm</code>), and <strong>Thermal spokes</strong> vs <strong>Solid pour</strong> pad connections.</td>
+              <td>Web Studio &amp; Desktop</td>
+            </tr>
+            <tr>
+              <td><strong>Inline Editable Parts List (BOM)</strong></td>
+              <td>Edit component values directly in the parts table (SI shorthand like <code>4.7k</code>, <code>100n</code>, <code>3.3V</code> in Studio; <code>DragValue</code> in Desktop) and toggle <code>DNP</code> / <code>Fit</code> per row with instant cost &amp; sim recalculation.</td>
+              <td>Web Studio &amp; Desktop</td>
+            </tr>
+            <tr>
+              <td><strong>Dual-Cursor Scope (<code>T1</code> / <code>T2</code>)</strong></td>
+              <td>Enable <strong>Cursors</strong> in the Scope panel to read exact <code>Δt</code>, frequency <code>f = 1/Δt</code>, and <code>ΔV</code> across live waveforms (plus Overlaid multi-channel lanes in Web Studio).</td>
+              <td>Web Studio &amp; Desktop</td>
+            </tr>
+            <tr>
+              <td><strong>Agent Review &amp; Side-by-Side Diff</strong></td>
+              <td>Toggle <strong>Stage agent edits</strong> to queue incoming MCP changes behind Accept / Reject / Compare ECO; open Compare to view synchronized Before vs Now 2D SVG boards and dual RFC-8785 hashes.</td>
+              <td>Web Studio (ECO in Desktop)</td>
+            </tr>
+            <tr>
+              <td><strong>Custom Shortcuts &amp; Peer Presence</strong></td>
+              <td>Open <strong>Settings → Shortcuts</strong> to rebind single-key tool shortcuts (persisted in <code>localStorage</code>). Join a shared collab room with your display name to see connected peers and their active component/net focus.</td>
+              <td>Web Studio</td>
+            </tr>
+          </tbody>
+        </table>
+
+        <h3>Default Studio Keyboard Shortcuts</h3>
+        <table class="doc-table">
+          <thead>
+            <tr>
+              <th>Key</th>
+              <th>Action</th>
+              <th>Key</th>
+              <th>Action</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr><td><code>V</code></td><td>Select / Probe tool</td><td><code>M</code></td><td>Move component on grid</td></tr>
+            <tr><td><code>W</code></td><td>Draw 2D wire (click bends, <code>Backspace</code> undo bend)</td><td><code>R</code></td><td>Manual 45° copper route / rotate selected part</td></tr>
+            <tr><td><code>L</code></td><td>Caliper &amp; ΔV pin-to-pin measure</td><td><code>N</code></td><td>Drop movable spatial EMI / thermal noise probe</td></tr>
+            <tr><td><code>S</code></td><td>Toggle Multi-Channel Oscilloscope Bench</td><td><code>B</code></td><td>Open 100-part Hardware Catalog</td></tr>
+            <tr><td><code>O</code></td><td>3D Orbit camera mode</td><td><code>P</code></td><td>Toggle Live Engine Speed &amp; Memory Profiler</td></tr>
+            <tr><td><code>0</code> / <code>1</code> / <code>2</code></td><td>Fit board / Isometric view / Top-down view</td><td><code>⌘Z</code> / <code>⌘⇧Z</code></td><td>Undo / Redo full circuit checkpoint</td></tr>
           </tbody>
         </table>
       </section>
@@ -454,11 +594,15 @@ await window.__opencircuitProfile(100)</code></pre>
         </p>
         <ul>
           <li><a href="./blog/opencircuit-v0-11-100-measured-parts-g85-slots-and-studio-parity.html"><strong>OpenCircuit v0.11.0 Release Notes</strong></a> — 100/100 measured catalog parts, Excellon <code>G85</code> slots, SPICE &amp; soak CI suites, and Browser/Desktop CAD parity.</li>
+          <li><a href="./blog/from-blank-slate-to-first-factory-gerber-pack.html"><strong>From a blank slate to your first factory Gerber pack</strong></a> — Beginner end-to-end Studio journey from empty project to audited CAM ZIP &amp; offline iBOM.</li>
           <li><a href="./blog/design-a-4-layer-esp32-sensor-board-in-10-minutes.html"><strong>Designing a 4-layer ESP32 sensor board in 10 minutes</strong></a> — RF antenna keepouts, datasheet pin names, maze routing, and audited Gerbers.</li>
+          <li><a href="./blog/usb-c-power-and-buck-boost-regulator-guide.html"><strong>USB-C 5V power and buck-boost layout with G85 slots</strong></a> — <code>USB4105-GF-A</code> + 5.1 kΩ CC1/CC2 + <code>TPS63020DSJR</code> (VSON-14) power stage layout.</li>
           <li><a href="./blog/copper-pours-thermal-spokes-and-4-layer-stackup-guide.html"><strong>Copper pours, thermal spokes, and 4-layer stackups</strong></a> — Return planes, clearance gaps (<code>0.15–2.0 mm</code>), thermal relief spokes vs solid fills, and <code>audit_copper</code>.</li>
           <li><a href="./blog/mixed-signal-co-simulation-and-spice-accuracy-in-rust.html"><strong>Mixed-signal co-simulation and SPICE accuracy in Rust</strong></a> — Nonlinear MNA, discrete <code>bridges[]</code> hysteresis, integer <code>sample_period_ns</code>, and analytical Bode/RC/Shockley checks.</li>
-          <li><a href="./blog/multi-board-systems-cable-harnesses-and-47-file-release-packs.html"><strong>Multi-board systems, harnesses, and release packs</strong></a> — <code>opencircuit_system: v1</code>, ASTM B258 IR drop &amp; ampacity (<code>SYS-501..504</code>), AP214 STEP, and 47-file <code>.release.zip</code>.</li>
           <li><a href="./blog/debugging-emi-ground-bounce-and-thermal-hotspots-before-fab.html"><strong>Debugging EMI, ground bounce, and thermal hotspots</strong></a> — Movable spatial noise probes, Thermal render mode, PVT corners, and Monte Carlo Cpk.</li>
+          <li><a href="./blog/ai-assisted-pcb-workflow-with-claude-code-and-cursor.html"><strong>AI-assisted PCB design with Claude Code and Cursor</strong></a> — 26 MCP tools, Hardware TDD assertions, and Staged Agent Review with side-by-side visual diffs.</li>
+          <li><a href="./blog/bench-bring-up-ibom-testpoints-and-print-packs.html"><strong>Bench bring-up: testpoints, iBOM, and print packs</strong></a> — ENIG <code>testpoints[]</code>, inline <code>DNP</code> variants, 3-page PDF Print Packs, offline iBOM, and FMEA fault isolation.</li>
+          <li><a href="./blog/multi-board-systems-cable-harnesses-and-47-file-release-packs.html"><strong>Multi-board systems, harnesses, and release packs</strong></a> — <code>opencircuit_system: v1</code>, ASTM B258 IR drop &amp; ampacity (<code>SYS-501..504</code>), AP214 STEP, and 47-file <code>.release.zip</code>.</li>
           <li><a href="./blog/round-tripping-kicad-8-and-9-boards-with-opencircuit.html"><strong>Round-tripping KiCad 8 and 9 boards</strong></a> — Bidirectional <code>.kicad_sch</code> / <code>.kicad_pcb</code> import, oval drills, and structural ECO diffs.</li>
           <li><a href="./blog/hardware-ci-mna-drc-copper-audits-and-eco-diffs.html"><strong>Hardware CI: MNA, DRC, copper audits, and ECO diffs</strong></a> — Running deterministic hardware gates in Git and PR summaries.</li>
         </ul>

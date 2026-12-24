@@ -1,0 +1,211 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Blank Slate to First PCB Fab Pack Tutorial | OpenCircuit</title>
+  <meta name="description" content="Complete beginner user journey: start a blank project in OpenCircuit Studio, place measured parts, draw wires with bends, probe live signals, inject noise, and export audited Gerbers." />
+  <meta name="keywords" content="first PCB tutorial, beginner PCB design browser, blank slate to Gerber, OpenCircuit Studio tutorial, interactive PCB wiring, spatial noise probe, offline iBOM" />
+  <meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1" />
+  <meta name="theme-color" content="#060607" />
+  <link rel="canonical" href="https://opencircuit.beneb.systems/blog/from-blank-slate-to-first-factory-gerber-pack" />
+  <link rel="manifest" href="/manifest.webmanifest" />
+  <link rel="alternate" type="application/rss+xml" title="OpenCircuit Engineering Blog" href="/rss.xml" />
+  <meta property="og:type" content="article" />
+  <meta property="og:site_name" content="OpenCircuit" />
+  <meta property="og:title" content="Blank Slate to First PCB Fab Pack Tutorial | OpenCircuit" />
+  <meta property="og:description" content="Complete beginner user journey: start a blank project in OpenCircuit Studio, place measured parts, draw wires with bends, probe live signals, inject noise, and export audited Gerbers." />
+  <meta property="og:url" content="https://opencircuit.beneb.systems/blog/from-blank-slate-to-first-factory-gerber-pack" />
+  <meta property="og:image" content="https://opencircuit.beneb.systems/og/cover-blank-slate-to-fab.webp" />
+  <meta property="og:image:alt" content="Compact matte-black prototype PCB with glowing indicator LED, 0603 resistors, tactile switch, and 45-degree bare copper traces" />
+  <meta name="twitter:image" content="https://opencircuit.beneb.systems/og/cover-blank-slate-to-fab.webp" />
+  <meta property="article:published_time" content="2026-12-24" />
+  <meta property="article:section" content="Guide" />
+  <meta name="twitter:card" content="summary_large_image" />
+  <meta name="twitter:title" content="Blank Slate to First PCB Fab Pack Tutorial | OpenCircuit" />
+  <meta name="twitter:description" content="Complete beginner user journey: start a blank project in OpenCircuit Studio, place measured parts, draw wires with bends, probe live signals, inject noise, and export audited Gerbers." />
+  <link rel="icon" type="image/svg+xml" href="../assets/brand/opencircuit-mark.svg" />
+  <link rel="preload" href="../design/fonts/hubot-sans.woff2" as="font" type="font/woff2" crossorigin />
+  <link rel="stylesheet" href="../site/site.css" />
+  <link rel="stylesheet" href="../site/pages.css" />
+  <link rel="stylesheet" href="../site/blog.css" />
+  <link rel="stylesheet" href="../site/mdx.css" />
+  <script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","headline":"From a blank slate to your first factory Gerber pack.","description":"Complete beginner user journey: start a blank project in OpenCircuit Studio, place measured parts, draw wires with bends, probe live signals, inject noise, and export audited Gerbers.","datePublished":"2026-12-24","dateModified":"2026-12-24","keywords":"first PCB tutorial, beginner PCB design browser, blank slate to Gerber, OpenCircuit Studio tutorial, interactive PCB wiring, spatial noise probe, offline iBOM","mainEntityOfPage":"https://opencircuit.beneb.systems/blog/from-blank-slate-to-first-factory-gerber-pack","image":"https://opencircuit.beneb.systems/og/cover-blank-slate-to-fab.webp","author":{"@type":"Organization","name":"OpenCircuit"},"publisher":{"@type":"Organization","name":"OpenCircuit","url":"https://opencircuit.beneb.systems"}}</script>
+  <script type="application/ld+json">{"@context":"https://schema.org","@type":"BreadcrumbList","itemListElement":[{"@type":"ListItem","position":1,"name":"Home","item":"https://opencircuit.beneb.systems/"},{"@type":"ListItem","position":2,"name":"Blog","item":"https://opencircuit.beneb.systems/blog"},{"@type":"ListItem","position":3,"name":"From a blank slate to your first factory Gerber pack.","item":"https://opencircuit.beneb.systems/blog/from-blank-slate-to-first-factory-gerber-pack"}]}</script>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
+  <symbol id="mark" viewBox="3 4 60 56"><path fill="currentColor" d="M58 24.5V21.2L42.8 6H21.2L6 21.2v21.6L21.2 58h21.6L58 42.8v-3.3h-8L39.5 50h-15L14 39.5v-15L24.5 14h15L50 24.5z"/><circle class="dot" fill="currentColor" cx="54" cy="32" r="5.6"/><path class="bar" fill="currentColor" d="M50 24h8v16h-8z"/></symbol>
+</defs></svg>
+<header class="menubar" id="top"><i class="mb-plate"></i><div class="mb-run" aria-hidden="true"><i></i><b></b></div>
+  <div class="mb-in">
+    <a class="brand" href="../landing.html" aria-label="OpenCircuit home"><svg class="mark" viewBox="3 4 60 56" aria-hidden="true"><path fill="currentColor" d="M58 24.5V21.2L42.8 6H21.2L6 21.2v21.6L21.2 58h21.6L58 42.8v-3.3h-8L39.5 50h-15L14 39.5v-15L24.5 14h15L50 24.5z"/><circle class="dot" fill="currentColor" cx="54" cy="32" r="5.6"/><path class="bar" fill="currentColor" d="M50 24h8v16h-8z"/></svg><span>opencircuit</span></a>
+    <nav aria-label="Main"><ul>
+      <li><a href="../studio.html" data-panel="studio"><span class="mb-word">Studio</span><svg class="mb-i mb-turn" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 6l4 4 4-4"/></svg></a></li><li><a href="../spec.html" data-panel="spec"><span class="mb-word">Spec</span><svg class="mb-i mb-turn" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 6l4 4 4-4"/></svg></a></li><li><a href="../components.html"><span class="mb-word">Parts</span></a></li><li><a href="../mcp.html"><span class="mb-word">Agents</span></a></li><li><a href="../docs.html" data-panel="docs"><span class="mb-word">Docs</span><svg class="mb-i mb-turn" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 6l4 4 4-4"/></svg></a></li><li><a href="../blog.html" aria-current="page"><span class="mb-word">Blog</span></a></li><li><a class="mb-away" href="https://github.com/castlemilk/opencircuit"><span class="mb-word">GitHub</span><svg class="mb-i" viewBox="0 0 16 16" aria-hidden="true"><path d="M4.5 11.5l7-7M6 4.5h5.5V10"/></svg></a></li>
+    </ul></nav>
+    <a class="mb-go" href="../index.html"><span>Open <span class="mb-long">the </span>studio</span><svg class="mb-i" viewBox="0 0 16 16" aria-hidden="true"><path d="M4.5 11.5l7-7M6 4.5h5.5V10"/></svg></a>
+    <button class="mb-toggle" type="button" aria-label="Menu" aria-expanded="false"><i></i></button>
+  </div>
+</header>
+<main class="blog-main">
+  <div class="wrap">
+    <nav class="post-crumb" aria-label="Breadcrumb">
+      <a href="../landing.html">Home</a><span>/</span><a href="../blog.html">Blog</a><span>/</span><span>Guide</span>
+    </nav>
+    <header class="post-head">
+      <div class="blog-meta"><span class="blog-cat">Guide</span><time datetime="2026-12-24">2026-12-24</time><span>7 min read</span></div>
+      <h1>From a blank slate to your first factory Gerber pack.</h1>
+      <p class="lead">Complete beginner user journey: start a blank project in OpenCircuit Studio, place measured parts, draw wires with bends, probe live signals, inject noise, and export audited Gerbers.</p>
+      <figure class="post-hero-media">
+        <img src="../site/blog-media/cover-blank-slate-to-fab.webp" alt="Compact matte-black prototype PCB with glowing indicator LED, 0603 resistors, tactile switch, and 45-degree bare copper traces" width="1280" height="720" loading="eager" decoding="async" />
+        <figcaption class="post-hero-caption"><span>Every step from an empty project to audited factory Gerbers and an offline workbench parts checklist.</span><span>OpenCircuit Studio Visual</span></figcaption>
+      </figure>
+    </header>
+
+    <details class="oc-mobile-toc">
+      <summary>On this page (1 sections)</summary>
+      <nav aria-label="Mobile table of contents">
+        <a href="#try-editing-a-starter-board-live-right-now">Try editing a starter board live right now.</a>
+      </nav>
+    </details>
+
+    <div class="post-shell">
+      <article class="post-body">
+        <aside class="mdx-brief" aria-label="Practical guide brief">
+      <div class="mdx-kicker">Practical guide</div>
+      <div class="mdx-brief-body"><p>Walk through the complete end-to-end hardware loop in OpenCircuit Studio: create a project from scratch, pick real measured parts, wire pins with custom bends, watch current and scope cursors move live, test noise sensitivity, and export a copper-audited fabrication pack.</p></div>
+      <div class="mdx-brief-meta">
+        <span><strong>Written for</strong>First-time OpenCircuit users, makers, and firmware engineers designing their first board</span>
+        <div class="mdx-prereqs"><strong>Covers</strong><span class="mdx-pill">Any modern browser (WebGPU or WebGL2) or OpenCircuit Desktop v0.11.0</span></div>
+      </div>
+    </aside>
+        <p>You do not need to memorize YAML syntax to start designing in OpenCircuit. Every click, drag, wire bend, pour tweak, and BOM edit in Browser Studio writes clean, version-controlled <code>.oc.yaml</code> underneath—so you can work visually and still commit plain text to Git.</p>
+        <section class="mdx-steps" aria-label="The 7-step blank-slate hardware journey">
+      <div class="mdx-steps-title">The 7-step blank-slate hardware journey</div>
+      <ol><li>
+        <span class="mdx-step-num" aria-hidden="true">01</span>
+        <div class="mdx-step-body">
+          <h4>Start a new project &amp; blank board</h4>
+          <p>Open <strong>Project → + New</strong> in the left rail (or launch <code>/studio</code> and pick a blank board). Choose a 2-layer FR4 PCB (<code>50 × 36 mm</code>) or switch substrates (<code>breadboard</code>, <code>perfboard</code>, <code>flex_fpc</code>) at any time.</p>
+        </div>
+      </li>
+<li>
+        <span class="mdx-step-num" aria-hidden="true">02</span>
+        <div class="mdx-step-body">
+          <h4>Pick real measured parts from the 100-part catalog</h4>
+          <p>Press <strong><code>B</code></strong> to open the Parts Catalog. Add a <code>5 V</code> supply (<code>USB4105-GF-A</code> or <code>voltage_source</code>), a tactile switch (<code>B3F-1000</code>), a <code>330 Ω</code> 0603 resistor (<code>RC0603FR-07100RL</code>), and an indicator LED (<code>OSRAM-LS-T67K</code>). Every part lands with real KiCad 7 pad geometry and datasheet ratings.</p>
+        </div>
+      </li>
+<li>
+        <span class="mdx-step-num" aria-hidden="true">03</span>
+        <div class="mdx-step-body">
+          <h4>Arrange parts and draw wires with bends</h4>
+          <p>Switch to <strong>Both</strong> (<code>3D + 2D Split</code>) or <strong>2D</strong> view. Drag parts into a clean left-to-right signal flow (<code>M</code> or direct drag). Click any pin pad to start wiring, type a custom net name (<code>LED_ANODE</code>) in the wire bar, click empty grid space to drop bends (<code>Backspace</code> undoes a bend), and click the destination pin to finish.</p>
+        </div>
+      </li>
+<li>
+        <span class="mdx-step-num" aria-hidden="true">04</span>
+        <div class="mdx-step-body">
+          <h4>Pick up and reshape copper traces</h4>
+          <p>Click any routed trace in 2D to pick it up. Drag its glowing vertex handles to reshape copper around a mounting hole, switch its layer (<code>Top</code> / <code>Inner 1</code> / <code>Inner 2</code> / <code>Bottom</code>), lock its copper (<code>Lock</code>), or press <code>Backspace</code> to rip it up.</p>
+        </div>
+      </li>
+<li>
+        <span class="mdx-step-num" aria-hidden="true">05</span>
+        <div class="mdx-step-body">
+          <h4>Simulate live &amp; measure with dual scope cursors</h4>
+          <p>Press <strong><code>S</code></strong> to open the oscilloscope and click your switch in the floating bench bar (or click <code>LED1</code> to inspect it). Toggle <strong>Cursors (<code>T1</code> / <code>T2</code>)</strong> to measure exact rise time (<code>Δt</code>), frequency (<code>f</code>), and voltage swing (<code>ΔV</code>), or edit the resistor value right inside the <strong>Parts list</strong> (<code>330</code> → <code>1k</code>) and watch LED current drop immediately.</p>
+        </div>
+      </li>
+<li>
+        <span class="mdx-step-num" aria-hidden="true">06</span>
+        <div class="mdx-step-body">
+          <h4>Drop a spatial noise probe &amp; tune your ground pour</h4>
+          <p>Press <strong><code>N</code></strong> and click near your high-impedance node to place an <code>emi_ripple</code> or <code>thermal_hotspot</code> probe; drag it closer and further to see distance-weighted coupling on the scope. Then open <strong>Copper pour gap &amp; spokes</strong> to add a <code>GND</code> pour with <code>0.30 mm</code> clearance and <strong>Thermal spokes</strong> enabled.</p>
+        </div>
+      </li>
+<li>
+        <span class="mdx-step-num" aria-hidden="true">07</span>
+        <div class="mdx-step-body">
+          <h4>Verify rules, inspect Gerbers &amp; export</h4>
+          <p>Open the <strong>Check</strong> tab to confirm zero DRC/ERC errors, click <strong>Look at the Gerbers first</strong> to visually inspect each copper, mask, silk, outline, and drill layer, then click <strong>Save the fabrication pack</strong> (<code>.zip</code>) and <strong>Interactive parts list</strong> (<code>.html</code> offline iBOM) for your workbench.</p>
+        </div>
+      </li></ol>
+    </section>
+        <aside class="mdx-callout" data-type="tip">
+      <div class="mdx-callout-head">
+        <svg viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M5 12h6M6 14h4M8 2L12 6v3l-2 2H6L4 9V6z" stroke="currentColor" stroke-width="1.5"/></svg>
+        <span class="mdx-callout-tag">Practice</span>
+        <span>· Drag and drop existing files anytime</span>
+      </div>
+      <div class="mdx-callout-body"><p>Already have a <code>.oc.yaml</code>, KiCad <code>.kicad_pcb</code> / <code>.kicad_sch</code>, Altium ASCII <code>.PcbDoc</code>, or SPICE <code>.SUBCKT</code>? Drop it straight onto the Studio or Desktop window to open, simulate, and diff it immediately.</p></div>
+    </aside>
+        <h2 id="try-editing-a-starter-board-live-right-now" data-plain="Try editing a starter board live right now.">Try editing a starter board live right now.</h2>
+        <section class="mdx-live-bench" aria-label="Change R1 or move a part and watch live validation">
+      <div class="mdx-kicker">Change R1 or move a part and watch live validation</div>
+      <div class="mdx-bench-host" data-bench-from="lamp"><p class="lead">Loading live opencircuit-spec-wasm engine…</p></div>
+    </section>
+        <aside class="mdx-takeaways" aria-label="Key takeaways">
+      <h2>Key takeaways.</h2>
+      <ul><li>Every visual edit in Studio stays 100% synced with plain-text <code>.oc.yaml</code>, 3D WebGPU copper, 2D schematic, and live MNA simulation.</li>
+<li>You can place wire bends, name nets, reshape picked traces, tune pour gap/spokes, and edit BOM values without leaving the canvas.</li>
+<li>Always inspect the generated layers in <strong>Look at the Gerbers first</strong> and verify <code>audit_copper</code> reports zero shorts before ordering copper.</li></ul>
+    </aside>
+        <aside class="mdx-studio-cta">
+      <div class="mdx-studio-cta-copy"><b>Build your first board now.</b><span>Open Browser Studio with zero installation—or download the native macOS, Linux, or Windows app.</span></div>
+      <a class="btn small" href="../index.html">Open Studio</a>
+    </aside>
+      </article>
+      <aside class="post-toc" aria-label="On this page">
+        <div class="post-toc-title">On this page</div>
+        <ul>
+          <li><a href="#try-editing-a-starter-board-live-right-now">Try editing a starter board live right now.</a></li>
+        </ul>
+        <div class="post-toc-cta">
+          <a class="btn small" href="../index.html">Open the studio</a>
+          <a class="btn small quiet" href="../studio.html">Download v0.11.0</a>
+        </div>
+      </aside>
+    </div>
+
+    <section class="post-related" aria-label="Keep reading">
+      <h2>Keep reading.</h2>
+      <div class="post-related-grid">
+        <a class="blog-card" href="./design-a-4-layer-esp32-sensor-board-in-10-minutes.html">
+          <div class="blog-card-media"><img src="../site/blog-media/cover-esp32-sensor-board.webp" alt="Compact matte-black 4-layer ESP32-C3 and BME280 USB-C sensor PCB on dark obsidian bench" width="1280" height="720" loading="lazy" decoding="async" /></div>
+          <div class="blog-meta"><span class="blog-cat">Guide</span><span>6 min read</span></div>
+          <h2>Designing a 4-layer ESP32 sensor board in 10 minutes.</h2>
+          <p>Step-by-step tutorial: author an ESP32-C3 + BME280 4-layer board in opencircuit: v1 with RF antenna keepouts, Hardware TDD assertions, maze routing, and audited Gerber export.</p>
+          <div class="blog-card-foot"><span>Read article</span><span>→</span></div>
+        </a>
+        <a class="blog-card" href="./bench-bring-up-ibom-testpoints-and-print-packs.html">
+          <div class="blog-card-media"><img src="../site/blog-media/cover-bench-bringup-ibom.webp" alt="Overhead dark studio macro of matte-black assembled PCB with gleaming ENIG gold testpoints and precision matte-black test probe needles" width="1280" height="720" loading="lazy" decoding="async" /></div>
+          <div class="blog-meta"><span class="blog-cat">Guide</span><span>6 min read</span></div>
+          <h2>Bench bring-up: testpoints, iBOM, and print packs.</h2>
+          <p>Hardware bring-up user journey: add ENIG DFT testpoints, manage DNP SKU variants inline, print 3-page ISO-32000 PDF packets, and solder faster with offline Interactive HTML BOMs.</p>
+          <div class="blog-card-foot"><span>Read article</span><span>→</span></div>
+        </a>
+      </div>
+    </section>
+  </div>
+</main>
+<footer class="foot">
+  <div class="scene" aria-hidden="true"><canvas></canvas></div>
+  <div class="wrap">
+    <div><p class="big say">Close the circuit.</p><p>Free, open source and yours to change, under the MIT licence.</p><a class="btn" id="closer" href="../index.html">Open the studio</a></div>
+    <div class="cols">
+      <div><h3>Make</h3><ul><li><a href="../index.html">Browser studio</a></li><li><a href="../studio.html">Desktop app</a></li><li><a href="../components.html">Parts library</a></li></ul></div>
+      <div><h3>Connect</h3><ul><li><a href="../mcp.html">Agent tools</a></li><li><a href="../docs.html#sdks-gateway">Libraries</a></li><li><a href="../docs.html">REST and gRPC</a></li></ul></div>
+      <div><h3>Read</h3><ul><li><a href="../docs.html">Docs</a></li><li><a href="../spec.html">Spec</a></li><li><a href="../blog.html">Blog</a></li><li><a href="https://github.com/castlemilk/opencircuit/blob/main/CHANGELOG.md">Changelog</a></li></ul></div>
+      <div><h3>Take part</h3><ul><li><a href="https://github.com/castlemilk/opencircuit">GitHub</a></li><li><a href="https://github.com/castlemilk/opencircuit/issues">Issues</a></li><li><a href="https://github.com/castlemilk/opencircuit/tree/main/docs/backlog">Backlog</a></li></ul></div>
+    </div>
+    <p class="fine"><span>MIT licence</span><span>v0.11.0</span><span>Set in Hubot Sans and Martian Mono</span></p>
+  </div>
+  <div class="room"></div>
+</footer>
+<script src="../site/mdx.js" defer></script>
+<script src="../site/article-scroll.js" defer></script>
+<script type="module" src="../site/mdx-bench.js"></script>
+<script type="module" src="../site/chrome.js"></script>
+</body>
+</html>

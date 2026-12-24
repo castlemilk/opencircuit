@@ -1,0 +1,253 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>USB-C Power &amp; Buck-Boost PCB Layout Guide | OpenCircuit</title>
+  <meta name="description" content="Hands-on power-entry journey: wire USB4105-GF-A with 5.1k CC resistors and Excellon G85 shield slots into a TPS63020DSJR buck-boost, and verify thermal and copper clearances." />
+  <meta name="keywords" content="USB-C PCB footprint G85 slots, 5.1k CC1 CC2 resistors, TPS63020DSJR VSON-14 layout, buck-boost PCB thermal pad, Excellon routed slots, OpenCircuit power guide" />
+  <meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1" />
+  <meta name="theme-color" content="#060607" />
+  <link rel="canonical" href="https://opencircuit.beneb.systems/blog/usb-c-power-and-buck-boost-regulator-guide" />
+  <link rel="manifest" href="/manifest.webmanifest" />
+  <link rel="alternate" type="application/rss+xml" title="OpenCircuit Engineering Blog" href="/rss.xml" />
+  <meta property="og:type" content="article" />
+  <meta property="og:site_name" content="OpenCircuit" />
+  <meta property="og:title" content="USB-C Power &amp; Buck-Boost PCB Layout Guide | OpenCircuit" />
+  <meta property="og:description" content="Hands-on power-entry journey: wire USB4105-GF-A with 5.1k CC resistors and Excellon G85 shield slots into a TPS63020DSJR buck-boost, and verify thermal and copper clearances." />
+  <meta property="og:url" content="https://opencircuit.beneb.systems/blog/usb-c-power-and-buck-boost-regulator-guide" />
+  <meta property="og:image" content="https://opencircuit.beneb.systems/og/cover-usbc-power-stage.webp" />
+  <meta property="og:image:alt" content="Matte-black 4-layer power PCB corner with USB-C receptacle in four gold-plated oblong shield slots, 0603 resistors, VSON-14 regulator, and power inductor" />
+  <meta name="twitter:image" content="https://opencircuit.beneb.systems/og/cover-usbc-power-stage.webp" />
+  <meta property="article:published_time" content="2026-12-24" />
+  <meta property="article:section" content="Fabrication" />
+  <meta name="twitter:card" content="summary_large_image" />
+  <meta name="twitter:title" content="USB-C Power &amp; Buck-Boost PCB Layout Guide | OpenCircuit" />
+  <meta name="twitter:description" content="Hands-on power-entry journey: wire USB4105-GF-A with 5.1k CC resistors and Excellon G85 shield slots into a TPS63020DSJR buck-boost, and verify thermal and copper clearances." />
+  <link rel="icon" type="image/svg+xml" href="../assets/brand/opencircuit-mark.svg" />
+  <link rel="preload" href="../design/fonts/hubot-sans.woff2" as="font" type="font/woff2" crossorigin />
+  <link rel="stylesheet" href="../site/site.css" />
+  <link rel="stylesheet" href="../site/pages.css" />
+  <link rel="stylesheet" href="../site/blog.css" />
+  <link rel="stylesheet" href="../site/mdx.css" />
+  <script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","headline":"USB-C 5V power and buck-boost layout with G85 slots.","description":"Hands-on power-entry journey: wire USB4105-GF-A with 5.1k CC resistors and Excellon G85 shield slots into a TPS63020DSJR buck-boost, and verify thermal and copper clearances.","datePublished":"2026-12-24","dateModified":"2026-12-24","keywords":"USB-C PCB footprint G85 slots, 5.1k CC1 CC2 resistors, TPS63020DSJR VSON-14 layout, buck-boost PCB thermal pad, Excellon routed slots, OpenCircuit power guide","mainEntityOfPage":"https://opencircuit.beneb.systems/blog/usb-c-power-and-buck-boost-regulator-guide","image":"https://opencircuit.beneb.systems/og/cover-usbc-power-stage.webp","author":{"@type":"Organization","name":"OpenCircuit"},"publisher":{"@type":"Organization","name":"OpenCircuit","url":"https://opencircuit.beneb.systems"}}</script>
+  <script type="application/ld+json">{"@context":"https://schema.org","@type":"BreadcrumbList","itemListElement":[{"@type":"ListItem","position":1,"name":"Home","item":"https://opencircuit.beneb.systems/"},{"@type":"ListItem","position":2,"name":"Blog","item":"https://opencircuit.beneb.systems/blog"},{"@type":"ListItem","position":3,"name":"USB-C 5V power and buck-boost layout with G85 slots.","item":"https://opencircuit.beneb.systems/blog/usb-c-power-and-buck-boost-regulator-guide"}]}</script>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
+  <symbol id="mark" viewBox="3 4 60 56"><path fill="currentColor" d="M58 24.5V21.2L42.8 6H21.2L6 21.2v21.6L21.2 58h21.6L58 42.8v-3.3h-8L39.5 50h-15L14 39.5v-15L24.5 14h15L50 24.5z"/><circle class="dot" fill="currentColor" cx="54" cy="32" r="5.6"/><path class="bar" fill="currentColor" d="M50 24h8v16h-8z"/></symbol>
+</defs></svg>
+<header class="menubar" id="top"><i class="mb-plate"></i><div class="mb-run" aria-hidden="true"><i></i><b></b></div>
+  <div class="mb-in">
+    <a class="brand" href="../landing.html" aria-label="OpenCircuit home"><svg class="mark" viewBox="3 4 60 56" aria-hidden="true"><path fill="currentColor" d="M58 24.5V21.2L42.8 6H21.2L6 21.2v21.6L21.2 58h21.6L58 42.8v-3.3h-8L39.5 50h-15L14 39.5v-15L24.5 14h15L50 24.5z"/><circle class="dot" fill="currentColor" cx="54" cy="32" r="5.6"/><path class="bar" fill="currentColor" d="M50 24h8v16h-8z"/></svg><span>opencircuit</span></a>
+    <nav aria-label="Main"><ul>
+      <li><a href="../studio.html" data-panel="studio"><span class="mb-word">Studio</span><svg class="mb-i mb-turn" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 6l4 4 4-4"/></svg></a></li><li><a href="../spec.html" data-panel="spec"><span class="mb-word">Spec</span><svg class="mb-i mb-turn" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 6l4 4 4-4"/></svg></a></li><li><a href="../components.html"><span class="mb-word">Parts</span></a></li><li><a href="../mcp.html"><span class="mb-word">Agents</span></a></li><li><a href="../docs.html" data-panel="docs"><span class="mb-word">Docs</span><svg class="mb-i mb-turn" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 6l4 4 4-4"/></svg></a></li><li><a href="../blog.html" aria-current="page"><span class="mb-word">Blog</span></a></li><li><a class="mb-away" href="https://github.com/castlemilk/opencircuit"><span class="mb-word">GitHub</span><svg class="mb-i" viewBox="0 0 16 16" aria-hidden="true"><path d="M4.5 11.5l7-7M6 4.5h5.5V10"/></svg></a></li>
+    </ul></nav>
+    <a class="mb-go" href="../index.html"><span>Open <span class="mb-long">the </span>studio</span><svg class="mb-i" viewBox="0 0 16 16" aria-hidden="true"><path d="M4.5 11.5l7-7M6 4.5h5.5V10"/></svg></a>
+    <button class="mb-toggle" type="button" aria-label="Menu" aria-expanded="false"><i></i></button>
+  </div>
+</header>
+<main class="blog-main">
+  <div class="wrap">
+    <nav class="post-crumb" aria-label="Breadcrumb">
+      <a href="../landing.html">Home</a><span>/</span><a href="../blog.html">Blog</a><span>/</span><span>Fabrication</span>
+    </nav>
+    <header class="post-head">
+      <div class="blog-meta"><span class="blog-cat">Fabrication</span><time datetime="2026-12-24">2026-12-24</time><span>6 min read</span></div>
+      <h1>USB-C 5V power and buck-boost layout with G85 slots.</h1>
+      <p class="lead">Hands-on power-entry journey: wire USB4105-GF-A with 5.1k CC resistors and Excellon G85 shield slots into a TPS63020DSJR buck-boost, and verify thermal and copper clearances.</p>
+      <figure class="post-hero-media">
+        <img src="../site/blog-media/cover-usbc-power-stage.webp" alt="Matte-black 4-layer power PCB corner with USB-C receptacle in four gold-plated oblong shield slots, 0603 resistors, VSON-14 regulator, and power inductor" width="1280" height="720" loading="eager" decoding="async" />
+        <figcaption class="post-hero-caption"><span>USB-C power entry with 5.1 kΩ CC pull-downs, plated G85 shield slots, and a VSON-14 buck-boost regulator.</span><span>OpenCircuit Studio Visual</span></figcaption>
+      </figure>
+    </header>
+
+    <details class="oc-mobile-toc">
+      <summary>On this page (3 sections)</summary>
+      <nav aria-label="Mobile table of contents">
+        <a href="#step-1-never-share-one-5-1-k-resistor-across-cc1-and-cc2">Step 1: Never share one 5.1 kΩ resistor across CC1 and CC2.</a>
+        <a href="#step-2-check-excellon-g85-slots-before-fab">Step 2: Check Excellon G85 slots before fab.</a>
+        <a href="#step-3-keep-the-tps63020-hot-loop-tight-and-cool">Step 3: Keep the TPS63020 hot loop tight and cool.</a>
+      </nav>
+    </details>
+
+    <div class="post-shell">
+      <article class="post-body">
+        <aside class="mdx-brief" aria-label="Practical guide brief">
+      <div class="mdx-kicker">Practical guide</div>
+      <div class="mdx-brief-body"><p>Power entry is where most prototype boards fail on the first spin: missing <code>5.1 kΩ</code> CC pull-downs leave USB-C chargers dark, unslotted shield holes won't fit the receptacle tabs, and long switching loops radiate noise. Here is the complete USB-C → <code>3.3 V</code> buck-boost journey in OpenCircuit <code>v0.11.0</code>.</p></div>
+      <div class="mdx-brief-meta">
+        <span><strong>Written for</strong>Hardware engineers designing USB-C powered embedded boards</span>
+        <div class="mdx-prereqs"><strong>Covers</strong><span class="mdx-pill">OpenCircuit v0.11.0 CLI or Browser Studio</span></div>
+      </div>
+    </aside>
+        <dl class="mdx-stats"><div class="mdx-stat">
+        <dt>USB-C connector</dt>
+        <dd class="mdx-stat-val">USB4105<i>16-pin</i></dd>
+        <dd class="mdx-stat-ctx">4 plated G85 shield slots</dd>
+      </div>
+<div class="mdx-stat">
+        <dt>CC pull-downs</dt>
+        <dd class="mdx-stat-val">5.1 kΩ<i>×2</i></dd>
+        <dd class="mdx-stat-ctx">Separate CC1 &amp; CC2 to GND</dd>
+      </div>
+<div class="mdx-stat">
+        <dt>Regulator</dt>
+        <dd class="mdx-stat-val">TPS63020<i>VSON-14</i></dd>
+        <dd class="mdx-stat-ctx">1.8–5.5 V → 3.3 V · 4 A</dd>
+      </div>
+<div class="mdx-stat">
+        <dt>Drill command</dt>
+        <dd class="mdx-stat-val">G85<i>Excellon</i></dd>
+        <dd class="mdx-stat-ctx">Verified by audit_copper</dd>
+      </div></dl>
+        <h2 id="step-1-never-share-one-5-1-k-resistor-across-cc1-and-cc2" data-plain="Step 1: Never share one 5.1 kΩ resistor across CC1 and CC2.">Step 1: Never share one <code>5.1 kΩ</code> resistor across <code>CC1</code> and <code>CC2</code>.</h2>
+        <p>A USB-C power sink requires <strong>two independent <code>5.1 kΩ</code> (1%) resistors</strong>—one from <code>CC1</code> to <code>GND</code> and one from <code>CC2</code> to <code>GND</code>. Sharing a single resistor breaks electronically marked (<code>eMarker</code>) USB-C cables.</p>
+        <p>In OpenCircuit <code>v0.11.0</code>, <code>usb4105_5v</code> ships the complete measured GCT <code>USB4105-GF-A</code> land pattern—including all 12 signal/power SMD fingers (<code>VBUS</code>, <code>GND</code>, <code>CC1</code>, <code>CC2</code>, <code>DP1/2</code>, <code>DN1/2</code>, <code>SBU1/2</code>) and all four plated oblong shield slots (<code>S1..S4</code>).</p>
+        <div class="mdx-codetabs" data-group="14">
+      <div class="mdx-codetabs-bar">
+        <div class="mdx-codetabs-list" role="tablist">
+          <button type="button" class="mdx-codetab-btn" role="tab" data-tab="0" aria-selected="true">usbc_power.oc.yaml</button><button type="button" class="mdx-codetab-btn" role="tab" data-tab="1" aria-selected="false">Verify G85 Slots &amp; Copper</button>
+        </div>
+        <button type="button" class="mdx-copy-btn" style="position:static">Copy</button>
+      </div>
+      <div class="mdx-codetab-panel" role="tabpanel" data-tab="0"><pre><code class="language-yaml">```yaml
+opencircuit: v1
+id: usbc_buckboost_3v3
+name: USB-C 5V to 3.3V Buck-Boost Power Stage
+
+board:
+  width_mm: 52
+  height_mm: 36
+  layers: 4
+  zones:
+    - id: Z_GND
+      net: GND
+      layer: inner1
+      clearance_mm: 0.25
+      thermal_spokes: true
+      outline: [[-23, -15], [23, -15], [23, 15], [-23, 15]]
+
+components:
+  J1:  { catalog: usb4105_5v, position: [-18, 0] }
+  R_CC1: { type: resistor, value: 5.1k, footprint: smd0603, position: [-10, -6] }
+  R_CC2: { type: resistor, value: 5.1k, footprint: smd0603, position: [-10,  6] }
+  U1:  { catalog: tps63020, position: [4, 0] }
+  L1:  { catalog: we_lhmi_10u, position: [4, 9] }
+  CIN: { catalog: cl21a106k, position: [-3, -6] }
+  COUT:{ catalog: cl21a106k, position: [14, -5] }
+
+nets:
+  VBUS: [J1.VBUS, CIN.+, U1.VIN, U1.VINA, U1.EN]
+  CC1:  [J1.CC1, R_CC1.1]
+  CC2:  [J1.CC2, R_CC2.1]
+  SW1:  [U1.L1, L1.1]
+  SW2:  [U1.L2, L1.2]
+  3V3:  [U1.VOUT, COUT.+]
+  GND:  [J1.GND, J1.SHIELD, R_CC1.2, R_CC2.2, CIN.-, COUT.-, U1.GND]
+```</code></pre></div><div class="mdx-codetab-panel" role="tabpanel" data-tab="1" hidden><pre><code class="language-bash">```bash
+# Verify DRC, ERC, and copper clearances
+opencircuit-engine verify usbc_power.oc.yaml --strict
+
+# Export CAM pack and inspect the Excellon G85 routed slots
+opencircuit-engine export usbc_power.oc.yaml --format cam --out ./fab/
+grep G85 ./fab/*.drl
+```</code></pre></div>
+    </div>
+        <h2 id="step-2-check-excellon-g85-slots-before-fab" data-plain="Step 2: Check Excellon G85 slots before fab.">Step 2: Check Excellon <code>G85</code> slots before fab.</h2>
+        <p>Round drills cannot seat rectangular USB-C shield legs cleanly—either the hole is too small and the connector won't insert, or it is oversized and breaks annular rings. <code>opencircuit-core::cam</code> emits native Excellon <strong><code>G85</code></strong> slot strokes (<code>X..Y..G85X..Y..</code>) for every oblong pad (<code>slot_mm</code>) and verifies readback in <code>audit_copper</code> so the fab's router mills exact plated slots.</p>
+        <h2 id="step-3-keep-the-tps63020-hot-loop-tight-and-cool" data-plain="Step 3: Keep the TPS63020 hot loop tight and cool.">Step 3: Keep the <code>TPS63020</code> hot loop tight and cool.</h2>
+        <section class="mdx-steps" aria-label="Layout checklist for VSON-14 switching stages">
+      <div class="mdx-steps-title">Layout checklist for VSON-14 switching stages</div>
+      <ol><li>
+        <span class="mdx-step-num" aria-hidden="true">01</span>
+        <div class="mdx-step-body">
+          <h4>Hug CIN and COUT directly against VIN, VOUT, and GND</h4>
+          <p>Keep input and output ceramic capacitors within <code>3–5 mm</code> of <code>U1</code> to shrink the high-di/dt switching loop.</p>
+        </div>
+      </li>
+<li>
+        <span class="mdx-step-num" aria-hidden="true">02</span>
+        <div class="mdx-step-body">
+          <h4>Shorten SW1 / SW2 to the shielded inductor</h4>
+          <p>Place <code>L1</code> immediately beside <code>U1.L1</code> and <code>U1.L2</code>; never route sensitive I2C or ADC traces underneath the switching node.</p>
+        </div>
+      </li>
+<li>
+        <span class="mdx-step-num" aria-hidden="true">03</span>
+        <div class="mdx-step-body">
+          <h4>Use solid pour on thermal pads, spokes on 0603s</h4>
+          <p>Switch the <strong>Thermal</strong> view in Studio to inspect <code>U1</code> junction rise under full load, and verify <code>Inner 1</code> GND pour clearance (<code>0.25 mm</code>) around <code>VBUS</code> and <code>SW1/SW2</code>.</p>
+        </div>
+      </li></ol>
+    </section>
+        <section class="mdx-live-bench" aria-label="Run live rules and inspect copper in your browser">
+      <div class="mdx-kicker">Run live rules and inspect copper in your browser</div>
+      <div class="mdx-bench-host" data-bench-from="lamp"><p class="lead">Loading live opencircuit-spec-wasm engine…</p></div>
+    </section>
+        <aside class="mdx-takeaways" aria-label="Key takeaways">
+      <h2>Key takeaways.</h2>
+      <ul><li>Always use two separate <code>5.1 kΩ</code> 1% resistors on <code>CC1</code> and <code>CC2</code> for compliant USB-C 5V power negotiation.</li>
+<li>OpenCircuit <code>v0.11.0</code> ships measured <code>USB4105-GF-A</code> (<code>G85</code> routed slots) and <code>TPS63020DSJR</code> (VSON-14 + exposed thermal pad) footprints out of the box.</li>
+<li>Verify <code>grep G85 *.drl</code> and preview every layer in Studio's Gerber viewer before uploading to your PCB fab.</li></ul>
+    </aside>
+        <aside class="mdx-studio-cta">
+      <div class="mdx-studio-cta-copy"><b>Inspect USB4105 &amp; TPS63020 pads in the catalog.</b><span>Browse all 100/100 measured footprints with datasheet pin tables and tolerances.</span></div>
+      <a class="btn small" href="../components.html">Explore 100 parts</a>
+    </aside>
+      </article>
+      <aside class="post-toc" aria-label="On this page">
+        <div class="post-toc-title">On this page</div>
+        <ul>
+          <li><a href="#step-1-never-share-one-5-1-k-resistor-across-cc1-and-cc2">Step 1: Never share one 5.1 kΩ resistor across CC1 and CC2.</a></li>
+          <li><a href="#step-2-check-excellon-g85-slots-before-fab">Step 2: Check Excellon G85 slots before fab.</a></li>
+          <li><a href="#step-3-keep-the-tps63020-hot-loop-tight-and-cool">Step 3: Keep the TPS63020 hot loop tight and cool.</a></li>
+        </ul>
+        <div class="post-toc-cta">
+          <a class="btn small" href="../index.html">Open the studio</a>
+          <a class="btn small quiet" href="../studio.html">Download v0.11.0</a>
+        </div>
+      </aside>
+    </div>
+
+    <section class="post-related" aria-label="Keep reading">
+      <h2>Keep reading.</h2>
+      <div class="post-related-grid">
+        <a class="blog-card" href="./copper-pours-thermal-spokes-and-4-layer-stackup-guide.html">
+          <div class="blog-card-media"><img src="../site/blog-media/cover-copper-pours.webp" alt="Exploded isometric 4-layer matte-black PCB showing top copper traces, brass ground pour with thermal spokes, verdigris power plane, and cobalt bottom traces" width="1280" height="720" loading="lazy" decoding="async" /></div>
+          <div class="blog-meta"><span class="blog-cat">Fabrication</span><span>6 min read</span></div>
+          <h2>Copper pours, thermal spokes, and 4-layer stackups.</h2>
+          <p>Practical PCB guide to 4-layer return planes, copper pour clearance gaps, thermal relief spokes vs solid fills, and automated net-by-net copper auditing in OpenCircuit.</p>
+          <div class="blog-card-foot"><span>Read article</span><span>→</span></div>
+        </a>
+        <a class="blog-card" href="./opencircuit-v0-11-100-measured-parts-g85-slots-and-studio-parity.html">
+          <div class="blog-card-media"><img src="../site/blog-media/cover-v011-release.webp" alt="Matte-black 4-layer circuit board with bare copper pours, thermal spokes, VSON-14 footprint, and gold-plated USB-C shield slots" width="1280" height="720" loading="lazy" decoding="async" /></div>
+          <div class="blog-meta"><span class="blog-cat">Release</span><span>6 min read</span></div>
+          <h2>OpenCircuit v0.11.0: 100/100 parts, G85 slots, and Studio parity.</h2>
+          <p>OpenCircuit v0.11.0 ships 100/100 measured fab parts with Excellon G85 slots, analytical SPICE &amp; soak CI suites, and Dual-Cursor Scope, Copper Pours, and editable BOMs across Web &amp; Desktop.</p>
+          <div class="blog-card-foot"><span>Read article</span><span>→</span></div>
+        </a>
+      </div>
+    </section>
+  </div>
+</main>
+<footer class="foot">
+  <div class="scene" aria-hidden="true"><canvas></canvas></div>
+  <div class="wrap">
+    <div><p class="big say">Close the circuit.</p><p>Free, open source and yours to change, under the MIT licence.</p><a class="btn" id="closer" href="../index.html">Open the studio</a></div>
+    <div class="cols">
+      <div><h3>Make</h3><ul><li><a href="../index.html">Browser studio</a></li><li><a href="../studio.html">Desktop app</a></li><li><a href="../components.html">Parts library</a></li></ul></div>
+      <div><h3>Connect</h3><ul><li><a href="../mcp.html">Agent tools</a></li><li><a href="../docs.html#sdks-gateway">Libraries</a></li><li><a href="../docs.html">REST and gRPC</a></li></ul></div>
+      <div><h3>Read</h3><ul><li><a href="../docs.html">Docs</a></li><li><a href="../spec.html">Spec</a></li><li><a href="../blog.html">Blog</a></li><li><a href="https://github.com/castlemilk/opencircuit/blob/main/CHANGELOG.md">Changelog</a></li></ul></div>
+      <div><h3>Take part</h3><ul><li><a href="https://github.com/castlemilk/opencircuit">GitHub</a></li><li><a href="https://github.com/castlemilk/opencircuit/issues">Issues</a></li><li><a href="https://github.com/castlemilk/opencircuit/tree/main/docs/backlog">Backlog</a></li></ul></div>
+    </div>
+    <p class="fine"><span>MIT licence</span><span>v0.11.0</span><span>Set in Hubot Sans and Martian Mono</span></p>
+  </div>
+  <div class="room"></div>
+</footer>
+<script src="../site/mdx.js" defer></script>
+<script src="../site/article-scroll.js" defer></script>
+<script type="module" src="../site/mdx-bench.js"></script>
+<script type="module" src="../site/chrome.js"></script>
+</body>
+</html>

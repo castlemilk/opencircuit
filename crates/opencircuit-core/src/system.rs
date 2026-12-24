@@ -418,8 +418,23 @@ pub fn verify_compiled_system(
     boards: &[(SystemBoardNode, Circuit)],
     sim_board_thermal: Option<&HashMap<String, (f64, f64)>>,
 ) -> Result<SystemVerificationReport, String> {
+    verify_compiled_system_with_artifacts(manifest, boards, sim_board_thermal).map(|(rep, _)| rep)
+}
+
+struct CompiledBoardArtifacts {
+    copper: crate::copper::ResolvedCopper,
+    audit: crate::copper::CopperAudit,
+    snapshot: crate::canonical::CanonicalDesignSnapshot,
+}
+
+fn verify_compiled_system_with_artifacts(
+    manifest: &SystemManifest,
+    boards: &[(SystemBoardNode, Circuit)],
+    sim_board_thermal: Option<&HashMap<String, (f64, f64)>>,
+) -> Result<(SystemVerificationReport, Vec<CompiledBoardArtifacts>), String> {
     let mut compiled: HashMap<&str, &Circuit> = HashMap::with_capacity(boards.len());
     let mut board_summaries: Vec<SystemBoardSummary> = Vec::with_capacity(boards.len());
+    let mut board_artifacts: Vec<CompiledBoardArtifacts> = Vec::with_capacity(boards.len());
     let mut issues: Vec<SystemIssue> = Vec::new();
     let mut bom_acc: BTreeMap<(String, String), (String, u32, Vec<String>)> = BTreeMap::new();
 
@@ -480,6 +495,10 @@ pub fn verify_compiled_system(
             }
         }
 
+        let copper = crate::copper::resolve_pours(circuit);
+        let audit = crate::copper::audit_resolved_copper(circuit, &copper);
+        let copper_faults = audit.shorts + audit.open_nets + audit.unresolved;
+
         board_summaries.push(SystemBoardSummary {
             id: b.id.clone(),
             name: if b.name.is_empty() { circuit.name.clone() } else { b.name.clone() },
@@ -487,12 +506,14 @@ pub fn verify_compiled_system(
             component_count: circuit.components.len(),
             connector_count: circuit.connectors.len(),
             drc_errors: drc.error_count,
-            copper_faults: {
-                let audit = crate::copper::audit_copper(circuit);
-                audit.shorts + audit.open_nets + audit.unresolved
-            },
-            source_sha256: snap.source_sha256,
-            sim_semantic_sha256: snap.sim_semantic_sha256,
+            copper_faults,
+            source_sha256: snap.source_sha256.clone(),
+            sim_semantic_sha256: snap.sim_semantic_sha256.clone(),
+        });
+        board_artifacts.push(CompiledBoardArtifacts {
+            copper,
+            audit,
+            snapshot: snap,
         });
         compiled.insert(b.id.as_str(), circuit);
     }
@@ -1070,31 +1091,34 @@ pub fn verify_compiled_system(
     let assertions_ok = assertion_outcomes.iter().all(|a| a.passed);
     let passed = error_count == 0 && assertions_ok;
 
-    Ok(SystemVerificationReport {
-        schema: "opencircuit.system/v1".into(),
-        system_id: manifest.id.clone(),
-        name: manifest.name.clone(),
-        ambient_temp_c: manifest.ambient_temp_c,
-        system_sha256,
-        passed,
-        error_count,
-        warning_count,
-        board_count: board_summaries.len(),
-        interconnect_count: manifest.interconnects.len(),
-        total_wires: wire_outcomes.len(),
-        total_harness_loss_mw: (total_harness_loss_mw * 100.0).round() / 100.0,
-        worst_vdrop_mv: (worst_vdrop_mv * 100.0).round() / 100.0,
-        worst_ampacity_pct: (worst_ampacity_pct * 10.0).round() / 10.0,
-        enclosure: enclosure_summary,
-        thermal: thermal_summary,
-        boards: board_summaries,
-        wires: wire_outcomes,
-        issues,
-        assertions: assertion_outcomes,
-        bom,
-        system_bom_csv: bom_csv,
-        system_wirelist_csv: wl_csv,
-    })
+    Ok((
+        SystemVerificationReport {
+            schema: "opencircuit.system/v1".into(),
+            system_id: manifest.id.clone(),
+            name: manifest.name.clone(),
+            ambient_temp_c: manifest.ambient_temp_c,
+            system_sha256,
+            passed,
+            error_count,
+            warning_count,
+            board_count: board_summaries.len(),
+            interconnect_count: manifest.interconnects.len(),
+            total_wires: wire_outcomes.len(),
+            total_harness_loss_mw: (total_harness_loss_mw * 100.0).round() / 100.0,
+            worst_vdrop_mv: (worst_vdrop_mv * 100.0).round() / 100.0,
+            worst_ampacity_pct: (worst_ampacity_pct * 10.0).round() / 10.0,
+            enclosure: enclosure_summary,
+            thermal: thermal_summary,
+            boards: board_summaries,
+            wires: wire_outcomes,
+            issues,
+            assertions: assertion_outcomes,
+            bom,
+            system_bom_csv: bom_csv,
+            system_wirelist_csv: wl_csv,
+        },
+        board_artifacts,
+    ))
 }
 
 /// Renders an auditable multi-board Hardware System Sign-Off Dossier in Markdown (`system_signoff.md`)
@@ -1308,9 +1332,9 @@ pub fn build_system_release_zip_bytes(
     raw_manifest_yaml: Option<&str>,
     sim_board_thermal: Option<&HashMap<String, (f64, f64)>>,
 ) -> Result<(Vec<u8>, SystemReleaseBundleSummary), String> {
-    // Compile all constituent boards ONCE and reuse them across verify, STEP, CAM, and canonical receipts!
+    // Compile all constituent boards ONCE and reuse copper, audit, and canonical receipts across verify, STEP, CAM, and exports!
     let boards = compile_system_boards(manifest)?;
-    let report = verify_compiled_system(manifest, &boards, sim_board_thermal)?;
+    let (report, artifacts) = verify_compiled_system_with_artifacts(manifest, &boards, sim_board_thermal)?;
     let dossier_md = export_system_signoff_markdown(&report);
     let step_ap214 = crate::step_export::export_compiled_system_step_ap214(manifest, &boards);
     let system_spice = crate::export::export_compiled_system_spice_netlist(manifest, &boards);
@@ -1328,45 +1352,45 @@ pub fn build_system_release_zip_bytes(
     files_map.insert(format!("{slug}.assembly.step"), step_ap214.into_bytes());
     files_map.insert(format!("{slug}.system.cir"), system_spice.into_bytes());
 
-    for (node, circuit) in &boards {
+    for ((node, circuit), art) in boards.iter().zip(artifacts.iter()) {
         let bslug = node.id.replace(' ', "_");
-        let cam = crate::cam::generate_cam_package_for_release(circuit);
+        let cam = crate::cam::generate_cam_package_with_audit(circuit, &art.copper, &art.audit);
         for f in cam.files {
             files_map.insert(format!("boards/{bslug}/cam/{}", f.filename), f.content.into_bytes());
         }
-        let snap = build_canonical_snapshot(circuit);
-        let snap_val = serde_json::to_value(&snap).unwrap_or(serde_json::Value::Null);
+        let snap = &art.snapshot;
+        let snap_val = serde_json::to_value(snap).unwrap_or(serde_json::Value::Null);
         let canon_json = to_canonical_json(&snap_val);
         files_map.insert(
             format!("boards/{bslug}/{bslug}.canonical.v2.json"),
             canon_json.into_bytes(),
         );
-        let asm_svg = crate::drawing::export_assembly_drawing_svg_with_snapshot(circuit, &snap);
+        let asm_svg = crate::drawing::export_assembly_drawing_svg_with_snapshot(circuit, snap);
         files_map.insert(
             format!("boards/{bslug}/{bslug}.assembly.svg"),
             asm_svg.into_bytes(),
         );
-        let sch_svg = crate::drawing::export_schematic_drawing_svg_with_snapshot(circuit, &snap);
+        let sch_svg = crate::drawing::export_schematic_drawing_svg_with_snapshot(circuit, snap);
         files_map.insert(
             format!("boards/{bslug}/{bslug}.schematic.svg"),
             sch_svg.into_bytes(),
         );
-        let pdf_bytes = crate::pdf_export::export_print_pack_pdf_with_snapshot(circuit, &snap);
+        let pdf_bytes = crate::pdf_export::export_print_pack_pdf_with_snapshot(circuit, snap);
         files_map.insert(
             format!("boards/{bslug}/{bslug}.printpack.pdf"),
             pdf_bytes,
         );
-        let ksch = crate::kicad::export_kicad_sch_with_snapshot(circuit, &snap);
+        let ksch = crate::kicad::export_kicad_sch_with_snapshot(circuit, snap);
         files_map.insert(
             format!("boards/{bslug}/{bslug}.kicad_sch"),
             ksch.into_bytes(),
         );
-        let kpcb = crate::kicad::export_kicad_pcb_with_snapshot(circuit, &snap);
+        let kpcb = crate::kicad::export_kicad_pcb_with_snapshot(circuit, snap);
         files_map.insert(
             format!("boards/{bslug}/{bslug}.kicad_pcb"),
             kpcb.into_bytes(),
         );
-        let ibom_html = crate::ibom::export_interactive_bom_html_with_snapshot(circuit, &snap);
+        let ibom_html = crate::ibom::export_interactive_bom_html_with_snapshot(circuit, snap);
         files_map.insert(
             format!("boards/{bslug}/{bslug}.ibom.html"),
             ibom_html.into_bytes(),

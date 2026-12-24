@@ -394,12 +394,17 @@ pub fn run_drc_erc_with_rules(
 
     // --- DRC: Component courtyard overlap check ---
     let n = circuit.components.len();
+    let courtyards: Vec<(f64, f64)> = circuit
+        .components
+        .iter()
+        .map(component_courtyard_half)
+        .collect();
     for i in 0..n {
         let a = &circuit.components[i];
-        let (aw, ah) = component_courtyard_half(a);
+        let (aw, ah) = courtyards[i];
         for j in (i + 1)..n {
             let b = &circuit.components[j];
-            let (bw, bh) = component_courtyard_half(b);
+            let (bw, bh) = courtyards[j];
             let dx = (a.position_mm.x - b.position_mm.x).abs();
             let dy = (a.position_mm.y - b.position_mm.y).abs();
             if dx < (aw + bw - 0.15) && dy < (ah + bh - 0.15) {
@@ -423,8 +428,8 @@ pub fn run_drc_erc_with_rules(
     let mounts = [(-mx, -mz), (mx, -mz), (mx, mz), (-mx, mz)];
 
     let edge_margin = rules.min_edge_clearance_mm.max(0.5);
-    for comp in &circuit.components {
-        let (cw, ch) = component_courtyard_half(comp);
+    for (ci, comp) in circuit.components.iter().enumerate() {
+        let (cw, ch) = courtyards[ci];
         if comp.position_mm.x.abs() + cw > half_bw - edge_margin
             || comp.position_mm.y.abs() + ch > half_bh - edge_margin
         {
@@ -531,6 +536,13 @@ pub fn run_drc_erc_with_rules(
         })
         .collect();
 
+    let top_pad_indices: Vec<usize> = pad_world
+        .iter()
+        .enumerate()
+        .filter(|(_, (_, pad, _, _))| pad.layers.contains(&CopperLayer::Top))
+        .map(|(i, _)| i)
+        .collect();
+
     for trace in &circuit.traces {
         if trace.width_mm < rules.min_trace_width_mm {
             violations.push(RuleViolation {
@@ -547,26 +559,27 @@ pub fn run_drc_erc_with_rules(
         }
 
         // Power Net-Class minimum copper width rule (DFM-204)
-        let upper_net = trace.net_name.to_ascii_uppercase();
-        let is_power = upper_net == "GND"
-            || upper_net.starts_with("VCC")
-            || upper_net.starts_with("VDD")
-            || upper_net.contains("PWR")
-            || upper_net.contains("12V")
-            || upper_net.contains("24V");
-        let leads_out = || pad_world.iter().any(|(_, pad, _, _)| is_lead_out(trace, pad, rules.power_net_min_width_mm));
-        if is_power && trace.width_mm + 1e-4 < rules.power_net_min_width_mm && !leads_out() {
-            violations.push(RuleViolation {
-                code: "DFM-204".into(),
-                category: RuleCategory::Dfm,
-                severity: RuleSeverity::Warning,
-                message: format!(
-                    "Power net '{}' routed at {:.2}mm (< {:.2}mm Power Net-Class rule)",
-                    trace.net_name, trace.width_mm, rules.power_net_min_width_mm
-                ),
-                component_id: None,
-                net_name: Some(trace.net_name.clone()),
-            });
+        if trace.width_mm + 1e-4 < rules.power_net_min_width_mm {
+            let upper_net = trace.net_name.to_ascii_uppercase();
+            let is_power = upper_net == "GND"
+                || upper_net.starts_with("VCC")
+                || upper_net.starts_with("VDD")
+                || upper_net.contains("PWR")
+                || upper_net.contains("12V")
+                || upper_net.contains("24V");
+            if is_power && !pad_world.iter().any(|(_, pad, _, _)| is_lead_out(trace, pad, rules.power_net_min_width_mm)) {
+                violations.push(RuleViolation {
+                    code: "DFM-204".into(),
+                    category: RuleCategory::Dfm,
+                    severity: RuleSeverity::Warning,
+                    message: format!(
+                        "Power net '{}' routed at {:.2}mm (< {:.2}mm Power Net-Class rule)",
+                        trace.net_name, trace.width_mm, rules.power_net_min_width_mm
+                    ),
+                    component_id: None,
+                    net_name: Some(trace.net_name.clone()),
+                });
+            }
         }
 
         // Acid-trap acute angle check (<85° bend between consecutive trace segments, DFM-201)
@@ -600,13 +613,23 @@ pub fn run_drc_erc_with_rules(
         // Trace-to-pad clearance violation against non-net pads on Top Copper (DRC-106)
         if trace.layer == CopperLayer::Top && !crate::autorouter::is_jumper_wire(circuit.board.style, trace.layer) {
             let half_width = trace.width_mm * 0.5;
+            let near = half_width + rules.min_clearance_mm;
             'seg_check: for seg in trace.points_mm.windows(2) {
-                for (cid, pad, copper, reach) in &pad_world {
-                    let near = half_width + rules.min_clearance_mm;
-                    if pad.net == trace.net_name
-                        || !pad.layers.contains(&CopperLayer::Top)
-                        || point_to_segment_dist(pad.position_mm, seg[0], seg[1]) > reach + near
-                    {
+                let smin_x = seg[0].x.min(seg[1].x) - near;
+                let smax_x = seg[0].x.max(seg[1].x) + near;
+                let smin_y = seg[0].y.min(seg[1].y) - near;
+                let smax_y = seg[0].y.max(seg[1].y) + near;
+                for &pi in &top_pad_indices {
+                    let (cid, pad, copper, reach) = &pad_world[pi];
+                    if pad.net == trace.net_name {
+                        continue;
+                    }
+                    let px = pad.position_mm.x;
+                    let py = pad.position_mm.y;
+                    if px < smin_x - reach || px > smax_x + reach || py < smin_y - reach || py > smax_y + reach {
+                        continue;
+                    }
+                    if point_to_segment_dist(pad.position_mm, seg[0], seg[1]) > reach + near {
                         continue;
                     }
                     let gap = copper.distance_to_line(seg[0], seg[1]) - half_width;
@@ -1450,12 +1473,22 @@ pub fn run_drc_erc_with_rules(
     if rules.check_mask_slivers {
         let mut sliver_hits = 0usize;
         for i in 0..pad_world.len() {
+            let (id_a, pad_a, copper_a, reach_a) = &pad_world[i];
+            let ax = pad_a.position_mm.x;
+            let ay = pad_a.position_mm.y;
+            let base_lim = reach_a + MIN_PAD_GAP_MM;
             for j in (i + 1)..pad_world.len() {
-                let ((id_a, pad_a, copper_a, reach_a), (id_b, pad_b, copper_b, reach_b)) = (&pad_world[i], &pad_world[j]);
-                if id_a == id_b
-                    || pad_a.net == pad_b.net
-                    || pad_a.position_mm.dist(pad_b.position_mm) > reach_a + reach_b + MIN_PAD_GAP_MM
-                {
+                let (id_b, pad_b, copper_b, reach_b) = &pad_world[j];
+                if id_a == id_b || pad_a.net == pad_b.net {
+                    continue;
+                }
+                let lim = base_lim + reach_b;
+                let dx = ax - pad_b.position_mm.x;
+                if dx.abs() > lim {
+                    continue;
+                }
+                let dy = ay - pad_b.position_mm.y;
+                if dy.abs() > lim || dx * dx + dy * dy > lim * lim {
                     continue;
                 }
                 let gap = copper_a.gap_to(copper_b);

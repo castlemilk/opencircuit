@@ -562,8 +562,17 @@ pub fn generate_cam_package(circuit: &Circuit) -> CamPackage {
 /// The CAM package plus, for a board whose copper must not be ordered, a plain-text warning file saying why.
 pub(crate) fn generate_cam_package_for_release(circuit: &Circuit) -> CamPackage {
     let copper = resolve_pours(circuit);
-    let mut pkg = generate_cam_package_resolved(circuit, &copper);
     let audit = audit_resolved_copper(circuit, &copper);
+    generate_cam_package_with_audit(circuit, &copper, &audit)
+}
+
+/// Builds the release CAM package reusing already-resolved copper pours and audit results.
+pub(crate) fn generate_cam_package_with_audit(
+    circuit: &Circuit,
+    copper: &ResolvedCopper,
+    audit: &crate::copper::CopperAudit,
+) -> CamPackage {
+    let mut pkg = generate_cam_package_resolved(circuit, copper);
     if audit.blocks_fabrication() {
         let mut text = format!(
             "DO NOT FABRICATE: {}\n\nThe copper in these files is not safe to order: {}.\n\n",

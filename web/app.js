@@ -148,6 +148,7 @@ const state = {
   bom: null,
   camPackage: null,
   camDirty: true,
+  yamlDirty: true,
   stackupAnalysis: null,
   femResult: null,
   femMode: "thermal",
@@ -2843,7 +2844,7 @@ function syncBoardPlatformUi() {
 function applyBoardStyle(style) {
   if (!state.engine) return;
   state.circuit = JSON.parse(state.engine.set_board_style_json(style));
-  el("yaml-editor").value = state.engine.export_yaml();
+  syncYamlEditor();
   syncBoardPlatformUi();
   syncHistoryButtons();
   renderSchematicSvg();
@@ -2891,7 +2892,7 @@ function refreshCircuitState(warmup = false) {
   el("circuit-title").textContent = state.circuit.name;
   syncBoardPlatformUi();
   state.acSweepDirty = true;
-  el("yaml-editor").value = state.engine.export_yaml();
+  syncYamlEditor();
   el("yaml-status").textContent = "Synced";
   updateActiveMaskSwatch();
   state.layers.pour = Boolean(state.circuit?.board?.gnd_copper_pour);
@@ -2960,7 +2961,7 @@ function toggleLiveSwitch(compId) {
   state.circuit = res.circuit;
   if (res.frame) ingestFrame(res.frame);
   const comp = state.circuit.components.find((c) => c.id === compId);
-  el("yaml-editor").value = state.engine.export_yaml();
+  syncYamlEditor();
   renderSwitchBench();
   renderOutliner();
   renderNetTree();
@@ -3124,6 +3125,17 @@ function openBoardInspectorTab(tabName) {
   setTimeout(() => syncCanvasSize(el("viewport-canvas")), 320);
 }
 
+function syncYamlEditor(force = false) {
+  if (!state.engine) return;
+  if (!force && state.activeToolTab !== "bom") {
+    state.yamlDirty = true;
+    return;
+  }
+  const ta = el("yaml-editor");
+  if (ta) ta.value = state.engine.export_yaml();
+  state.yamlDirty = false;
+}
+
 function switchToolTab(name) {
   state.activeToolTab = name;
   document.querySelectorAll("#tools-tabs .panel-tab").forEach((t) => t.classList.toggle("active", t.dataset.tool === name));
@@ -3132,6 +3144,7 @@ function switchToolTab(name) {
     requestAnimationFrame(() => refreshPerformanceLab());
     return;
   }
+  if (name === "bom" && state.yamlDirty) syncYamlEditor(true);
   if (name === "drc" || name === "bom" || name === "nets") refreshEngineeringReports();
   if (name === "nets") {
     requestAnimationFrame(() => {
@@ -3223,7 +3236,7 @@ function stampHierarchicalBlock(blockId) {
   try {
     const rep = JSON.parse(state.engine.instantiate_block_json(blockId, "{}"));
     state.circuit = JSON.parse(state.engine.get_circuit_json());
-    el("yaml-editor").value = state.engine.export_yaml();
+    syncYamlEditor();
     populateHighSpeedDropdowns();
     populateSpiceTargetDropdown();
     populateDsoRefNetDropdown();
@@ -3491,7 +3504,7 @@ function commitActiveRoute() {
     state.circuit = JSON.parse(
       state.engine.add_manual_trace_json(r.net || "MANUAL", JSON.stringify(nonEmpty), JSON.stringify(r.vias)),
     );
-    el("yaml-editor").value = state.engine.export_yaml();
+    syncYamlEditor();
     refreshEngineeringReports();
     renderSchematicSvg();
     setWhisper(`Routed ${r.net} (${r.vias.length} via${r.vias.length === 1 ? "" : "s"})`);
@@ -4154,7 +4167,7 @@ function bindEvents(canvas) {
         const dy = e.key === "ArrowDown" ? step : e.key === "ArrowUp" ? -step : 0;
         state.circuit = JSON.parse(state.engine.nudge_component_json(sel, dx, dy));
         const moved = state.circuit.components.find((c) => c.id === sel) || findNoiseProbe(sel);
-        el("yaml-editor").value = state.engine.export_yaml();
+        syncYamlEditor();
         if (el("ed-x") && moved) el("ed-x").value = moved.position_mm.x.toFixed(1);
         if (el("ed-y") && moved) el("ed-y").value = moved.position_mm.y.toFixed(1);
         if (el("noise-x") && moved) el("noise-x").value = moved.position_mm.x.toFixed(1);
@@ -4191,7 +4204,7 @@ function bindEvents(canvas) {
         e.preventDefault();
         if (state.engine?.align_components_json) {
           state.circuit = JSON.parse(state.engine.align_components_json(JSON.stringify([sel]), "rotate_90"));
-          if (el("yaml-editor")) el("yaml-editor").value = state.engine.export_yaml();
+          if (el("yaml-editor")) syncYamlEditor();
           refreshEngineeringReports();
           renderSchematicSvg();
           const rotComp = state.circuit.components.find((c) => c.id === sel);
@@ -4253,7 +4266,7 @@ function bindEvents(canvas) {
   }
   el("btn-snap-pitch").onclick = () => {
     state.circuit = JSON.parse(state.engine.snap_to_grid_json(2.54));
-    el("yaml-editor").value = state.engine.export_yaml();
+    syncYamlEditor();
     refreshEngineeringReports();
     renderSchematicSvg();
     setWhisper(`Moved to the 2.54 mm grid. ${routedNote()}`);
@@ -4265,7 +4278,7 @@ function bindEvents(canvas) {
     state.circuit = JSON.parse(state.engine.set_board_dimensions_json(w, h, layers));
     state.engine.fit_to_board();
     resetSchematicCamera();
-    el("yaml-editor").value = state.engine.export_yaml();
+    syncYamlEditor();
     syncBoardPlatformUi();
     refreshEngineeringReports();
     renderSchematicSvg();
@@ -4306,7 +4319,7 @@ function bindEvents(canvas) {
   // Undo / Redo buttons
   const applyHistoryChange = (jsonStr, label) => {
     state.circuit = JSON.parse(jsonStr);
-    el("yaml-editor").value = state.engine.export_yaml();
+    syncYamlEditor();
     state.layers.pour = Boolean(state.circuit?.board?.gnd_copper_pour);
     syncAllLayerEyes();
     syncBoardPlatformUi();
@@ -4772,7 +4785,7 @@ function bindEvents(canvas) {
   };
   el("btn-eco-revert").onclick = () => {
     state.circuit = JSON.parse(state.engine.revert_to_eco_baseline_json());
-    el("yaml-editor").value = state.engine.export_yaml();
+    syncYamlEditor();
     refreshEngineeringReports();
     renderSpatialProbesList();
     renderOutliner();
@@ -5430,7 +5443,7 @@ function bindEvents(canvas) {
     if (!sel) return;
     const res = JSON.parse(state.engine.duplicate_component_json(sel));
     state.circuit = res.circuit;
-    el("yaml-editor").value = state.engine.export_yaml();
+    syncYamlEditor();
     refreshEngineeringReports();
     renderSpatialProbesList();
     renderOutliner();
@@ -5473,7 +5486,7 @@ function bindEvents(canvas) {
     const strat = el("opt-strategy").value;
     const m = JSON.parse(state.engine.optimize_placement_json(strat));
     state.circuit = JSON.parse(state.engine.get_circuit_json());
-    el("yaml-editor").value = state.engine.export_yaml();
+    syncYamlEditor();
     refreshEngineeringReports();
     renderSchematicSvg();
     const sign = m.wirelength_reduction_pct >= 0 ? "-" : "+";
@@ -5583,7 +5596,7 @@ function bindEvents(canvas) {
       const target = el("spice-target-comp").value || null;
       const res = JSON.parse(state.engine.apply_spice_model_json(card, target));
       state.circuit = JSON.parse(state.engine.get_circuit_json());
-      el("yaml-editor").value = state.engine.export_yaml();
+      syncYamlEditor();
       el("spice-status").textContent = `Applied to ${res.component_id}: ${res.model.summary}`;
       refreshEngineeringReports();
       renderOutliner();
@@ -5976,7 +5989,7 @@ function bindEvents(canvas) {
         setWhisper(`Moved ${cid} to (${noiseItem.position_mm.x.toFixed(1)}, ${noiseItem.position_mm.y.toFixed(1)})mm`);
       } else if (comp && state.dragMoved) {
         state.circuit = JSON.parse(state.engine.move_component_live(cid, comp.position_mm.x, comp.position_mm.y, true));
-        el("yaml-editor").value = state.engine.export_yaml();
+        syncYamlEditor();
         refreshEngineeringReports();
         renderSchematicSvg();
         setWhisper(`Moved ${cid} to (${comp.position_mm.x.toFixed(1)}, ${comp.position_mm.y.toFixed(1)}) mm. ${routedNote()}`);
@@ -6018,7 +6031,7 @@ function bindEvents(canvas) {
             if (src.compId !== pin.comp_id || src.pinName !== pin.pin_name) {
               const res = JSON.parse(state.engine.connect_pins_json(src.compId, src.pinName, pin.comp_id, pin.pin_name));
               state.circuit = res.circuit || JSON.parse(state.engine.get_circuit_json());
-              el("yaml-editor").value = state.engine.export_yaml();
+              syncYamlEditor();
               populateDsoRefNetDropdown();
               refreshEngineeringReports();
               renderNetTree();
@@ -6348,7 +6361,7 @@ function bindEvents(canvas) {
         const tr = state.circuit.traces[d.traceIdx];
         const pts = tr.points_mm.map((p) => [p.x, p.y]);
         state.circuit = JSON.parse(state.engine.edit_trace_json(d.traceIdx, "", JSON.stringify(pts), false));
-        if (el("yaml-editor")) el("yaml-editor").value = state.engine.export_yaml();
+        if (el("yaml-editor")) syncYamlEditor();
         refreshEngineeringReports();
         renderSchematicSvg();
         updateNetProbeHudStats();
@@ -6364,7 +6377,7 @@ function bindEvents(canvas) {
         state.schDidDrag = true;
         setTimeout(() => { state.schDidDrag = false; }, 0);
         state.circuit = JSON.parse(state.engine.move_component_live(d.compId, d.lastX, d.lastY, true));
-        if (el("yaml-editor")) el("yaml-editor").value = state.engine.export_yaml();
+        if (el("yaml-editor")) syncYamlEditor();
         refreshEngineeringReports();
         renderSchematicSvg();
         setWhisper(`Moved ${d.compId} to ${d.lastX.toFixed(1)}, ${d.lastY.toFixed(1)} mm. ${routedNote()}`);
@@ -6397,7 +6410,7 @@ function bindEvents(canvas) {
 function applyComponentPatch(compId, patch) {
   state.circuit = JSON.parse(state.engine.update_component_json(compId, JSON.stringify(patch)));
   state.acSweepDirty = true;
-  el("yaml-editor").value = state.engine.export_yaml();
+  syncYamlEditor();
   syncHistoryButtons();
   populateDsoRefNetDropdown();
   populateHighSpeedDropdowns();
@@ -7522,7 +7535,7 @@ function renderNetTree() {
         e.stopPropagation();
         if (!state.engine?.toggle_locked_net_json) return;
         state.circuit = JSON.parse(state.engine.toggle_locked_net_json(net.name));
-        el("yaml-editor").value = state.engine.export_yaml();
+        syncYamlEditor();
         renderNetTree();
         renderSpecV2Panel();
         const nowLocked = (state.circuit.routing?.locked_nets || []).some((n) => n.toUpperCase() === up);
@@ -8362,7 +8375,7 @@ function renderBomPanel() {
       for (const id of refs) {
         state.circuit = JSON.parse(state.engine.update_component_json(id, JSON.stringify(patch)));
       }
-      el("yaml-editor").value = state.engine.export_yaml();
+      syncYamlEditor();
       refreshEngineeringReports();
       renderOutliner();
       renderSchematicSvg();
@@ -8377,7 +8390,7 @@ function renderBomPanel() {
       for (const id of refs) {
         state.circuit = JSON.parse(state.engine.update_component_json(id, JSON.stringify({ dnp: nextDnp })));
       }
-      el("yaml-editor").value = state.engine.export_yaml();
+      syncYamlEditor();
       refreshEngineeringReports();
       renderOutliner();
       renderSchematicSvg();
@@ -8979,7 +8992,7 @@ function renderSchematicSvg() {
             } else {
               state.circuit = JSON.parse(state.engine.connect_pins_json(src.compId, src.pinName, cid, pname));
             }
-            el("yaml-editor").value = state.engine.export_yaml();
+            syncYamlEditor();
             refreshEngineeringReports();
             renderSchematicSvg();
             scheduleLiveMcpPush("connect_pins");
@@ -11399,7 +11412,7 @@ function updateNetProbeHudStats() {
 function injectComponentFaultUi(compId, faultMode) {
   if (!state.engine || !compId) return;
   state.circuit = JSON.parse(state.engine.set_component_fault_json(compId, faultMode));
-  el("yaml-editor").value = state.engine.export_yaml();
+  syncYamlEditor();
   renderOutliner();
   refreshEngineeringReports();
   renderSchematicSvg();
@@ -11415,7 +11428,7 @@ function runDrcAutoFixUi() {
   const res = JSON.parse(state.engine.auto_fix_drc_json());
   state.circuit = res.circuit;
   const fix = res.fix;
-  el("yaml-editor").value = state.engine.export_yaml();
+  syncYamlEditor();
   refreshEngineeringReports();
   renderOutliner();
   renderSchematicSvg();
@@ -11431,7 +11444,7 @@ function runAltiumAlign(mode) {
   if (!state.engine || state.multiSelected.size < 2) return;
   const ids = [...state.multiSelected];
   state.circuit = JSON.parse(state.engine.align_components_json(JSON.stringify(ids), mode));
-  el("yaml-editor").value = state.engine.export_yaml();
+  syncYamlEditor();
   refreshEngineeringReports();
   renderOutliner();
   renderSpatialProbesList();
@@ -11621,7 +11634,7 @@ function runLiveMcpToolPreview() {
       state.circuit = JSON.parse(
         state.engine.add_keepout_zone_json("rf_antenna", "2.4GHz RF Antenna", bw * 0.5 - 11, -bh * 0.5 + 8.5, 16, 11),
       );
-      el("yaml-editor").value = state.engine.export_yaml();
+      syncYamlEditor();
       refreshEngineeringReports();
       renderBoardMechanicsList();
       renderSchematicSvg();
@@ -11632,7 +11645,7 @@ function runLiveMcpToolPreview() {
       };
     } else if (tool === "add_mounting_holes") {
       state.circuit = JSON.parse(state.engine.add_corner_mounting_holes_json("M3"));
-      el("yaml-editor").value = state.engine.export_yaml();
+      syncYamlEditor();
       refreshEngineeringReports();
       renderBoardMechanicsList();
       renderSchematicSvg();
@@ -11692,7 +11705,7 @@ function wireProStudioFeatures() {
   el("btn-exp-restore")?.addEventListener("click", () => {
     if (!state.expBaseline || !state.engine) return;
     state.circuit = JSON.parse(state.engine.restore_circuit_json(state.expBaseline.circuitJson));
-    el("yaml-editor").value = state.engine.export_yaml();
+    syncYamlEditor();
     refreshEngineeringReports();
     renderOutliner();
     renderSpatialProbesList();
@@ -11822,7 +11835,7 @@ function wireProStudioFeatures() {
     if (state.selectedTraceIdx === null || !state.engine?.edit_trace_json) return;
     const layer = e.target.value;
     state.circuit = JSON.parse(state.engine.edit_trace_json(state.selectedTraceIdx, layer, "", false));
-    el("yaml-editor").value = state.engine.export_yaml();
+    syncYamlEditor();
     refreshEngineeringReports();
     renderSchematicSvg();
     updateNetProbeHudStats();
@@ -11832,7 +11845,7 @@ function wireProStudioFeatures() {
   el("btn-net-lock")?.addEventListener("click", () => {
     if (!state.highlightedNet || !state.engine?.toggle_locked_net_json) return;
     state.circuit = JSON.parse(state.engine.toggle_locked_net_json(state.highlightedNet));
-    el("yaml-editor").value = state.engine.export_yaml();
+    syncYamlEditor();
     refreshEngineeringReports();
     setCrossProbedNet(state.highlightedNet);
   });
@@ -11841,7 +11854,7 @@ function wireProStudioFeatures() {
     const net = state.highlightedNet;
     state.circuit = JSON.parse(state.engine.edit_trace_json(state.selectedTraceIdx, "", "", true));
     state.selectedTraceIdx = null;
-    el("yaml-editor").value = state.engine.export_yaml();
+    syncYamlEditor();
     refreshEngineeringReports();
     setCrossProbedNet(null);
     scheduleLiveMcpPush("ripup_trace");
@@ -11852,7 +11865,7 @@ function wireProStudioFeatures() {
     if (!net || !state.engine) return;
     const res = JSON.parse(state.engine.set_net_class_json(net, e.target.value));
     state.circuit = res.circuit;
-    el("yaml-editor").value = state.engine.export_yaml();
+    syncYamlEditor();
     refreshEngineeringReports();
     updateNetProbeHudStats();
     setWhisper(`${net} is now ${res.net_class}, ${res.width_mm.toFixed(2)} mm wide`);
@@ -11963,7 +11976,7 @@ function wireProStudioFeatures() {
     if (!state.engine?.add_board_cutout_json || !state.circuit) return;
     const bh = state.circuit.board.height_mm || 64;
     state.circuit = JSON.parse(state.engine.add_board_cutout_json("HV Isolation Slot", 0, -bh * 0.34, 14, 2.5, false));
-    el("yaml-editor").value = state.engine.export_yaml();
+    syncYamlEditor();
     refreshEngineeringReports();
     renderSchematicSvg();
     scheduleLiveMcpPush("add_board_cutout");
@@ -11987,7 +12000,7 @@ function wireProStudioFeatures() {
     } else {
       return;
     }
-    el("yaml-editor").value = state.engine.export_yaml();
+    syncYamlEditor();
     refreshEngineeringReports();
     renderSchematicSvg();
     scheduleLiveMcpPush("set_copper_zone");
@@ -12012,7 +12025,7 @@ function wireProStudioFeatures() {
       const zid = delBtn.dataset.zoneDel;
       state.circuit = JSON.parse(state.engine.remove_copper_zone_json(zid));
       if (state.editingZoneId === zid) state.editingZoneId = null;
-      el("yaml-editor").value = state.engine.export_yaml();
+      syncYamlEditor();
       refreshEngineeringReports();
       renderSchematicSvg();
       scheduleLiveMcpPush("remove_copper_zone");
@@ -12037,7 +12050,7 @@ function wireProStudioFeatures() {
     const x = -24 + (count % 8) * 6.5;
     const y = Math.min((state.circuit.board?.height_mm || 64) * 0.5 - 6, 20);
     state.circuit = JSON.parse(state.engine.add_testpoint_json(net, x, y, 1.3, "top", "ict_nail"));
-    el("yaml-editor").value = state.engine.export_yaml();
+    syncYamlEditor();
     refreshEngineeringReports();
     renderSchematicSvg();
     scheduleLiveMcpPush("add_testpoint");
@@ -12047,7 +12060,7 @@ function wireProStudioFeatures() {
     if (!state.engine?.add_harness_connector_json || !state.circuit) return;
     const netA = state.highlightedNet || (state.circuit.nets || []).find((n) => !n.is_ground)?.name || "VCC";
     state.circuit = JSON.parse(state.engine.add_harness_connector_json("jst_xh", netA, "GND", 250.0));
-    el("yaml-editor").value = state.engine.export_yaml();
+    syncYamlEditor();
     refreshEngineeringReports();
     renderSchematicSvg();
     scheduleLiveMcpPush("add_harness");
@@ -12135,7 +12148,7 @@ function wireProStudioFeatures() {
       try {
         state.circuit = JSON.parse(state.engine.open_system_board_json(boardId));
         el("v2-system-editor-wrap")?.classList.add("hidden");
-        el("yaml-editor").value = state.engine.export_yaml();
+        syncYamlEditor();
         renderComponentTree();
         renderNetTree();
         refreshEngineeringReports();
@@ -12470,7 +12483,7 @@ function wireProStudioFeatures() {
   el("v2-variant-select")?.addEventListener("change", (e) => {
     if (!state.engine?.compile_yaml_variant_json) return;
     const variant = e.target.value || "";
-    const yamlSrc = state.lastSourceYaml || el("yaml-editor")?.value || state.engine.export_yaml();
+    const yamlSrc = state.lastSourceYaml || (!state.yamlDirty && el("yaml-editor")?.value) || state.engine.export_yaml();
     if (!state.lastSourceYaml && parseYamlVariantNames(yamlSrc).length > 0) {
       state.lastSourceYaml = yamlSrc;
     }
@@ -12519,7 +12532,7 @@ function wireProStudioFeatures() {
   el("btn-mech-clear")?.addEventListener("click", () => {
     if (!state.engine) return;
     state.circuit = JSON.parse(state.engine.clear_board_mechanics_json());
-    el("yaml-editor").value = state.engine.export_yaml();
+    syncYamlEditor();
     refreshEngineeringReports();
     renderBoardMechanicsList();
     renderSchematicSvg();
@@ -13257,7 +13270,7 @@ function closeEcoDiffModal() {
 function addBoardCornerMountingHolesUi(metric = "M3") {
   if (!state.engine) return;
   state.circuit = JSON.parse(state.engine.add_corner_mounting_holes_json(metric));
-  el("yaml-editor").value = state.engine.export_yaml();
+  syncYamlEditor();
   syncHistoryButtons();
   refreshEngineeringReports();
   renderBoardMechanicsList();
@@ -13278,7 +13291,7 @@ function addBoardKeepoutZoneUi(kind = "rf_antenna") {
   const h = isCu ? 10 : 11;
   const label = isCu ? "HV Copper Keepout" : "2.4GHz RF Antenna";
   state.circuit = JSON.parse(state.engine.add_keepout_zone_json(kind, label, x, y, w, h));
-  el("yaml-editor").value = state.engine.export_yaml();
+  syncYamlEditor();
   syncHistoryButtons();
   refreshEngineeringReports();
   renderBoardMechanicsList();
@@ -13333,7 +13346,7 @@ function renderBoardMechanicsList() {
     btn.onclick = () => {
       const id = btn.dataset.delKo;
       state.circuit = JSON.parse(state.engine.remove_keepout_zone_json(id));
-      el("yaml-editor").value = state.engine.export_yaml();
+      syncYamlEditor();
       refreshEngineeringReports();
       renderBoardMechanicsList();
       renderSchematicSvg();
@@ -13347,7 +13360,7 @@ function renderBoardMechanicsList() {
       for (const h of [...(state.circuit.board.mounting_holes || [])]) {
         state.circuit = JSON.parse(state.engine.remove_mounting_hole_json(h.id));
       }
-      el("yaml-editor").value = state.engine.export_yaml();
+      syncYamlEditor();
       refreshEngineeringReports();
       renderBoardMechanicsList();
       renderSchematicSvg();
@@ -13444,7 +13457,7 @@ function applyRemoteMcpYaml(yamlSrc, actor = "MCP Agent", toolName = "mcp_sync",
     const res = JSON.parse(state.engine.apply_synced_yaml_json(yamlSrc));
     state.circuit = res.circuit;
     el("circuit-title").textContent = state.circuit.name;
-    el("yaml-editor").value = state.engine.export_yaml();
+    syncYamlEditor();
     el("yaml-status").textContent = "Synced (MCP)";
     syncBoardPlatformUi();
     syncHistoryButtons();

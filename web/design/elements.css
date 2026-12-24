@@ -12,3 +12,5 @@
 .el-card > header { position: relative; } .el-ahead { position: absolute; right: 14px; top: 11px; } .el-card > header em { font-style: normal; color: var(--ink-2); }
 .wb-ahead { position: relative; } .wb-ahead summary { color: var(--ink); cursor: pointer; list-style: none; } .wb-ahead summary::-webkit-details-marker { display: none; }
 .wb-ahead p { position: absolute; z-index: 30; right: -8px; bottom: 26px; width: 360px; margin: 0; padding: 12px 14px; background: var(--raised); box-shadow: 0 0 0 1px var(--plate-edge); color: var(--ink-2); font: 460 var(--text-ui)/1.45 var(--face); font-stretch: 100%; white-space: normal; }
+/* The site's menu, held still on the sheet */
+.el-card .menubar { position: relative; top: 0; z-index: 0; width: 100%; margin: 0; } .el-card .menubar::before, .el-card .menubar::after { display: none; } .el-card .menubar .mb-drop { position: relative; top: 0; width: 100%; } .el-menu-drop.menubar { height: auto; margin-top: 12px; } .el-card .menubar .mb-run { --part: 1; width: calc(100% - 598px); } .el-card .menubar .mb-run i { left: auto; right: -5px; } .el-card .menubar .mb-run b { display: none; }

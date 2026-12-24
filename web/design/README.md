@@ -39,6 +39,10 @@ Every chip marks its first pin with a cut corner. Ours is one 45 degree cut at t
 - The rail is a trace. It is copper up to where you are and grey after, and it jogs round a via beside the current place.
 - Side panels dock, fold away or float. Tabs inside a panel are words. Tabs over the board are folders, because the board belongs to them.
 - On a phone the rail moves to the bottom, and panels open as sheets over the board.
+- Every page of the site has one menu, `menu.css` and `menu.js`: a solid plate that floats, with the main act at its end. It never lets the page show through.
+- Its trace runs from the mark to a via under the page you are on, or under what you are pointing at.
+- A panel holds three places, each with a real picture and one line, then a way to the whole page. What is in them is in `web/site/menu.js`. `scripts/menu-pictures.py` cuts the pictures.
+- The links work before the script arrives. A page starts its content 84px down, and anything that sticks does so at 96px.
 
 ## Pictures
 
@@ -70,6 +74,7 @@ Everything else builds on those:
 - `kit.css`: the controls. `frame.css`: the bar, rail, docks and status line. `fonts.css`: the two typefaces.
 - `icons.js`: the icons and the mark. `draw.js`: boards, schematics and scopes drawn as SVG.
 - `studio.css` and `studio.js`: the kit laid over the studio. `web/site/site.css`: the kit for pages.
+- `menu.css` and `menu.js`: the site's menu.
 - `theme.rs` in the desktop app draws the same controls in egui.
 
 `node scripts/design-tokens.mjs --check` fails when a written file is out of date, when a text colour drops under 4.5 to 1, when a page or app sets a colour or font for itself, when it uses a name nothing defines, or when it draws the mark its own way. `scripts/e2e-web-check.mjs` runs it too, so CI does. A colour that is a fact and not a choice, like a cable's insulation, says so with a `not-look:` comment.

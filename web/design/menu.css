@@ -1,9 +1,9 @@
 /* The site's menu: a solid bar that floats over every page, panels that open under it, and the same list as a sheet on a phone.
-   Needs tokens.css. The markup is in web/design/README.md, the behaviour in menu.js. A trace runs along the foot of the bar from
+   Needs tokens.css. The markup is at the top of every page, web/landing.html for one, and the behaviour is in menu.js. A trace runs along the foot of the bar from
    the mark to a via under the place you are, or the one you are pointing at, the way the rail works in the studio. */
 .menubar { --bar-h: 60px; --bar-in: 22px; --bar-gap: 12px; --cut: 14px;
   position: sticky; top: var(--bar-gap); z-index: 50; height: var(--bar-h); margin: var(--bar-gap) auto calc(-1*var(--bar-h) - var(--bar-gap));
-  width: min(100% - 2*max(10px, var(--pad) - var(--bar-in)), var(--wide) + 2*var(--bar-in)); color: var(--ink); font: 500 15.5px/1 var(--face); }
+  width: min(100% - 2*max(10px, var(--pad, 24px) - var(--bar-in)), var(--wide, 1480px) + 2*var(--bar-in)); color: var(--ink); font: 500 15.5px/1 var(--face); }
 .menubar::before { content: ""; position: fixed; inset: 0; z-index: -2; background: color-mix(in srgb, var(--void) 62%, transparent); opacity: 0; pointer-events: none; transition: opacity var(--settle); } .menubar.open::before { opacity: 1; }
 /* What scrolls past fades out before it reaches the gap over the bar. */
 .menubar::after { content: ""; position: fixed; inset: 0 0 auto; z-index: -2; height: calc(var(--bar-h) + 2*var(--bar-gap)); background: linear-gradient(180deg, var(--void) 24%, transparent); pointer-events: none; }
@@ -51,7 +51,7 @@
   .menubar .mb-toggle { display: grid; place-items: center; width: 56px; height: 100%; padding: 0; } .menubar .mb-toggle i, .menubar .mb-toggle i::before { display: block; width: 20px; height: 2px; background: var(--ink); transition: transform var(--settle) var(--ease-settle); } .menubar .mb-toggle i { transform: translateY(-3.5px); } .menubar .mb-toggle i::before { content: ""; transform: translateY(7px); }
   .menubar.open .mb-toggle i { transform: rotate(45deg); } .menubar.open .mb-toggle i::before { transform: rotate(-90deg); }
   .menubar .mb-go { order: 0; margin-block: 10px; margin-right: 0; padding: 0 14px 0 18px; font-size: 14.5px; --cut: 8px; } .menubar .mb-go .mb-i, .menubar .mb-run { display: none; }
-  .menubar nav { position: fixed; inset: calc(var(--bar-h) + 2*var(--bar-gap)) 0 0; z-index: -1; overflow: auto; overscroll-behavior: contain; padding: 0 max(10px, var(--pad) - var(--bar-in)) 40px; visibility: hidden; opacity: 0; transition: opacity var(--quick), visibility 0s var(--settle); }
+  .menubar nav { position: fixed; inset: calc(var(--bar-h) + 2*var(--bar-gap)) 0 0; z-index: -1; overflow: auto; overscroll-behavior: contain; padding: 0 max(10px, var(--pad, 24px) - var(--bar-in)) 40px; visibility: hidden; opacity: 0; transition: opacity var(--quick), visibility 0s var(--settle); }
   .menubar.open nav { visibility: visible; opacity: 1; transition: opacity var(--settle); }
   .menubar nav > ul { display: block; height: auto; } .menubar nav > ul > li { border-bottom: 1px solid var(--line); }
   .menubar nav > ul > li > :is(a, button) { justify-content: space-between; width: 100%; height: 68px; padding: 0 var(--bar-in); color: var(--ink); font-size: 25px; font-weight: 580; font-stretch: 118%; letter-spacing: -.028em; } .menubar nav > ul > li > .mb-away { color: var(--ink-2); } .menubar nav .mb-i { width: 20px; height: 20px; color: var(--ink-3); }

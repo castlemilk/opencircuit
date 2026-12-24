@@ -19,7 +19,7 @@
 .menubar nav > ul > li > :is(a, button) { position: relative; display: flex; align-items: center; gap: 7px; height: 100%; padding: 0 15px; color: var(--ink-2); white-space: nowrap; transition: color var(--quick); }
 .menubar nav > ul > li > :is(:hover, [aria-current], [aria-expanded=true]) { color: var(--ink); }
 .menubar nav > ul > li > .mb-away { color: var(--ink-3); } .menubar .mb-turn { transition: transform var(--settle) var(--ease-settle); } .menubar [aria-expanded=true] > .mb-turn { transform: rotate(180deg); }
-.menubar .mb-go { display: flex; align-items: center; gap: 10px; align-self: stretch; margin: 1px 1px 1px 12px; padding: 0 20px 0 26px; background: var(--ink); color: var(--on-ink); font-weight: 600; font-stretch: 108%; letter-spacing: -.01em; clip-path: polygon(var(--cut) 0, 100% 0, 100% 100%, 0 100%, 0 var(--cut)); transition: background var(--quick); }
+.menubar .mb-go { display: flex; align-items: center; gap: 10px; align-self: stretch; margin: 1px 1px 1px 12px; padding: 0 20px 0 26px; background: var(--ink); color: var(--on-ink); font-weight: 600; font-stretch: 108%; letter-spacing: -.01em; white-space: nowrap; clip-path: polygon(var(--cut) 0, 100% 0, 100% 100%, 0 100%, 0 var(--cut)); transition: background var(--quick); }
 .menubar .mb-go .mb-i { transition: transform var(--settle) var(--ease-settle); } .menubar .mb-go:hover { background: var(--light); } .menubar .mb-go:hover .mb-i { transform: translate(2px, -2px); }
 .menubar :focus-visible { outline: 2px solid var(--ink); outline-offset: -6px; } .menubar .mb-go:focus-visible { outline-color: var(--on-ink); }
 
@@ -59,5 +59,6 @@
   .menubar .mb-drop { position: static; display: grid; grid-template-rows: 0fr; width: auto; transform: none !important; transition: grid-template-rows var(--settle) var(--ease-settle), opacity var(--settle), visibility 0s var(--settle); } .menubar .mb-shown > .mb-drop { grid-template-rows: 1fr; transition: grid-template-rows var(--settle) var(--ease-settle), opacity var(--settle); }
   .menubar .mb-drop::before, .menubar .mb-drop > .mb-plate, .menubar .mb-big { display: none; } .menubar .mb-body { display: block; overflow: hidden; min-height: 0; padding: 0; } .menubar .mb-row { grid-template-columns: 92px minmax(0, 1fr); gap: 16px; padding: 8px var(--bar-in); } .menubar .mb-row img { width: 92px; height: 68px; } .menubar .mb-all { padding: 14px var(--bar-in) 22px; font-size: 15.5px; }
 }
-@media (max-width: 420px) { .menubar .mb-go { padding: 0 11px 0 15px; } .menubar .brand span { font-size: 18px; } .menubar .mb-row { grid-template-columns: 78px minmax(0, 1fr); gap: 14px; } .menubar .mb-row img { width: 78px; height: 58px; } }
+@media (max-width: 340px) { .menubar .brand span { display: none; } }
+@media (max-width: 420px) { .menubar .mb-long { display: none; } .menubar .mb-toggle { width: 50px; } .menubar .mb-go { padding: 0 12px 0 16px; } .menubar .brand span { font-size: 18px; } .menubar .mb-row { grid-template-columns: 78px minmax(0, 1fr); gap: 14px; } .menubar .mb-row img { width: 78px; height: 58px; } }
 @media (prefers-reduced-motion: reduce) { .menubar *, .menubar::before { transition: none !important; } }

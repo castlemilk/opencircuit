@@ -8,7 +8,7 @@ from PIL import Image
 SITE = Path(__file__).resolve().parent.parent / "web/site"
 OUT = SITE / "board/menu"
 OUT.mkdir(parents=True, exist_ok=True)
-LARGE, SMALL = (960, 660), (184, 136)
+LARGE, SMALL = (960, 660), (224, 166)
 
 
 def crop(name, source, x, y, width, small=None):
@@ -29,11 +29,11 @@ def crop(name, source, x, y, width, small=None):
 
 views, shots, board = SITE / "board/views", SITE / "shots", SITE / "board"
 crop("board", views / "studio.webp", 0.53, 0.52, 0.9)
-crop("studio", shots / "tour-board.webp", 0.47, 0.41, 0.72, (0.47, 0.41, 0.33))
+crop("studio", shots / "tour-board.webp", 0.0, 0.5, 1, (0.47, 0.41, 0.33))
 crop("desktop", shots / "tour-run.webp", 0.5, 0.5, 1, (0.46, 0.4, 0.34))
 crop("heat", views / "thermal.webp", 0.52, 0.45, 0.8, (0.53, 0.44, 0.44))
 crop("copper", views / "xray.webp", 0.53, 0.52, 0.9, (0.45, 0.42, 0.34))
-crop("draw", shots / "tour-draw.webp", 0.47, 0.4, 0.66, (0.52, 0.5, 0.3))
+crop("draw", shots / "tour-draw.webp", 0.0, 0.5, 1, (0.52, 0.5, 0.3))
 crop("ink", views / "stipple.webp", 0.53, 0.52, 0.9, (0.76, 0.55, 0.3))
 crop("layers", board / "apart/still.webp", 0.5, 0.52, 1)
 crop("macro", board / "macro.webp", 0.5, 0.5, 0.9)

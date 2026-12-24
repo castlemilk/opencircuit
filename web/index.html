@@ -237,11 +237,24 @@
           <input id="pref-dso-persist" type="checkbox" />
         </label>
       </div>
+      <div class="pop-section shortcut-section">
+        <div class="prop-head" style="margin-bottom:6px">
+          <span class="muted-xs mono">Shortcuts</span>
+          <button type="button" id="btn-shortcuts-reset" class="mini-ghost mono" title="Restore default single-key shortcuts">Reset</button>
+        </div>
+        <div id="shortcut-list" class="shortcut-list mono"></div>
+      </div>
     </div>
 
     <!-- 3-ZONE FIGMA × SWISS RPDC SPATIAL STUDIO -->
     <main class="studio" id="stage" data-left-open="true" data-right-open="true" data-inspecting="false">
       <!-- ZONE 1: LEFT SIDEBAR (PROJECT EXPLORER + FIGMA LAYERS + COMPONENT ASSETS) -->
+      <div id="drop-file-overlay" class="drop-file-overlay hidden" aria-hidden="true">
+        <div class="drop-file-card">
+          <strong class="mono">Drop a board file to open</strong>
+          <span class="muted-xs mono">.oc.yaml · .kicad_pcb · .kicad_sch · .PcbDoc · .subckt</span>
+        </div>
+      </div>
       <nav class="wb-rail" aria-label="Places"><button type="button" data-place="boards"><svg class="oc-i" width="18" height="18" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M2.5 7.5L8 2.5l5.5 5v6h-11zM6.5 13.5v-4h3v4" stroke="currentColor" stroke-width="1.5" stroke-miterlimit="10"/></svg><span>Boards</span></button><button type="button" data-place="draw"><svg class="oc-i" width="18" height="18" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M1.5 8h3M11.5 8h3M4.5 5h7v6h-7z" stroke="currentColor" stroke-width="1.5" stroke-miterlimit="10"/><path d="M4.5 5H7L4.5 7.5z" fill="currentColor"/></svg><span>Draw</span></button><button type="button" data-place="board" aria-current="page"><svg class="oc-i" width="18" height="18" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M2 6l6-3 6 3-6 3zM2 10l6 3 6-3" stroke="currentColor" stroke-width="1.5" stroke-miterlimit="10"/></svg><span>Board</span></button><button type="button" data-place="run"><svg class="oc-i" width="18" height="18" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M1.5 10.5h3v-6h3.5v6h3.5v-6h3" stroke="currentColor" stroke-width="1.5" stroke-miterlimit="10"/></svg><span>Run</span></button><button type="button" data-place="check"><svg class="oc-i" width="18" height="18" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M2.5 8.5l3.5 3.5 7.5-7.5" stroke="currentColor" stroke-width="1.5" stroke-miterlimit="10"/></svg><span>Check</span><b id="rail-faults" class="oc-badge bad" hidden>0</b></button><button type="button" data-place="make"><svg class="oc-i" width="18" height="18" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M2.5 5L8 2.5 13.5 5v6L8 13.5 2.5 11zM2.5 5L8 7.5 13.5 5M8 7.5v6" stroke="currentColor" stroke-width="1.5" stroke-miterlimit="10"/></svg><span>Make</span></button><button type="button" data-place="agent"><svg class="oc-i" width="18" height="18" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M8 1.5v4M8 10.5v4M1.5 8h4M10.5 8h4M3.5 3.5l2 2M10.5 10.5l2 2M12.5 3.5l-2 2M5.5 10.5l-2 2" stroke="currentColor" stroke-width="1.5" stroke-miterlimit="10"/></svg><span>Agent</span></button><div class="run"></div><button type="button" data-place="system"><svg class="oc-i" width="18" height="18" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M5 2.5h8.5v11h-11V5zM5.5 6h5M5.5 8.5h5M5.5 11H8" stroke="currentColor" stroke-width="1.5" stroke-miterlimit="10"/></svg><span>Stack</span></button><button type="button" data-place="history"><svg class="oc-i" width="18" height="18" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M3.5 5.5L6 3h4l3 3v4l-3 3H6l-2.5-2.5M2 3.5v2.5h2.5M8 5.5V8l2 2" stroke="currentColor" stroke-width="1.5" stroke-miterlimit="10"/></svg><span>History</span></button><button id="btn-settings" class="rail-low" aria-label="Studio Settings">
           <svg class="oc-i" width="18" height="18" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M2 4.5h6M12 4.5h2M2 11.5h2M8 11.5h6M8 2.8h4v3.4H8zM4 9.8h4v3.4H4z" stroke="currentColor" stroke-width="1.5" stroke-miterlimit="10"/></svg><span>Settings</span>
         </button></nav>
@@ -1343,10 +1356,14 @@
                   <button id="btn-sync" class="btn-solid">Sync</button>
                 </div>
                 <div class="sync-row" style="margin-top:6px">
+                  <input id="collab-name-input" class="swiss-input mono" placeholder="Your name…" aria-label="Display name in shared room" />
+                </div>
+                <div class="sync-row" style="margin-top:6px">
                   <input id="collab-room-input" class="swiss-input mono" value="lab-bench-01" placeholder="Room ID…" />
                   <button id="btn-collab-join" class="btn-hairline">Join</button>
                   <button id="btn-collab-push" class="btn-hairline">Push</button>
                 </div>
+                <div id="collab-peers-row" class="collab-peers-row mono hidden"></div>
                 <div id="server-status" class="muted-xs mono">Running on this machine</div>
               </div>
             </div>
@@ -2055,6 +2072,22 @@
       <div class="compare-body">
         <div id="eco-hash-strip" class="compare-sides"></div>
         <div id="eco-kpi-strip" class="compare-counts"></div>
+        <section id="eco-visual-diff-section">
+          <header>
+            <h3>Side by side</h3>
+            <span class="muted-xs mono">Before vs Now · + added · ~ changed · − removed</span>
+          </header>
+          <div class="eco-sbs-grid">
+            <figure class="eco-sbs-pane">
+              <figcaption class="mono">Before</figcaption>
+              <svg id="eco-svg-before" class="eco-sbs-svg" viewBox="-60 -42 120 84"></svg>
+            </figure>
+            <figure class="eco-sbs-pane">
+              <figcaption class="mono">Now</figcaption>
+              <svg id="eco-svg-after" class="eco-sbs-svg" viewBox="-60 -42 120 84"></svg>
+            </figure>
+          </div>
+        </section>
         <section>
           <header>
             <h3>What changed</h3>

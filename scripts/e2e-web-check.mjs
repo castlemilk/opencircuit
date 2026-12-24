@@ -58,6 +58,29 @@ const htmlIds = new Set([...indexHtml.matchAll(/id="([^"]+)"/g)].map((m) => m[1]
 const missingIds = [...new Set([...appJs.matchAll(/getElementById\("([^"]+)"\)/g)].map((m) => m[1]).filter((id) => !htmlIds.has(id)))];
 assert.deepEqual(missingIds, [], `Missing DOM IDs referenced in web/app.js: ${missingIds.join(", ")}`);
 
+// 2b. Studio interactive controls, WASM export contract & 100/100 catalog verification
+const requiredStudioIds = [
+  "copper-zone-controls", "zone-net-input", "zone-layer-select", "zone-clearance-input", "zone-spokes-select",
+  "sch-wire-hud", "sch-wire-net-input", "sch-wire-layer-sel",
+  "net-layer-sel", "btn-net-lock", "btn-net-ripup",
+  "drop-file-overlay", "shortcut-list", "btn-shortcuts-reset",
+  "eco-svg-before", "eco-svg-after", "collab-name-input", "collab-peers-row",
+  "agent-review-bar",
+];
+const missingStudioIds = requiredStudioIds.filter((id) => !htmlIds.has(id));
+assert.deepEqual(missingStudioIds, [], `Missing required Studio interactive DOM IDs: ${missingStudioIds.join(", ")}`);
+
+const wasmGluePath = path.join(WEB_DIR, "src/wasm/opencircuit_wasm.js");
+if (fs.existsSync(wasmGluePath)) {
+  const wasmGlue = fs.readFileSync(wasmGluePath, "utf8");
+  for (const sym of ["set_copper_zone_json", "remove_copper_zone_json", "connect_pins_routed_json", "edit_trace_json"]) {
+    assert.ok(wasmGlue.includes(sym), `Missing rebuilt WASM export: ${sym}`);
+  }
+}
+const partsData = JSON.parse(fs.readFileSync(path.join(WEB_DIR, "site/data/parts.json"), "utf8"));
+assert.equal(partsData.known, partsData.all, `Expected 100% measured catalog parts, got ${partsData.known}/${partsData.all}`);
+assert.ok(partsData.all >= 100, `Expected >= 100 catalog parts, got ${partsData.all}`);
+
 // 3. Static HTML local asset link check
 const routePrefixes = ["/api/", "/studio", "/landing", "/docs", "/mcp", "/spec", "/components", "/download", "/library", "/product", "/blog", "/rss.xml", "/manifest.webmanifest"];
 for (const htmlFile of fs.readdirSync(WEB_DIR).filter((f) => f.endsWith(".html"))) {

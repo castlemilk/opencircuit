@@ -2,7 +2,7 @@ use crate::schematic::draw_schematic_canvas;
 use crate::tokens::*;
 use eframe::egui;
 use egui::{Color32, Pos2, Rect, RichText, Stroke};
-use egui_plot::{Line, Plot, PlotPoints};
+use egui_plot::{Line, Plot, PlotPoints, VLine};
 use glam::Vec3;
 use opencircuit_core::*;
 use opencircuit_render::{HardwareRenderer, OrbitCamera};
@@ -90,6 +90,9 @@ pub struct OpenCircuitApp {
     probed_nets: BTreeSet<String>,
 
     scope_history: BTreeMap<String, VecDeque<[f64; 2]>>,
+    scope_cursors_on: bool,
+    scope_t1: f32,
+    scope_t2: f32,
     ac_results: Vec<AcFrequencyPoint>,
 
     yaml_buffer: String,
@@ -184,6 +187,9 @@ impl OpenCircuitApp {
             selected_component: Some("Q1".to_string()),
             probed_nets,
             scope_history: BTreeMap::new(),
+            scope_cursors_on: false,
+            scope_t1: 0.25,
+            scope_t2: 0.75,
             ac_results,
             yaml_buffer,
             yaml_status: "Matches the board".into(),
@@ -567,10 +573,93 @@ impl OpenCircuitApp {
         self.mesh_dirty = true;
         self.status_toast = format!("Added {id}, a {}", panels::sentence(kind.display_name()).to_lowercase());
     }
+    fn handle_dropped_files(&mut self, ctx: &egui::Context) {
+        let hovered = ctx.input(|i| !i.raw.hovered_files.is_empty());
+        if hovered {
+            let rect = ctx.screen_rect();
+            let p = ctx.layer_painter(egui::LayerId::new(
+                egui::Order::Foreground,
+                egui::Id::new("drop_file_overlay"),
+            ));
+            p.rect_filled(rect, 0.0, VOID.gamma_multiply(0.75));
+            let card = Rect::from_center_size(rect.center(), egui::vec2(340.0, 84.0));
+            p.rect_filled(card, 0.0, PANEL);
+            p.rect_stroke(card, 0.0, Stroke::new(1.0_f32, INK), egui::StrokeKind::Inside);
+            p.text(
+                card.center() - egui::vec2(0.0, 10.0),
+                egui::Align2::CENTER_CENTER,
+                "Drop a board file to open",
+                crate::theme::strong(TEXT_BODY),
+                INK,
+            );
+            p.text(
+                card.center() + egui::vec2(0.0, 12.0),
+                egui::Align2::CENTER_CENTER,
+                ".oc.yaml · .kicad_pcb · .kicad_sch · .PcbDoc · .subckt",
+                crate::theme::figures(TEXT_MICRO),
+                INK_3,
+            );
+        }
+
+        let dropped = ctx.input(|i| i.raw.dropped_files.clone());
+        let Some(file) = dropped.into_iter().next() else {
+            return;
+        };
+        let (name, text_res) = if let Some(path) = file.path {
+            let n = path
+                .file_name()
+                .and_then(|s| s.to_str())
+                .unwrap_or("dropped")
+                .to_string();
+            (n, std::fs::read_to_string(&path).map_err(|e| e.to_string()))
+        } else if let Some(bytes) = file.bytes {
+            let n = if file.name.is_empty() {
+                "dropped".to_string()
+            } else {
+                file.name
+            };
+            (
+                n,
+                String::from_utf8(bytes.to_vec()).map_err(|e| e.to_string()),
+            )
+        } else {
+            return;
+        };
+        let Ok(src) = text_res else {
+            self.status_toast = format!("Could not read {name}");
+            return;
+        };
+        let low = name.to_ascii_lowercase();
+        let trimmed = src.trim_start();
+        let loaded: Result<Circuit, String> = if low.ends_with(".yaml") || low.ends_with(".yml") {
+            compile_yaml(&src).map(|(c, _)| c).map_err(|e| e.to_string())
+        } else if low.ends_with(".pcbdoc") || src.contains("|RECORD=") {
+            import_altium_ascii(&src)
+        } else if low.ends_with(".kicad_sch") || trimmed.starts_with("(kicad_sch") {
+            import_kicad_sch(&src)
+        } else if low.ends_with(".subckt") || low.ends_with(".cir") || src.to_ascii_uppercase().contains(".SUBCKT") {
+            import_spice_subckt_to_circuit(&src).map(|p| p.circuit)
+        } else {
+            import_kicad_pcb(&src)
+        };
+        match loaded {
+            Ok(c) => {
+                let parts = c.components.len();
+                let cname = c.name.clone();
+                self.load_new_circuit(c, None);
+                self.active_preset.clear();
+                self.status_toast = format!("Opened {name} ({cname}, {parts} parts)");
+            }
+            Err(e) => {
+                self.status_toast = format!("Could not open {name}: {e}");
+            }
+        }
+    }
 }
 
 impl eframe::App for OpenCircuitApp {
     fn update(&mut self, ctx: &egui::Context, frame: &mut eframe::Frame) {
+        self.handle_dropped_files(ctx);
         let dt_wall = ctx.input(|i| i.stable_dt).clamp(0.001, 0.05);
 
         if self.running {

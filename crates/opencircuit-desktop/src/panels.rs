@@ -526,6 +526,63 @@ impl OpenCircuitApp {
             }
             changed |= theme::fader(ui, &mut s.layer_explode, 0.0..=1.0, "Pull apart");
         });
+
+        theme::rule(ui);
+        theme::head(ui, "Copper pours", Some(self.circuit.board.zones.len()));
+        let mut zone_changed = false;
+        let mut remove_idx: Option<usize> = None;
+        for (zi, z) in self.circuit.board.zones.iter_mut().enumerate() {
+            ui.horizontal(|ui| {
+                ui.label(
+                    RichText::new(format!("{} · {} · {:?}", z.id, z.net, z.layer))
+                        .font(theme::figures(TEXT_MICRO))
+                        .color(INK_2),
+                );
+                if ui.small_button("×").clicked() {
+                    remove_idx = Some(zi);
+                }
+            });
+            let mut gap = z.clearance_mm as f32;
+            if theme::fader(ui, &mut gap, 0.15..=2.0, "Gap mm") {
+                z.clearance_mm = (gap as f64 * 100.0).round() / 100.0;
+                zone_changed = true;
+            }
+            let spk_lbl = if z.thermal_spokes { "Spokes" } else { "Solid" };
+            if theme::switch(ui, &mut z.thermal_spokes, "Thermal spokes", spk_lbl, None) {
+                zone_changed = true;
+            }
+        }
+        if let Some(ri) = remove_idx {
+            self.circuit.board.zones.remove(ri);
+            zone_changed = true;
+        }
+        if theme::button(ui, None, "Add GND pour (Inner 1)", Weight::Plain).clicked() {
+            let mut idx = 1usize;
+            let id = loop {
+                let cand = format!("ZONE{idx}");
+                if !self.circuit.board.zones.iter().any(|z| z.id == cand) {
+                    break cand;
+                }
+                idx += 1;
+            };
+            let hw = (self.circuit.board.width_mm * 0.5 - 3.0).max(8.0);
+            let hh = (self.circuit.board.height_mm * 0.5 - 3.0).max(8.0);
+            self.circuit.board.zones.push(CopperZone {
+                id,
+                net: "GND".into(),
+                layer: CopperLayer::Inner1,
+                outline: vec![[-hw, -hh], [hw, -hh], [hw, hh], [-hw, hh]],
+                clearance_mm: 0.30,
+                thermal_spokes: true,
+                priority: self.circuit.board.zones.len() as u32 + 1,
+            });
+            zone_changed = true;
+        }
+        if zone_changed {
+            self.circuit.revision += 1;
+            self.yaml_buffer = export_yaml(&self.circuit).unwrap_or_else(|_| self.yaml_buffer.clone());
+            changed = true;
+        }
         self.mesh_dirty |= changed;
     }
 
@@ -925,12 +982,59 @@ impl OpenCircuitApp {
             return;
         }
         self.readout_strip(ui);
+
+        // Compute current time span & optional dual-cursor T1 / T2 readout
+        let primary_net = self.probed_nets.iter().next().cloned();
+        let (t_min, t_max) = primary_net
+            .as_deref()
+            .and_then(|n| self.scope_history.get(n))
+            .and_then(|pts| Some((pts.front()?[0], pts.back()?[0])))
+            .unwrap_or((0.0, 1.0));
+        let span = (t_max - t_min).max(1e-6);
+        let t1 = t_min + span * self.scope_t1 as f64;
+        let t2 = t_min + span * self.scope_t2 as f64;
+        let sample_at = |pts: &VecDeque<[f64; 2]>, target_t: f64| -> f64 {
+            pts.iter()
+                .min_by(|a, b| (a[0] - target_t).abs().total_cmp(&(b[0] - target_t).abs()))
+                .map(|p| p[1])
+                .unwrap_or(0.0)
+        };
+
+        ui.horizontal_wrapped(|ui| {
+            ui.spacing_mut().item_spacing.x = SPACE_2;
+            let lbl = if self.scope_cursors_on { "Cursors on" } else { "Cursors" };
+            if theme::button(ui, None, lbl, if self.scope_cursors_on { Weight::Main } else { Weight::Plain }).clicked() {
+                self.scope_cursors_on = !self.scope_cursors_on;
+            }
+            if self.scope_cursors_on {
+                ui.add(egui::Slider::new(&mut self.scope_t1, 0.0..=1.0).text("T1").show_value(false));
+                ui.add(egui::Slider::new(&mut self.scope_t2, 0.0..=1.0).text("T2").show_value(false));
+                let dt = (t2 - t1).abs();
+                let freq = if dt > 1e-9 { format!("{:.1} Hz", 1.0 / dt) } else { "—".into() };
+                let dv = primary_net
+                    .as_deref()
+                    .and_then(|n| self.scope_history.get(n))
+                    .map(|pts| sample_at(pts, t2) - sample_at(pts, t1))
+                    .unwrap_or(0.0);
+                ui.label(
+                    RichText::new(format!("Δt {:.2} ms  ·  f {freq}  ·  ΔV {:+.3} V", dt * 1e3, dv))
+                        .font(theme::figures(TEXT_MICRO))
+                        .color(INK),
+                );
+            }
+        });
+
+        let cursors_on = self.scope_cursors_on;
         plot(ui, "scope_plot", |v| format!("{v:.2} s"), |v| format!("{v} V")).include_y(0.0).show(ui, |p| {
             for net in &self.probed_nets {
                 if let Some(points) = self.scope_history.get(net) {
                     let pts: PlotPoints = points.iter().copied().collect();
                     p.line(Line::new(pts).name(net).color(self.channel_colour(net).unwrap_or(INK)).width(1.75_f32));
                 }
+            }
+            if cursors_on {
+                p.vline(VLine::new(t1).color(COPPER).width(1.25_f32));
+                p.vline(VLine::new(t2).color(BRASS).width(1.25_f32));
             }
         });
     }
@@ -1030,30 +1134,75 @@ impl OpenCircuitApp {
         }
         ui.add_space(SPACE_1);
         let bom = generate_bom(&self.circuit);
+        let dnp_count = self
+            .circuit
+            .components
+            .iter()
+            .filter(|c| c.metadata.get("dnp").map(|v| v == "true").unwrap_or(false))
+            .count();
         ui.label(
-            RichText::new(format!("{} parts, {} different, about US${:.2} a board", bom.total_components, bom.unique_lines, bom.estimated_bom_cost_usd))
-                .font(theme::strong(TEXT_UI))
-                .color(INK),
+            RichText::new(format!(
+                "{} fitted{}, {} lines, about US${:.2} a board",
+                bom.total_components,
+                if dnp_count > 0 { format!(" · {dnp_count} DNP") } else { String::new() },
+                bom.unique_lines,
+                bom.estimated_bom_cost_usd
+            ))
+            .font(theme::strong(TEXT_UI))
+            .color(INK),
         );
+        let mut bom_mutated = false;
         egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
-            ui.spacing_mut().item_spacing.y = 0.0;
-            for l in &bom.lines {
-                let (n, cost, who) = (format!("{}×", l.quantity), format!("{:.2}", l.extended_cost_usd), l.designators.join(", "));
-                theme::row(
-                    ui,
-                    false,
-                    &l.part_number,
-                    &[
-                        Cell { x: 0.0, right: false, text: &n, colour: INK_3, figures: true },
-                        Cell { x: 0.05, right: false, text: &l.part_number, colour: INK, figures: true },
-                        Cell { x: 0.27, right: false, text: &l.value, colour: INK_2, figures: true },
-                        Cell { x: 0.42, right: false, text: &l.footprint, colour: INK_3, figures: true },
-                        Cell { x: 0.62, right: false, text: &who, colour: INK_2, figures: true },
-                        Cell { x: 1.0, right: true, text: &cost, colour: INK, figures: true },
-                    ],
-                );
+            ui.spacing_mut().item_spacing.y = 2.0;
+            for comp in &mut self.circuit.components {
+                let is_dnp = comp.metadata.get("dnp").map(|v| v == "true").unwrap_or(false);
+                let unit = comp.kind.primary_unit();
+                ui.horizontal(|ui| {
+                    ui.label(
+                        RichText::new(format!("{:<6}", comp.id))
+                            .font(theme::figures(TEXT_MICRO))
+                            .color(if is_dnp { INK_3 } else { INK }),
+                    );
+                    ui.label(
+                        RichText::new(format!("{:<18}", comp.part_number))
+                            .font(theme::figures(TEXT_MICRO))
+                            .color(if is_dnp { INK_3 } else { INK_2 }),
+                    );
+                    if !unit.is_empty() {
+                        let mut val = comp.params.primary_value;
+                        let step = (val.abs() * 0.05).max(1e-9);
+                        if ui
+                            .add(egui::DragValue::new(&mut val).speed(step).suffix(format!(" {unit}")))
+                            .changed()
+                        {
+                            comp.params.primary_value = val.max(0.0);
+                            bom_mutated = true;
+                        }
+                    } else {
+                        ui.label(
+                            RichText::new(&comp.label)
+                                .font(theme::figures(TEXT_MICRO))
+                                .color(INK_3),
+                        );
+                    }
+                    let btn_txt = if is_dnp { "Fit" } else { "DNP" };
+                    if ui.small_button(btn_txt).clicked() {
+                        if is_dnp {
+                            comp.metadata.remove("dnp");
+                        } else {
+                            comp.metadata.insert("dnp".into(), "true".into());
+                        }
+                        bom_mutated = true;
+                    }
+                });
             }
         });
+        if bom_mutated {
+            self.circuit.revision += 1;
+            self.simulator.update_circuit(self.circuit.clone());
+            self.yaml_buffer = export_yaml(&self.circuit).unwrap_or_else(|_| self.yaml_buffer.clone());
+            self.mesh_dirty = true;
+        }
     }
 
     /// Names over the parts. The selected one goes first, and a name that would cover another waits its turn.

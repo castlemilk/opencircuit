@@ -155,6 +155,32 @@ const state = {
   eyeResult: null,
   collabSource: null,
   collabClientId: `eng-${Math.floor(Math.random() * 9000 + 1000)}`,
+  collabUserName: (() => {
+    try { return localStorage.getItem("opencircuit_collab_name") || "Engineer"; } catch { return "Engineer"; }
+  })(),
+  collabPeers: new Map(), // client_id -> { name, focus, seenAt }
+  shortcuts: (() => {
+    const defaults = {
+      select: "v",
+      orbit: "o",
+      noise: "n",
+      scope: "s",
+      catalog: "b",
+      move: "m",
+      route: "r",
+      measure: "l",
+      perf: "p",
+      wire: "w",
+      fit: "0",
+    };
+    try {
+      const saved = JSON.parse(localStorage.getItem("opencircuit_shortcuts_v1") || "{}");
+      return { ...defaults, ...saved };
+    } catch {
+      return defaults;
+    }
+  })(),
+  recordingShortcutAction: null,
   sweepResult: null,
   mcResult: null,
 
@@ -4016,51 +4042,71 @@ function bindEvents(canvas) {
       }
     }
 
+    // Custom shortcut capture when recording inside Settings -> Shortcuts
+    if (state.recordingShortcutAction) {
+      e.preventDefault();
+      if (e.key === "Escape") {
+        state.recordingShortcutAction = null;
+        renderShortcutEditor();
+        return;
+      }
+      if (e.key.length === 1 && !e.metaKey && !e.ctrlKey && !e.altKey) {
+        const k = e.key.toLowerCase();
+        state.shortcuts[state.recordingShortcutAction] = k;
+        try { localStorage.setItem("opencircuit_shortcuts_v1", JSON.stringify(state.shortcuts)); } catch {}
+        setWhisper(`Shortcut for ${state.recordingShortcutAction} set to ${k.toUpperCase()}`);
+        state.recordingShortcutAction = null;
+        renderShortcutEditor();
+      }
+      return;
+    }
+
     // Single-key Figma tool switcher, viewport zoom & arrow-key nudging when not typing
     if (!isInput && !mod) {
-      if (key === "v") {
+      const sc = state.shortcuts;
+      if (key === sc.select) {
         setActiveTool("select");
         setWhisper("Select: drag a part to move it, or click it for its scope");
         return;
       }
-      if (key === "o") {
+      if (key === sc.orbit) {
         setActiveTool(state.activeTool === "orbit" ? "select" : "orbit");
         setWhisper(state.orbitMode ? "3D Orbit mode — drag to tilt & swivel camera" : "Probe & Pan mode");
         return;
       }
-      if (key === "n") {
+      if (key === sc.noise) {
         setActiveTool(state.activeTool === "noise" ? "select" : "noise");
         setWhisper(state.noiseMode ? "Spatial Noise mode — click anywhere on the board to place an EMI/thermal spot" : "Probe & Pan mode");
         return;
       }
-      if (key === "s") {
+      if (key === sc.scope) {
         toggleScopeBench();
         return;
       }
-      if (key === "b") {
+      if (key === sc.catalog) {
         openCatalogModal();
         return;
       }
-      if (key === "m") {
+      if (key === sc.move) {
         setActiveTool(state.activeTool === "move" ? "select" : "move");
         setWhisper(state.moveMode ? "Move mode — drag any component on grid" : "Probe / Select mode");
         return;
       }
-      if (key === "r") {
+      if (key === sc.route) {
         setActiveTool(state.activeTool === "route" ? "select" : "route");
         setWhisper(state.routeMode ? "Route mode — click pad · V=Via · Enter=Commit" : "Probe / Select mode");
         return;
       }
-      if (key === "l") {
+      if (key === sc.measure) {
         setActiveTool(state.activeTool === "measure" ? "select" : "measure");
         setWhisper(state.measureMode ? "Caliper & ΔV Probe — click two points or pins to measure" : "Probe / Select mode");
         return;
       }
-      if (key === "p") {
+      if (key === sc.perf) {
         togglePerfHud();
         return;
       }
-      if (key === "w") {
+      if (key === sc.wire) {
         setActiveTool("wire");
         setWhisper("Wiring: click one pin, then the pin it should join");
         return;
@@ -4075,7 +4121,7 @@ function bindEvents(canvas) {
         triggerSmoothZoom(-1.45);
         return;
       }
-      if (e.key === "0") {
+      if (key === sc.fit) {
         e.preventDefault();
         fitViewportToBoard();
         return;
@@ -4725,11 +4771,115 @@ function bindEvents(canvas) {
     setWhisper("Went back to the saved baseline");
   };
 
-  // Live Collaborative Hardware Room (SSE via Connect-Go Gateway)
+  const DEFAULT_SHORTCUTS = {
+    select: "v",
+    orbit: "o",
+    noise: "n",
+    scope: "s",
+    catalog: "b",
+    move: "m",
+    route: "r",
+    measure: "l",
+    perf: "p",
+    wire: "w",
+    fit: "0",
+  };
+  const SHORTCUT_LABELS = {
+    select: "Select / Probe",
+    move: "Move part",
+    wire: "Draw wire",
+    route: "Manual copper route",
+    measure: "Caliper / ΔV",
+    orbit: "3D Orbit",
+    noise: "Spatial noise",
+    scope: "Scope bench",
+    catalog: "Parts catalog",
+    perf: "Engine speed",
+    fit: "Fit board",
+  };
+  function renderShortcutEditor() {
+    const list = el("shortcut-list");
+    if (!list) return;
+    list.innerHTML = Object.entries(SHORTCUT_LABELS)
+      .map(([act, lbl]) => {
+        const rec = state.recordingShortcutAction === act;
+        const k = rec ? "…" : String(state.shortcuts[act] || DEFAULT_SHORTCUTS[act] || "").toUpperCase();
+        return `<div class="shortcut-row"><span>${escapeHtml(lbl)}</span><button type="button" class="shortcut-key-btn mono${rec ? " recording" : ""}" data-sc-action="${escAttr(act)}" title="Click then press a key">${escapeHtml(k)}</button></div>`;
+      })
+      .join("");
+  }
+  el("shortcut-list")?.addEventListener("click", (e) => {
+    const btn = e.target.closest("button[data-sc-action]");
+    if (!btn) return;
+    state.recordingShortcutAction = btn.dataset.scAction;
+    renderShortcutEditor();
+    setWhisper(`Press a key for ${SHORTCUT_LABELS[state.recordingShortcutAction] || state.recordingShortcutAction} (Esc cancels)`);
+  });
+  el("btn-shortcuts-reset")?.addEventListener("click", () => {
+    state.shortcuts = { ...DEFAULT_SHORTCUTS };
+    state.recordingShortcutAction = null;
+    try { localStorage.removeItem("opencircuit_shortcuts_v1"); } catch {}
+    renderShortcutEditor();
+    setWhisper("Shortcuts restored to defaults");
+  });
+  renderShortcutEditor();
+
+  // Live Collaborative Hardware Room (SSE via Connect-Go Gateway + Named Peer Presence)
+  const renderCollabPeers = () => {
+    const row = el("collab-peers-row");
+    if (!row) return;
+    if (!state.collabSource) {
+      row.classList.add("hidden");
+      row.innerHTML = "";
+      return;
+    }
+    const now = Date.now();
+    const entries = [
+      { id: state.collabClientId, name: `${state.collabUserName} (you)`, focus: state.engine?.selected_component() || state.highlightedNet || "" },
+    ];
+    for (const [cid, info] of state.collabPeers.entries()) {
+      if (now - info.seenAt < 180000) {
+        entries.push({ id: cid, name: info.name || cid, focus: info.focus || "" });
+      }
+    }
+    row.classList.remove("hidden");
+    row.innerHTML = entries
+      .map((p) => `<span class="collab-peer-chip" title="${escAttr(p.id)}"><i class="collab-peer-dot"></i>${escapeHtml(p.name)}${p.focus ? ` · ${escapeHtml(p.focus)}` : ""}</span>`)
+      .join("");
+  };
+  const nameInp = el("collab-name-input");
+  if (nameInp) {
+    nameInp.value = state.collabUserName;
+    nameInp.addEventListener("change", () => {
+      state.collabUserName = nameInp.value.trim() || "Engineer";
+      try { localStorage.setItem("opencircuit_collab_name", state.collabUserName); } catch {}
+      renderCollabPeers();
+    });
+  }
+  const broadcastPresence = async () => {
+    if (!state.collabSource) return;
+    const baseUrl = el("server-url").value.trim().replace(/\/$/, "");
+    const room = el("collab-room-input").value.trim() || "lab-bench-01";
+    try {
+      await fetch(`${baseUrl}/collab/broadcast`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          room,
+          client_id: state.collabClientId,
+          user_name: state.collabUserName,
+          event_type: "presence",
+          focus: state.engine?.selected_component() || state.highlightedNet || "",
+        }),
+      });
+    } catch {}
+  };
   el("btn-collab-join").onclick = () => {
     if (state.collabSource) {
       state.collabSource.close();
       state.collabSource = null;
+      state.collabPeers.clear();
+      renderCollabPeers();
       el("btn-collab-join").textContent = "Join";
       el("server-status").textContent = "Disconnected from collab room";
       return;
@@ -4741,14 +4891,25 @@ function bindEvents(canvas) {
       state.collabSource = es;
       el("btn-collab-join").textContent = "Leave";
       el("server-status").textContent = `Connecting to room '${room}'…`;
+      renderCollabPeers();
       es.onmessage = (evt) => {
         const msg = JSON.parse(evt.data);
         if (msg.event_type === "connected") {
           el("server-status").textContent = `Collab room '${msg.room}' live (${msg.peers} peer${msg.peers === 1 ? "" : "s"})`;
-        } else if (msg.client_id !== state.collabClientId && msg.yaml_src) {
-          state.engine.compile_yaml(msg.yaml_src);
-          refreshCircuitState(true);
-          setWhisper(`${msg.client_id} changed the board`);
+          broadcastPresence();
+          renderCollabPeers();
+        } else if (msg.client_id && msg.client_id !== state.collabClientId) {
+          state.collabPeers.set(msg.client_id, {
+            name: msg.user_name || msg.client_id,
+            focus: msg.focus || "",
+            seenAt: Date.now(),
+          });
+          renderCollabPeers();
+          if (msg.yaml_src) {
+            state.engine.compile_yaml(msg.yaml_src);
+            refreshCircuitState(true);
+            setWhisper(`${msg.user_name || msg.client_id} changed the board`);
+          }
         }
       };
       es.onerror = () => {
@@ -4768,8 +4929,9 @@ function bindEvents(canvas) {
         body: JSON.stringify({
           room,
           client_id: state.collabClientId,
-          user_name: "Engineer",
+          user_name: state.collabUserName,
           event_type: "sync",
+          focus: state.engine?.selected_component() || state.highlightedNet || "",
           yaml_src: state.engine.export_yaml(),
         }),
       });
@@ -4853,8 +5015,7 @@ function bindEvents(canvas) {
   };
   el("btn-kicad-sample").onclick = () => loadImportedCad(state.engine.sample_kicad_pcb_str(), false);
   el("btn-altium-sample").onclick = () => loadImportedCad(state.engine.sample_altium_ascii_str(), true);
-  el("input-kicad-file").onchange = async (e) => {
-    const file = e.target.files?.[0];
+  const openStudioFile = async (file) => {
     if (!file) return;
     const text = await file.text();
     const low = file.name.toLowerCase();
@@ -4873,8 +5034,39 @@ function bindEvents(canvas) {
     } else {
       loadImportedCad(text, low.endsWith(".pcbdoc"));
     }
+  };
+  el("input-kicad-file").onchange = async (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    await openStudioFile(file);
     e.target.value = "";
   };
+  // Drag-and-drop file open directly onto the Studio window
+  let dropDepth = 0;
+  const dropOverlay = el("drop-file-overlay");
+  window.addEventListener("dragenter", (e) => {
+    if (!e.dataTransfer?.types?.includes("Files")) return;
+    e.preventDefault();
+    dropDepth += 1;
+    dropOverlay?.classList.remove("hidden");
+  });
+  window.addEventListener("dragover", (e) => {
+    if (!e.dataTransfer?.types?.includes("Files")) return;
+    e.preventDefault();
+    e.dataTransfer.dropEffect = "copy";
+  });
+  window.addEventListener("dragleave", () => {
+    dropDepth = Math.max(0, dropDepth - 1);
+    if (dropDepth === 0) dropOverlay?.classList.add("hidden");
+  });
+  window.addEventListener("drop", async (e) => {
+    dropDepth = 0;
+    dropOverlay?.classList.add("hidden");
+    const file = e.dataTransfer?.files?.[0];
+    if (!file) return;
+    e.preventDefault();
+    await openStudioFile(file);
+  });
 
   // CH3 Reference Net Comparison Selector inside DSO
   el("dso-ref-net").onchange = (e) => {
@@ -12979,7 +13171,56 @@ function runEcoDiffModalCompare() {
   const md = report.markdown || "";
   if (el("eco-md-pre")) el("eco-md-pre").textContent = md;
   if (el("eco-md-bytes")) el("eco-md-bytes").textContent = `${md.length} characters`;
+  renderEcoSideBySideSvgs(report);
   renderEcoModalChangesList();
+}
+
+function renderEcoSideBySideSvgs(report) {
+  const beforeSvg = el("eco-svg-before");
+  const afterSvg = el("eco-svg-after");
+  if (!beforeSvg || !afterSvg || !state.circuit) return;
+  const changes = report?.eco?.changes || [];
+  const added = new Set(changes.filter((c) => c.domain === "component" && c.kind === "added").map((c) => c.target));
+  const modified = new Set(changes.filter((c) => c.domain === "component" && c.kind === "modified").map((c) => c.target));
+  const removed = changes.filter((c) => c.domain === "component" && c.kind === "removed").map((c) => c.target);
+  const netMod = new Set(changes.filter((c) => c.domain === "net").map((c) => c.target));
+
+  const bw = state.circuit.board?.width_mm || 92;
+  const bh = state.circuit.board?.height_mm || 64;
+  const vb = `${(-bw * 0.5 - 8).toFixed(1)} ${(-bh * 0.5 - 8).toFixed(1)} ${(bw + 16).toFixed(1)} ${(bh + 16).toFixed(1)}`;
+  beforeSvg.setAttribute("viewBox", vb);
+  afterSvg.setAttribute("viewBox", vb);
+
+  const drawSide = (mode) => {
+    let s = `<rect x="${(-bw * 0.5).toFixed(1)}" y="${(-bh * 0.5).toFixed(1)}" width="${bw.toFixed(1)}" height="${bh.toFixed(1)}" fill="var(--panel)" stroke="var(--edge)" stroke-width="0.6"/>`;
+    for (const tr of state.circuit.traces || []) {
+      if (tr.points_mm.length < 2) continue;
+      const pts = tr.points_mm.map((p) => `${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(" ");
+      const changedNet = netMod.has(tr.net_name);
+      const col = changedNet ? (mode === "after" ? "var(--caution)" : "var(--ink-3)") : "var(--edge)";
+      s += `<polyline points="${pts}" fill="none" stroke="${col}" stroke-width="${changedNet ? 0.9 : 0.45}" opacity="0.8"/>`;
+    }
+    for (const c of state.circuit.components || []) {
+      const isAdd = added.has(c.id);
+      const isMod = modified.has(c.id);
+      if (mode === "before" && isAdd) continue;
+      const col = isAdd ? "var(--verdigris)" : isMod ? "var(--caution)" : "var(--ink-2)";
+      const x = c.position_mm.x, y = c.position_mm.y;
+      s += `<rect x="${(x - 3.6).toFixed(1)}" y="${(y - 2.4).toFixed(1)}" width="7.2" height="4.8" fill="${isAdd || isMod ? col : "var(--ground)"}" fill-opacity="${isAdd || isMod ? "0.22" : "1"}" stroke="${col}" stroke-width="${isAdd || isMod ? 0.75 : 0.45}"/>`;
+      s += `<text x="${x.toFixed(1)}" y="${(y + 0.9).toFixed(1)}" text-anchor="middle" font-size="2.2" font-family="var(--figures)" fill="${col}">${escapeHtml(c.id)}</text>`;
+    }
+    if (mode === "before" && removed.length) {
+      removed.forEach((id, idx) => {
+        const rx = -bw * 0.42 + idx * 12;
+        const ry = bh * 0.42;
+        s += `<rect x="${(rx - 4).toFixed(1)}" y="${(ry - 2.4).toFixed(1)}" width="8" height="4.8" fill="var(--fault)" fill-opacity="0.22" stroke="var(--fault)" stroke-width="0.75"/>`;
+        s += `<text x="${rx.toFixed(1)}" y="${(ry + 0.9).toFixed(1)}" text-anchor="middle" font-size="2.1" font-family="var(--figures)" fill="var(--fault)">−${escapeHtml(id)}</text>`;
+      });
+    }
+    return s;
+  };
+  beforeSvg.innerHTML = drawSide("before");
+  afterSvg.innerHTML = drawSide("after");
 }
 
 function openEcoDiffModal() {
